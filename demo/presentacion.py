@@ -406,6 +406,20 @@ def lectura(resultado: dict) -> dict:
             "firma": firmas[0] if firmas else None, "no_leidos": no_leidos}
 
 
+def porcentajes(r: dict, datos: dict) -> dict:
+    """Los cuatro porcentajes de un caso. `caso` es None mientras falten datos: la confianza total aún no se calcula."""
+    d, tipo = r.get("decision") or {}, (r.get("analisis") or {}).get("tipo") or {}
+    calidades = [1.0 if p.get("calidad") is None else p["calidad"] for doc in (r.get("documentos") or {}).values()
+                 for p in doc.get("paginas") or [] if p.get("fragmentos")]
+    return {"datos": _listos(datos), "tramite": tipo.get("confianza"),
+            "lectura": round(sum(calidades) / len(calidades), 3) if calidades else None,
+            "caso": None if d.get("incompleto") else d.get("confianza"), "umbral": d.get("umbral")}
+
+
+def _listos(datos: dict) -> float | None:
+    return round(max(0, datos["total"] - datos["atencion"]) / datos["total"], 3) if datos["total"] else None
+
+
 def corrida(datos: dict) -> dict:
     """Respuesta de `/api/corridas/<id>` con la lectura para gerencia (`resultado.presentacion`)."""
     r = datos.get("resultado")
@@ -428,6 +442,7 @@ def corrida(datos: dict) -> dict:
     correo = r.get("correo") or {}
     r["presentacion"] = {
         "datos": resumen,
+        "porcentajes": porcentajes(r, resumen),
         "razones": razones(d, resumen, tipo) if d else None,
         "seguridad": seguridad(r.get("recepcion") or {}),
         "lectura": lectura(r),
@@ -484,6 +499,7 @@ def resumen_caso(resultado: dict | None) -> dict | None:
     principales = razones(d, datos, t)["principales"] if d.get("ruta") != "automatica" else []
     return {"ruta": d.get("ruta"), "tipo": t.get("nombre"), "subtipo": t.get("subtipo"),
             "faltan": len(datos["faltan"]), "revisar": len(datos["revisar"]), "frase": datos["frase"],
+            "listos": _listos(datos),
             "motivo": legible(principales[0]["texto"]) if principales else None}
 
 

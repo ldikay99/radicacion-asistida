@@ -208,7 +208,10 @@ class Lector:
             if paso.documento_id == DOC_CAMPOS:
                 resultado.textos.extend(textos_campos(solicitud))
             elif paso.documento_id == DOC_CUERPO:
-                resultado.textos.extend(texto_cuerpo(solicitud))
+                resultado.textos.extend(mensaje := texto_cuerpo(solicitud))
+                for parte in mensaje:
+                    avance.emitir("pagina", documento=DOC_CUERPO, nombre=NOMBRE_CUERPO, pagina=None, como_imagen=False,
+                                  calidad=None, estado=EstadoPagina.ACEPTADA.value, texto=parte.texto)
             elif paso.documento_id in anexos:
                 if time.monotonic() >= en_curso.limite:
                     resultado.errores.append(ErrorLectura(paso.documento_id, Estado.EXCEDIDO.value,

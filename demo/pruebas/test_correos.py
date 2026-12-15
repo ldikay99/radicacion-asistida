@@ -288,7 +288,7 @@ def test_el_avance_cuenta_lo_que_de_verdad_paso(tmp_path):
         visibles = [v for v in map(presentacion.evento, crudos) if v]
         leidas = {(e.datos["documento"], e.datos["pagina"] or 1) for e in crudos if e.tipo == "pagina" and e.datos["texto"].strip()}
         mostradas = {(d["id"], p["numero"]) for d in corrida.resultado["documentos"].values()
-                     if d["id"] not in ("cuerpo", "campos") for p in d["paginas"] if p["fragmentos"]}
+                     if d["id"] != "campos" for p in d["paginas"] if p["fragmentos"]}
         assert leidas == mostradas
         momentos = [e.momento for e in crudos]
         assert visibles[0]["tipo"] == "inicio" and momentos[-1] > momentos[0]
@@ -305,7 +305,7 @@ def test_la_pagina_se_ve_mientras_se_lee(tmp_path, monkeypatch):
 
     def mirar(tipo, /, **datos):
         emitir(tipo, **datos)
-        if tipo == "pagina" and not vistas:
+        if tipo == "pagina" and datos["documento"] != "cuerpo" and not vistas:
             time.sleep(0.5)
             corrida = next(iter(motor.corridas.values()))
             ruta = motor.pagina(corrida.id, datos["documento"], datos["pagina"] or 1)

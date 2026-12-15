@@ -16,8 +16,8 @@ El puerto también se puede fijar con la variable `RAD_DEMO_PUERTO` (por defecto
 ## Pantallas
 
 1. **Bandeja de entrada:** los correos y formularios recibidos, con remitente, asunto, adjuntos, estado (sin procesar, en proceso o procesado), lo que falta o queda por confirmar, y cuándo se procesó. Cada solicitud se abre, se procesa o se vuelve a procesar desde aquí.
-2. **Lectura:** mientras se procesa, la lectura y el análisis en vivo (ver abajo). Al final, el correo, cada anexo con el texto leído de cada página, y la revisión de seguridad.
-3. **Análisis:** arriba, una franja con el trámite, quién envía, la persona afectada, cuántos datos están listos y los pendientes (al pulsar uno se va al dato). Debajo, dos columnas: el visor de documentos (correo, anexos y radicados anteriores en pestañas, con buscador) y los datos, cada uno con su origen y, si algo no cuadra, el motivo. Al pulsar un dato se abre su origen (`presentacion.respaldo`): el archivo y la página con el valor resaltado, la pestaña del registro de donde se trajo, o la frase de la que se entiende o se deduce.
+2. **Lectura y análisis:** mientras se procesa, la lectura y el análisis en vivo (ver abajo). Al final, el correo, cada anexo con el texto leído de cada página, y la revisión de seguridad.
+3. **Datos:** arriba, una franja con el trámite, quién envía, la persona afectada, cuántos datos están listos y los pendientes (al pulsar uno se va al dato). Debajo, dos columnas: el visor de documentos (correo, anexos y radicados anteriores en pestañas, con buscador) y los datos, cada uno con su origen y, si algo no cuadra, el motivo. Al pulsar un dato se abre su origen (`presentacion.respaldo`): el archivo y la página con el valor resaltado, la pestaña del registro de donde se trajo, o la frase de la que se entiende o se deduce.
 4. **Recomendación:** si va a revisión de una persona o se puede radicar sin revisión, con el formulario prellenado. En la radicación automática se muestra la solicitud exacta que recibiría el gestor documental.
 5. **Comparación:** con casos reales, lo propuesto frente a lo que se radicó: lo igual, lo distinto y lo que agregó la persona. Con casos ficticios, se simula que una persona confirma casi todo y corrige un dato (`casos.CORRECCIONES`), y la conciliación real del sistema mide el acierto por campo.
 
@@ -27,7 +27,20 @@ Los conteos de datos que faltan o están por confirmar salen de un solo lugar (`
 
 Nada se procesa hasta que se pide. El resultado se guarda y se reutiliza al volver a abrir la solicitud, también después de reiniciar, mientras no cambien el código ni el correo. **Reprocesar** lee y analiza todo otra vez, incluida la IA; el resultado anterior se conserva hasta que el nuevo termina bien. `--precalcular` procesa toda la bandeja en segundo plano al arrancar.
 
-**En vivo.** Mientras se procesa, la pantalla muestra lo que ocurre en ese momento: qué anexo se abre, qué página se lee y su texto, qué busca y qué abre la IA, sus respuestas y los datos propuestos. No hay nada grabado ni simulado: son los mismos eventos del servicio (`radicacion/servicio`). Se puede salir y volver sin perder nada, y abrir otra página sin que la lectura la cambie.
+**En vivo.** Mientras se procesa, la pantalla muestra lo que ocurre en ese momento, con su porcentaje: el mensaje, qué anexo se abre, la página que se está leyendo y su texto, qué busca y qué abre la IA, sus respuestas y los datos propuestos. No hay nada grabado ni simulado: son los mismos eventos del servicio (`radicacion/servicio`). Se puede salir y volver sin perder nada, y abrir otra página sin que la lectura la cambie.
+
+**Cómo se analizó.** En un caso ya procesado, ese botón repasa lo que se guardó: cada página, lo que consultó la IA y los datos. No vuelve a leer ni llama a la IA.
+
+**Porcentajes.** Se ven al terminar, al abrir un caso y en la bandeja (`presentacion.porcentajes`):
+
+| Porcentaje | Qué mide |
+|---|---|
+| Datos listos | Datos con valor y respaldo, sobre los que aplican al caso. Es el de la bandeja |
+| Confianza en el trámite | La de la IA al clasificar |
+| Calidad de la lectura | Promedio de las páginas con texto; el texto digital cuenta completo |
+| Confianza del caso | La que se compara con el mínimo para radicar sin revisión. Se calcula cuando no falta ningún dato |
+
+Cada dato lleva además el suyo. El avance del proceso reparte 70 % a la lectura, 25 % a la IA y 5 % a la comprobación, y nunca retrocede.
 
 **Un proceso por caso.** Pulsar varias veces, o desde varias pestañas, lleva siempre al mismo proceso. Se atienden hasta tres casos a la vez, y reprocesar uno no afecta a los demás.
 
@@ -85,11 +98,11 @@ Por defecto usa la IA simulada del producto, y la pantalla lo indica ("IA apagad
 | Paso | Caso | Qué mostrar | Mensaje |
 |---|---|---|---|
 | 1 | Bandeja | Los seis mensajes, con canal, remitente y anexos | Llegan tal como se envían: correos, formularios, escaneos y fotos |
-| 2 | Remisión con firma digital | **Lectura:** seguridad del anexo y firma válida. **Análisis:** cada dato con su cita. **Recomendación:** confianza contra el umbral y la solicitud exacta para SGDEA | Cuando la evidencia alcanza, se radica sola en el área que dicen las reglas. Aquí se detiene antes de enviar |
+| 2 | Remisión con firma digital | **Lectura y análisis:** seguridad del anexo y firma válida. **Datos:** cada dato con su cita. **Recomendación:** confianza contra el umbral y la solicitud exacta para SGDEA | Cuando la evidencia alcanza, se radica sola en el área que dicen las reglas. Aquí se detiene antes de enviar |
 | 3 | Dictamen escaneado | La página inclinada y de baja calidad, cómo se leyó y la cita resaltada sobre la imagen | El sistema lee escaneos malos y muestra de dónde sacó cada dato |
 | 4 | Foto de celular | La hoja enderezada a pesar de la perspectiva y la sombra | Una foto también sirve |
 | 5 | Consulta poco clara | **Recomendación:** "Faltan N datos obligatorios" y el formulario del radicador prellenado | Lo que no está claro no se adivina: llega a una persona con lo que falta señalado |
-| 6 | PDF con instrucción oculta | **Lectura:** el texto oculto detectado. **Recomendación:** revisión humana por riesgo | Si alguien intenta engañar al sistema, se detecta y no se radica solo |
+| 6 | PDF con instrucción oculta | **Lectura y análisis:** el texto oculto detectado. **Recomendación:** revisión humana por riesgo | Si alguien intenta engañar al sistema, se detecta y no se radica solo |
 | 7 | Formulario web | **Comparación:** el radicador corrige un dato y la conciliación mide el acierto por campo | Cada corrección humana queda medida por campo |
 
 Preguntas frecuentes en la presentación:
@@ -110,8 +123,8 @@ Preguntas frecuentes en la presentación:
 Con `RAD_VERIFICACION_EXTERNA=si` (o `true`), el análisis consulta los registros públicos cuando la fuente institucional no confirmó a la persona o la empresa, como en el producto ([configuración de la verificación externa](../docs/configuracion.md#p2--verificación-externa)). Con los casos ficticios se consultan los registros simulados del producto; con casos de una carpeta externa, los reales: ADRES y, de respaldo, la Registraduría para personas, y los datos abiertos de cámaras de comercio para empresas (`RAD_VERIFICACION_FUENTES_PERSONAS` y `RAD_VERIFICACION_FUENTES_EMPRESAS` los cambian). Los registros que presentan captcha necesitan su clave en `TWOCAPTCHA_API_KEY`. Las respuestas se guardan en la carpeta de trabajo (`verificaciones.db`) y se reutilizan mientras estén vigentes.
 
 En pantalla:
-- **Lectura:** el paso "Verificación en registros públicos", con cada consulta (de quién, persona o empresa, y en qué registro), su resultado (confirmada, el nombre no coincide, no registrada, cédula cancelada por fallecimiento, la fuente no respondió) y cuánto tardó. Si no hizo falta consultar, una línea discreta dice por qué.
-- **Análisis y recomendación:** junto al nombre o la razón social, la marca "Confirmado en registro público (fuente)"; los datos tomados del registro llevan el origen "Registro público", y las validaciones y motivos de revisión lo explican.
+- **Lectura y análisis:** el paso "Verificación en registros públicos", con cada consulta (de quién, persona o empresa, y en qué registro), su resultado (confirmada, el nombre no coincide, no registrada, cédula cancelada por fallecimiento, la fuente no respondió) y cuánto tardó. Si no hizo falta consultar, una línea discreta dice por qué.
+- **Datos y recomendación:** junto al nombre o la razón social, la marca "Confirmado en registro público (fuente)"; los datos tomados del registro llevan el origen "Registro público", y las validaciones y motivos de revisión lo explican.
 
 La pantalla solo muestra códigos traducidos: nunca el documento consultado ni la respuesta del registro.
 

@@ -402,9 +402,10 @@ def test_el_avance_dice_desde_el_inicio_cuantas_paginas_trae_cada_documento_inte
     contenido = comprimir(a_pdf=pdf(3), dentro_zip=comprimir(b_pdf=pdf(2), nota_txt=b"Siniestro No. 601248751 reportado."))
     with avance.recibir(lambda tipo, datos: eventos.append((tipo, datos))):
         _leer(tmp_path, cfg, [("soportes.zip", contenido, "application/zip")])
-    primera = next(k for k, e in enumerate(eventos) if e[0] == "pagina")
+    primera = next(k for k, e in enumerate(eventos) if e[0] == "pagina" and e[1]["documento"] != "cuerpo")
     totales = {d["nombre"]: d["paginas"] for tipo, d in eventos[:primera] if tipo == "anexo" and d["paginas"] is not None}
-    leidas = {(d["nombre"], d["pagina"]) for tipo, d in eventos if tipo == "pagina"}
+    assert eventos[0][0] == "pagina" and eventos[0][1]["documento"] == "cuerpo" and eventos[0][1]["texto"]
+    leidas = {(d["nombre"], d["pagina"]) for tipo, d in eventos if tipo == "pagina" and d["documento"] != "cuerpo"}
     assert totales == {"soportes.zip": 0, "soportes.zip > a.pdf": 3, "soportes.zip > dentro.zip > b.pdf": 2,
                        "soportes.zip > dentro.zip > nota.txt": 1}
     assert len(leidas) == 6

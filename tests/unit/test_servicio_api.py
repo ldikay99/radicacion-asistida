@@ -287,7 +287,7 @@ def test_de_punta_a_punta_con_la_lectura_y_el_analisis_reales(servicio_en, tmp_p
         for n, pedido in enumerate(pedidos, start=1):
             eventos = _hasta_el_fin(cliente, pedido["trabajo"])
             paginas = [json.loads(e["data"])["texto"] for e in eventos if e["event"] == "pagina"]
-            assert paginas == [f"Siniestro No. 60124875{n}"]
+            assert paginas[-1] == f"Siniestro No. 60124875{n}" and len(paginas) == 2 and paginas[0].startswith("Asunto: ")
             contenido = cliente.get(f"/v1/solicitudes/{pedido['solicitud']}/resultado").json()
             r = contenido["resultado"]
             assert contenido["estado"] == "terminado" and [a["nombre"] for a in r["anexos"]] == ["soporte.txt"]

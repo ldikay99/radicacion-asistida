@@ -63,7 +63,7 @@ Cada trabajo se toma con una marca única que se renueva mientras se procesa. Si
 | `inicio` | Empieza el proceso |
 | `anexo` | Se abre un anexo: nombre y páginas |
 | `leyendo` | Empieza una página que se lee como imagen |
-| `pagina` | Se leyó una página: texto, calidad y si fue como imagen |
+| `pagina` | Se leyó el mensaje (`documento: "cuerpo"`, sin página) o una página: texto, calidad y si fue como imagen |
 | `ia_pregunta`, `ia_respuesta` | Consulta a la IA y su respuesta |
 | `ia_busca`, `ia_lee` | La IA busca un texto o abre una página |
 | `consulta` | Consulta a un registro público |

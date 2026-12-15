@@ -664,7 +664,7 @@ mark.marca-valor { background: #FFB877; color: var(--texto); font-weight: 600; b
 }
 @media (min-width: 1200px) and (max-width: 1839px) { .caso-titulo { display: none; } }
 @media (max-width: 1535px) { .pasos__cuando { display: none; } .pasos__cuando + .boton { margin-left: auto; } }
-.correo-item__botones { display: flex; gap: 8px; }
+.correo-item__botones { display: flex; flex-wrap: wrap; gap: 8px; }
 .correo-item__marcas { align-items: center; }
 .docs__cabeza .docs__buscar { flex: 1; min-width: 0; }
 .docs__lista .pestana { flex: 1 1 148px; min-width: 148px; max-width: 250px; gap: 8px; }
@@ -802,3 +802,36 @@ details.tarjeta.plegable { padding: 12px 18px; }
 .buzon > .enlace-btn, .buzon__estado { min-height: 40px; display: inline-flex; align-items: center; }
 .ingreso__espera { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
 .buzon__mas { display: flex; justify-content: center; }
+
+/* porcentajes */
+.anillo { width: 62px; height: 62px; flex-shrink: 0; display: block; }
+.anillo circle { fill: none; stroke-width: 9; }
+.anillo__fondo { stroke: var(--linea); }
+.anillo__valor { stroke: var(--naranja); stroke-linecap: round; transform: rotate(-90deg); transform-origin: 50% 50%; transition: stroke-dashoffset .4s var(--suave); }
+.anillo--ok .anillo__valor { stroke: var(--ok); }
+.anillo--sin .anillo__valor { stroke: none; }
+.anillo text { font-family: inherit; font-size: 27px; font-weight: 600; fill: var(--azul); }
+.anillo__signo { font-size: 15px; }
+.anillo--grande { width: 92px; height: 92px; }
+.anillo--chico { width: 44px; height: 44px; }
+.correo-item__listos { align-self: center; margin-right: 4px; }
+.indicadores { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 14px 24px; flex: 1 1 auto; min-width: 0; }
+.indicador { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.indicador > div { display: flex; flex-direction: column; min-width: 0; line-height: 1.35; }
+.indicador b { color: var(--azul); font-weight: 600; font-size: 14px; }
+.resumen .indicadores { grid-column: 1 / -1; padding-top: 14px; border-top: 1px solid var(--linea); }
+.tarjeta--indicadores { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 24px; }
+.tarjeta--indicadores > * + * { margin-top: 0; }
+.tarjeta--indicadores .indicadores { flex-basis: 640px; }
+.porciento { flex-shrink: 0; font-size: 12px; font-weight: 600; line-height: 1.5; color: var(--ok); background: var(--ok-suave); border-radius: 999px; padding: 0 8px; white-space: nowrap; }
+.porciento--bajo { color: var(--aviso); background: var(--aviso-suave); }
+.vivo__avance { display: flex; align-items: center; gap: 16px; min-width: 0; }
+.vivo__botones { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.vivo__doc-nota { display: flex; justify-content: space-between; gap: 8px; }
+.vivo__doc-nota b { color: var(--azul); font-variant-numeric: tabular-nums; }
+.vivo__cabeza .indicadores { padding-top: 14px; border-top: 1px solid var(--linea); }
+.lector__cuerpo.lector__cuerpo--solo { grid-template-columns: minmax(0, 1fr); }
+.escaner--leyendo::after { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 56px; pointer-events: none; border-bottom: 2px solid var(--naranja);
+  background: linear-gradient(to bottom, rgba(255, 117, 0, 0), rgba(255, 117, 0, .18)); animation: leer 2.4s linear infinite; }
+@keyframes leer { from { transform: translateY(-56px); } to { transform: translateY(520px); } }
+@media (max-width: 359px) { .docs__controles { gap: 6px; } .docs__modo button { padding: 5px 6px; } }

@@ -1,0 +1,60 @@
+[project]
+name = "radicacion-ia"
+version = "0.1.0"
+description = "Nuevo modelo de recepción y radicación: P1 recepción y lectura, P2 análisis y radicación, base de conocimiento compartida."
+requires-python = ">=3.12"
+dependencies = [
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.4",
+    "pyyaml>=6.0.4",
+    "numpy>=2.5.5",
+    "httpx>=0.29.0",
+    "python-docx>=1.2.0",
+    "python-pptx>=1.0.2",
+    "openpyxl>=3.1.5",
+    "xlrd>=2.0.2",
+    "python-calamine>=0.10.0",
+    "phonenumbers>=9.0.45",
+    "pypdfium2>=5.15.2",
+    "pikepdf>=10.18.3",
+    "pillow>=13.0.0",
+    "pi-heif>=1.4.0",
+    "olefile>=0.47",
+    "py7zr>=1.1.4",
+    "msoffcrypto-tool>=6.1.2",
+    "libarchive-c>=5.3",
+    "asn1crypto>=1.5.1",
+    "cryptography>=51.0.1",
+    "pyspellchecker>=0.9.1",
+    "pytesseract>=0.3.13",
+    "lxml>=6.2.1",
+    "fastapi>=0.168.1",
+    "uvicorn>=0.40.0",
+    "python-multipart>=0.0.34",
+]
+
+[project.optional-dependencies]
+gcp = [
+    "google-genai>=3.7.0",
+    "google-cloud-bigquery>=3.47.1",
+    "google-cloud-storage>=3.17.3",
+    "google-cloud-firestore>=2.34.3",
+    "google-cloud-documentai>=3.17.0",
+]
+dev = ["pytest>=9.2.0", "ruff>=0.17.6", "reportlab>=5.1.3", "psutil>=7.2.2"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+markers = ["seguridad: pruebas adversariales (prompt injection, alucinación, archivos maliciosos)"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["radicacion*"]
+
+# Catálogos, esquemas y reglas: sin esto la imagen se construye sin ellos y el job falla al arrancar.
+[tool.setuptools.package-data]
+"*" = ["*.yaml", "*.csv", "*.json"]

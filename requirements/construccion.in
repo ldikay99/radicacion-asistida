@@ -1,0 +1,2 @@
+# Backend de construcción del paquete propio (se instala con hash en la imagen y se construye sin aislamiento)
+setuptools>=68

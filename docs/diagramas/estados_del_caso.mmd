@@ -1,0 +1,48 @@
+%%{init: {"theme": "neutral", "htmlLabels": false, "state": {"htmlLabels": false}, "flowchart": {"wrappingWidth": 360}}}%%
+stateDiagram-v2
+    direction TB
+
+    state "En análisis" as EnAnalisis
+    state "Asignada" as Asignada
+    state "Aplazada" as Aplazada
+    state "Radicada" as Radicada
+    state "Enviada al formulario" as EnviadaFormulario
+    state "Esperando documento" as EsperandoDocumento
+    state "Error" as Error
+
+    [*] --> EnAnalisis: P2 reclama una solicitud lista
+
+    EnAnalisis --> Asignada: cumple el nivel de confianza
+    EnAnalisis --> EnviadaFormulario: algún motivo de revisión
+    EnAnalisis --> EsperandoDocumento: falta un obligatorio<br/>por un documento
+    EnAnalisis --> Error: error propio del caso
+
+    Asignada --> Aplazada: marca por verificar<br/>antes de cada envío
+
+    Aplazada --> Radicada: SGDEA responde con el número<br/>o el radicado ya existía
+    Aplazada --> Aplazada: SGDEA no disponible, error de configuración<br/>o sin confirmar (pendientes: reintento o verificación)
+    Aplazada --> EnviadaFormulario: SGDEA rechaza un dato<br/>o verificación agotada (posible duplicado)
+
+    EnviadaFormulario --> EsperandoDocumento: lectura nueva
+    EsperandoDocumento --> EnviadaFormulario: lectura nueva<br/>(llega el documento)
+    EnviadaFormulario --> EnviadaFormulario: lectura nueva<br/>(formulario actualizado)
+    EnviadaFormulario --> Radicada: conciliación<br/>(radicó el radicador)
+    EsperandoDocumento --> Radicada: conciliación<br/>(radicó el radicador)
+
+    Error --> Asignada: lectura nueva<br/>(se reevalúa)
+    Error --> EnviadaFormulario: lectura nueva<br/>(se reevalúa)
+
+    Radicada --> Radicada: complemento subido<br/>como adjunto del radicado
+
+    note right of Aplazada
+        Un envío sin respuesta no se repite:
+        se verifica por la referencia de la
+        solicitud o pasa al formulario como
+        radicación ambigua.
+    end note
+
+    note right of Radicada
+        La conciliación se registra aparte:
+        pendiente, conciliada o sin
+        conciliar al vencer el plazo.
+    end note

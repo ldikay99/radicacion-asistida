@@ -1,0 +1,11 @@
+version: 1
+
+# Identificadores de la propia entidad: nunca son datos de una persona ni de un remitente.
+nits: [860011153]          # Positiva Compañía de Seguros S.A.
+# Nombre de la propia entidad (sin forma societaria): es la destinataria, nunca el remitente.
+nombres: [Positiva Compañía de Seguros]
+telefonos: []
+
+# Dominios de correo de la propia entidad (incluye sus subdominios). Un buzón de estos dominios no es el correo de un
+# afectado: es un buzón interno usado como relleno.
+dominios_correo: [positiva.gov.co]

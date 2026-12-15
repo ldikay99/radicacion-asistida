@@ -1,0 +1,370 @@
+"""Modelos del dominio."""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from enum import Enum
+from typing import Any
+from uuid import uuid4
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+
+def ahora() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def nuevo_id(prefijo: str) -> str:
+    return f"{prefijo}_{uuid4().hex[:16]}"
+
+
+FORMATO_REFERENCIA = "[RAD-IA:{solicitud_id}]"
+
+
+def referencia_solicitud(solicitud_id: str, formato: str = FORMATO_REFERENCIA) -> str:
+    """Marca de la solicitud en los textos del radicado (descripción, trazabilidad): correlaciona sin campos nuevos."""
+    return formato.format(solicitud_id=solicitud_id)
+
+
+class Modelo(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=False)
+
+
+class Canal(str, Enum):
+    CORREO = "correo"
+    FORMULARIO_WEB = "formulario_web"
+    VENTANILLA = "ventanilla"
+    OTRO = "otro"
+
+
+class TipoGestion(str, Enum):
+    """Tipos de gestión que el nuevo proceso atiende (ver catálogo en reglas/catalogos)."""
+    PQRD = "pqrd"
+    MEDICINA_LABORAL = "medicina_laboral"
+    TUTELA = "tutela"
+    ENTE_CONTROL = "ente_control"
+    NOTIFICACION_JUDICIAL = "notificacion_judicial"
+    DENUNCIA = "denuncia"
+    NO_DETERMINADO = "no_determinado"
+
+
+class TipoDocumento(str, Enum):
+    CUERPO = "cuerpo"              # cuerpo del correo o texto del formulario
+    CAMPOS_FORMULARIO = "campos_formulario"
+    ANEXO = "anexo"
+
+
+class TipoFragmento(str, Enum):
+    TITULO = "titulo"
+    PARRAFO = "parrafo"
+    TABLA = "tabla"
+    CAMPO = "campo"                # campo estructurado (formulario)
+
+
+class EstadoSolicitud(str, Enum):
+    RECIBIDA = "recibida"
+    EN_ANALISIS = "en_analisis"
+    ENVIADA_FORMULARIO = "enviada_formulario"      # en el formulario de SGDEA: la radicación la decide una persona
+    ESPERANDO_DOCUMENTO = "esperando_documento"    # en el formulario, con un obligatorio faltante por un documento
+    ASIGNADA = "asignada"
+    RADICADA = "radicada"
+    APLAZADA = "aplazada"          # radicación pendiente de una nueva corrida (falla nuestra o del sistema externo)
+    ERROR = "error"
+
+
+class OrigenDecision(str, Enum):
+    AUTOMATICA = "automatica"      # cumplió el nivel de confianza
+    RADICADOR = "radicador"        # la decide una persona en el formulario de SGDEA
+
+
+class EstadoLecturaAnexo(str, Enum):
+    """Resultado de la lectura de un anexo. El valor es el código estable."""
+    LEIDO = "leido"
+    PROTEGIDO = "protegido"
+    DANADO = "danado"
+    ILEGIBLE = "ilegible"
+    NO_SOPORTADO = "no_soportado"
+    INCOMPLETO = "incompleto"
+    ERROR = "error_lectura"
+    BLOQUEADO = "bloqueado"
+
+
+class MotivoRevision(str, Enum):
+    """Por qué un caso necesita a una persona o espera un documento. El valor es el código estable para métricas."""
+    ASIGNACION_AUTOMATICA_DESACTIVADA = "asignacion_automatica_desactivada"
+    HALLAZGO_SEGURIDAD = "hallazgo_seguridad"
+    DUPLICADO = "duplicado"
+    IA_NO_DISPONIBLE = "ia_no_disponible"
+    SIN_SUGERENCIA = "sin_sugerencia"
+    TIPO_NO_DETERMINADO = "tipo_no_determinado"
+    CONFIANZA_BAJO_UMBRAL = "confianza_bajo_umbral"
+    DATOS_PENDIENTES = "datos_pendientes"
+    OBLIGATORIO_SIN_EVIDENCIA = "obligatorio_sin_evidencia"
+    CITA_SOSPECHOSA = "cita_fragmento_sospechoso"
+    FUENTE_NO_DISPONIBLE = "fuente_no_disponible"
+    DOCUMENTO_PROTEGIDO = "documento_protegido"
+    DOCUMENTO_DANADO = "documento_danado"
+    DOCUMENTO_ILEGIBLE = "documento_ilegible"
+    DOCUMENTO_FALTANTE = "documento_faltante"
+    DOCUMENTOS_SOLO_POR_ENLACE = "documentos_solo_por_enlace"   # sin anexos legibles: los documentos están tras un enlace
+    ANEXO_SIN_LECTURA_COMPLETA = "anexo_sin_lectura_completa"   # leído en parte, protegido, dañado o no soportado
+    RECHAZO_DATO_SGDEA = "rechazo_dato_sgdea"
+    RADICACION_AMBIGUA = "radicacion_ambigua"
+    ERROR_ANALISIS = "error_analisis"
+    IDENTIDAD_NO_CONFIRMADA = "identidad_no_confirmada"
+    DISCREPANCIA_DOCUMENTO = "discrepancia_documento"
+    DISCREPANCIA_NIT = "discrepancia_nit"
+    LECTURA_SIN_CONFIRMAR = "lectura_ocr_sin_confirmar"
+    CITA_RECHAZADA = "cita_rechazada"
+    AFECTADO_SIN_DOCUMENTO = "afectado_sin_documento"
+    REGISTRO_NOMBRE_NO_COINCIDE = "registro_publico_nombre_no_coincide"
+    REGISTRO_NO_REGISTRADO = "registro_publico_no_registrado"
+    REGISTRO_CANCELADA_POR_MUERTE = "registro_publico_cancelada_por_muerte"
+
+
+MOTIVOS_DOCUMENTO = frozenset({MotivoRevision.DOCUMENTO_PROTEGIDO, MotivoRevision.DOCUMENTO_DANADO,
+                               MotivoRevision.DOCUMENTO_ILEGIBLE, MotivoRevision.DOCUMENTO_FALTANTE})
+
+
+class ParteSinLeer(Modelo):
+    """Parte de un anexo que no se leyó porque se agotó un tiempo (OCR de una página, documento o solicitud)."""
+    documento_id: str                      # anexo, o documento interno ("anx_…:1")
+    pagina: int | None = None              # página (desde 1); None en un documento sin páginas
+    corte: bool = False                    # se cortó la lectura: no se leyó desde `pagina` hasta `hasta`
+    hasta: int | None = None               # fin del corte (índice de página, exclusivo); None: hasta el final
+    intentos: int = 1                      # lecturas en las que esta parte quedó sin leer (0: no se llegó a ella)
+
+
+class RelecturaAnexo(Modelo):
+    """Partes de un anexo sin leer por tiempo y estado de lectura que tendría sin ellas."""
+    partes: list[ParteSinLeer] = Field(default_factory=list)
+    lectura_sin_tiempo: EstadoLecturaAnexo | None = None
+    pendiente: bool = False                # alguna parte con intentos disponibles: la siguiente corrida de P1 la relee
+
+
+class Anexo(Modelo):
+    id: str = Field(default_factory=lambda: nuevo_id("anx"))
+    nombre: str
+    tipo_mime_declarado: str | None = None
+    tipo_mime_real: str | None = None      # detectado por bytes mágicos
+    tamano_bytes: int = 0
+    ruta_almacen: str | None = None        # referencia en el almacén de documentos (no el contenido)
+    sha256: str | None = None
+    bloqueado: bool = False                # en cuarentena por seguridad: el original no se sube y el radicador lo ve;
+    id_sgdea: str | None = None            # documento que ya existe en SGDEA: se referencia, no se vuelve a subir
+    lectura: EstadoLecturaAnexo | None = None  # None: aún no leído
+    hallazgo_firma: bool = False           # hallazgo de firma (firmas.HALLAZGOS): se lee; revisión humana
+    relectura: RelecturaAnexo | None = None  # partes sin leer por tiempo; None: ninguna
+
+
+class Solicitud(Modelo):
+    """Lo que llega por cualquier canal, normalizado. Es la unidad de trabajo."""
+    id: str = Field(default_factory=lambda: nuevo_id("sol"))
+    canal: Canal
+    recibido_en: datetime = Field(default_factory=ahora)
+    remitente: str | None = None           # correo o identificador del canal
+    remitente_nombre: str | None = None    # nombre visible del remitente en el canal (p. ej. "Nombre" <correo>)
+    asunto: str | None = None
+    cuerpo: str = ""
+    cuerpo_html: str | None = None         # original HTML del canal: solo para la validación de seguridad; no se guarda
+    campos: dict[str, str] = Field(default_factory=dict)   # campos estructurados (formulario web)
+    anexos: list[Anexo] = Field(default_factory=list)
+    id_externo: str | None = None          # id del mensaje en el canal (para deduplicar)
+    clave_deduplicacion: str | None = None # huella del contenido (P1); igual clave = posible duplicado
+    duplicado_de: str | None = None        # solicitud original si es duplicado (el radicador confirma la asociación)
+    estado: EstadoSolicitud = EstadoSolicitud.RECIBIDA
+
+
+class HallazgoSeguridad(Modelo):
+    codigo: str                            # p. ej. "tipo_no_permitido", "instruccion_oculta", "enlace_externo"
+    severidad: str                         # "bloqueante" | "cuarentena" | "advertencia" | "informativo"
+    detalle: str
+    anexo_id: str | None = None
+
+
+class ResultadoSeguridad(Modelo):
+    hallazgos: list[HallazgoSeguridad] = Field(default_factory=list)
+    anexos_bloqueados: list[str] = Field(default_factory=list)       # no se leen
+    anexos_en_cuarentena: list[str] = Field(default_factory=list)    # se leen sin lo activo; el original no se sube
+
+
+class Fragmento(Modelo):
+    """Unidad mínima de la base de conocimiento. Siempre sabe de dónde salió."""
+    id: str = Field(default_factory=lambda: nuevo_id("frg"))
+    solicitud_id: str
+    documento_id: str                      # "cuerpo", "campos" o el id del anexo
+    documento_nombre: str
+    tipo_documento: TipoDocumento
+    pagina: int | None = None
+    orden: int = 0
+    tipo: TipoFragmento = TipoFragmento.PARRAFO
+    texto: str
+    padre_id: str | None = None            # fragmento padre (sección) para recuperación padre-hijo
+    sospechoso: bool = False               # contiene patrones de instrucción oculta: se cita, nunca se obedece
+    origen_texto: str | None = None        # "nativo" | "ocr" | "ocr_reintento" | "vision"
+    confianza_lectura: float | None = None # confianza del OCR (0 a 1); None en texto digital
+    requiere_revision: bool = False        # lectura de baja calidad o propuesta por visión: un dato de aquí no es definitivo
+
+
+class Evidencia(Modelo):
+    fragmento_id: str
+    documento_nombre: str
+    pagina: int | None = None
+    cita: str                              # texto literal que soporta el dato (debe existir en el fragmento)
+
+
+class DatoExtraido(Modelo):
+    campo: str                             # P1: nombre de su regla ("documento_identidad", "nit", "fecha_dictamen");
+    valor: str
+    evidencia: Evidencia
+    metodo: str = "regla"                  # "regla" | "ia" | "formulario" | "canal" | "institucional" | "derivado" | "clasificacion"
+    verificado: bool = False               # True si la cita se comprobó contra el fragmento
+
+
+class SugerenciaIA(Modelo):
+    """Respuesta de la IA en formato fijo. Si no valida contra este esquema, se descarta."""
+    tipo_gestion: TipoGestion
+    subtipo: str | None = None             # p. ej. tipo de trámite de Medicina Laboral
+    datos: list[DatoExtraido] = Field(default_factory=list)
+    confianza: float = Field(ge=0.0, le=1.0)
+    justificacion: str = Field(max_length=600)
+    evidencias_clasificacion: list[Evidencia] = Field(default_factory=list)
+    discrepancias: list[str] = Field(default_factory=list)   # campos en que el cuerpo y un anexo dicen cosas distintas
+
+
+class ValidacionCampo(Modelo):
+    valido: bool
+    motivo: str | None = None
+    severidad: str | None = None           # "rechazo" | "revision"
+
+
+class EstadoCampo(Modelo):
+    """Estado de un campo de radicación: valor normalizado, de dónde salió, su validación y su confianza."""
+    campo: str
+    obligatorio: bool = False
+    valor: str | None = None               # None = pendiente
+    fuente: str | None = None              # "formulario" | "canal" | "institucional" | "documento" | "clasificacion" | "derivado"
+    metodo: str | None = None
+    evidencia: Evidencia | None = None
+    validacion: ValidacionCampo | None = None
+    confianza: float = 0.0
+    advertencias: list[str] = Field(default_factory=list)
+    derivado_de: list[str] = Field(default_factory=list)   # campos de los que se deduce (fuente "derivado")
+    regla: str | None = None               # regla que lo deduce (código)
+    opciones: list[str] = Field(default_factory=list)       # en revisión: valores para elegir, el sugerido primero
+
+
+class ResultadoValidacion(Modelo):
+    valido: bool
+    datos_verificados: list[DatoExtraido] = Field(default_factory=list)
+    datos_pendientes: list[str] = Field(default_factory=list)      # campos sin evidencia o con cita inexistente
+    observaciones: list[str] = Field(default_factory=list)
+    confianza_ajustada: float = 0.0
+    campos: list[EstadoCampo] = Field(default_factory=list)
+
+
+class Asignacion(Modelo):
+    area: str
+    codigo_oficina: str | None = None
+    regla_aplicada: str                    # id de la regla del catálogo: trazable y auditable
+    detalle: dict[str, Any] = Field(default_factory=dict)
+
+
+class Desenlace(str, Enum):
+    """Desenlace de una radicación. El valor es el código estable para métricas."""
+    RADICADO = "radicado"
+    DUPLICADO_ASOCIADO = "duplicado_asociado"      # ya existía en SGDEA: se asoció, no se duplicó
+    APLAZADO = "aplazado"                          # no se envió (conexión, circuito abierto): siguiente corrida
+    ERROR_CONFIGURACION = "error_configuracion"    # URL, permisos o credenciales: siguiente corrida, con alerta
+    POR_VERIFICAR = "por_verificar"                # respuesta ambigua: se verifica en las siguientes corridas
+    RADICACION_AMBIGUA = "radicacion_ambigua"      # sigue ambigua tras el máximo de verificaciones: radicador
+    RECHAZO_DATO = "rechazo_dato"                  # un dato impide radicar: radicador
+
+
+ADJUNTO_SOPORTE = "soporte"                        # clave del soporte de la solicitud en adjuntos_pendientes
+DESENLACES_RADICADOS = frozenset({Desenlace.RADICADO, Desenlace.DUPLICADO_ASOCIADO})
+DESENLACES_RADICADOR = frozenset({Desenlace.RECHAZO_DATO, Desenlace.RADICACION_AMBIGUA})
+
+
+class CampoRechazado(Modelo):
+    campo: str                             # nombre del esquema de campos (o "sin_identificar")
+    motivo: str                            # código estable, p. ej. "sin_codigo_sgdea", "obligatorio_sin_valor"
+
+
+class ResultadoRadicacion(Modelo):
+    exitoso: bool
+    numero_radicado: str | None = None
+    error: str | None = None
+    desenlace: Desenlace | None = None     # sin valor (registros anteriores): se deduce de exitoso/numero
+    motivo: str | None = None              # código estable del desenlace
+    rechazos: list[CampoRechazado] = Field(default_factory=list)
+    id_sgdea: str | None = None            # identificador interno del radicado en SGDEA
+    adjuntos_pendientes: list[str] = Field(default_factory=list)   # ids de anexo (o "soporte") sin confirmar
+    intentos_adjuntos: int = 0
+    intentos_verificacion: int = 0
+    observaciones: list[str] = Field(default_factory=list)         # códigos: valores por defecto, correcciones
+    anexos_incluidos: list[str] | None = None                      # anexos que cubre el radicado (enviados o referenciados)
+
+    @model_validator(mode="after")
+    def _desenlace(self) -> "ResultadoRadicacion":
+        if self.desenlace is None:
+            self.desenlace = Desenlace.RADICADO if self.exitoso and self.numero_radicado else Desenlace.APLAZADO
+        return self
+
+
+class EstadoConciliacion(str, Enum):
+    """Alineación del caso con la radicación final en SGDEA. El valor es el código estable."""
+    PENDIENTE = "pendiente"
+    CONCILIADA = "conciliada"
+    SIN_CONCILIAR = "sin_conciliar"                # plazo vencido sin una coincidencia única
+
+
+class Conciliacion(Modelo):
+    """Radicación final en SGDEA y su comparación con lo sugerido, campo por campo."""
+    estado: EstadoConciliacion = EstadoConciliacion.PENDIENTE
+    desde: datetime                                # inicio del plazo: envío al formulario o radicación
+    proxima_consulta: datetime | None = None
+    intentos: int = 0
+    motivo: str | None = None                      # último resultado: no_encontrada, coincidencia_ambigua, ...
+    metodo: str | None = None                      # respuesta_radicacion | numero | referencia | claves_naturales
+    origen: OrigenDecision | None = None
+    numero_radicado: str | None = None
+    expediente: str | None = None
+    estado_final: str | None = None
+    usuario: str | None = None
+    radicado_en: datetime | None = None
+    valores_finales: dict[str, str] = Field(default_factory=dict)
+    comparacion: dict[str, bool] = Field(default_factory=dict)     # campo → el valor final es el sugerido
+    conciliada_en: datetime | None = None
+
+
+class Caso(Modelo):
+    """Estado completo de una solicitud a lo largo de P2. Solo P2 lo escribe."""
+    solicitud_id: str
+    estado: EstadoSolicitud
+    sugerencia: SugerenciaIA | None = None
+    validacion: ResultadoValidacion | None = None
+    origen_decision: OrigenDecision | None = None
+    asignacion: Asignacion | None = None
+    radicacion: ResultadoRadicacion | None = None
+    version: int = 0                       # aumenta en cada escritura (bloqueo optimista)
+    estado_desde: datetime | None = None   # entrada al estado actual
+    motivos_revision: list[str] = Field(default_factory=list)      # códigos de MotivoRevision
+    huella_entrada: str | None = None      # información evaluada (fragmentos, datos, anexos): sin cambios no se reevalúa
+    lectura_evaluada: int = 0              # versión de lectura de P1 ya atendida
+    reclamado_por: str | None = None       # corrida de P2 que trabaja el caso
+    reclamado_hasta: datetime | None = None
+    formulario_enviado_en: datetime | None = None
+    intentos_formulario: int = 0                   # envíos fallidos al formulario desde que el caso entró en él
+    proximo_envio_formulario: datetime | None = None   # próximo envío pendiente; None: enviado o intentos agotados
+    anexos_formulario: list[str] | None = None     # anexos de la solicitud en el último envío al formulario
+    conciliacion: Conciliacion | None = None
+
+
+class EventoAuditoria(Modelo):
+    id: str = Field(default_factory=lambda: nuevo_id("evt"))
+    solicitud_id: str
+    etapa: str                             # "p1.registro", "p1.seguridad", "p2.sugerencia", "p2.radicador", ...
+    accion: str
+    actor: str = "sistema"                 # "sistema", "ia" o el usuario radicador
+    momento: datetime = Field(default_factory=ahora)
+    detalle: dict[str, Any] = Field(default_factory=dict)   # sin datos personales en claro

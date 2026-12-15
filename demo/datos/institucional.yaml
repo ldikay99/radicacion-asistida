@@ -1,0 +1,33 @@
+# Fuente institucional de la demostración: datos FICTICIOS de personas, empresas y siniestros.
+# Hace las veces de la consulta de personas y empresas de SGDEA; la lee el adaptador local del producto.
+personas:
+  - {documento: "1000456123", tipo_documento: CC, nombre: Luisa Fernanda Rincón Ávila, genero: F,
+     correo: luisa.rincon@correo-ficticio.example, telefono: "3105550147",
+     direccion: "Carrera 45 # 26-85 Apto 302", pais: CO, departamento: "05", municipio: "05001"}
+  - {documento: "1000789321", tipo_documento: CC, nombre: Jorge Iván Pardo Castaño, genero: masculino,
+     correo: jorge.pardo@correo-ficticio.example, telefono: "3105550182",
+     direccion: "Calle 50 # 46-36 Apto 701", pais: CO, departamento: "05", municipio: "05001"}
+  - {documento: "1000912654", tipo_documento: CC, nombre: María Fernanda Ordóñez Peña, genero: F,
+     correo: maria.ordonez@correo-ficticio.example, telefono: "3205550193",
+     direccion: "Avenida 6N # 23-45", pais: CO, departamento: "76", municipio: "76001"}
+  - {documento: "1000567890", tipo_documento: CC, nombre: Héctor Julián Avendaño Muñoz, genero: masculino,
+     correo: hector.avendano@correo-ficticio.example, telefono: "3155550164",
+     direccion: "Calle 63 # 13-08", pais: CO, departamento: "11", municipio: "11001"}
+  - {documento: "1000345678", tipo_documento: CC, nombre: Carlos Andrés Núñez Ibáñez, genero: masculino,
+     correo: carlos.nunez@correo-ficticio.example, telefono: "6015550000",
+     direccion: "Carrera 7 # 72-41", pais: CO, departamento: "11", municipio: "11001"}
+
+siniestros:
+  - {numero: "601248753", documento_afectado: "1000456123", tipo_evento: accidente, estado: activo}
+  - {numero: "602357914", documento_afectado: "1000789321", tipo_evento: enfermedad, estado: activo}
+  - {numero: "603468025", documento_afectado: "1000912654", tipo_evento: accidente, estado: activo}
+  - {numero: "604579136", documento_afectado: "1000567890", tipo_evento: enfermedad, estado: activo}
+  - {numero: "605680247", documento_afectado: "1000345678", tipo_evento: accidente, estado: activo}
+
+empresas:
+  - {nit: "900456781", razon_social: Comercializadora Andina Sintética S.A.S.,
+     correo: talento.humano@andina-sintetica.example, telefono: "6045550121",
+     direccion: "Carrera 43A # 14-109 Oficina 802", pais: CO, departamento: "05", municipio: "05001"}
+  - {nit: "811044203", razon_social: Junta Regional de Calificación de Invalidez de Antioquia,
+     correo: notificaciones@jrci-antioquia.example, telefono: "6045550142",
+     direccion: "Calle 50 # 46-36 Piso 7", pais: CO, departamento: "05", municipio: "05001"}

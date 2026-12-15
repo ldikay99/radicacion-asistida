@@ -1,0 +1,148 @@
+%%{init: {"theme": "neutral", "er": {"layoutDirection": "LR", "entityPadding": 12, "minEntityWidth": 140}}}%%
+erDiagram
+    solicitudes {
+        STRING solicitud_id PK
+        DATE fecha_recepcion PK "particion: llegada al buzon"
+        JSON datos "modelo Solicitud"
+        BOOL relectura_pendiente
+    }
+
+    documento_original["documento_original (objeto de Cloud Storage, no es tabla)"] {
+        STRING ruta PK "documentos/solicitud/sha256_anexo"
+        BYTES contenido "original sin modificar"
+    }
+
+    fragmentos {
+        STRING fragmento_id PK
+        STRING solicitud_id FK
+        DATE fecha_recepcion FK "particion"
+        STRING documento_id
+        STRING documento_nombre
+        STRING tipo_documento
+        INT64 pagina
+        INT64 orden
+        STRING tipo
+        STRING texto
+        STRING padre_id FK
+        BOOL sospechoso
+        STRING origen_texto
+        FLOAT64 confianza_lectura
+        BOOL requiere_revision
+        STRING texto_compacto
+        STRING[] palabras
+        FLOAT64[] embedding
+        STRING modelo_embedding
+        TIMESTAMP insertado_en "version"
+    }
+
+    datos_extraidos {
+        STRING solicitud_id PK, FK
+        DATE fecha_recepcion FK "particion"
+        STRING campo PK
+        STRING valor PK
+        STRING fragmento_id PK, FK
+        STRING documento_nombre
+        INT64 pagina
+        STRING cita
+        TIMESTAMP insertado_en "version"
+    }
+
+    lecturas_completas {
+        STRING solicitud_id FK
+        DATE fecha_recepcion FK "particion"
+    }
+
+    cola_analisis {
+        STRING solicitud_id PK
+        DATE fecha_recepcion PK "particion"
+        INT64 lectura_version
+        TIMESTAMP actualizado_en
+    }
+
+    casos {
+        STRING solicitud_id PK
+        DATE fecha_recepcion PK "particion"
+        STRING estado "cluster"
+        JSON datos "modelo Caso"
+        INT64 lectura_evaluada
+        STRING conciliacion "cluster"
+        TIMESTAMP proxima_conciliacion
+        INT64 adjuntos_pendientes
+        BOOL formulario_enviado
+        STRING numero_radicado
+        TIMESTAMP actualizado_en
+        TIMESTAMP proximo_envio_formulario
+        STRING huella_documento "HMAC-SHA256"
+    }
+
+    referencias_recepcion {
+        STRING huella PK "sha256, cluster"
+        STRING solicitud_id PK
+        DATE fecha_registro "particion"
+        TIMESTAMP registrado_en
+    }
+
+    eventos_auditoria {
+        STRING evento_id PK
+        STRING solicitud_id FK
+        DATE fecha_evento "particion"
+        STRING etapa
+        STRING accion
+        STRING actor
+        TIMESTAMP momento
+        JSON detalle "enmascarado"
+        STRING sello "HMAC-SHA256"
+    }
+
+    candados_corrida {
+        STRING job PK "p1 o p2"
+        STRING corrida_id
+        TIMESTAMP vence_en
+        TIMESTAMP actualizado_en
+    }
+
+    migraciones_aplicadas {
+        STRING id PK
+        TIMESTAMP aplicada_en
+        STRING checksum
+    }
+
+    verificaciones_externas {
+        STRING huella PK "HMAC-SHA256, cluster"
+        DATE fecha_consulta "particion"
+        TIMESTAMP consultado_en "version"
+        JSON datos "registro publico"
+    }
+
+    ejemplos_clasificacion {
+        STRING ejemplo_id PK "seudonimo sha256"
+        STRING texto "seudonimizado"
+        STRING tipo_gestion
+        STRING subtipo
+        STRING tipo_remitente
+        DATE fecha_radicacion
+        ARRAY embedding
+        STRING modelo_embedding
+        TIMESTAMP cargado_en
+    }
+
+    parametros_negocio {
+        STRING nombre PK
+        TIMESTAMP vigente_desde PK
+        JSON valor
+        STRING usuario
+        STRING motivo
+    }
+
+    solicitudes ||--o{ documento_original : "anexos[].ruta_almacen"
+    solicitudes ||--o{ fragmentos : "contiene"
+    fragmentos |o--o{ fragmentos : "padre_id"
+    solicitudes ||--o{ datos_extraidos : "contiene"
+    fragmentos ||--o{ datos_extraidos : "evidencia"
+    solicitudes ||--o| lecturas_completas : "marca de lectura"
+    solicitudes ||--o| cola_analisis : "en cola"
+    solicitudes ||--o| casos : "caso de P2"
+    cola_analisis |o..o| casos : "lectura_version vs lectura_evaluada"
+    solicitudes ||--o{ referencias_recepcion : "huellas"
+    solicitudes ||--o{ eventos_auditoria : "historial"
+    solicitudes |o..o{ solicitudes : "datos.duplicado_de"

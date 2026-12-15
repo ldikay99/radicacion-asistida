@@ -1,0 +1,474 @@
+# Arquitectura
+
+## Componentes
+
+| Componente | Responsabilidad |
+|---|---|
+| **Job P1 · Recepción y lectura** | Reclamo de los mensajes, registro, validación de seguridad, decisión de lectura, fragmentación, extracción de datos con evidencia e indexación. Deja cada solicitud lista para análisis. No llama a la IA ni radica |
+| **Base de conocimiento** | Solicitudes, fragmentos indexados, datos extraídos, cola de análisis, casos y coordinación entre corridas. Los originales van al almacén de documentos y el historial de decisiones al registro de auditoría ([Base de conocimiento](#base-de-conocimiento)) |
+| **Job P2 · Análisis y radicación** | Recuperación del contenido de la solicitud, sugerencia de la IA, validación, nivel de confianza, asignación por reglas, radicación por API o envío al formulario de validación de SGDEA, pendientes y conciliación con la radicación final |
+| **Servicio** | Opcional. La misma lectura y el mismo análisis por HTTP para otros sistemas: recibe, muestra el avance en vivo y entrega la propuesta. No radica ([`servicio.md`](servicio.md)) |
+
+P1 y P2 son dos Cloud Run Jobs independientes, con su propia programación. El comando `procesar` de la línea de comandos ejecuta P1 y luego P2 en el mismo proceso, sobre los mensajes de una carpeta. Se coordinan solo por estados en la base de conocimiento: P1 escribe solicitudes, fragmentos, datos extraídos y la cola de análisis; P2 escribe los casos. Los dos escriben en el historial de auditoría.
+
+![Flujo general](diagramas/flujo_general.svg)
+
+## Secuencia
+
+```mermaid
+sequenceDiagram
+    participant C as Canal
+    participant P1 as Job P1
+    participant KB as Base de conocimiento
+    participant P2 as Job P2
+    participant S as SGDEA
+    participant RP as Registros públicos
+    participant R as Radicador
+    C->>P1: mensaje
+    P1->>P1: reclamo · registro · validación de seguridad · lectura
+    P1->>KB: solicitud, fragmentos y datos extraídos
+    P1->>KB: cola de análisis (versión de lectura 1, o + 1 con lectura nueva)
+    Note over P1,P2: programaciones independientes
+    P2->>KB: solicitudes sin caso o con lectura nueva
+    P2->>KB: reclamo del caso (vencimiento + versión)
+    P2->>P2: sugerencia · validación · nivel de confianza
+    opt verificación externa activa y la fuente institucional no confirmó la identidad
+        P2->>RP: nombres y tipo por documento · razón social y estado por NIT
+        RP-->>P2: registrada · no registrada · sin respuesta
+    end
+    alt cumple el nivel de confianza
+        P2->>S: radicación por API (con la referencia de la solicitud)
+        S-->>P2: número de radicado
+    else no cumple
+        P2->>S: formulario de validación prellenado (con la referencia de la solicitud)
+        R->>S: confirma o corrige y radica
+    end
+    P2->>KB: caso (estado y radicación; conciliado con el número recibido o conciliación pendiente)
+    opt conciliación pendiente (formulario, o API con RAD_CONCILIAR_AUTOMATICAS)
+        P2->>S: conciliación: consulta de radicados existentes
+        S-->>P2: radicado final y valores
+        P2->>KB: caso conciliado y comparación por campo
+    end
+```
+
+## Recepción por correo
+
+Cada mensaje del buzón lleva su estado en categorías con prefijo configurable (`RAD_CORREO_PREFIJO_CATEGORIAS`, `RAD` por defecto; etiquetas reemplazables con `RAD_CORREO_NOMBRES_CATEGORIAS`). El prefijo y las etiquetas se validan al arrancar: no vacíos, sin `:` y sin repetidos. Las categorías sin el prefijo (las que pone una persona) se conservan; las que lo llevan las administra el sistema.
+
+| Categoría | Significado |
+|---|---|
+| `RAD:EN-PROCESO:<n>:<proceso>` | Reclamado; `n` cuenta los reclamos desde el último aplazamiento |
+| `RAD:REINTENTO:<n>` | Aplazado `n` veces por fallas transitorias |
+| `RAD:NUEVA` | Solicitud nueva |
+| `RAD:COMPLEMENTO` | Anexos agregados a una solicitud abierta del mismo hilo |
+| `RAD:DUPLICADO` | Mismo contenido que otra solicitud, o hilo radicado sin anexos nuevos |
+| `RAD:COMPLEMENTO-RADICADO` | Anexos nuevos en un hilo ya radicado |
+| `RAD:REVISION:<motivo>` | Revisión humana |
+| `RAD:SOLICITUD:<id>` · `RAD:ASOCIADA:<id>` · `RAD:RADICADO:<número>` | Asociaciones |
+
+```mermaid
+stateDiagram-v2
+    [*] --> Pendiente
+    Pendiente --> EnProceso: reclamo (If-Match)
+    EnProceso --> Pendiente: falla transitoria (REINTENTO+1)
+    EnProceso --> Revision: error del caso · reintentos o reclamos agotados
+    EnProceso --> EnProceso: reclamo vencido retomado (n+1)
+    EnProceso --> Desenlace: nueva · complemento · duplicado · complemento de radicado
+    Desenlace --> [*]: se mueve a la carpeta de procesadas si está configurada
+    Revision --> [*]
+```
+
+- **Reclamo atómico:** la categoría `EN-PROCESO` se escribe con `If-Match` (ETag); si Microsoft Graph no entrega ETag, la escritura va sin condición. Un 409 o 412 indica que otro proceso cambió el mensaje, y se omite. Un reclamo sin cierre se puede retomar cuando pasan `RAD_CORREO_RECLAMO_VENCE_S` desde la última modificación del mensaje (`lastModifiedDateTime`); al llegar a `RAD_CORREO_MAX_RECLAMOS` reclamos sin cierre, el mensaje pasa a revisión. Un aplazamiento quita el reclamo, de modo que el contador `n` vuelve a empezar.
+- **Fuente de carpeta:** `FuenteCarpeta` lleva estos estados en archivos auxiliares de la carpeta (`.procesadas`, `.desenlaces.jsonl`, `.reintentos.json`) en lugar de categorías.
+- **Cierre:** se relee el mensaje antes de escribir el desenlace; si el reclamo ya no es propio, no se escribe. El desenlace se escribe antes de mover, de modo que viaja con el mensaje (Microsoft Graph cambia el id al mover; se usan ids inmutables y se toma el id devuelto).
+- **Deduplicación antes de la IA**, con huellas persistidas en la base de conocimiento (`referencias_recepcion`):
+  1. el mensaje ya tiene desenlace: no se lista;
+  2. mismo id externo: se reanuda la solicitud registrada, sin crear otra;
+  3. mismo contenido (`clave_deduplicacion`): duplicado asociado a la original;
+  4. mismo hilo: complemento si la solicitud está abierta; si está radicada, complemento de radicado con anexos nuevos o duplicado sin ellos.
+
+  Un duplicado se registra, se marca y va al formulario de validación sin consultar la IA (motivo `duplicado`).
+- **Fallas:** las de infraestructura (red, 429, 5xx, credencial, base ocupada) se aplazan hasta `RAD_CORREO_MAX_REINTENTOS`; las del caso pasan a revisión con su motivo. Un correo con más de 50 niveles de partes MIME anidadas no se procesa: pasa a `RAD:REVISION:mime_demasiado_profundo` y la corrida sigue.
+- **Presupuestos:** un mensaje solo se reclama si el tiempo restante de la corrida alcanza para atenderlo (`RAD_PRESUPUESTO_SOLICITUD_S`); el resto queda sin reclamar. Los mensajes se procesan en flujo; con `RAD_CONCURRENCIA_RECEPCION` mayor que 1, los de un mismo hilo nunca se atienden a la vez.
+
+## Lectura
+
+Cada anexo pasa primero la validación de seguridad ([`seguridad.md`](seguridad.md#3-validación-de-anexos-paso-1)); solo los aptos o con advertencia se leen. La lectura tiene dos fases: la prioritaria (cuerpo, campos del formulario y las primeras `RAD_PAGINAS_PRIORITARIAS` páginas de cada anexo) y la completa (el resto). Un anexo sin partes separables (por ejemplo un DOCX, un texto o una imagen de un solo cuadro) se lee entero en la fase prioritaria. Los PDF, las hojas de cálculo, las presentaciones y las imágenes de varios cuadros se extraen por bloques de `RAD_PAGINAS_POR_BLOQUE` páginas. Al terminar, la solicitud queda marcada con lectura completa y entra a la cola de análisis.
+
+Cada página se lee con su texto nativo o con OCR, según su calidad:
+
+![Lectura por página](diagramas/lectura_por_pagina.svg)
+
+- Antes del OCR cada imagen de página se endereza si el texto está girado 90, 180 o 270 grados (y, en las imágenes, si está inclinado de 1,5° a 5°); una imagen JPEG o PNG apta se entrega enderezada en su mismo formato.
+- Luego se diagnostica sin OCR, en el proceso aislado y en milisegundos: tinta, inversión, altura de la letra, ruido gaussiano e impulsivo, contraste, sombras o luz desigual, tinta de color, reglas de tablas y contorno de la hoja (foto de celular o marco del escáner). Cada página recibe solo los filtros que su caso necesita: inversión, recorte y corrección de perspectiva de la hoja, enderezado de hasta 15°, normalización de la iluminación, mediana contra sal y pimienta, medianas contra ruido fuerte y ajuste de la letra muy pequeña o muy grande (medida en al menos 5 renglones). La eliminación de la tinta de color (sellos, firmas) y de las reglas de tablas, y la ampliación, quedan para los reintentos. Un fax de píxel no cuadrado (204×98 ppp) se lleva a píxel cuadrado al normalizar. Una página limpia va tal cual. Solo una página sin separación real entre tinta y papel se toma como en blanco: no va al OCR y deja el aviso `pagina_en_blanco` en el anexo; la tinta tenue y las fotos oscuras sí van al OCR.
+- Tesseract lee con una resolución declarada de 200 ppp; las páginas de PDF que van a OCR se dibujan a `RAD_PPP_OCR`. Si la confianza de una página queda por debajo de 0,60, Tesseract detecta su orientación (OSD) y, si es concluyente, se queda con la lectura girada cuando tiene más confianza.
+- Una lectura que trae menos de la mitad de los renglones de texto visibles en la imagen (el mayor entre la original y la filtrada, con al menos 8 renglones) se rechaza como `texto_omitido`, aunque su confianza sea alta.
+- Cada página tiene un plazo (`RAD_PRESUPUESTO_OCR_PAGINA_S`) que limita la preparación en el proceso aislado, la espera por un proceso libre y cada llamada al motor; la primera lectura tiene al menos 20 s. Si la preparación agota la memoria del proceso aislado, la página no se envía sin preparar al motor: queda en baja calidad con ese motivo; si agota el tiempo, la página queda sin leer por tiempo (ver abajo). Si lo que se agota es la espera por un proceso libre, la página se lee sin preparar.
+- Si la lectura se rechaza (confianza media menor que 0,80, más del 10 % de palabras con confianza menor que 0,60, calidad de imagen, forma del texto, texto omitido), los reintentos son dirigidos: cada uno agrega a la mejor lectura un filtro que el diagnóstico respalda, hasta `RAD_MAX_REINTENTOS_OCR` (uno como máximo con Document AI) y dentro de `RAD_PRESUPUESTO_OCR_PAGINA_S`. Se queda la lectura con más texto útil (palabras del léxico y números bien formados), no la de más confianza; una lectura con un filtro que puede borrar contenido (hoja, iluminación, color, reglas) solo gana si iguala ese texto útil y conserva todos los campos críticos que validaban en la mejor. Si la imagen filtrada falla con un error que no es de tiempo o memoria, se lee una vez la original. No se reintenta lo que otra imagen no arregla: un rechazo por vocabulario con confianza alta, una variante que repite el texto de otra, un error del motor que no es de tiempo o memoria. Un tiempo agotado o la memoria del motor pasan a la variante siguiente si queda presupuesto.
+- Campos críticos (con Tesseract y `RAD_RELEER_CAMPOS_OCR` activo): en las páginas con la lectura rechazada, con reintentos, con filtros de hoja, ruido o inversión o con confianza media menor que 0,90, y en cualquier página para un campo con confianza menor que 0,80 o que no valida, la cédula, el NIT, el siniestro, el radicado, las fechas y los números largos se ubican por sus anclas ("C.C.", "NIT", "siniestro", "radicado") y su forma, y se releen en recortes con tres variantes de imagen y lista blanca de dígitos. Una lectura que pasa el validador (DV del NIT, longitudes, fecha válida, radicado propio) solo se confirma si una variante la repite; si ninguna la repite, el campo queda dudoso, porque los recortes también se equivocan. Si la lectura no valida y dos variantes repiten un valor válido, solo un NIT cuyo DV cuadra se corrige en el texto; en la cédula, la fecha, el siniestro y el radicado el texto conserva lo leído y el valor queda como propuesta. Un campo propuesto o dudoso manda la página a revisión y llega con la página (lo leído, la propuesta y el estado) junto con el aviso `campo_ocr_propuesto` o `campo_ocr_dudoso` del anexo. Si la relectura no ocurre (presupuesto, error), los campos que no validan o con confianza baja quedan dudosos. Los recortes se toman de la imagen como la leyó el motor, girada si la giró. Visión, si está activada, lee solo el recorte del campo dudoso y nunca reemplaza una lectura que valida. Nunca se completa un valor que no se leyó.
+- Una lectura que termina con confianza < 0,80 o con palabras dudosas va a revisión aunque se acepte.
+- El OCR cuenta dentro del tiempo de lectura de la solicitud (`RAD_TIEMPO_MAXIMO_SOLICITUD_S`): al vencer se cancelan las páginas pendientes y no se encolan más. Cada anexo envía a OCR como máximo `RAD_MAX_PAGINAS_OCR_ANEXO` páginas o regiones; pasado el tope solo se usa el texto nativo.
+- Lo que no se alcanza a leer deja el anexo con lectura `incompleto` y su motivo (`limite_tiempo_solicitud`, `max_paginas_ocr_anexo`); el original se conserva completo y un anexo incompleto no se toma como documento faltante.
+- **Lo que no se leyó por tiempo se vuelve a leer** (`radicacion/p1_recepcion/relectura.py`). Una página cuya imagen agota su plazo de OCR o de preparación (aunque tenga texto nativo), o un tramo cortado por el tiempo del documento o de la solicitud, no se leyó por la carga del equipo en ese momento: queda como parte sin leer del anexo, con su contador de intentos, guardada con la solicitud (`anexos[].relectura`). El anexo queda `incompleto` (o `error_lectura` si no tiene nada leído) y el caso sigue a revisión como hasta ahora. Las corridas siguientes de P1, después de los mensajes nuevos y con el tiempo que quede, releen hasta `RAD_LOTE_RELECTURA` solicitudes con partes pendientes, las más antiguas primero; nunca en la misma corrida en que se leyeron.
+  - Solo se relee lo que falta: las páginas sin leer y el tramo desde el corte (un anexo sin páginas separables, como un DOCX, o con una página sin leer de un documento interno, como un archivo embebido en un PDF, se relee entero). Una página que ya tiene fragmentos no se vuelve a agregar, y lo que se alcanzó a leer de una página sin leer (su texto nativo, o el texto sin una región) no se indexa mientras le queden intentos: se indexa entera cuando se lea.
+  - Cada parte tiene `RAD_MAX_INTENTOS_LECTURA` lecturas en total, contando la primera. Una parte releída que vuelve a agotar el tiempo, o cuya relectura no termina por otra causa, suma un intento; un corte que avanza hereda los intentos del anterior. En el último intento se indexa lo que haya y la parte queda agotada: no se vuelve a leer y el anexo sigue `incompleto`, como si no hubiera relectura.
+  - No se relee lo que falló por otra causa (un error del lector, un documento dañado, protegido o no soportado, la memoria del proceso aislado, el tope de OCR del anexo). Tampoco una solicitud ya radicada por API: sus partes quedan sin pendiente.
+  - Si la relectura deja texto o cambia el estado de un anexo, P1 marca lectura nueva y P2 reevalúa el caso: con todo leído el motivo `anexo_sin_lectura_completa` desaparece, y un caso enviado al formulario se reenvía con la información nueva (el reenvío reemplaza el anterior). Si nada cambió (la página volvió a agotar el tiempo), P2 no se entera.
+- El texto leído se divide en fragmentos por estructura (título, párrafo, tabla, campo) de hasta `RAD_MAX_CARACTERES_FRAGMENTO` caracteres, con documento, página, origen (`nativo`, `ocr`, `ocr_reintento`, `vision`) y confianza de lectura. Las reglas de P1 extraen los datos clave con su cita literal.
+
+### Formatos que se leen
+
+El tipo se decide por el contenido real del archivo, no por la extensión. Cada documento se lee en un proceso aislado (`RAD_AISLAR_LECTURA`, activo por defecto) con tiempo, memoria, tamaño, páginas y profundidad máximos, con lectores de solo lectura: nada se ejecuta (macros, scripts, campos, objetos OLE, DDE ni JavaScript de PDF), nada se descomprime a disco y no se descarga ningún recurso externo; la única consulta de red es la de revocación de firmas con `RAD_FIRMA_REVOCACION=en_linea`. Un documento con contenido activo se lee igual, sin ese contenido, y su original queda en cuarentena; los de Office 97-2003 (DOC, XLS, PPT) y los libros XLSB quedan siempre en cuarentena. No se leen los programas (ejecutables, instaladores, scripts), los binarios y contenedores OLE no reconocidos, los tipos no permitidos, las bombas de compresión ni lo que excede un límite. Criterios en [`seguridad.md`](seguridad.md#3-validación-de-anexos-paso-1). La lectura reutiliza la validación de cada documento interno en lugar de repetirla. Las imágenes incrustadas de menos de 50.000 píxeles (logos, íconos) en DOCX, ODT, PPTX, ODP y HTML no van a OCR.
+
+| Formato | Se lee | Lector (licencia) |
+|---|---|---|
+| PDF (incluye PDF/A-3 y portafolios) | Texto por página, OCR de páginas escaneadas o mixtas e imágenes incrustadas como regiones. Los archivos embebidos se validan y se leen como anexos, en el mismo orden de páginas | PDFium vía `pypdfium2` (Apache-2.0/BSD), sin JavaScript; `pikepdf` (MPL-2.0) |
+| Imágenes: JPEG/JFIF, PNG/APNG, GIF, BMP, WEBP, AVIF, TIFF y BigTIFF, HEIC/HEIF, JPEG 2000 (JP2, J2K), PSD (imagen compuesta) | OCR por página; en GIF, TIFF, WEBP y PNG animados, un cuadro distinto por página. Al OCR (y a la visión) va la imagen vuelta a dibujar desde sus píxeles: sin metadatos, sin perfil ICC y sin datos agregados al final | Pillow (MIT-CMU), con OpenJPEG, libavif y dav1d (BSD-2) en sus ruedas; `pi-heif` (BSD-3; libheif y libde265 LGPL-3, enlazadas) |
+| DOCX, DOCM, ODT | Texto, tablas, encabezados, pies, notas e imágenes pegadas (OCR) en orden | `python-docx` (MIT), `lxml` (BSD-3) |
+| DOC y PPT (Office 97-2003) | Texto (en DOC: cuerpo, notas, encabezados, comentarios y cuadros de texto; de cada campo solo su resultado) | Lector propio de la estructura binaria sobre `olefile` (BSD-2) |
+| Hojas de cálculo: XLSX, XLSM, XLTX, XLS, XLSB, ODS, CSV, TSV | Una página por hoja, también las ocultas (marcadas "(oculta)"). Cada fila conserva la posición de sus columnas y sale tabulada y con el rótulo de cada celda ("NÚMERO: 1000000001"); el encabezado se busca en las primeras 30 filas con datos (hasta 3 filas de encabezado, que se unen: "DATOS DEL TRABAJADOR / NÚMERO") y las celdas combinadas repiten su valor. Los valores se ven como en la celda: fechas dd/mm/aaaa, formato de número (miles, decimales, porcentaje, ceros a la izquierda) y números largos completos, sin notación científica. Las filas van en grupos del tamaño de un fragmento, cada uno con su encabezado. De las fórmulas se usa el último valor guardado; nunca se calculan | `openpyxl` (MIT) por streaming; XLS con `xlrd` (BSD-3); XLSB con `python-calamine` (MIT) para los valores y un lector propio de los registros binarios del libro para el formato de número y las celdas combinadas; ODS con `lxml` por streaming; CSV/TSV con `csv` (UTF-8, UTF-16 o UTF-32 por marca de orden de bytes, UTF-16 sin marca o, sin ninguna, UTF-8 o Windows-1252; separador detectado) |
+| PPTX, PPTM, ODP | Una página por diapositiva, con notas; sus imágenes van a OCR como regiones | `python-pptx` (MIT), `lxml` |
+| Pages, Numbers y Keynote (iWork) | La vista previa interna (PDF completo o imagen, leída como anexo) y el texto de los índices IWA (textos y celdas) o del XML de 2009 | Lector propio (Snappy y protobuf) |
+| RTF, TXT, XML | Texto visible (en RTF, sin objetos ni instrucciones de campo) | Lectores propios |
+| HTML, XHTML (también con extensión .xml, .xht o .shtml), SVG | Texto visible (sin scripts, estilos, marcos, objetos, multimedia ni elementos ocultos; el texto de los formularios se conserva); las imágenes incrustadas en el propio HTML se leen como anexos. SVG: solo el texto | `lxml` |
+| EML, MSG, ZIP, 7z, RAR (4 y 5), TAR, GZ, BZ2, XZ (`.tgz`: TAR dentro de GZ), P7M/P7S | Cada documento interno se valida y se lee como un anexo; los enlaces simbólicos y las entradas cifradas no se leen | `email`, `olefile`, `zipfile`, `py7zr` (LGPL-2.1, como biblioteca), `libarchive-c` (CC0) sobre libarchive (BSD-2) restringido a RAR, `tarfile`, `zlib`, `bz2`, `lzma` |
+
+| Estado de lectura del anexo | Significado |
+|---|---|
+| `leido` | Leído |
+| `protegido` | Con contraseña o cifrado (PDF, documento de Office, comprimido o CMS cifrado): se pide la versión sin clave. Antes, cada documento (PDF, ZIP, 7z, Word, Excel o PowerPoint) se intenta abrir con los números que suelen usarse como clave (`RAD_MAX_CLAVES_CANDIDATAS`): los documentos y NIT del asunto, el cuerpo, el formulario y los nombres de los anexos, el NIT de la propia entidad y, si no abre, los que traen los demás anexos ya leídos. Al abrir se repite la validación de seguridad antes de leerlo; la clave nunca se registra |
+| `danado` | No se puede leer por daño de estructura (por ejemplo, RTF con más de 512 grupos anidados: `rtf_anidamiento_excesivo`) |
+| `ilegible` | Sin texto utilizable: documento vacío (por ejemplo, una firma P7S desacoplada) o lectura de baja calidad |
+| `no_soportado` | Formato sin lector |
+| `incompleto` | Lectura cortada por tiempo (de una página, del documento o de la solicitud) o por el tope de OCR, o con una parte que falló después de leer otras. Lo que faltó por tiempo se vuelve a leer en una corrida posterior |
+| `error_lectura` | Falla inesperada al leer, original del almacén que no coincide con el sha256 registrado al recibirlo, o tiempo vencido antes de obtener texto del anexo (se vuelve a leer en una corrida posterior) |
+| `bloqueado` | Bloqueado por la validación de seguridad (un programa, un binario no reconocido, un tipo no permitido, una bomba o un límite): no se lee |
+
+Un anexo leído cuyo original quedó en cuarentena (contenido activo neutralizado) tiene estado `leido` y la marca `bloqueado` de la solicitud: su texto se usa y el original no se sube a SGDEA.
+
+**Firmas digitales.** Las firmas de los P7M, P7S y PDF firmados se verifican al leer el anexo, en el proceso aislado y con la fecha de recepción: integridad, algoritmo, vigencia y uso de llave del certificado y, si se configuran, confianza (`RAD_FIRMA_RAICES`) y revocación (`RAD_FIRMA_REVOCACION`). Un P7S se verifica con el anexo de la misma solicitud cuyo contenido coincide con el digest firmado; los anexos con su nombre sin `.p7s` se prueban primero. El resultado es un aviso de lectura por firmante (`firma_valida`, `firma_integra_sin_confianza`, `firma_alterada`, `firma_algoritmo_debil`, `firma_certificado_vencido`, `firma_certificado_no_apto`, `firma_certificado_revocado`, `firma_anomala`, `firma_cobertura_parcial`, `firma_no_verificable`) sin datos del firmante, y no cambia el estado de lectura del anexo: una firma alterada no impide leer el contenido. La verificación usa `asn1crypto` (MIT), `cryptography` (Apache-2.0 o BSD) y `pikepdf` (MPL-2.0). Códigos y criterios en [`seguridad.md`](seguridad.md#firmas-digitales).
+
+**Extensión corregida.** Si la extensión de un anexo no corresponde a su contenido (un `.pdf` que es texto, un ZIP con extensión de documento, un `.docx` renombrado como `.doc` o `.xls`) y el tipo real está permitido y pasa todas sus validaciones, se lee por su tipo real sin revisión humana ni efecto en la confianza, con el hallazgo informativo `extension_corregida`, y se sube a SGDEA (radicación, adjuntos y formulario) con la extensión real y el mismo nombre base (`factura.pdf` que es texto → `factura.txt`). Los casos que se bloquean están en [`seguridad.md`](seguridad.md#4-formatos).
+
+## Cola de análisis
+
+P1 deja cada solicitud en la cola (`cola_analisis`) con una versión de lectura: la primera marca la crea con versión 1 y cada marca siguiente la sube en uno.
+
+| Marca | Cuándo |
+|---|---|
+| Lista para análisis | Terminó la lectura completa de una solicitud nueva o duplicada |
+| Lectura nueva | Un complemento del mismo hilo agregó anexos o texto y P1 los leyó; se marca al terminar la lectura del complemento, sin esperar a que la de la solicitud esté completa. También cuando una corrida posterior relee lo que no se leyó por tiempo y eso deja texto o cambia el estado de un anexo |
+
+P2 atiende las solicitudes sin caso o con una versión de lectura mayor que la que su caso ya evaluó (`casos.lectura_evaluada`), las más antiguas primero. Si la lectura de una solicitud nueva o duplicada se interrumpe por una falla transitoria, la solicitud no entra a la cola hasta que una corrida posterior la complete. Sin información nueva (fragmentos, datos, lectura y anexos) P2 no vuelve a llamar a la IA: registra la versión atendida y sigue.
+
+## Exclusión de corridas
+
+Cada job corre en exclusión con un candado por job en la tabla `candados_corrida`, así cada tabla recibe las escrituras de una sola ejecución por job:
+
+- Al iniciar, la ejecución toma el candado con un vencimiento (`RAD_CANDADO_CORRIDA_S`). Si lo encuentra tomado y vigente, termina de inmediato con código 0, sin trabajar (evento `RAD-P1-OMITIDA` o `RAD-P2-OMITIDA`).
+- Durante la corrida, un temporizador propio (hilo en segundo plano) renueva el vencimiento cada tercio de la vigencia, aunque el trabajo principal esté esperando una respuesta (IA, SGDEA, OCR). Una renovación fallida se reintenta antes; si pasa la vigencia menos un sexto sin una renovación exitosa, o si otra ejecución tomó el candado tras vencer, la corrida deja de tomar trabajo nuevo (alerta `RAD-P1-CANDADO-PERDIDO` o `RAD-P2-CANDADO-PERDIDO`).
+- Al terminar, detiene el temporizador y libera el candado. Si la ejecución se cae, el candado vence y la siguiente lo toma.
+
+## Reclamo de casos
+
+Cada operación de P2 sobre un caso lo reclama antes: escribe `reclamado_por` (la corrida) y `reclamado_hasta` (`RAD_RECLAMO_CASO_S`) exigiendo la versión leída. Toda escritura posterior también exige la versión.
+
+- Dos corridas traslapadas nunca trabajan el mismo caso: la segunda no logra el reclamo y lo omite.
+- Si una corrida se cae a mitad, su reclamo vence y otra corrida retoma el caso.
+- Al terminar, la corrida libera el reclamo y registra la versión de lectura atendida.
+
+## Estados del caso
+
+![Estados del caso](diagramas/estados_del_caso.svg)
+
+| Estado (`casos.estado`) | Significado |
+|---|---|
+| `en_analisis` | P2 reclamó el caso y lo está analizando |
+| `asignada` | Cumple el nivel de confianza; área asignada por reglas, a punto de radicar por API |
+| `aplazada` | La radicación está en curso o no se completó (SGDEA no disponible, respuesta sin confirmar o error de configuración): se retoma en los pendientes. Cada envío por API se hace desde este estado ([Radicación sin duplicados](#radicación-sin-duplicados)) |
+| `radicada` | Radicado por API, asociado al radicado que SGDEA ya tenía para la solicitud, o conciliado con el radicado que creó el radicador |
+| `enviada_formulario` | En el formulario de validación de SGDEA: la radicación la decide una persona |
+| `esperando_documento` | En el formulario, con un campo obligatorio faltante porque un anexo está protegido, dañado o ilegible, o la solicitud no trae un anexo legible. El formulario muestra el motivo y los anexos afectados |
+| `error` | Error propio del caso (no de infraestructura), con alerta `RAD-P2-ERROR-CASO`; se reevalúa con lectura nueva. Una falla transitoria no deja el caso en `error`: queda para la siguiente corrida |
+
+- **Formulario de validación:** el caso se envía prellenado y no se espera respuesta: SGDEA radica. Un caso enviado al formulario no se radica por API; si P1 deja lectura nueva, P2 lo reevalúa y el reenvío reemplaza el anterior. Contrato, reintentos y comportamiento sin ruta configurada en [`integracion_sgdea.md`](integracion_sgdea.md#41-envío-al-formulario-de-validación-pre-radicación).
+- **Complemento de radicado:** los anexos que llegan a una solicitud ya radicada (por API o conciliada) se suben como adjuntos del radicado, con el mismo límite de intentos (`RAD_SGDEA_MAX_INTENTOS_ADJUNTOS`). Los bloqueados por seguridad quedan en cuarentena con constancia.
+- **Conciliación:** se registra aparte del estado (`casos.conciliacion`): `pendiente`, `conciliada` o `sin_conciliar`.
+
+### Motivos de revisión
+
+Cada caso guarda sus motivos con un código estable (`MotivoRevision`); el formulario de validación y la auditoría los reciben con ese código. Un caso solo se radica por API si no tiene ningún motivo.
+
+| Código | Significado |
+|---|---|
+| `asignacion_automatica_desactivada` | El parámetro `asignacion_automatica_activa` está en `false` |
+| `hallazgo_seguridad` | Anexo bloqueado, instrucción oculta o firma digital alterada, con algoritmo débil, con certificado revocado, anómala o con cobertura parcial ([`seguridad.md`](seguridad.md#firmas-digitales)) |
+| `duplicado` | Mismo contenido que otra solicitud (`duplicado_de`) |
+| `ia_no_disponible` | La IA no respondió |
+| `sin_sugerencia` | No hay sugerencia válida de la IA: no respondió, su respuesta no cumplió el formato o la solicitud es un duplicado (no se consulta) |
+| `tipo_no_determinado` | No se pudo determinar el tipo de gestión |
+| `confianza_bajo_umbral` | Confianza ajustada menor que `umbral_confianza` |
+| `datos_pendientes` | Datos sin evidencia verificable |
+| `obligatorio_sin_evidencia` | Falta un campo obligatorio |
+| `cita_fragmento_sospechoso` | Una cita apunta a un fragmento con instrucciones ocultas |
+| `fuente_no_disponible` | La fuente institucional no respondió |
+| `documento_protegido` · `documento_danado` · `documento_ilegible` · `documento_faltante` | Espera de documento (estado `esperando_documento`) |
+| `documentos_solo_por_enlace` | La solicitud no trae anexos legibles y el texto remite a documentos detrás de un enlace |
+| `anexo_sin_lectura_completa` | Un anexo entregado no se leyó entero: leído en parte (tiempo o páginas agotados), protegido, dañado, de un formato que no se lee o con error. Aunque los obligatorios aparezcan en otros documentos, lo no leído puede cambiar el caso. Los originales se entregan completos a SGDEA |
+| `rechazo_dato_sgdea` | SGDEA rechazó un dato; el resumen muestra el campo señalado. Reemplaza los motivos anteriores del caso |
+| `radicacion_ambigua` | No se confirmó si el radicado se creó; el resumen advierte posible duplicado. Reemplaza los motivos anteriores del caso |
+| `error_analisis` | Error del caso durante el análisis (estado `error`) |
+| `identidad_no_confirmada` | El documento existe en la fuente institucional, pero nada confirma que sea la persona o empresa de la solicitud ([Resolución de campos](#resolución-de-campos)) |
+| `discrepancia_documento` · `discrepancia_nit` | Dos lecturas del documento que no cuadran, o un NIT que no es de quien envía |
+| `lectura_ocr_sin_confirmar` | Documento, siniestro o fecha que se radica leído solo por OCR o visión, sin otra fuente que lo confirme |
+| `cita_rechazada` | La IA citó un texto que no soporta su valor y el campo quedó con otro valor |
+| `afectado_sin_documento` | Medicina laboral con el afectado de tipo "Ninguno": no hay número que contrastar |
+| `registro_publico_nombre_no_coincide` | El nombre de la solicitud no coincide con el del registro público para ese documento o NIT ([Resolución de campos](#resolución-de-campos)) |
+| `registro_publico_no_registrado` | El documento no está en el registro público con ningún tipo plausible |
+| `registro_publico_cancelada_por_muerte` | La cédula figura cancelada por muerte en el registro de vigencia |
+
+## Resolución de campos
+
+Cada campo de la radicación (`radicacion/campos/esquemas/campos.yaml`) declara sus fuentes en orden de prioridad, y ese orden es propio de cada campo: el documento, por ejemplo, va antes que la fuente institucional en el nombre y después del formulario en el número. Las fuentes posibles son el formulario web, el canal, la fuente institucional, el registro público (con la verificación externa activa), el documento (reglas de P1 e IA, siempre con cita verificada), la clasificación y las derivaciones. Cada campo toma el primer valor utilizable de su lista. Cada valor pasa su validador y recibe una confianza por campo (`radicacion/p2_analisis/capas.py`).
+
+**Contacto, ubicación y género.** El teléfono de quien envía, y el teléfono y el correo del afectado, también se leen de la solicitud, con su cita. El teléfono registrado va primero y el escrito completa el que falta; en el correo del afectado va primero el escrito. Si los dos difieren, el campo queda para revisión con ambos como opciones (`contacto_distinto_al_registrado`); un fijo registrado sin indicativo es el mismo número. Si quien envía es el propio afectado, lo que escribe de sí mismo vale para los dos roles y su buzón personal es su correo (`correo_de_quien_envia`), y los dos roles quedan con el mismo teléfono, dirección y ubicación. La dirección, la ubicación y el género registrados van primero; si faltan, se toman de la solicitud con su cita (el género, de la casilla o del trato: «la señora», «identificada con»). Un teléfono, correo, dirección o municipio que solo está en el texto se propone y queda por confirmar (`contacto_solo_en_la_solicitud`), salvo el correo que es el mismo buzón de quien escribe. Un municipio que existe en un solo departamento da también el departamento (`departamento_del_municipio`).
+
+**Identidad antes que datos.** Encontrar el número de documento en la fuente institucional no basta para tomar sus datos: el número puede estar leído o digitado a un dígito del de otra persona. La persona queda identificada solo con uno de estos contrastes:
+
+| Contraste | Aplica a |
+|---|---|
+| Nombre completo igual al de la fuente: todos los nombres de pila y todos los apellidos, en cualquier orden, sin tildes ni partículas | Afectado y remitente persona |
+| Siniestro de la solicitud que le pertenece en la fuente | Afectado |
+| Fecha de nacimiento escrita en la solicitud (formulario o documento) igual a la de la fuente, sin ambigüedad entre día y mes, y además un nombre compatible: las mismas palabras en cualquier orden (la fuente puede poner primero los apellidos), una letra distinta o palabras de menos, con al menos dos palabras en común | Afectado |
+
+El NIP de una tarjeta de identidad no confirma la identidad: trae la fecha de nacimiento del titular del número, sea quien sea, y solo sirve como chequeo de coherencia del número. Una fecha escrita solo con números cuyo día y mes caben en los dos órdenes (05/03) no confirma. La fecha sola, sin un nombre compatible, tampoco: no distingue a dos personas nacidas el mismo día.
+
+Sin ninguno, el caso va al radicador (motivo `identidad_no_confirmada`) y no se copian el contacto, la ubicación ni el género de la fuente. Vale igual para el número del formulario web y para el documento del remitente (apoderado o familiar). Si quien envía es el mismo afectado, su identidad es la del afectado.
+
+**Contraste del nombre.** Se compara palabra por palabra sobre las dos listas, no sobre la más corta:
+
+| Resultado | Ejemplo | Efecto |
+|---|---|---|
+| Igual | mismas palabras, en cualquier orden | Identifica a la persona y confirma el nombre |
+| Una letra distinta | un apellido mal leído o digitado | Revisión (`nombre_difiere_institucional`) |
+| Incompleto o con palabras de más | nombres de pila sin apellidos; texto del documento pegado al nombre | Revisión (`nombre_incompleto_institucional`) |
+| Distinto | otro nombre de pila con los mismos apellidos | Revisión (`nombre_no_coincide_institucional`) |
+
+Cuando la identidad está confirmada por el siniestro propio y el nombre de la solicitud falta, está incompleto o tiene una letra distinta, se radica el nombre de la fuente: es el de la persona identificada por el número y el siniestro. Queda la observación `fuente:nombre_de_la_fuente`. Con la fecha de nacimiento como única confirmación el nombre no se reemplaza: va a revisión. Un nombre distinto nunca se reemplaza.
+
+**Persona o empresa no encontrada.** Un afectado que no está en la fuente limita la confianza (`fuente:persona_no_encontrada`). Un remitente persona que no está queda a la vista del radicador (`fuente:remitente_no_encontrado`) y su contacto, pendiente. Una empresa remitente que no está (los empleadores no están en la consulta de empresas) no limita la confianza de su NIT (`fuente:empresa_no_encontrada`): su contacto sale de otras fuentes o queda pendiente.
+
+**Verificación externa.** Con `RAD_VERIFICACION_EXTERNA=true`, lo que la fuente institucional no confirma se contrasta además con registros públicos (`radicacion/p2_analisis/verificacion.py`): personas por tipo y número de documento (nombres registrados y tipo de documento) y empresas por NIT (razón social y estado). Solo se consultan estos datos; nunca el contacto. Se consulta cuando la persona o empresa no está en la fuente, la fuente no confirma su identidad, la fuente no respondió o el tipo de documento es inferido (`RAD_VERIFICACION_CUANDO`). Una persona que la fuente identifica no se consulta.
+
+| Respuesta del registro | Efecto |
+|---|---|
+| Nombre igual (mismo contraste que con la fuente institucional) | Identidad confirmada (`verificacion:identidad_confirmada:<rol>`): no aplican el tope de persona no encontrada ni `identidad_no_confirmada`. El contacto de la fuente institucional sigue sin tomarse |
+| Nombre igual, pero la fuente institucional tiene el número con otro nombre (`no_identificada`) | Sigue en revisión (`identidad_no_confirmada`), con la observación `verificacion:registro_difiere_de_la_fuente:<rol>`: SGDEA radica con el nombre de la fuente, y la diferencia la resuelve el radicador |
+| Persona: nombre con una letra distinta, incompleto o distinto | Revisión (`registro_publico_nombre_no_coincide`), con la advertencia `nombre_difiere_registro_publico`, `nombre_incompleto_registro_publico` o `nombre_no_coincide_registro_publico` |
+| Persona: número no registrado | Revisión (`registro_publico_no_registrado`), con la advertencia `no_registrado_registro_publico` en el documento |
+| Empresa: razón social distinta o NIT ausente del registro mercantil | Solo observación (`verificacion:razon_social_distinta:<rol>`, `verificacion:empresa_no_registrada:<rol>`): el registro mercantil no tiene juntas de calificación, entidades públicas ni entidades sin ánimo de lucro, y su razón social legal rara vez es el nombre con que se escribe la entidad |
+| Documento que existe, sin nombres (registro de vigencia de la cédula) | Confirma el documento, no la identidad (`verificacion:sin_contraste:<rol>`): el caso sigue como sin verificación. Cédula cancelada por muerte: revisión (`registro_publico_cancelada_por_muerte`); otra cancelación: observación `verificacion:documento_no_vigente:<rol>` |
+| Sin respuesta (registro caído, en mantenimiento, captcha sin resolver, tiempo de la solicitud agotado) | El caso sigue como sin verificación (`verificacion:no_disponible`); nunca se bloquea |
+| Empresa con estado distinto de activa | Observación `verificacion:empresa_no_activa:<rol>` |
+
+El registro confirma o señala; el nombre se radica como lo escribe la solicitud, que es como lo radica SGDEA: solo se reordenan sus palabras, con su escritura (tildes, eñes), si el registro tiene las mismas en otro orden (fuente `registro_publico`). Nunca se toma la razón social legal ni se agregan o quitan palabras (por ejemplo, un "de" que el registro tiene y la solicitud no). Un tipo de documento inferido se reemplaza por el del registro (`verificacion:tipo_del_registro:<rol>`); uno escrito distinto queda en discrepancia. Si el número no está registrado con el tipo pedido, se prueba con los tipos de `RAD_VERIFICACION_TIPOS_ALTERNATIVOS` que admite la forma del número, en paralelo, y el primero registrado en ese orden confirma el tipo; si alguno queda sin respuesta, el resultado es sin respuesta, no "no registrado".
+
+| Registro | Clase | Qué responde | Captcha |
+|---|---|---|---|
+| `adres`: Base de Datos Única de Afiliados de la ADRES | Personas (13 tipos de documento) | Tipo de documento, nombres y apellidos, solo si la página trae el mismo número consultado | No se resuelve: la página ejecuta un reCAPTCHA Enterprise v3, pero la consulta no lo exige y la ADRES rechaza los tokens de los servicios de resolución |
+| `registraduria`: vigencia de la cédula de la Registraduría | Personas (solo cédula de ciudadanía) | Si la cédula existe y su vigencia; sin nombres | No |
+| `datos_abiertos`: Registro Único Empresarial y Social en datos.gov.co | Empresas | Razón social y estado de la matrícula (la activa, si hay varias); actualización mensual | No |
+
+La respuesta de la ADRES se interpreta con el formato confirmado con consultas reales: la tabla de datos básicos (encontrada) o el panel de no afiliado (no encontrada). Una página que no encaja, o con otro número, es `no_disponible`, nunca una identidad.
+
+Las consultas de un caso van en paralelo, al ritmo de la concurrencia del proceso, que limita cuántas van a la vez y no cuántas se hacen: todos los documentos que lo necesitan se consultan, sin tope de consultas por caso ni por corrida. Cada solicitud HTTP y cada resolución de captcha tienen su tiempo máximo, y cada registro tiene su corte de circuito y, si uno no responde, se pasa al siguiente de la cadena (`RAD_VERIFICACION_FUENTES_PERSONAS`, `RAD_VERIFICACION_FUENTES_EMPRESAS`). Las respuestas definitivas (registrada con nombre o razón social, o no registrada) se guardan en caché por huella HMAC del tipo y el número (tabla `verificaciones_externas`), vigentes `RAD_VERIFICACION_VIGENCIA_DIAS`. Nada detiene un caso: sin respuesta, el caso sigue como sin verificación.
+
+**Empresa remitente.** El NIT de quien envía se contrasta con la razón social de la fuente (sin formas societarias), con el catálogo de juntas regionales (`radicacion/p1_recepcion/juntas_regionales.yaml`, el mismo de las reglas de P1; P2 solo lo lee) y con el dominio del correo del canal. Identifican la razón social igual a la de la fuente, la junta del catálogo con su NIT, o el NIT escrito en la solicitud junto con el buzón del mismo dominio que el correo de la entidad en la fuente; el dominio nunca basta solo. El dominio solo cuenta como contradicción cuando la razón social no coincide: una empresa puede escribir desde otro dominio. No cuentan los proveedores públicos de correo, incluidos los colombianos (`palabras.yaml` → `correo_dominios_publicos`), ni los dominios de la entidad, ni el correo del formulario web, que lo escribe el usuario. Una contradicción (remite una junta y el NIT es de otra entidad; el NIT es de una junta y remite otra entidad; otra razón social; otro dominio sin razón social que respalde) es una discrepancia (`discrepancia_nit`) y el caso va a revisión; por ejemplo, el NIT del empleador tomado como el de la junta que remite su dictamen. El nombre de una junta sin su departamento no es una contradicción: queda `nombre_junta_incompleto` y el caso va a revisión.
+
+**Quién envía.** El remitente se resuelve en este orden:
+
+| Señal | Efecto |
+|---|---|
+| NIT del remitente o de la junta que remite, asignado por la IA con su cita | Documento del remitente. Un NIT o una junta que solo leyeron las reglas de P1 no se toman como del remitente cuando hay sugerencia de la IA: una carta menciona otras empresas y juntas (el empleador, la junta que calificó, la propia entidad) y el rol lo decide la IA. La IA puede citar la mención de la junta sin el número: el NIT es el del catálogo de juntas para esa mención |
+| Razón social citada, sin NIT escrito | La junta del catálogo que nombra ("Junta de Calificación de Invalidez del X", con o sin "Regional") o la única entidad del registro de la fuente (`empresas_registradas`: juntas, EPS y ARL) con la razón social igual da el NIT, que luego se contrasta como cualquier otro |
+| Buzón que envía, sin NIT ni razón social escritos | La entidad a la que se ha radicado casi siempre lo que llegó desde él (`entidad_del_correo` de la fuente: al menos 5 radicados y 9 de cada 10 a la misma). No aplica si escribe un apoderado o un familiar |
+| Nombre visible del buzón que envió | Si es una forma abreviada del nombre del afectado (todas sus palabras están en el nombre del afectado, son al menos dos y empieza por el primer nombre de pila), quien escribe es el afectado. Queda en revisión (`remitente_por_nombre_del_buzon`): ese nombre lo escribe quien envía |
+| NIT de una junta mencionada | Es del remitente solo si algo dice que la junta envía: la IA la nombra como remitente, el nombre visible del buzón es el de una junta, o el buzón es el correo que la fuente le conoce o uno de su dominio. Si no, es la junta de la que se habla (la que calificó o a la que se remite el expediente): se descarta y el documento queda pendiente (`nit_junta_no_es_del_remitente`) |
+| Razón social escrita justo antes del NIT, sin nombre del remitente | Se toma con su forma societaria, desde el inicio de la línea o el rótulo anterior (":"), sin tope de longitud. Si la fuente institucional no la confirma, queda en revisión (`razon_social_junto_al_nit`) |
+| Persona sin documento, que no es apoderada, escribe desde un buzón de un proveedor público | Se registra al afectado como remitente, que es como se radican estas solicitudes, con la calidad de tercero o la relación que diga el texto. Queda en revisión (`remitente_registrado_como_afectado`) |
+| Nombre de entidad citado como remitente, sin documento (palabra de entidad en cualquier lugar o forma societaria al final) | Tipo de documento NIT y, si el texto no dice que es apoderado, remitente tercero; los dos inferidos y en revisión (`tipo_documento_inferido`, `remitente_sin_documento`). El nombre visible del buzón no cuenta: una persona escribe a menudo desde el buzón de una entidad |
+| Nombre de la propia entidad (`propios.yaml` → `nombres`) | Es la destinataria: se rechaza como nombre del remitente (`entidad_propia`) |
+
+Una entidad identificada en el registro se radica con su razón social, como SGDEA la conoce (observación `fuente:nombre_de_la_fuente:nombre_remitente:razon_social`).
+
+**Reglas de P1 sin orden fijo.** Las reglas relacionan rótulo y valor en cualquier dirección:
+- rótulo antes ("C.C. 1.000.000.001") o después ("1.000.000.001 C.C.", "documento 1.000.000.001 (cédula de ciudadanía)");
+- tablas leídas por el título de cada columna, con celdas separadas por '|', tabuladores o los espacios que deja el OCR (número, tipo de documento, siniestro y NIT);
+- formularios en líneas: el tipo escrito en otra línea del mismo bloque ("Tipo de documento: …") se vincula al número.
+
+Un NIT con su DV válido y sin la palabra NIT (un membrete) es solo un candidato (`nit_sin_rotulo`): el rol lo decide la IA. Los números se leen con un mismo normalizador al extraer y al verificar una cita: separadores de miles con punto, coma, apóstrofo o guion, espacios alrededor de los puntos, y las confusiones del OCR (O por 0, l o I por 1, S por 5, B por 8) dentro de un número escrito en grupos de miles y formado sobre todo por cifras. Un número corregido así es lectura dudosa y va a revisión. Si el número sigue pegado a lo leído, no se extrae: nunca un valor parcial.
+
+**Corroboración.** Un valor del documento parte de 0,90 si lo cita la IA y de 0,85 si solo lo leyeron las reglas de P1. Sube a 0,95 cuando otra lectura del documento (IA o reglas) da el mismo valor o, en un número o una fecha, cuando el valor aparece en otro lugar de la solicitud, con el mismo normalizador. Dos lecturas de OCR no se corroboran entre sí: la coincidencia entre la IA y las reglas exige que una venga de texto nativo, y la aparición en otro lugar no cuenta si los dos textos salen del OCR de la misma página.
+
+**Contexto estable.** La IA ve los documentos con códigos D1, D2… y los fragmentos con F1, F2…, en el orden de la solicitud; los identificadores internos (aleatorios) no entran al prompt y sus respuestas se traducen de vuelta. El mismo correo leído igual produce el mismo contexto en cada corrida.
+
+**Clasificación en su propio pedido.** La clasificación (tipo de gestión y subtipo) y la extracción de datos son dos pedidos a la IA distintos, en paralelo, sobre el mismo mapa y con las mismas herramientas de solo lectura (`radicacion/p2_analisis/clasificacion.py`). Las instrucciones de la clasificación describen cada tipo y cada subtipo con el texto de `tipos_gestion.yaml` y piden decidir por lo que la solicitud pide o comunica en su conjunto (escrito de quien envía y anexos oficiales), no por la forma del escrito: un derecho de petición, una queja o un reclamo sobre una calificación, un dictamen, una junta, sus honorarios o un expediente de calificación es de medicina laboral. Lo que opina quien reenvía sobre el área ("no es un trámite de esta área") no cuenta; si el contenido original solo está detrás de un enlace, se clasifica por quién lo envió y su asunto. El tipo, el subtipo, la justificación y las evidencias salen de la clasificación; los datos, de la extracción. Si la extracción leyó otro tipo de gestión, el caso queda en revisión (`revision:tipo_tramite:ia_sin_mayoria`). Si la clasificación falla, queda la de la extracción. Cada pedido vota por separado (abajo).
+
+**Casos históricos parecidos.** Con `RAD_EJEMPLOS_CLASIFICACION=true` y un índice cargado ([`operacion.md`](operacion.md#índice-de-ejemplos-de-clasificación)), el pedido de clasificación recibe además los `RAD_EJEMPLOS_CLASIFICACION_K` radicados históricos más parecidos a la solicitud, con el tipo de solicitud y el tipo de remitente con que se registraron en SGDEA, delimitados como datos, y una línea con cuántos se registraron con cada tipo de solicitud. Son referencia, no evidencia: la IA decide por lo que pide o comunica la solicitud; solo cuando encaja en más de un subtipo (por ejemplo, documentos que se envían para una calificación de origen o de PCL) elige el subtipo con que se registraron los casos parecidos, y nunca los cita. La consulta es el asunto, el cuerpo y los campos de la solicitud, seudonimizados igual que el índice; la búsqueda es la híbrida de la base (exacta, palabras y significado con el puerto `Embeddings`, fusionadas con RRF) y sin coincidencias no devuelve ejemplos. El índice guarda solo texto seudonimizado (sin nombres, documentos, correos, teléfonos, direcciones ni enlaces) y un identificador seudónimo, nunca el número de radicado: ningún dato personal de otro caso llega al prompt. Sin índice, con el índice vacío o con vectores de otro modelo, la clasificación sigue sin ejemplos; el vector de la consulta se pide a Vertex con reintentos ante fallas transitorias (red, cuota, 5xx); si aun así falla, el caso sigue sin ejemplos y queda el evento `ejemplos_no_disponibles`.
+
+**Votación de la IA.** Cada pedido (clasificación y extracción) se le pide a la IA `RAD_VOTOS_IA` veces (3 por defecto), en paralelo, con temperatura 0 y semillas distintas; con un proveedor sin semillas (el simulado) se pide una sola respuesta. La clasificación y cada campo toman el valor que trae más de la mitad de las respuestas (comparado sin tildes, mayúsculas ni signos). Sin mayoría en la clasificación, el tipo queda no determinado (`tipo_no_determinado`). Si la mayoría no trae un campo, queda sin valor. Si nadie tiene mayoría en un campo, queda sin valor y en revisión (`revision:<campo>:ia_sin_mayoria`). Si las respuestas no son unánimes en la clasificación o en un campo de identidad (documentos, NIT, nombres), se piden `RAD_VOTOS_IA_DESEMPATE` respuestas más (2 por defecto) y se vota con todas. Cada llamada registra sus tokens de entrada, salida y razonamiento (`gemini consumo`), sin contenido.
+
+**Nombres limpios.** Un nombre de persona nunca lleva el tipo ni el número de documento: se quitan al tomarlo de los documentos, del formulario o de la IA ("…, C.C. 1.000.000.001" → el nombre), y el validador rechaza el que aún traiga dígitos. Al final del nombre se quita una sigla escrita como sigla: con punto ("C.C.", "No.") o en mayúsculas dentro de un nombre que no está todo en mayúsculas ("Ana Pérez CC"). Una palabra que puede ser sigla o apellido ("Rosa Pa Gómez", "Laura Gómez No", cualquier sigla en un nombre todo en mayúsculas) se conserva y va a revisión (`contiene_tipo_documento`). Lo mismo un nombre con una palabra de entidad en cualquier lugar o una forma societaria al final ("Gabriel Junta Ospina", "Ana Sá"): revisión con el valor (`parece_razon_social`). Una forma societaria en medio del nombre ("Ana Sá Gómez") no cuenta (`palabras.yaml` → `empresa` y `formas_societarias`).
+
+**Correo del remitente.** Es la dirección real de quien envía: la del remitente original de la cadena (en un reenvío interno, la del primer mensaje), nunca la del buzón que reenvía. Una entidad con historial se radica con su correo habitual:
+
+- Entidad con al menos 5 radicados anteriores (`uso_correos` de la fuente): el correo más usado en los últimos 30, sea o no el buzón que envía. Si lo usa en 8 de cada 10 o más, queda en firme (`correo_habitual_de_la_entidad`); si no, la persona elige entre los más usados y el buzón (`varios_correos_registrados`).
+- Entidad registrada sin historial: el correo del canal es suyo si ya se la radicó con él. También lo es salvo que su dominio y el del registro sean de organizaciones distintas (un tercero que envía en su nombre, por ejemplo un operador de correspondencia). En ese caso se toma el primer correo escrito en la solicitud con el dominio de la entidad y, si no hay, el del registro.
+- Persona: el correo del canal es suyo salvo que el buzón no lleve su nombre y un correo escrito en la solicitud sí (al menos dos palabras del nombre). Por ejemplo, una alcaldía que reenvía la carta de un trabajador con el correo personal de él. Si ese correo no lleva todas las palabras del nombre, puede ser de un pariente o un homónimo: se propone y queda en revisión (`correo_con_parte_del_nombre`).
+
+Cuando el canal es de un tercero queda la observación `correo_del_canal_es_de_un_tercero`. Un correo tomado de un documento conserva su cita literal.
+
+**Reenvíos.** El cuerpo de un correo trae primero la línea "De: Nombre <correo>" del canal, para que el análisis sepa quién escribe. Si el correo llega desde un buzón de la propia entidad (`propios.yaml` → `dominios_correo`), esa línea es "Reenviado desde un buzón de la entidad: Nombre <correo>" y quien lo reenvió no es el remitente: el correo del remitente es el del primer remitente externo de la cadena de encabezados pegados en el cuerpo ("De: … Enviado: …", "El … escribió:"), con la cita de su encabezado (`radicacion/campos/reenvios.py`). Sin un remitente externo en la cadena, el correo del remitente queda pendiente: el buzón interno no es el de quien envía.
+
+**Nombre de la fuente.** Con la persona identificada por su número y su nombre (las mismas palabras en otro orden o con otra escritura, o al menos tres en común si a la solicitud le falta alguna, como el segundo apellido, y la fecha de nacimiento escrita no es otra), se radica el nombre como está en la fuente.
+
+**Siniestro.** El siniestro de la solicitud se busca entre los siniestros del documento del afectado aunque la persona no esté en la consulta de personas: si le pertenece, queda confirmado y da el tipo de evento. Un número que la cita rotula como otro dato (dictamen, radicado, expediente, caso, acta…) no es un siniestro (`numero_con_etiqueta_de_otro_dato`).
+
+**Lecturas del documento.**
+
+- Las reglas de P1 conservan todas las lecturas distintas de un documento de identidad. Otra lectura es una discrepancia (`discrepancia_documento`) si está a una edición del documento elegido (un dígito cambiado, quitado, agregado o dos vecinos invertidos) o si su cita la presenta como la del afectado ("afectado", "trabajador", "calificado"...). Otro número de la carta (quien firma por la empresa, un testigo) no lo es, y tampoco uno que la fuente identifica como otra persona, con un nombre distinto.
+- Un número o una fecha leídos por OCR o visión, sin otra fuente que los confirme, quedan con confianza 0,85 (`lectura_sin_confirmar` en `ConfianzaFuentes`). En el documento, el siniestro y las fechas que se radican, además, es motivo de revisión (`lectura_ocr_sin_confirmar`).
+
+**Confianza del caso.** Es el mínimo entre la confianza de la IA, los topes de los hallazgos y la confianza de cada campo obligatorio y de cada campo que se envía a SGDEA con valor, aunque no sea obligatorio (fecha del dictamen, radicado referenciado, siniestro, constancia).
+
+**Citas rechazadas.** Una cita de la IA que no se verifica deja siempre su observación. Limita la confianza a 0,6 y deja el campo pendiente, salvo que el campo quede resuelto por una fuente verificada con el mismo valor que proponía la IA; entonces tampoco invalida la sugerencia. Un valor distinto, un campo sin resolver o una cita inventada (texto o fragmento inexistente, fragmento de otra solicitud) mantienen el tope; con el campo resuelto, es además motivo de revisión (`cita_rechazada`).
+
+**Motivos de revisión obligatorios.** El umbral de confianza es configurable (de 0,5 a 1), así que las defensas de la identidad y de la lectura no dependen de él: `identidad_no_confirmada`, `discrepancia_documento`, `discrepancia_nit`, `lectura_ocr_sin_confirmar`, `cita_rechazada`, `afectado_sin_documento`, `registro_publico_nombre_no_coincide`, `registro_publico_no_registrado` y `registro_publico_cancelada_por_muerte` envían el caso al formulario con cualquier umbral.
+
+**Tipo de documento sin número.** Con el tipo "Ninguno" (NG) el número no se exige y se envía vacío a SGDEA. En medicina laboral, un afectado sin documento no se puede contrastar con la fuente: el caso va a revisión (`afectado_sin_documento`). En medicina laboral el afectado es un trabajador y un NIT no se toma como su documento.
+
+## Radicación sin duplicados
+
+SGDEA no deduplica por solicitud: cada envío crea un radicado. Por eso:
+
+- Antes de cada envío el caso se guarda con la radicación **por verificar** (`radicacion_en_curso`). Si el desenlace no alcanza a guardarse (corrida caída, base no disponible, reclamo vencido y retomado por otra corrida), el caso retomado se verifica por la referencia de la solicitud y nunca se vuelve a enviar.
+- Si la escritura de esa marca no se confirma (timeout o falla de red al guardar), todavía no hubo envío: se relee el caso y, con la marca escrita, se envía; sin ella, se vuelve a escribir.
+- Con `sistema.cabecera_idempotencia` configurada en `radicacion/campos/catalogos/sgdea.yaml`, la radicación lleva además una llave de idempotencia con el id de la solicitud.
+- El número recibido se registra (registro estructurado con `numero_radicado` y evento `radicado_recibido` en el historial) antes de guardar el caso.
+- Si el guardado falla después de radicar, el caso sigue aplazado por verificar (no pasa a `error`) y se confirma en los pendientes.
+- Una excepción inesperada del sistema de radicación tras el envío (respuesta ilegible, por ejemplo) deja el caso por verificar; solo una falla anterior al envío (conexión, circuito abierto, preparación de los documentos) lo deja aplazado para un nuevo intento.
+- La verificación busca el radicado por la referencia de la solicitud (`rutas.consultar_por_referencia` en `sgdea.yaml`). Con un radicado único, el caso queda radicado. Sin un radicado único, o con un error de configuración (que además emite `RAD-SGDEA-CONFIGURACION`), la verificación cuenta como intento. Si la consulta no obtiene respuesta (sin conexión, timeout o 5xx), no cuenta: el estado se conserva para la corrida siguiente. Al agotar `RAD_SGDEA_MAX_VERIFICACIONES`, el caso va al formulario con advertencia de posible duplicado (`radicacion_ambigua`, alerta `RAD-RADICACION-AMBIGUA`). Sin esa consulta configurada (valor por defecto), la primera verificación deja el caso como radicación ambigua.
+
+Tratamiento de cada respuesta HTTP en [`integracion_sgdea.md`](integracion_sgdea.md#31-radicación).
+
+## Corrida de P2
+
+Cada corrida tiene un presupuesto de tiempo (`RAD_TIMEOUT_CORRIDA_S` menos `RAD_MARGEN_CORRIDA_S`), y un caso solo se reclama si queda `RAD_PRESUPUESTO_CASO_S`:
+
+| Fase | Qué hace | Lote | IA |
+|---|---|---|---|
+| `analisis` | Solicitudes listas o con lectura nueva: radicación por API o envío al formulario | `RAD_LOTE_ANALISIS` | Solo con información nueva |
+| `pendientes` | Radicaciones aplazadas (nuevo intento) y por verificar (hasta `RAD_SGDEA_MAX_VERIFICACIONES`); adjuntos sin confirmar, incluidos los complementos de radicado (hasta `RAD_SGDEA_MAX_INTENTOS_ADJUNTOS`); formularios sin envío confirmado con el reintento vencido (sin formulario configurado se cuentan, sin reclamarlos) | `RAD_LOTE_PENDIENTES` por grupo | No |
+| `conciliacion` | Radicado final de los casos con conciliación pendiente | `RAD_LOTE_CONCILIACION` | No |
+
+La falla de un caso no detiene la corrida. La fase `analisis` se detiene tras `RAD_FALLAS_PARA_ABRIR_CIRCUITO` fallas transitorias sin un caso atendido con éxito entre ellas; la fase `conciliacion`, tras ese mismo número de fallas seguidas de cualquier tipo; la fase `pendientes` no se detiene por fallas. Si una fase no puede listar o recorrer sus casos, se registra `RAD-P2-FASE-INTERRUMPIDA` y las demás fases siguen. Resumen y alertas en [`operacion.md`](operacion.md#catálogo-de-eventos-y-alertas).
+
+## Conciliación
+
+Alinea la base de conocimiento con la radicación final en SGDEA, sin llamar a la IA y sin campos nuevos en SGDEA. Consultas que usa y su degradación en [`integracion_sgdea.md`](integracion_sgdea.md#42-consulta-de-la-radicación-final).
+
+**Referencia de la solicitud.** Al radicar por API y al enviar al formulario viaja la marca `[RAD-IA:<solicitud_id>]` (`RAD_FORMATO_REFERENCIA`). En la radicación por API va al inicio del campo de texto configurado (`sistema.campo_referencia`, por defecto `descripcion`) y en el comentario de la trazabilidad; en el formulario de validación, al inicio de `descripcion` y en el campo `referencia`.
+
+**Qué casos se consultan.** Solo los que tienen conciliación pendiente:
+
+| Origen | Conciliación |
+|---|---|
+| Radicación por API | Queda conciliada con el número de la respuesta, sin consulta. Con `RAD_CONCILIAR_AUTOMATICAS=true` y una consulta de radicados configurada (por número o por documento), queda pendiente para leer el radicado final |
+| Formulario de validación | Pendiente desde el envío |
+
+**Correlación**, en orden; solo concilia una coincidencia única:
+
+1. número de radicado conocido;
+2. marca de la solicitud en los textos del radicado (descripción y trazabilidad);
+3. claves naturales: documento del afectado (sin separadores y en mayúsculas, con las letras de los documentos alfanuméricos; el NIT sin dígito de verificación) y fecha del radicado entre la recepción y la recepción + `RAD_CONCILIACION_VENTANA_DIAS` (nunca antes de la recepción; si SGDEA solo informa la fecha, se compara por fecha). El remitente, si se puede comparar, debe coincidir. Con anexos comparables (los del último envío al formulario), todos deben estar en el radicado; sin ellos, además debe coincidir al menos un valor distintivo (número de siniestro, radicado referenciado o fecha de dictamen): el remitente solo no basta. No se usa si otro caso con conciliación pendiente tiene el mismo documento y se recibió dentro de la ventana: es ambiguo. Sin documento del afectado no se buscan radicados.
+
+Antes de los pasos 2 y 3 se descartan los radicados con la marca de otra solicitud y los que ya están asociados a otro caso. Varias coincidencias no concilian: el caso sigue pendiente con motivo `coincidencia_ambigua`. La falla de un caso (incluido su reclamo) cuenta como error y la conciliación sigue con los demás, hasta el corte por fallas descrito en [Corrida de P2](#corrida-de-p2).
+
+**Valores finales.** Llegan con los códigos de SGDEA y se traducen a valores internos con los mismos catálogos de la radicación antes de comparar; un código que no está en los catálogos no se compara (queda en la auditoría como `campos_no_comparables`). Si la respuesta informa el origen (automático o humano), ese es el origen que queda en la conciliación.
+
+**Espera y plazo.** La primera consulta ocurre `RAD_CONCILIACION_ESPERA_INICIAL_S` después del envío; cada consulta sin resultado duplica la espera, hasta `RAD_CONCILIACION_ESPERA_MAXIMA_S`. Vencido el plazo (`dias_maximos_conciliacion`), el caso queda `sin_conciliar` con su último motivo y alerta `RAD-SIN-CONCILIAR`.
+
+**Al conciliar.** El caso guarda el radicado y el expediente finales, el estado final, el usuario, la fecha y los valores finales de los campos, y queda `radicada` si venía del formulario. Los anexos del último envío al formulario quedan como incluidos; los que llegaron después quedan como adjuntos pendientes del radicado. Si el caso se asoció por claves naturales (sin marca), esos anexos no se suben: quedan retenidos con alerta `RAD-ADJUNTOS-INCOMPLETOS` hasta que una persona confirme la asociación, igual que los complementos posteriores. El historial registra qué campos coinciden con lo sugerido y cuáles se corrigieron. El radicado queda visible para la deduplicación por hilo de P1: un mensaje nuevo del hilo es complemento de radicado (con anexos nuevos) o duplicado asociado al radicado (sin ellos).
+
+**Acierto por campo.** `acierto_por_campo` agrega, sobre los casos conciliados, el porcentaje de campos que el radicador no corrigió, por campo. Su uso para ajustar `umbral_confianza` está en [`operacion.md`](operacion.md#uso-para-ajustar-el-umbral).
+
+## Responsabilidad por tipo de decisión
+
+| Decisión | Responsable |
+|---|---|
+| Qué es cada dato y de qué tipo de gestión se trata | IA (semántica), siempre con cita al fragmento de origen |
+| Si un dato es válido (formato, rango, dígito de verificación, coherencia con las fuentes) | Validadores por campo |
+| Si el caso se radica por API o va al formulario de validación | Nivel de confianza (`umbral_confianza`) y motivos de revisión |
+| Radicación de los casos del formulario | Radicador, en SGDEA |
+| Área responsable | Motor de reglas con catálogos versionados |
+
+## Base de conocimiento
+
+| Almacén | Contenido |
+|---|---|
+| Solicitudes | Datos del canal, anexos registrados y su estado de lectura (escrita por P1) |
+| Fragmentos indexados | Texto por estructura (título, párrafo, tabla, campo), con documento, página y relación padre-hijo |
+| Datos extraídos | Valor, campo y evidencia (fragmento y cita literal) |
+| Lecturas completas | Marca de lectura completa de cada solicitud (escrita por P1) |
+| Referencias de recepción | Huellas de deduplicación: id externo, contenido e hilo (escritas por P1) |
+| Cola de análisis | Solicitudes listas o con lectura nueva (escrita por P1) |
+| Casos | Estado de P2: análisis, reclamo, radicación y conciliación (escrito por P2) |
+| Candados de corrida | Un candado por job ([Exclusión de corridas](#exclusión-de-corridas)) |
+| Verificaciones externas | Caché de los registros públicos por huella del documento o NIT (escrita por P2, solo con la verificación externa activa) |
+
+Los documentos originales se guardan sin modificar en el almacén de documentos (`AlmacenDocumentos`), y el historial de decisiones (sugerencias, validaciones, envíos al formulario, radicaciones y conciliaciones) en el registro de auditoría (`RegistroAuditoria`, de solo inserción); los dos son puertos aparte de la base de conocimiento. Los catálogos de tipos de gestión, áreas, reglas y campos van en la imagen ([`configuracion.md`](configuracion.md#catálogos)). Tablas, columnas y volumen en [`modelo_datos.md`](modelo_datos.md).
+
+**Contexto de la IA: el caso completo, sin recortes de relevancia.** P1 lee el asunto, el cuerpo y cada página de cada anexo, dentro de los límites de [Lectura](#lectura); lo que no alcanza a leer queda marcado `incompleto` para el radicador. La IA recibe siempre el **mapa** de la solicitud (`radicacion/p2_analisis/recuperacion.py`), todo delimitado como datos:
+
+- quién envió el correo y si es un reenvío desde un buzón de la propia entidad;
+- el asunto y el cuerpo completo, con la cadena de mensajes reenviados separada (De, fecha, Para, Asunto de cada uno);
+- la lista de **todos** los documentos (código D1, D2…, nombre, tipo, páginas y las primeras palabras de cada página);
+- **todos** los candidatos de las reglas de P1, con su documento, página y cita.
+
+El texto de los anexos lo consulta la IA, como un *grep*, con dos herramientas de **solo lectura** acotadas a los fragmentos de esa solicitud (`radicacion/p2_analisis/herramientas.py`): `buscar(consulta, desde=None)`, que pagina los resultados, y `leer(documento, pagina=None, parte=None)`, que entrega una página larga por partes. La primera ronda obliga a consultar; el bucle tiene un tope de rondas y, al agotarlo, se pide la respuesta final. La IA debe buscar en todos los documentos antes de decidir cada campo; para el afectado y el trámite pesa más el anexo oficial (dictamen, formulario, poder) que el cuerpo reenviado, y si el cuerpo y un anexo dicen cosas distintas lo reporta en `discrepancias`: el campo queda en revisión y la confianza del caso, limitada a 0,6 (observación `revision:<campo>:discrepancia_entre_documentos`). La respuesta final tiene esquema fijo y cita literal verificada (si la cita existe en otro fragmento de la misma solicitud, se corrige el puntero; si la IA corrigió al citar una errata del OCR, la cita pasa a ser el texto literal leído, solo en texto de OCR y con a lo sumo una letra distinta cada 15 caracteres, máximo 3; si la cita une dos fragmentos, como una razón social y el NIT de la línea siguiente, y cada parte está escrita en la solicitud, la cita pasa a ser el valor tal como está escrito). Una cita de más de 300 caracteres no descarta el dato: se recorta al primer tramo de la cita, cortado entre palabras, que contiene el valor, y ese tramo se verifica igual. El valor no tiene tope al leer la respuesta: lo decide el validador del campo. Un "sí" de la constancia de ejecutoria cuya cita no trae "ejecutoria", "ejecutoriedad", "ejecutoriado", "ejecutoriada", "firmeza" ni "firme" (`campos.yaml` → `cita_debe_contener`) se conserva en revisión (`cita_sin_palabra_guia`). Un valor de las reglas que sale solo de la presencia de palabras (`campos.yaml` → `alias_presencia`: "en firme" → constancia "sí") también queda en revisión (`valor_por_presencia_de_palabras`), salvo que la IA dé el mismo valor con su cita.
+
+**Búsqueda en la base:** la base ofrece búsqueda híbrida (coincidencia exacta, palabras y significado, fusionadas con *Reciprocal Rank Fusion*) limitada siempre a una sola solicitud; el contexto de la IA no la usa. La misma búsqueda, sobre el índice de ejemplos, trae los casos históricos parecidos de la clasificación.
+
+**Enlaces.** Un enlace en el correo o en un anexo no es un riesgo: se registra como dato informativo (`enlace_externo`, "el correo menciona un enlace externo") y ni el sistema ni la IA lo abren. Si la solicitud no trae anexos legibles y el texto remite a documentos detrás de un enlace, el caso va al radicador (`documentos_solo_por_enlace`).
+
+## Puertos y adaptadores
+
+| Puerto | Local | Google Cloud e integración |
+|---|---|---|
+| `FuenteRecepcion` | `FuenteCarpeta` (JSON, EML) | `FuenteGraph` (Microsoft Graph, permisos de aplicación) |
+| `RegistroTrabajos` · `RegistroSolicitudes` · `RegistroEntregas` | SQLite | Firestore |
+| `Archivos` (contenido y resultados del servicio) | `ArchivosDisco` | `ArchivosGCS` |
+| `AlmacenDocumentos` | `AlmacenDocumentosLocal` | `AlmacenDocumentosGCS` |
+| `BaseConocimiento` | SQLite (FTS5 + vectores) | BigQuery: el contenido de la solicitud se lee en una consulta y la búsqueda se resuelve en memoria |
+| `Embeddings` | Hashing de n-gramas | Vertex AI |
+| `RegistroReferencias` · `CandadoCorridas` · `BaseConocimientoConciliacion` | SQLite | BigQuery (los implementa la base de conocimiento) |
+| `OCR` | Tesseract (por defecto), Document AI o simulado | Tesseract; Document AI opcional |
+| `LectorRegiones` | Gemini sobre recortes de baja confianza, solo con `RAD_VISION_REGIONES=true` | Igual |
+| `ProveedorIA` | Simulado, o Gemini con `RAD_PROVEEDOR_IA=gemini` | Gemini en Vertex AI |
+| `FuenteInstitucional` | `FuenteInstitucionalLocal` (datos sintéticos de desarrollo) | Consultas de personas y empresas de SGDEA (`FuenteInstitucionalSGDEA`) |
+| `VerificadorPersonas` · `VerificadorEmpresas` | Registros simulados (datos sintéticos; solo en local) | Cadena de registros públicos por HTTP (`radicacion/adaptadores/registros/`), en el orden configurado |
+| `ResolutorCaptcha` | `Captcha2Captcha`, solo para los registros que exigen un captcha (hoy ninguno de los configurables) | Igual |
+| `CacheVerificaciones` | SQLite | BigQuery (los implementa la base de conocimiento) |
+| `FormularioValidacion` | Bandeja local (`.datos/bandeja/`) | Formulario de validación de SGDEA (`FormularioSGDEA`) |
+| `SistemaRadicacion` | Simulado | API de SGDEA |
+| `ConciliacionRadicacion` | Simulada (archivo local) | Consultas de SGDEA (`ConciliacionSGDEA`) |
+| `RegistroAuditoria` | `AuditoriaJSONL` (hash encadenado) | `AuditoriaBigQuery` (sello HMAC por evento, solo inserción) |
+| `EjemplosClasificacion` | Índice SQLite (`RAD_RUTA_EJEMPLOS`) | Tabla `ejemplos_clasificacion` de BigQuery, leída una vez por corrida y buscada en memoria |
+
+## Despliegue
+
+Una sola imagen (`Dockerfile`) para los dos jobs: `python -m radicacion.app.ejecutar` con `RAD_JOB=p1` o `RAD_JOB=p2`, y para el servicio con `RAD_JOB=servicio` (con otro valor termina con código 2); cada job también se ejecuta con `python -m radicacion.app.job_p1` o `python -m radicacion.app.job_p2`. Cada job exige solo su configuración: P1 no requiere SGDEA y P2 no requiere Microsoft Graph. Con `RAD_AMBIENTE=local` se usan los adaptadores locales; con cualquier otro valor, los de Google Cloud. Los ambientes DEV, UAT y PRD los define el despliegue, con configuración por variables `RAD_*` ([`configuracion.md`](configuracion.md)). Recursos, permisos y release en [`despliegue.md`](despliegue.md).
+
+## Seguridad
+
+Validación de anexos, defensa contra la manipulación de la IA, aislamiento, datos personales, auditoría y cadena de suministro en [`seguridad.md`](seguridad.md).

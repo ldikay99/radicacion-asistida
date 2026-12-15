@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="520" height="112" viewBox="0 0 520 112" role="img" aria-labelledby="t">
+  <title id="t">Radicación asistida — recepción, lectura y radicación de solicitudes</title>
+  <g transform="translate(8 8)">
+    <rect width="96" height="96" rx="22" fill="#173748"/>
+    <path d="M30 18h26l14 14v44a4 4 0 0 1-4 4H30a4 4 0 0 1-4-4V22a4 4 0 0 1 4-4z" fill="#ffffff"/>
+    <path d="M56 18v10a4 4 0 0 0 4 4h10z" fill="#d7e0e6"/>
+    <rect x="34" y="38" width="22" height="4" rx="2" fill="#173748" opacity=".35"/>
+    <rect x="34" y="47" width="28" height="4" rx="2" fill="#173748" opacity=".35"/>
+    <rect x="34" y="56" width="16" height="4" rx="2" fill="#173748" opacity=".35"/>
+    <circle cx="66" cy="66" r="15" fill="#FF7500"/>
+    <path d="M59 66.5l5 5 9-10" fill="none" stroke="#ffffff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <text x="124" y="58" font-family="Poppins, Segoe UI, Helvetica, Arial, sans-serif" font-size="34" font-weight="700" fill="#173748">Radicación asistida</text>
+  <text x="125" y="86" font-family="Poppins, Segoe UI, Helvetica, Arial, sans-serif" font-size="15.5" fill="#5b6b78">Recepción · lectura · análisis · radicación en SGDEA</text>
+</svg>

@@ -1,0 +1,20 @@
+# Datos SINTÉTICOS de los registros públicos simulados (desarrollo y pruebas). No corresponden a personas reales.
+# Incluye personas que la fuente institucional sintética no tiene, una persona con un tipo de documento distinto del
+# que suele escribirse, cédulas que el registro solo confirma (sin nombres), una de ellas cancelada por muerte, y
+# un número con el que el registro simula estar caído.
+personas:
+  - {tipo: CC, numero: "1012345678", nombres: Laura, apellidos: Sintética Uno}
+  - {tipo: CC, numero: "52123456", nombres: Marta, apellidos: Sintética Dos}
+  - {tipo: CC, numero: "1098765432", nombres: Sofía, apellidos: Sintética Nueve}
+  - {tipo: CC, numero: "79555444", nombres: Andrés, apellidos: Sintético Diez}
+  - {tipo: TI, numero: "1034567890", nombres: Camilo, apellidos: Sintético Once}
+  - {tipo: CE, numero: "AB12345", nombres: Ana, apellidos: Sintética Extranjera}
+  - {tipo: CC, numero: "1066666666", vigencia: vigente}
+  - {tipo: CC, numero: "1077777777", vigencia: cancelada_por_muerte}
+
+empresas:
+  - {nit: "860069804", razon_social: Empresa Sintética A S.A.S., estado: activa}
+  - {nit: "900373913", razon_social: Empleador Sintético C S.A.S., estado: activa}
+  - {nit: "901234561", razon_social: Empleador Sintético D Ltda., estado: cancelada}
+
+no_disponibles: ["1099999999", "900000016"]

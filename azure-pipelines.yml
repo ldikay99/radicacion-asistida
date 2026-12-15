@@ -1,0 +1,95 @@
+# Integración continua: calidad y seguridad del repositorio.
+# Herramientas de contenedor fijadas por versión y digest; OpenTofu fijado por versión y sha256. Trivy 0.69.3 es la última versión limpia anterior al
+# compromiso de marzo de 2026 (0.69.4 a 0.69.6 fueron maliciosas): no actualizar sin verificar el digest publicado.
+# No construye para publicar ni despliega: el despliegue a cada ambiente lo hace el release central
+# (ver docs/despliegue.md).
+
+trigger:
+  branches:
+    include:
+      - dev
+      - uat
+      - prod
+
+pr:
+  branches:
+    include:
+      - dev
+      - uat
+      - prod
+
+pool:
+  vmImage: ubuntu-latest
+
+stages:
+  - stage: Calidad
+    displayName: Calidad y seguridad
+    jobs:
+      - job: Pruebas
+        displayName: Pruebas y análisis del código
+        steps:
+          - task: UsePythonVersion@0
+            inputs:
+              versionSpec: "3.12"
+          - script: |
+              sudo apt-get update
+              sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-spa
+            displayName: Tesseract
+          - script: |
+              pip install --require-hashes --only-binary=:all: -r requirements/ci.txt
+              pip install --no-deps --no-build-isolation -e .
+              pip check
+              python infra/verificar_dependencias.py
+            displayName: Dependencias (versiones exactas verificadas por hash)
+          - script: ruff check radicacion tests --select F
+            displayName: Revisión de código
+          - script: |
+              pip-audit --strict --require-hashes --disable-pip -r requirements/imagen.txt
+              pip-audit --strict --require-hashes --disable-pip -r requirements/ci.txt
+            displayName: Dependencias con vulnerabilidades conocidas (imagen y CI)
+          - script: bandit -r radicacion -ll
+            displayName: Análisis estático de seguridad
+          - script: EMULADORES_JAVA="$JAVA_HOME_21_X64/bin/java" bash infra/emuladores.sh python -m pytest -q
+            displayName: Pruebas (incluye el banco de ataques)
+          - script: cyclonedx-py environment --of JSON -o "$(Build.ArtifactStagingDirectory)/sbom.json"
+            displayName: Inventario de componentes (SBOM)
+          - publish: $(Build.ArtifactStagingDirectory)/sbom.json
+            artifact: sbom
+            displayName: Publicar SBOM
+
+      - job: Seguridad
+        displayName: Secretos, contenedor e imagen
+        steps:
+          - checkout: self
+            fetchDepth: 0
+          - script: >
+              docker run --rm -v "$(Build.SourcesDirectory):/repo" zricethezav/gitleaks:v8.21.2@sha256:0e99e8821643ea5b235718642b93bb32486af9c8162c8b8731f7cbdc951a7f46
+              git /repo --no-banner --redact --exit-code 1
+            displayName: Secretos en el historial
+          - script: >
+              docker run --rm -v "$(Build.SourcesDirectory):/src" aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c
+              config --exit-code 1 --severity HIGH,CRITICAL /src
+            displayName: Configuración del contenedor
+          - script: |
+              docker build -t radicacion:ci .
+              docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c \
+                image --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed radicacion:ci
+            displayName: Vulnerabilidades de la imagen (construida localmente, no se publica)
+
+      - job: Infraestructura
+        displayName: Infraestructura como código (sin plan)
+        steps:
+          - script: |
+              set -euo pipefail
+              curl -fsSL -o "$(Agent.TempDirectory)/tofu.zip" https://github.com/opentofu/opentofu/releases/download/v1.13.11/tofu_1.13.11_linux_amd64.zip
+              echo "3bbd03884e96daa05e11c94ae3d785ba4506d945993c636868eb9b847e3298ba  $(Agent.TempDirectory)/tofu.zip" | sha256sum -c -
+              unzip -q -o "$(Agent.TempDirectory)/tofu.zip" tofu -d "$(Agent.TempDirectory)/tofu"
+              echo "##vso[task.prependpath]$(Agent.TempDirectory)/tofu"
+            displayName: OpenTofu 1.13.11 (verificado por sha256)
+          - script: |
+              set -euo pipefail
+              tofu fmt -check -recursive
+              tofu init -backend=false -input=false -lockfile=readonly
+              tofu validate
+            workingDirectory: infra/terraform
+            displayName: Formato y validación de infra/terraform

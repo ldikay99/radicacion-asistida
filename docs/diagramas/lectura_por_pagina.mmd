@@ -1,0 +1,39 @@
+%%{init: {"theme": "neutral", "htmlLabels": false, "flowchart": {"htmlLabels": false, "wrappingWidth": 320, "curve": "basis", "nodeSpacing": 50, "rankSpacing": 55}}}%%
+flowchart TD
+    P(["Página del documento"]) --> Q1{"¿Texto nativo<br/>de buena calidad?"}
+
+    Q1 -- "No: sin texto, escaneo<br/>o texto de mala calidad" --> DX["Imagen de la página puesta derecha (giros de 90°;<br/>PDF a 300 ppp) y diagnóstico sin OCR"]
+    Q1 -- Sí --> Q2{"Imágenes sin texto<br/>encima: ¿qué parte<br/>de la página cubren?"}
+
+    Q2 -- "Más del 60 %" --> DX
+    Q2 -- "Del 10 % al 60 %" --> REGION["Texto nativo aceptado + cada imagen<br/>leída como recorte aparte<br/>hasta 4 por página, las más grandes"]
+    Q2 -- "Menos del 10 %" --> NAT(["Texto nativo aceptado, sin OCR"])
+    REGION -- "cada recorte" --> DX
+
+    DX -- "En blanco" --> VACIA(["Página vacía, no va al OCR"])
+    DX --> OCR["OCR* con los filtros del diagnóstico<br/>(perspectiva, inclinación, iluminación,<br/>ruido, tamaño de letra)"]
+
+    OCR --> EV1{"¿Confianza ≥ 0,80<br/>y texto bien<br/>formado?"}
+    EV1 -- Sí --> CAMPOS
+    EV1 -- "No: imagen borrosa o cortada, o texto<br/>mal formado con confianza ≥ 0,88<br/>(sin reintento)" --> BAJA
+    EV1 -- No --> RE["Reintentos dirigidos por el diagnóstico<br/>(ruido, iluminación, color, reglas, ampliación)<br/>máximo 2 y dentro del presupuesto<br/>se queda la lectura con más texto útil"]
+
+    RE --> EV3{"¿Confianza ≥ 0,80<br/>y texto bien<br/>formado?"}
+    EV3 -- Sí --> CAMPOS
+    EV3 -- "No por confianza, pero ≥ 0,55<br/>y texto bien formado" --> ACR(["Aceptada y marcada<br/>para revisión humana"])
+    EV3 -- No --> BAJA(["Baja calidad:<br/>marcada para revisión humana"])
+    ACR --> CAMPOS
+
+    CAMPOS["Campos críticos (cédula, NIT, siniestro,<br/>radicado, fechas) releídos en recortes<br/>con votación y validación, si la página<br/>es dudosa o el campo no es seguro"]
+    CAMPOS --> OK(["Página aceptada con su confianza"])
+    CAMPOS -- "Campo sin consenso<br/>o que no valida" --> REV(["Revisión humana del campo"])
+
+    REV -.-> VR
+    ACR -. "líneas dudosas" .-> VR
+    BAJA -. "si la causa es la confianza" .-> VR
+    REGION -. "foto pegada de baja<br/>resolución (≤ 150 ppp)" .-> VR
+
+    VR["Visión de IA, si está activada y con cupo<br/>lee únicamente recortes: primero los campos<br/>dudosos, luego las líneas dudosas<br/>tope: 50 líneas por página y 500 lecturas por solicitud<br/>si cambia el texto: revisión humana"]
+
+    NOTA["* OCR: reconocimiento óptico de caracteres<br/>ppp: puntos por pulgada"]
+    style NOTA fill:none,stroke:none

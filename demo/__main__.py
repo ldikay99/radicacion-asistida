@@ -1,0 +1,88 @@
+"""Arranque de la demostración: `RAD_AMBIENTE=local python -m demo [--puerto 8080] [--sin-navegador]`."""
+from __future__ import annotations
+
+import argparse
+import logging
+import os
+import shutil
+import subprocess
+import sys
+import threading
+import webbrowser
+from pathlib import Path
+
+
+def _abrir(url: str) -> None:
+    """Abre el navegador; en WSL, el de Windows (el puerto de WSL se ve en localhost de Windows)."""
+    try:
+        if "microsoft" in Path("/proc/version").read_text(encoding="utf-8").lower() and shutil.which("cmd.exe"):
+            subprocess.Popen(["cmd.exe", "/c", "start", "", url], cwd="/mnt/c", stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL)
+            return
+    except OSError:
+        pass
+    webbrowser.open(url)
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="python -m demo", description="Demostración de recepción y radicación")
+    p.add_argument("--puerto", type=int, default=int(os.environ.get("RAD_DEMO_PUERTO", "8080")))
+    p.add_argument("--host", default=os.environ.get("RAD_DEMO_HOST", "127.0.0.1"))
+    p.add_argument("--sin-navegador", action="store_true")
+    p.add_argument("--casos", default=os.environ.get("RAD_DEMO_CASOS") or None,
+                   help="carpeta con un caso por subcarpeta (mensaje.eml y, opcional, verdad.json); sin ella, los "
+                        "casos ficticios")
+    p.add_argument("--casos-si-existen", action="store_true",
+                   help="si la carpeta de --casos no existe, usa los ficticios y lo avisa en pantalla")
+    p.add_argument("--trabajo", default=None,
+                   help="carpeta de trabajo y de la caché de resultados (por defecto, CASOS/_demo_trabajo con --casos; "
+                        "RAD_DEMO_DIR o /tmp/radicacion-demo con los ficticios)")
+    p.add_argument("--precalcular", action="store_true",
+                   help="procesa en segundo plano los casos de --casos que falten; sin esto, cada uno se procesa al pedirlo")
+    a = p.parse_args(argv)
+
+    from demo import entorno
+    from radicacion.transversal.registro_logs import configurar_logging
+
+    configurar_logging("WARNING")
+    logging.getLogger("demo").setLevel(logging.INFO)
+    try:
+        entorno.exigir_local()
+    except entorno.AmbienteNoPermitido as error:
+        sys.stderr.write(f"No se inicia la demostración: {error}\n")
+        return 2
+    from demo.motor import Motor, fuente_institucional
+    from demo.servidor import crear_servidor
+
+    sys.stdout.write("Preparando la bandeja de la demostración...\n")
+    externos = Path(a.casos).expanduser() if a.casos else None
+    aviso = None
+    if externos is not None and not externos.is_dir():
+        if not a.casos_si_existen:
+            sys.stderr.write("No se inicia la demostración: la carpeta de casos no existe\n")
+            return 2
+        externos, aviso = None, "No hay casos reales cargados: se muestran casos ficticios."
+    motor = Motor(Path(a.trabajo).expanduser() if a.trabajo else None, casos_externos=externos)
+    if externos is not None and not motor.casos:
+        aviso = "La carpeta de casos no tiene correos (mensaje.eml)."
+    threading.Thread(target=fuente_institucional, name="carga-fuente", daemon=True).start()
+    if motor.externos and a.precalcular:
+        motor.precalentar()
+    servidor = crear_servidor(motor, a.host, a.puerto, aviso=aviso)
+    url = f"http://localhost:{a.puerto}"
+    sys.stdout.write(f"Demostración lista en {url} con {len(motor.casos)} casos "
+                     f"{'de la carpeta externa' if motor.externos else 'ficticios'}  (Ctrl+C para terminar)\n")
+    sys.stdout.flush()
+    if not a.sin_navegador:
+        threading.Timer(0.8, _abrir, args=(url,)).start()
+    try:
+        servidor.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        servidor.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

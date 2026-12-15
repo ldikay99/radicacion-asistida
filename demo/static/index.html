@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Radicación asistida</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/static/estilos.css">
+</head>
+<body>
+  <header class="barra">
+    <div class="barra__marca">
+      <img src="/static/logo-positiva-blanco.svg" alt="Positiva Compañía de Seguros" class="barra__logo">
+      <span class="barra__separador"></span>
+      <div>
+        <div class="barra__titulo">Radicación asistida</div>
+        <div class="barra__subtitulo">Recepción, lectura y análisis de solicitudes</div>
+      </div>
+    </div>
+    <div class="barra__estado">
+      <span class="barra__ia" id="modo-ia"></span>
+    </div>
+  </header>
+  <nav class="pasos" id="pasos" hidden></nav>
+  <main id="app" class="contenido"></main>
+  <div class="visor" id="visor" hidden></div>
+  <div class="aviso-modal" id="modal" hidden></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

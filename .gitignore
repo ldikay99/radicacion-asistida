@@ -1,0 +1,12 @@
+.venv/
+.datos/
+__pycache__/
+*.pyc
+.env
+.pytest_cache/
+muestras/*
+!muestras/generar_muestras.py
+.ruff_cache/
+*.out
+*.prof
+*.pstats

@@ -1,0 +1,537 @@
+"""Proyecto 2 · Análisis y radicación."""
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import re
+from datetime import timedelta
+from typing import Any
+
+from radicacion.config import Config
+from radicacion.dominio.modelos import (
+    Caso,
+    DatoExtraido,
+    Desenlace,
+    EstadoConciliacion,
+    EstadoLecturaAnexo,
+    EstadoSolicitud,
+    EventoAuditoria,
+    Fragmento,
+    MotivoRevision,
+    OrigenDecision,
+    Solicitud,
+    SugerenciaIA,
+    ahora,
+    nuevo_id,
+    referencia_solicitud,
+)
+from radicacion.p2_analisis import conciliacion
+from radicacion.p2_analisis import radicador as formulario_radicador
+from radicacion.p2_analisis.casos import ConflictoVersion, RegistroCasos, transicion
+from radicacion.p2_analisis.confianza import SIN_ESPERA, causa_documento, motivos_radicador
+from radicacion.p2_analisis.fuentes import FuenteInstitucional
+from radicacion.p2_analisis.radicacion import (
+    en_curso,
+    envio_pendiente,
+    por_verificar,
+    radicar,
+    trabajo_pendiente,
+    ya_radicado,
+)
+from radicacion.p2_analisis.recuperacion import Contexto, armar_contexto
+from radicacion.p2_analisis.sugerencia import sugerir
+from radicacion.p2_analisis.validacion import EntradaValidacion, Topes, Validador
+from radicacion.p2_analisis.verificacion import VerificacionExterna
+from radicacion.parametros import Parametros, ParametrosFijos
+from radicacion.puertos import (
+    BaseConocimiento,
+    EjemploClasificacion,
+    EjemplosClasificacion,
+    FormularioValidacion,
+    ProveedorIA,
+    RegistroAuditoria,
+    SistemaRadicacion,
+)
+from radicacion.reglas.catalogo import Catalogo, cargar_catalogo
+from radicacion.reglas.motor import MotorReglas
+from radicacion.seguridad import enmascarar
+from radicacion.seguridad.urls import extraer_urls
+from radicacion.transversal import avance
+from radicacion.transversal.resiliencia import es_falla_transitoria
+
+log = logging.getLogger(__name__)
+
+ALERTA_ERROR_CASO = "RAD-P2-ERROR-CASO"
+ALERTA_FORMULARIO = "RAD-FORMULARIO-NO-ENVIADO"
+ALERTA_FORMULARIO_AGOTADO = "RAD-FORMULARIO-AGOTADO"
+_CLAVES_SIN_ENMASCARAR = {"numero_radicado", "regla_aplicada", "codigo_oficina"}
+EN_FORMULARIO = frozenset({EstadoSolicitud.ENVIADA_FORMULARIO, EstadoSolicitud.ESPERANDO_DOCUMENTO})
+_MOTIVO_POR_DESENLACE = {Desenlace.RECHAZO_DATO: MotivoRevision.RECHAZO_DATO_SGDEA,
+                         Desenlace.RADICACION_AMBIGUA: MotivoRevision.RADICACION_AMBIGUA}
+
+
+class ProyectoAnalisis:
+    """Orquesta P2 para una solicitud. Toda la infraestructura entra por puertos."""
+
+    def __init__(self, cfg: Config, kb: BaseConocimiento, ia: ProveedorIA, formulario: FormularioValidacion,
+                 sgdea: SistemaRadicacion, fuente: FuenteInstitucional, auditoria: RegistroAuditoria,
+                 motor: MotorReglas, catalogo: Catalogo | None = None, topes: Topes | None = None,
+                 parametros: Parametros | None = None, *, leer_radicado_final: bool = False,
+                 proceso: str | None = None, ejemplos: EjemplosClasificacion | None = None,
+                 verificacion: VerificacionExterna | None = None) -> None:
+        self._cfg = cfg
+        self._parametros = parametros or Parametros(ParametrosFijos())
+        self._kb = kb
+        self._ia = ia
+        self._formulario = formulario
+        self._sgdea = sgdea
+        self._auditoria = auditoria
+        self._motor = motor
+        self._catalogo = catalogo or cargar_catalogo(cfg.dir_catalogos)
+        self._validador = Validador(kb, self._catalogo, fuente, topes, verificacion=verificacion,
+                                    al_verificar=self._auditar_verificacion)
+        self._leer_radicado_final = leer_radicado_final
+        self._ejemplos = ejemplos
+        self._seudonimizar = None
+        self.casos = RegistroCasos(kb, proceso or nuevo_id("p2"), timedelta(seconds=cfg.reclamo_caso_s))
+
+    @property
+    def parametros(self) -> Parametros:
+        return self._parametros
+
+    @property
+    def formulario_configurado(self) -> bool:
+        return self._formulario.configurado
+
+    def analizar(self, solicitud_id: str, lectura_version: int | None = None) -> Caso | None:
+        """Analiza (o reevalúa) una solicitud reclamando su caso."""
+        previo = self.casos.reclamar(solicitud_id)
+        if previo is None:
+            self._auditar(solicitud_id, "p2.analisis", "caso_reclamado_por_otro")
+            return self._kb.obtener_caso(solicitud_id)
+        try:
+            self._analizar(previo)
+        except avance.Interrumpido:
+            self.casos.liberar(solicitud_id)
+            raise
+        except Exception as error:
+            if es_falla_transitoria(error):
+                self.casos.liberar(solicitud_id)
+                raise
+            self._error_del_caso(solicitud_id, error)
+        return self.casos.liberar(solicitud_id, lectura_version)
+
+    def continuar(self, solicitud_id: str) -> Caso | None:
+        """Retoma lo pendiente sin reevaluar ni llamar a la IA: radicación aplazada o por verificar."""
+        if self._kb.obtener_caso(solicitud_id) is None:
+            return None
+        caso = self.casos.reclamar(solicitud_id)
+        if caso is None:
+            self._auditar(solicitud_id, "p2.analisis", "caso_reclamado_por_otro")
+            return None
+        try:
+            self._continuar(caso)
+        finally:
+            caso = self.casos.liberar(solicitud_id)
+        return caso
+
+    def _analizar(self, previo: Caso) -> Caso:
+        solicitud_id = previo.solicitud_id
+        if _decidido(previo):
+            return self._continuar(previo)
+        fragmentos = self._kb.fragmentos(solicitud_id)
+        solicitud = self._solicitud(solicitud_id)
+        huella = _huella(solicitud, fragmentos, self._kb.datos(solicitud_id), self._kb.lectura_completa(solicitud_id))
+        if previo.huella_entrada == huella:
+            self._auditar(solicitud_id, "p2.analisis", "reevaluacion_omitida", motivo="sin_informacion_nueva")
+            return previo
+        contexto = armar_contexto(self._kb, solicitud_id, self._catalogo, self._cfg)
+        reevaluacion = previo.huella_entrada is not None
+        self._auditar(solicitud_id, "p2.recuperacion", "contexto_armado", fragmentos=len(contexto.fragmentos),
+                      datos_p1=len(contexto.datos_p1), lectura_completa=contexto.lectura_completa,
+                      reevaluacion=reevaluacion)
+        caso = self._evaluar(solicitud, contexto, fragmentos, previo)
+        caso.huella_entrada = huella
+        try:
+            if caso.origen_decision == OrigenDecision.AUTOMATICA and not _en_formulario(previo):
+                return self._asignar_y_radicar(caso, solicitud)
+            caso.origen_decision = OrigenDecision.RADICADOR
+            return self._enviar_a_radicador(caso, solicitud, contexto.lectura_completa)
+        except ConflictoVersion:
+            return self._tras_conflicto(solicitud_id, caso)
+
+    def _evaluar(self, solicitud: Solicitud, contexto: Contexto, fragmentos: list[Fragmento], previo: Caso) -> Caso:
+        solicitud_id = solicitud.id
+        sugerencia, ia_no_disponible = self._sugerir(solicitud, contexto)
+        validacion = self._validador.validar(EntradaValidacion(
+            solicitud_id=solicitud_id, sugerencia=sugerencia, datos_p1=contexto.datos_p1,
+            lectura_completa=contexto.lectura_completa))
+        avance.emitir("datos", campos=[
+            {"campo": c.campo, "valor": c.valor, "confianza": c.confianza, "fuente": c.fuente,
+             "documento": c.evidencia.documento_nombre if c.evidencia else None,
+             "pagina": c.evidencia.pagina if c.evidencia else None} for c in validacion.campos if c.valor])
+        self._auditar(solicitud_id, "p2.validacion", "validada", valido=validacion.valido,
+                      confianza_ajustada=validacion.confianza_ajustada,
+                      datos_verificados=[d.campo for d in validacion.datos_verificados],
+                      fuentes={c.campo: c.fuente for c in validacion.campos if c.fuente},
+                      confianza_campos={c.campo: c.confianza for c in validacion.campos if c.valor},
+                      datos_pendientes=validacion.datos_pendientes, observaciones=validacion.observaciones)
+        motivos = motivos_radicador(validacion, sugerencia, self._parametros,
+                                    _hallazgos_seguridad(solicitud, fragmentos),
+                                    duplicado=bool(solicitud.duplicado_de), ia_no_disponible=ia_no_disponible)
+        if documentos_solo_por_enlace(solicitud) and MotivoRevision.DOCUMENTOS_SOLO_POR_ENLACE.value not in motivos:
+            motivos.append(MotivoRevision.DOCUMENTOS_SOLO_POR_ENLACE.value)
+        if anexos_sin_lectura_completa(solicitud):
+            motivos.append(MotivoRevision.ANEXO_SIN_LECTURA_COMPLETA.value)
+        origen = OrigenDecision.RADICADOR if motivos else OrigenDecision.AUTOMATICA
+        self._auditar(solicitud_id, "p2.confianza", origen.value, umbral=self._parametros.umbral_confianza,
+                      confianza_ajustada=validacion.confianza_ajustada, motivos=motivos)
+        return previo.model_copy(deep=True, update={"sugerencia": sugerencia, "validacion": validacion,
+                                                    "origen_decision": origen, "motivos_revision": motivos})
+
+    def _sugerir(self, solicitud: Solicitud, contexto: Contexto) -> tuple[SugerenciaIA | None, bool]:
+        """Llama a la IA."""
+        nombre = getattr(self._ia, "nombre", "ia")
+        solicitud_id = solicitud.id
+        if solicitud.duplicado_de:
+            self._auditar(solicitud_id, "p2.sugerencia", "omitida_duplicado", duplicado_de=solicitud.duplicado_de)
+            return None, False
+        ejemplos = self._parecidos(solicitud)
+        try:
+            sugerencia = sugerir(self._ia, contexto, self._catalogo, votos=self._cfg.votos_ia,
+                                 desempate=self._cfg.votos_ia_desempate, ejemplos=ejemplos)
+        except Exception as error:
+            log.warning("fallo IA solicitud=%s error=%s", solicitud_id, type(error).__name__)
+            self._auditar(solicitud_id, "p2.sugerencia", "falla_ia", actor="ia", proveedor=nombre,
+                          error=type(error).__name__)
+            return None, True
+        if sugerencia is None:
+            self._auditar(solicitud_id, "p2.sugerencia", "descartada_formato", actor="ia", proveedor=nombre)
+            return None, False
+        self._auditar(solicitud_id, "p2.sugerencia", "recibida", actor="ia", proveedor=nombre,
+                      tipo_gestion=sugerencia.tipo_gestion.value, subtipo=sugerencia.subtipo,
+                      confianza_ia=sugerencia.confianza, datos=[d.campo for d in sugerencia.datos])
+        return sugerencia, False
+
+    def _parecidos(self, solicitud: Solicitud) -> list[EjemploClasificacion]:
+        """Radicados históricos parecidos para la clasificación (sin índice, ninguno)."""
+        if self._ejemplos is None:
+            return []
+        from radicacion.base_conocimiento.ejemplos import Seudonimizador, texto_de_consulta
+
+        if self._seudonimizar is None:
+            self._seudonimizar = Seudonimizador()
+        try:
+            ejemplos = self._ejemplos.parecidos(texto_de_consulta(solicitud, self._seudonimizar),
+                                                self._cfg.ejemplos_clasificacion_k)
+        except Exception as error:  # noqa: BLE001 - sin ejemplos, la clasificación sigue
+            log.warning("ejemplos de clasificacion no disponibles solicitud=%s error=%s", solicitud.id,
+                        type(error).__name__)
+            self._auditar(solicitud.id, "p2.sugerencia", "ejemplos_no_disponibles", error=type(error).__name__)
+            return []
+        self._auditar(solicitud.id, "p2.sugerencia", "ejemplos_recuperados", cantidad=len(ejemplos),
+                      subtipos=[e.subtipo for e in ejemplos])
+        return ejemplos
+
+    def _enviar_a_radicador(self, caso: Caso, solicitud: Solicitud, lectura_completa: bool) -> Caso:
+        """Al formulario de SGDEA, en espera de documento si falta un obligatorio por esa causa."""
+        causa = None
+        if caso.validacion is not None and not SIN_ESPERA & set(caso.motivos_revision):
+            causa = causa_documento(caso.validacion, caso.sugerencia, solicitud, lectura_completa)
+        if causa is not None and causa.value not in caso.motivos_revision:
+            caso.motivos_revision.append(causa.value)
+        transicion(caso, EstadoSolicitud.ESPERANDO_DOCUMENTO if causa else EstadoSolicitud.ENVIADA_FORMULARIO)
+        _envio_pendiente(caso)
+        self.casos.guardar(caso)
+        return self._publicar_formulario(caso, solicitud)
+
+    def _publicar_formulario(self, caso: Caso, solicitud: Solicitud) -> Caso:
+        if not self._formulario.configurado:
+            return caso
+        referencia = referencia_solicitud(caso.solicitud_id, self._cfg.formato_referencia)
+        try:
+            self._formulario.enviar(caso, solicitud, formulario_radicador.armar_resumen(
+                caso, solicitud, self._catalogo, referencia))
+        except Exception as error:
+            return self._envio_fallido(caso, error)
+        momento = ahora()
+        caso.formulario_enviado_en = momento
+        caso.intentos_formulario = 0
+        caso.proximo_envio_formulario = None
+        caso.anexos_formulario = [a.id for a in solicitud.anexos]
+        if caso.conciliacion is None or caso.conciliacion.estado != EstadoConciliacion.PENDIENTE:
+            caso.conciliacion = conciliacion.pendiente(momento, self._cfg, OrigenDecision.RADICADOR)
+        self.casos.guardar(caso)
+        self._auditar(caso.solicitud_id, "p2.radicador", "enviado_formulario", motivos=list(caso.motivos_revision),
+                      estado=caso.estado.value, version=caso.version)
+        return caso
+
+    def _envio_fallido(self, caso: Caso, error: Exception) -> Caso:
+        cfg = self._cfg
+        caso.intentos_formulario += 1
+        agotado = caso.intentos_formulario >= cfg.formulario_max_intentos
+        caso.proximo_envio_formulario = None if agotado else ahora() + conciliacion.espera(
+            caso.intentos_formulario - 1, cfg.formulario_espera_inicial_s, cfg.formulario_espera_maxima_s)
+        self.casos.guardar(caso)
+        if agotado:
+            log.error("formulario no enviado tras el maximo de intentos solicitud=%s intentos=%d error=%s",
+                      caso.solicitud_id, caso.intentos_formulario, type(error).__name__,
+                      extra={"alerta": ALERTA_FORMULARIO_AGOTADO, "solicitud_id": caso.solicitud_id})
+        else:
+            log.warning("formulario no enviado solicitud=%s intentos=%d error=%s", caso.solicitud_id,
+                        caso.intentos_formulario, type(error).__name__,
+                        extra={"alerta": ALERTA_FORMULARIO, "solicitud_id": caso.solicitud_id})
+        self._auditar(caso.solicitud_id, "p2.radicador", "falla_envio_formulario", error=type(error).__name__,
+                      intentos=caso.intentos_formulario, agotado=agotado)
+        return caso
+
+    def _asignar_y_radicar(self, caso: Caso, solicitud: Solicitud) -> Caso:
+        if caso.asignacion is None:
+            tipo, subtipo = formulario_radicador.clasificacion_final(caso)
+            caso.asignacion = self._motor.asignar(tipo, subtipo, formulario_radicador.datos_finales(caso),
+                                                  self._texto_para_reglas(caso.solicitud_id))
+            transicion(caso, EstadoSolicitud.ASIGNADA)
+            self.casos.guardar(caso)
+            self._auditar(caso.solicitud_id, "p2.asignacion", "asignada", regla_aplicada=caso.asignacion.regla_aplicada,
+                          area=caso.asignacion.area, codigo_oficina=caso.asignacion.codigo_oficina,
+                          detalle=caso.asignacion.detalle,
+                          origen=caso.origen_decision.value if caso.origen_decision else None)
+        if not trabajo_pendiente(caso):
+            return caso
+        return self._radicar(caso, solicitud)
+
+    def _radicar(self, caso: Caso, solicitud: Solicitud) -> Caso:
+        """Radica por API, verifica o continúa los adjuntos de un radicado."""
+        previo, estado_previo = caso.radicacion, caso.estado
+        if envio_pendiente(caso):
+            self._marcar_en_curso(caso)
+        caso = radicar(caso, solicitud, self._sgdea)
+        if caso.estado != estado_previo:
+            caso.estado_desde = ahora()
+        r = caso.radicacion
+        if ya_radicado(caso) and not (previo and previo.exitoso and previo.numero_radicado):
+            self._numero_recibido(caso)
+        motivo = _MOTIVO_POR_DESENLACE.get(r.desenlace) \
+            if r is not None and caso.estado == EstadoSolicitud.ENVIADA_FORMULARIO else None
+        if motivo is not None:
+            caso.motivos_revision = [motivo.value]
+            _envio_pendiente(caso)
+        if ya_radicado(caso) and caso.conciliacion is None:
+            momento = ahora()
+            caso.conciliacion = conciliacion.pendiente(momento, self._cfg, OrigenDecision.AUTOMATICA) \
+                if self._leer_radicado_final else conciliacion.por_respuesta(caso, momento)
+        self.casos.guardar(caso)
+        if r is None or r is previo:
+            return caso
+        self._auditar(caso.solicitud_id, "p2.radicacion", "radicada" if ya_radicado(caso) else "fallo_radicacion",
+                      exitoso=r.exitoso, numero_radicado=r.numero_radicado, error=r.error,
+                      desenlace=r.desenlace.value if r.desenlace else None, motivo=r.motivo,
+                      rechazos=[c.model_dump() for c in r.rechazos], observaciones=list(r.observaciones),
+                      adjuntos_pendientes=len(r.adjuntos_pendientes), intentos_adjuntos=r.intentos_adjuntos,
+                      intentos_verificacion=r.intentos_verificacion)
+        if motivo is not None:
+            return self._publicar_formulario(caso, solicitud)
+        return caso
+
+    def _marcar_en_curso(self, caso: Caso) -> None:
+        """Guarda la marca previa al envío."""
+        marcado = caso.model_copy(deep=True)
+        marcado.radicacion = en_curso()
+        transicion(marcado, EstadoSolicitud.APLAZADA)
+        try:
+            self.casos.guardar(marcado)
+        except ConflictoVersion:
+            raise
+        except Exception as error:
+            self._confirmar_marca(marcado, error)
+        caso.version = marcado.version
+
+    def _confirmar_marca(self, marcado: Caso, error: Exception) -> None:
+        guardado = self._kb.obtener_caso(marcado.solicitud_id)
+        version = guardado.version if guardado else 0
+        if version == marcado.version and por_verificar(guardado) and \
+                guardado.radicacion.motivo == marcado.radicacion.motivo:
+            self._auditar(marcado.solicitud_id, "p2.radicacion", "marca_confirmada_al_releer",
+                          error=type(error).__name__)
+            return
+        if version != marcado.version - 1:
+            raise ConflictoVersion(marcado.solicitud_id) from error
+        marcado.version = version
+        self.casos.guardar(marcado)
+        self._auditar(marcado.solicitud_id, "p2.radicacion", "marca_reescrita", error=type(error).__name__)
+
+    def _numero_recibido(self, caso: Caso) -> None:
+        r = caso.radicacion
+        log.info("radicacion: numero recibido solicitud=%s numero=%s", caso.solicitud_id, r.numero_radicado,
+                 extra={"solicitud_id": caso.solicitud_id, "numero_radicado": r.numero_radicado,
+                        "id_sgdea": r.id_sgdea})
+        self._auditar(caso.solicitud_id, "p2.radicacion", "radicado_recibido", numero_radicado=r.numero_radicado,
+                      desenlace=r.desenlace.value if r.desenlace else None)
+
+    def _continuar(self, caso: Caso) -> Caso:
+        """Caso ya decidido o en el formulario: no se reevalúa. Se retoma lo pendiente con SGDEA."""
+        try:
+            if ya_radicado(caso):
+                caso = self._registrar_complemento(caso)
+                if not caso.radicacion.adjuntos_pendientes:
+                    self._auditar(caso.solicitud_id, "p2.analisis", "omitido_ya_radicado")
+                    return caso
+                return self._radicar(caso, self._solicitud(caso.solicitud_id))
+            if caso.estado in EN_FORMULARIO:
+                if _conciliada(caso):
+                    if caso.proximo_envio_formulario is not None:
+                        caso.proximo_envio_formulario = None
+                        self.casos.guardar(caso)
+                        self._auditar(caso.solicitud_id, "p2.radicador", "envio_formulario_omitido",
+                                      motivo="conciliado")
+                    return caso
+                if caso.formulario_enviado_en is None and _envio_vencido(caso):
+                    return self._publicar_formulario(caso, self._solicitud(caso.solicitud_id))
+                return caso
+            if caso.asignacion is None:
+                return caso
+            return self._asignar_y_radicar(caso, self._solicitud(caso.solicitud_id))
+        except ConflictoVersion:
+            return self._tras_conflicto(caso.solicitud_id, caso)
+
+    def _registrar_complemento(self, caso: Caso) -> Caso:
+        r = caso.radicacion
+        if r is None or r.anexos_incluidos is None:
+            return caso
+        incluidos = set(r.anexos_incluidos)
+        nuevos = [a for a in self._solicitud(caso.solicitud_id).anexos if a.id not in incluidos]
+        if not nuevos:
+            return caso
+        subir = [a.id for a in nuevos if not a.bloqueado and not a.id_sgdea]
+        cuarentena = [a.id for a in nuevos if a.bloqueado]
+        observaciones = [*r.observaciones, f"complemento:{len(nuevos)}"]
+        if subir and conciliacion.asociacion_sin_marca(caso):
+            observaciones.append(f"{conciliacion.OBSERVACION_RETENIDO}:{len(subir)}")
+            log.warning("complemento retenido: radicado asociado sin marca solicitud=%s anexos=%d", caso.solicitud_id,
+                        len(subir), extra={"alerta": conciliacion.ALERTA_RETENIDOS, "solicitud_id": caso.solicitud_id})
+            subir = []
+        pendientes = list(dict.fromkeys([*r.adjuntos_pendientes, *subir]))
+        if cuarentena:
+            observaciones.append(f"complemento_en_cuarentena:{len(cuarentena)}")
+        caso.radicacion = r.model_copy(update={
+            "anexos_incluidos": [*r.anexos_incluidos, *(a.id for a in nuevos)], "adjuntos_pendientes": pendientes,
+            "intentos_adjuntos": 0 if subir else r.intentos_adjuntos,
+            "motivo": "adjuntos_pendientes" if pendientes else r.motivo, "observaciones": observaciones})
+        self.casos.guardar(caso)
+        self._auditar(caso.solicitud_id, "p2.radicacion", "complemento_registrado", numero_radicado=r.numero_radicado,
+                      anexos=[a.id for a in nuevos], por_subir=len(subir), en_cuarentena=cuarentena)
+        return caso
+
+    def _tras_conflicto(self, solicitud_id: str, caso: Caso) -> Caso:
+        self._auditar(solicitud_id, "p2.analisis", "conflicto_version", version=caso.version)
+        return self._kb.obtener_caso(solicitud_id) or caso
+
+    def _error_del_caso(self, solicitud_id: str, error: Exception) -> None:
+        log.error("analisis: error del caso solicitud=%s error=%s", solicitud_id, type(error).__name__,
+                  exc_info=True, extra={"alerta": ALERTA_ERROR_CASO, "solicitud_id": solicitud_id})
+        self._auditar(solicitud_id, "p2.analisis", "error_del_caso", error=type(error).__name__)
+        caso = self._kb.obtener_caso(solicitud_id)
+        if caso is None or por_verificar(caso) or ya_radicado(caso):
+            return
+        transicion(caso, EstadoSolicitud.ERROR)
+        caso.motivos_revision = [MotivoRevision.ERROR_ANALISIS.value]
+        try:
+            self.casos.guardar(caso)
+        except ConflictoVersion:
+            log.info("analisis: el caso cambio antes de marcar el error solicitud=%s", solicitud_id)
+
+    def _solicitud(self, solicitud_id: str) -> Solicitud:
+        solicitud = self._kb.obtener_solicitud(solicitud_id)
+        if solicitud is None:
+            raise LookupError("solicitud no registrada en la base de conocimiento")
+        return solicitud
+
+    def _texto_para_reglas(self, solicitud_id: str) -> str:
+        """Texto para las palabras de grupo de ML. Los fragmentos sospechosos no influyen en la asignación."""
+        return "\n".join(f.texto for f in self._kb.fragmentos(solicitud_id) if not f.sospechoso)
+
+    def _auditar_verificacion(self, solicitud_id: str, consultas: list[dict]) -> None:
+        self._auditar(solicitud_id, "p2.verificacion", "registros_publicos", consultas=consultas)
+
+    def _auditar(self, solicitud_id: str, etapa: str, accion: str, actor: str = "sistema", **detalle: Any) -> None:
+        evento = EventoAuditoria(solicitud_id=solicitud_id, etapa=etapa, accion=accion, actor=actor,
+                                 detalle={k: _sin_pii(k, v) for k, v in detalle.items()})
+        self._auditoria.registrar(evento)
+        avance.emitir("paso", solicitud_id=solicitud_id, etapa=etapa, accion=accion, detalle=evento.detalle)
+
+
+_ENLACE_A_DOCUMENTOS = re.compile(r"ver contenido|haga cl[ií]c|hacer cl[ií]c|dar cl[ií]c|click|enlace|link|descarg"
+                                  r"|consultar (?:el )?radicado", re.IGNORECASE)
+_LEGIBLES = frozenset({EstadoLecturaAnexo.LEIDO, EstadoLecturaAnexo.INCOMPLETO})
+_SIN_LECTURA_COMPLETA = frozenset({EstadoLecturaAnexo.INCOMPLETO, EstadoLecturaAnexo.PROTEGIDO,
+                                   EstadoLecturaAnexo.DANADO, EstadoLecturaAnexo.NO_SOPORTADO,
+                                   EstadoLecturaAnexo.ERROR})
+
+
+def anexos_sin_lectura_completa(solicitud: Solicitud) -> list[str]:
+    """Anexos entregados cuyo contenido no se leyó entero: leídos en parte (tiempo o páginas agotados)."""
+    return [a.id for a in solicitud.anexos if not a.bloqueado and a.lectura in _SIN_LECTURA_COMPLETA]
+
+
+def documentos_solo_por_enlace(solicitud: Solicitud) -> bool:
+    if any(not a.bloqueado and (a.lectura is None or a.lectura in _LEGIBLES) for a in solicitud.anexos):
+        return False
+    texto = f"{solicitud.asunto or ''}\n{solicitud.cuerpo or ''}"
+    return bool(_ENLACE_A_DOCUMENTOS.search(texto)) and (bool(extraer_urls(texto)) or "ver contenido" in texto.lower())
+
+
+def _decidido(caso: Caso) -> bool:
+    return ya_radicado(caso) or caso.asignacion is not None
+
+
+def _en_formulario(caso: Caso) -> bool:
+    return caso.estado in EN_FORMULARIO or caso.formulario_enviado_en is not None
+
+
+def _envio_pendiente(caso: Caso) -> None:
+    """El caso entra (o vuelve) al formulario: envío pendiente desde ahora, sin intentos fallidos."""
+    caso.formulario_enviado_en = None
+    caso.intentos_formulario = 0
+    caso.proximo_envio_formulario = ahora()
+
+
+def _envio_vencido(caso: Caso) -> bool:
+    """Le toca el envío: su próximo envío ya pasó, o nunca se intentó (casos guardados sin próximo envío)."""
+    if caso.proximo_envio_formulario is None:
+        return caso.intentos_formulario == 0
+    return caso.proximo_envio_formulario <= ahora()
+
+
+def _conciliada(caso: Caso) -> bool:
+    return caso.conciliacion is not None and caso.conciliacion.estado == EstadoConciliacion.CONCILIADA
+
+
+def _hallazgos_seguridad(solicitud: Solicitud, fragmentos: list[Fragmento]) -> bool:
+    """Anexos bloqueados o con hallazgo de firma, o fragmentos con instrucciones ocultas en la solicitud."""
+    return any(a.bloqueado or a.hallazgo_firma for a in solicitud.anexos) or any(f.sospechoso for f in fragmentos)
+
+
+def _huella(solicitud: Solicitud, fragmentos: list[Fragmento], datos: list[DatoExtraido], completa: bool) -> str:
+    """Resumen de la información disponible para evaluar el caso."""
+    partes = {
+        "fragmentos": sorted(f.id for f in fragmentos),
+        "datos": sorted([d.campo, d.valor, d.evidencia.fragmento_id] for d in datos),
+        "anexos": sorted([a.id, a.bloqueado, a.lectura.value if a.lectura else "", a.hallazgo_firma]
+                         for a in solicitud.anexos),
+        "completa": completa, "duplicado_de": solicitud.duplicado_de,
+    }
+    return hashlib.sha256(json.dumps(partes, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def _sin_pii(clave: str, valor: Any) -> Any:
+    """Enmascara cualquier texto libre antes de llevarlo a la auditoría."""
+    if clave in _CLAVES_SIN_ENMASCARAR:
+        return valor
+    if isinstance(valor, str):
+        return enmascarar(valor)
+    if isinstance(valor, list):
+        return [_sin_pii(clave, v) for v in valor]
+    if isinstance(valor, dict):
+        return {k: _sin_pii(k, v) for k, v in valor.items()}
+    return valor

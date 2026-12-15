@@ -1,0 +1,42 @@
+version: 1
+
+# Palabras de entidad: cuentan en cualquier lugar del nombre ("Fondo de Pensiones…", "… Compañía de Seguros").
+empresa: [ese, ips, eps, arl, fundacion, corporacion, asociacion, cooperativa, consorcio, union temporal, grupo,
+          inversiones, clinica, hospital, alcaldia, secretaria, ministerio, universidad, colegio, junta, juzgado,
+          tribunal, procuraduria, contraloria, superintendencia, personeria, defensoria, gobernacion, empresa,
+          sociedad, compania, entidad, seguros, aseguradora, fondo, pensiones, administradora, instituto, municipio,
+          fiscalia]
+
+formulario: [nombre, nombres, apellido, apellidos, identificacion, cedula, firma, cargo, telefono, direccion,
+             asunto, referencia, paciente, trabajador, afiliado, atentamente, cordialmente, correo]
+
+sin_dato: [n/a, na, nn, xxx, ninguno, no registra, sin dato, sin informacion, no aplica, desconocido]
+
+tratamientos: [senor, senora, senorita, sr, sra, srta, dr, dra, doctor, doctora, don, dona]
+
+particulas: [de, del, la, las, los, y, san, santa, da, do, dos, van, von, mc, di]
+
+# Formas societarias: solo al final del nombre lo vuelven razón social ("Construcciones XYZ S.A.S.", "… S.A. E.S.P.",
+# "… en liquidación"); en medio pueden ser parte de un nombre de persona (un apellido "Sá"). Tampoco distinguen a una
+# empresa de otra al contrastar la razón social con la fuente institucional.
+formas_societarias: [sas, sa, ltda, limitada, eu, sca, scs, cia, bic, esp, en, liquidacion]
+
+# Dominios de correo de uso público: no identifican a una empresa ni a una entidad remitente.
+correo_dominios_publicos: [gmail.com, googlemail.com, hotmail.com, hotmail.es, outlook.com, outlook.es, live.com,
+                           live.com.co, msn.com, yahoo.com, yahoo.es, yahoo.com.co, icloud.com, me.com, aol.com,
+                           protonmail.com, proton.me, zoho.com, mail.com, gmx.com,
+                           # proveedores de internet y portales de Colombia
+                           une.net.co, epm.net.co, etb.net.co, emcali.net.co, telmex.net.co,
+                           cable.net.co, colombia.com, latinmail.com, tutopia.com, starmedia.com, hotmail.co,
+                           outlook.com.co, live.co, unete.net.co, edatel.net.co, metrotel.net.co]
+
+# Correos de relleno: parte local (antes de @) o primera etiqueta del dominio que no identifican un buzón real. Se
+# comparan sin puntos, guiones ni guiones bajos ("no.tiene" = "notiene"). Una parte local de un solo carácter repetido
+# ("xxx", "0000") también es relleno.
+# Entre comillas: sin ellas, YAML lee 'no' y 'null' como booleano y nulo.
+correo_relleno_local: ["no", "sin", "ninguno", "ninguna", "noaplica", "na", "nn", "nada", "notiene", "notengo",
+                       "notienecorreo", "sincorreo", "nocorreo", "sinmail", "nomail", "sinemail", "noemail", "correo",
+                       "email", "mail", "none", "null", "sindato", "sininformacion", "noregistra", "desconocido",
+                       "prueba", "test", "abc"]
+correo_relleno_dominio: ["no", "na", "nn", "ninguno", "ninguna", "noaplica", "notiene", "sincorreo", "nocorreo",
+                         "sinmail", "nomail", "sindato", "noregistra"]

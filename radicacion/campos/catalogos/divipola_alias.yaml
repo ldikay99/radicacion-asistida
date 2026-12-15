@@ -1,0 +1,35 @@
+version: 1
+
+# Nombres de uso común que no son el nombre oficial del DANE. Solo nombres sin ambigüedad: un nombre que comparten
+# dos municipios (Armenia, Florencia, San Andrés, Cerrito...) no lleva alias y exige el departamento. Un alias nunca
+# reemplaza un nombre oficial (la prueba del catálogo lo verifica).
+departamentos:
+  bogota: "11"
+  bogota distrito capital: "11"
+  distrito capital: "11"
+  santa fe de bogota: "11"
+  valle: "76"
+  san andres: "88"
+  san andres y providencia: "88"
+  archipielago de san andres: "88"
+  norte santander: "54"
+  guajira: "44"
+
+municipios:
+  bogota: "11001"
+  santa fe de bogota: "11001"
+  bogota distrito capital: "11001"
+  cali: "76001"
+  cartagena: "13001"
+  cucuta: "54001"                 # San José de Cúcuta
+  mompox: "13468"                 # Santa Cruz de Mompox
+  mompos: "13468"
+  tumaco: "52835"                 # San Andrés de Tumaco
+  tolu: "70820"                   # Santiago de Tolú
+  buga: "76111"                   # Guadalajara de Buga
+  mariquita: "73443"              # San Sebastián de Mariquita
+  ubate: "25843"                  # Villa de San Diego de Ubaté
+  since: "70742"                  # San Luis de Sincé
+
+paises:
+  CO: {alias: [colombia, co, col, "170"], codigo_sgdea: 425}

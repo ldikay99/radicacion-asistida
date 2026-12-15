@@ -1,0 +1,124 @@
+# Catálogo de tipos de gestión y subtipos. Los campos y su obligatoriedad están en radicacion/campos/esquemas/campos.yaml.
+# Lo usan: el prompt de la IA (sugerencia), la validación, la recuperación y el motor de reglas.
+version: 1
+
+tipos:
+  medicina_laboral:
+    nombre: Medicina Laboral
+    descripcion: >-
+      Trámites médico-laborales: calificación de origen o de pérdida de capacidad laboral,
+      dictámenes y comunicaciones de juntas de calificación, controversias, aporte de pruebas,
+      copias de expediente y adición de diagnósticos.
+    palabras_guia: [medicina laboral, junta regional, junta nacional, calificación, dictamen,
+                    pérdida de capacidad laboral, PCL, origen, enfermedad laboral, accidente de trabajo,
+                    siniestro, ejecutoria, firmeza, controversia, historia clínica]
+    subtipos:
+      determinacion_origen:
+        nombre: Determinación de origen
+        codigo_sgdea: 1
+        palabras_guia: [origen, origen laboral, origen común, determinación del origen, primera oportunidad, firmeza de dictamen]
+        descripcion: >-
+          Calificación en primera oportunidad del origen (común o laboral) de un accidente o una enfermedad: la
+          solicitud de calificarlo, o el dictamen o la notificación de una calificación en primera oportunidad que
+          emite otra entidad (EPS, AFP o aseguradora), aunque también califique la PCL ("notificación de
+          calificación de origen", "motivo: primera oportunidad").
+      aporte_pruebas:
+        nombre: Aporte de pruebas
+        codigo_sgdea: 2
+        palabras_guia: [aporte de pruebas, adjunto, anexo, exámenes, entrega de documentación, envío documentos, historia clínica,
+                        entrega de pruebas, pruebas, análisis de puesto de trabajo, investigación del accidente]
+        descripcion: >-
+          Envío de documentos o pruebas para una calificación en curso (historias clínicas, exámenes, análisis de
+          puesto de trabajo, investigación del accidente, certificados laborales, FURAT), por lo general del empleador o
+          del trabajador, cuando el escrito no pide otra cosa.
+      perdida_capacidad_laboral:
+        nombre: Pérdida de capacidad laboral
+        codigo_sgdea: 3
+        palabras_guia: [pérdida de capacidad laboral, PCL, porcentaje de calificación, determinación de la PCL, validación porcentaje,
+                        concepto de rehabilitación, CRH, rehabilitación]
+        descripcion: >-
+          Calificación o validación de la pérdida de capacidad laboral (PCL): la solicitud de calificarla, el
+          concepto de rehabilitación (CRH) que notifica una EPS y los documentos o autorizaciones que se piden para
+          calificar la PCL.
+      controversia:
+        nombre: Controversia (PCL u origen)
+        codigo_sgdea: 4
+        palabras_guia: [controversia, apelación, desacuerdo, impugnación, no estoy de acuerdo, recurso,
+                        pago de honorarios, honorarios, remisión a junta, expediente a la junta]
+        descripcion: >-
+          Desacuerdo con una calificación de origen o de PCL y su trámite ante la junta regional: recurso, apelación,
+          solicitud o soporte del pago de honorarios de la junta, remisión o envío del expediente a la junta para
+          dirimir la controversia, corrección de la firmeza de un dictamen. Requiere que quien escribe exprese el
+          desacuerdo o pida el trámite; reenviar un dictamen sin hacerlo no es controversia.
+      comunicaciones_juntas:
+        nombre: Comunicaciones de juntas de calificación
+        codigo_sgdea: 5
+        palabras_guia: [junta regional, junta nacional, acta ejecutoria, constancia de ejecutoria, citación, cita de valoración, inasistencia, devolución de expediente]
+        descripcion: >-
+          Lo que comunica una junta de calificación (regional o nacional): notificación de su dictamen (aunque el
+          dictamen sea de origen o de PCL), acta o constancia de ejecutoria, soportes de envío, citación a valoración,
+          requerimientos o devoluciones; también el dictamen de una junta que remite otra persona o entidad para que
+          se conozca. Solo si quien califica es una junta: el dictamen de una EPS, AFP o aseguradora no lo es.
+      copias_expediente:
+        nombre: Copias de expediente
+        codigo_sgdea: 6
+        palabras_guia: [copia de expediente, copias del expediente, solicitud de expediente, copia del expediente]
+        descripcion: >-
+          Solicitud de copias del expediente de calificación (o de sus documentos), o el envío del expediente a la
+          aseguradora en respuesta a un requerimiento ("remito el expediente del asegurado"). Si el expediente se
+          envía a una junta para dirimir una controversia, es controversia.
+      adicion_diagnostica:
+        nombre: Adición diagnóstica
+        codigo_sgdea: 7
+        palabras_guia: [adición diagnóstica, adicionar diagnóstico, agregar diagnóstico, nuevo diagnóstico, incluir enfermedad,
+                        adición de diagnóstico, ampliación de diagnóstico, asociación de diagnóstico]
+        descripcion: Solicitud de adicionar, ampliar o asociar diagnósticos a un siniestro ya reportado.
+      otro:
+        nombre: Otro
+        codigo_sgdea: 8
+        palabras_guia: []
+        descripcion: Medicina laboral que no encaja en ninguno de los subtipos anteriores.
+
+  pqrd:
+    nombre: PQRD
+    descripcion: Peticiones, quejas, reclamos, sugerencias y derechos de petición de usuarios.
+    palabras_guia: [derecho de petición, petición, queja, reclamo, sugerencia, inconformidad, solicito información]
+    subtipos:
+      peticion: {nombre: Petición, palabras_guia: [derecho de petición, petición, solicito]}
+      queja: {nombre: Queja, palabras_guia: [queja, inconformidad, mala atención]}
+      reclamo: {nombre: Reclamo, palabras_guia: [reclamo, reclamación, no me han pagado]}
+      sugerencia: {nombre: Sugerencia, palabras_guia: [sugerencia, propongo]}
+
+  tutela:
+    nombre: Tutela
+    descripcion: Acciones de tutela (admisión, requerimientos, fallos, desacatos).
+    palabras_guia: [acción de tutela, tutela, accionante, accionado, derecho fundamental, auto admisorio, fallo de tutela, desacato]
+    subtipos:
+      admision: {nombre: Admisión de tutela, palabras_guia: [auto admisorio, admite la acción de tutela, avoca conocimiento]}
+      fallo: {nombre: Fallo de tutela, palabras_guia: [fallo, sentencia, resuelve, tutelar]}
+      desacato: {nombre: Incidente de desacato, palabras_guia: [desacato, incidente de desacato]}
+
+  ente_control:
+    nombre: Entes de control
+    descripcion: Requerimientos de Procuraduría, Contraloría, Superintendencias, Defensoría o Personerías.
+    palabras_guia: [Procuraduría, Contraloría, Superintendencia, Supersalud, Defensoría del Pueblo, Personería, ente de control, requerimiento]
+    subtipos:
+      requerimiento: {nombre: Requerimiento de información, palabras_guia: [requerimiento, solicita información, informe]}
+      traslado_queja: {nombre: Traslado de queja, palabras_guia: [traslado, queja trasladada]}
+
+  notificacion_judicial:
+    nombre: Notificaciones judiciales
+    descripcion: Notificaciones de procesos judiciales distintos de tutela (demandas, autos, embargos).
+    palabras_guia: [notificación judicial, demanda, proceso ordinario, juzgado laboral, emplazamiento, mandamiento de pago, embargo, notificación personal]
+    subtipos:
+      demanda: {nombre: Demanda, palabras_guia: [demanda, admite demanda, traslado de la demanda]}
+      embargo: {nombre: Embargo, palabras_guia: [embargo, medida cautelar]}
+      auto: {nombre: Auto o providencia, palabras_guia: [auto, providencia, audiencia]}
+
+  denuncia:
+    nombre: Denuncias
+    descripcion: Denuncias por posibles actos de fraude, corrupción o irregularidades.
+    palabras_guia: [denuncia, fraude, corrupción, irregularidad, soborno, denuncia anónima]
+    subtipos:
+      fraude: {nombre: Posible fraude, palabras_guia: [fraude, suplantación]}
+      corrupcion: {nombre: Posible corrupción, palabras_guia: [corrupción, soborno, dádiva]}

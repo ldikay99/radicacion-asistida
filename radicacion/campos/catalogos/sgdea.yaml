@@ -1,0 +1,82 @@
+version: 1
+
+# Rutas relativas a la URL de cada servicio (las URLs van en la configuración del ambiente).
+# {id}: identificador interno del radicado o del documento; {nit}: NIT sin DV; {referencia}: id de la solicitud;
+# {numero}: número de radicado; {documento}: documento del afectado; {desde}/{hasta}: fechas AAAA-MM-DD;
+# {pagina}: página de la búsqueda (opcional); {solicitud_id}: id de la solicitud.
+# Consultas de conciliación en null: la conciliación queda deshabilitada. Formulario de validación en null: los casos
+# que van al formulario quedan con el envío pendiente hasta que se configure.
+rutas:
+  personas: /personas
+  empresas: /medicina/juntas-eps-arl/numero-identificacion/{nit}
+  empresas_listado: null                    # registro completo (p. ej. /medicina/juntas-eps-arl); null: sin búsqueda por nombre
+  trazabilidad: /trazabilidad/crear
+  adjuntos: /radicados/{id}/adjuntos
+  documentos_radicado: /medicina/documentos/{id}
+  consultar_por_referencia: null
+  consultar_radicado: null
+  buscar_radicados: null
+  trazabilidad_radicado: null
+  formulario_validacion: null
+
+# Tipos de gestión que se radican en SGDEA.
+tramites:
+  medicina_laboral:
+    tipo_tramite: Medicina laboral
+    radicar: /medicina/radicar-entrada
+    proceso_trazabilidad: ML
+    nombre_trazabilidad: Medicina Laboral
+
+# Canal de radicación "Mail - AI" en el catálogo de cada trámite (cada trámite numera sus canales). Todo trámite con
+# radicación debe tener su código; nunca se envía el código de otro trámite.
+canal_radicacion:
+  medicina_laboral: 5
+  pqrd: 7
+
+# Valores que pone el sistema en cada radicación.
+sistema:
+  medio_respuesta: 1
+  autorizacion_datos: false
+  formato_fecha: "%d/%m/%Y"
+  formatos_fecha_alternos: ["%Y-%m-%d"]
+  max_nombre_archivo: 90
+  max_nombre_archivo_corto: 60
+  prefijo_documento_generado: ENT
+  constancia_requiere_fecha: true          # constancia sin fecha de dictamen se envía en false
+  nombre_soporte: solicitud.txt
+  campo_referencia: descripcion            # la marca de la solicitud viaja al inicio de este campo
+  trazabilidad:
+    estado: Por asignar
+    nombre: Radicación automática
+    comentario: Radicación automática
+  cabecera_idempotencia: null              # p. ej. Idempotency-Key: lleva el id de la solicitud
+
+# Valor que se envía cuando un campo no obligatorio no tiene dato. Cada uso queda en la auditoría del caso.
+si_falta:
+  fecha_dictamen: "null"
+  radicado_referenciado: ""
+  numero_siniestro: No aplica
+  constancia_ejecutoria: false
+  telefono_remitente: ""                    # SGDEA lo deja vacío en el 15 % de sus radicados
+
+# Claves de las respuestas de SGDEA, en orden de preferencia.
+respuesta:
+  numero_radicado: [idRadicado, numeroRadicado, radicado]
+  id_radicado: [id]
+  id_documento: [id, idDocumento]
+  nombre_documento: [nombre, nombreDocumento]
+  expediente: [expediente, numeroExpediente]
+  estado: [estado, estadoRadicado]
+  fecha_radicado: [fechaRadicacion, fechaRadicado, fechaCreacion]
+  usuario: [usuarioRadicador, usuario, creadoPor]
+  textos: [descripcion, comentario, observaciones, proceso, accion]
+  origen: [origen, origenRadicacion]
+
+# Búsqueda de radicados con {pagina} en la ruta: primera página y tope de páginas por consulta.
+paginacion:
+  primera: 0
+  max_paginas: 5
+
+personas:
+  catalogo_genero: sgdea_personas          # valores.yaml → genero_por_fuente
+  alternativas: [CC, TI, CE, PT, PE, PA]    # orden de prueba cuando el tipo de documento es dudoso

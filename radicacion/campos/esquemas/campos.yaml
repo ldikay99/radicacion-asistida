@@ -1,0 +1,320 @@
+version: 1
+
+# fuentes: orden de prioridad (la primera es la principal).
+#   formulario     campo estructurado del canal (formulario web)
+#   canal          metadatos del canal (dirección del remitente del correo)
+#   institucional  fuente institucional (personas, empresas y siniestros)
+#   documento      texto de la solicitud o sus anexos, con cita literal (reglas de P1 o IA)
+#   clasificacion  tipo y subtipo de gestión confirmados
+#   derivado       regla determinista sobre otros campos ya resueltos
+#   registro_publico  registro público de personas o empresas (verificación externa): tipo de documento y nombre
+# El teléfono y el correo se toman de la solicitud cuando el texto dice de quién son, con cita. El teléfono registrado
+# va primero y el de la solicitud lo completa; el correo, al revés. Si los dos difieren, una persona elige. La
+# dirección, la ubicación y el género registrados van primero y los escritos, también con cita, los completan. La fuente institucional
+# completa los que la solicitud no trae, y solo de una persona o empresa identificada (nombre completo
+# coincidente, siniestro que le corresponde o fecha de nacimiento). El nombre lo contrasta; lo da solo cuando la
+# identidad está confirmada por el siniestro propio y el nombre leído falta, difiere en una letra o está
+# incompleto (docs/arquitectura.md, "Resolución de campos").
+
+campos:
+  # ------------------------------------------------------------ remitente
+  tipo_remitente:
+    sgdea: tipoRemitente
+    grupo: remitente
+    tipo: codigo
+    validador: tipo_remitente
+    fuentes: [formulario, documento, derivado]
+    obligatorio: [medicina_laboral]
+    descripcion: Relación de quien envía con el afectado, solo si el texto la dice (afectado, apoderado, familiar o tercero)
+    consulta: calidad en la que actúa quien envía la solicitud (apoderado, familiar, afectado)
+    formulario: [tipo_remitente, calidad_remitente]
+  tipo_documento_remitente:
+    sgdea: tipoDocumentoRemitente
+    grupo: remitente
+    tipo: codigo
+    validador: tipo_documento
+    fuentes: [formulario, derivado, institucional, registro_publico]
+    obligatorio: [medicina_laboral]
+    descripcion: Tipo de documento de quien envía
+    formulario: [tipo_documento_remitente]
+  documento_remitente:
+    sgdea: numeroDocumentoRemitente
+    longitud_sgdea: 15
+    grupo: remitente
+    validador: documento
+    fuentes: [formulario, documento, derivado]
+    obligatorio: [medicina_laboral]
+    descripcion: Documento o NIT de quien firma o envía la solicitud (puede ser el mismo afectado)
+    consulta: documento de identidad o NIT de quien firma o envía la solicitud
+    alias: [numero_documento_remitente]
+    formulario: [numero_documento_remitente, documento_remitente]
+    contexto: {tipo_documento: tipo_documento_remitente}
+  nombre_remitente:
+    sgdea: nombreRemitente
+    grupo: remitente
+    validador: nombre_o_razon_social
+    fuentes: [formulario, documento, derivado, institucional, registro_publico]
+    obligatorio: [medicina_laboral]
+    descripcion: Nombre o razón social de quien firma o envía la solicitud
+    consulta: nombre o razón social de quien firma la solicitud
+    formulario: [nombre_remitente, razon_social]
+    contexto: {tipo_documento: tipo_documento_remitente}
+  pais_remitente:
+    sgdea: paisRemitente
+    grupo: remitente
+    tipo: codigo
+    validador: pais
+    fuentes: [formulario, institucional, derivado]
+    obligatorio: [medicina_laboral]
+    descripcion: País de quien envía
+    formulario: [pais_remitente]
+  departamento_remitente:
+    sgdea: departamentoRemitente
+    grupo: remitente
+    tipo: codigo
+    validador: departamento
+    fuentes: [formulario, institucional, documento, derivado]
+    obligatorio: [medicina_laboral]
+    descripcion: Departamento de quien envía (nombre como está escrito)
+    consulta: departamento de residencia o domicilio de quien envía
+    formulario: [departamento_remitente]
+  municipio_remitente:
+    sgdea: municipioRemitente
+    grupo: remitente
+    tipo: codigo
+    validador: municipio
+    fuentes: [formulario, institucional, documento, derivado]
+    obligatorio: [medicina_laboral]
+    descripcion: Municipio de quien envía (nombre como está escrito)
+    consulta: ciudad o municipio de residencia o domicilio de quien envía
+    formulario: [municipio_remitente, ciudad_remitente]
+    contexto: {departamento: departamento_remitente}
+  direccion_remitente:
+    sgdea: direccionRemitente
+    grupo: remitente
+    validador: direccion
+    fuentes: [formulario, institucional, documento, derivado]
+    obligatorio: [medicina_laboral]
+    descripcion: Dirección de quien envía
+    consulta: dirección de residencia o notificación de quien envía
+    formulario: [direccion_remitente]
+  correo_remitente:
+    sgdea: emailRemitente
+    grupo: remitente
+    validador: correo
+    fuentes: [canal, formulario, institucional, derivado]
+    obligatorio: [medicina_laboral]
+    descripcion: Correo de quien envía
+    formulario: [correo_remitente]
+  telefono_remitente:
+    sgdea: telefonoRemitente
+    longitud_sgdea: 10
+    grupo: remitente
+    validador: telefono
+    fuentes: [formulario, institucional, documento, derivado]
+    # No obligatorio: SGDEA lo deja vacío en el 15 % de sus radicados (se envía vacío, `si_falta` en sgdea.yaml).
+    descripcion: Teléfono de contacto de quien envía (solo dígitos)
+    consulta: teléfono celular de contacto de quien firma o envía la solicitud
+    formulario: [telefono_remitente]
+  nit_remitente:
+    grupo: remitente
+    validador: nit
+    fuentes: [formulario, documento]
+    descripcion: NIT de la empresa o entidad que envía
+    consulta: NIT de la empresa o entidad remitente
+    alias: [nit, nit_empresa, nit_sin_rotulo]
+    formulario: [nit, nit_empresa]
+  nit_junta:
+    grupo: remitente
+    validador: nit
+    fuentes: [documento]
+    aplica: [medicina_laboral]
+    descripcion: NIT de la junta regional de calificación que remite (solo si está escrito)
+    consulta: junta regional de calificación de invalidez
+    cita_contiene_valor: false
+
+  # ------------------------------------------------------------ afectado
+  tipo_documento_afectado:
+    sgdea: tipoDocumentoAfectado
+    grupo: afectado
+    tipo: codigo
+    validador: tipo_documento
+    fuentes: [formulario, derivado, institucional, registro_publico]
+    obligatorio: [medicina_laboral]
+    descripcion: Tipo de documento del afectado
+    formulario: [tipo_documento, tipo_identificacion, tipo_documento_afectado]
+  documento_afectado:
+    sgdea: numeroDocumentoAfectado
+    longitud_sgdea: 15
+    grupo: afectado
+    validador: documento
+    fuentes: [formulario, documento]
+    obligatorio: [medicina_laboral, pqrd]
+    descripcion: Documento de identidad del afectado o peticionario
+    consulta: cédula número de documento de identidad del afectado o peticionario
+    alias: [documento, documento_identidad, cedula, numero_documento, documento_peticionario]
+    formulario: [numero_documento, documento, identificacion, numero_identificacion, cedula, documento_afectado]
+    contexto: {tipo_documento: tipo_documento_afectado, genero: genero_afectado}
+    excluye_nit: [medicina_laboral]          # el afectado es un trabajador; en PQRD puede ser una empresa
+  nombre_afectado:
+    sgdea: nombreAfectado
+    grupo: afectado
+    validador: nombre_persona
+    fuentes: [formulario, documento, institucional, registro_publico]
+    obligatorio: [medicina_laboral]
+    descripcion: Nombre completo del afectado (razón social si su documento es NIT)
+    consulta: nombre del afectado trabajador o peticionario
+    formulario: [nombres, nombre, nombre_completo, nombres_y_apellidos, nombre_afectado]
+    contexto: {tipo_documento: tipo_documento_afectado}
+  fecha_nacimiento_afectado:
+    grupo: afectado
+    tipo: fecha
+    validador: fecha
+    fuentes: [formulario, documento]
+    descripcion: Fecha de nacimiento del afectado, solo si está escrita (no se radica; confirma la identidad)
+    consulta: fecha de nacimiento del afectado
+    formulario: [fecha_nacimiento, fecha_de_nacimiento]
+  genero_afectado:
+    sgdea: generoId
+    grupo: afectado
+    tipo: codigo
+    validador: genero
+    fuentes: [formulario, institucional, documento]
+    obligatorio: [medicina_laboral]
+    descripcion: Género del afectado (HOMBRE o MUJER)
+    consulta: sexo o género del afectado señor señora identificada
+    formulario: [genero, sexo]
+  pais_afectado:
+    sgdea: paisAfectado
+    grupo: afectado
+    tipo: codigo
+    validador: pais
+    fuentes: [formulario, institucional, derivado]
+    obligatorio: [medicina_laboral]
+    descripcion: País del afectado
+    formulario: [pais]
+  departamento_afectado:
+    sgdea: departamentoAfectado
+    grupo: afectado
+    tipo: codigo
+    validador: departamento
+    fuentes: [formulario, institucional, documento, derivado]
+    obligatorio: [medicina_laboral]
+    descripcion: Departamento del afectado (nombre como está escrito)
+    consulta: departamento de residencia o domicilio del afectado
+    formulario: [departamento]
+  municipio_afectado:
+    sgdea: municipioAfectado
+    grupo: afectado
+    tipo: codigo
+    validador: municipio
+    fuentes: [formulario, institucional, documento, derivado]
+    obligatorio: [medicina_laboral]
+    descripcion: Municipio del afectado (nombre como está escrito)
+    consulta: ciudad o municipio de residencia o domicilio del afectado
+    formulario: [municipio, ciudad]
+    contexto: {departamento: departamento_afectado}
+  direccion_afectado:
+    sgdea: direccionAfectado
+    grupo: afectado
+    validador: direccion
+    fuentes: [formulario, institucional, documento]
+    obligatorio: [medicina_laboral]
+    descripcion: Dirección del afectado
+    consulta: dirección de residencia o notificación del afectado
+    formulario: [direccion]
+  correo_afectado:
+    sgdea: emailAfectado
+    grupo: afectado
+    validador: correo_persona
+    fuentes: [formulario, documento, institucional, derivado]
+    obligatorio: [medicina_laboral]
+    descripcion: Correo del afectado
+    consulta: correo electrónico del afectado trabajador
+    formulario: [correo, email, correo_electronico]
+  telefono_afectado:
+    sgdea: telefonoAfectado
+    longitud_sgdea: 10
+    grupo: afectado
+    validador: telefono
+    fuentes: [formulario, institucional, documento]
+    obligatorio: [medicina_laboral]
+    descripcion: Teléfono del afectado (solo dígitos)
+    consulta: teléfono celular del afectado trabajador
+    formulario: [telefono, celular, telefono_contacto]
+
+  # ------------------------------------------------------------ solicitud
+  tipo_tramite:
+    sgdea: tipoTramite
+    grupo: solicitud
+    validador: tipo_gestion
+    fuentes: [clasificacion]
+    obligatorio: [medicina_laboral]
+    descripcion: Tipo de gestión
+  tipo_solicitud:
+    sgdea: tipoSolicitud
+    grupo: solicitud
+    tipo: codigo
+    validador: subtipo
+    fuentes: [clasificacion]
+    obligatorio: [medicina_laboral]
+    descripcion: Subtipo del tipo de gestión
+  tipo_evento:
+    sgdea: tipoEvento
+    grupo: solicitud
+    tipo: codigo
+    validador: tipo_evento
+    fuentes: [institucional, documento]
+    obligatorio: [medicina_laboral]
+    aplica: [medicina_laboral]
+    descripcion: '"accidente" o "enfermedad" (evento del siniestro)'
+    consulta: accidente de trabajo enfermedad laboral
+  fecha_dictamen:
+    sgdea: fechaDictamen
+    grupo: solicitud
+    tipo: fecha
+    validador: fecha
+    fuentes: [documento]
+    aplica: [medicina_laboral]
+    descripcion: Fecha de emisión del dictamen (no la de notificación, firmeza o expedición del acta)
+    consulta: fecha de emisión del dictamen de calificación
+    alias: [fecha_del_dictamen]
+  radicado_referenciado:
+    sgdea: radicadoRelacionado
+    grupo: solicitud
+    validador: radicado
+    fuentes: [formulario, documento]
+    descripcion: Radicado interno al que responde (p. ej. ENT seguido de números)
+    consulta: en respuesta al radicado número
+    alias: [radicado, radicados_referenciados, radicado_ent]
+    formulario: [radicado, radicado_relacionado]
+  constancia_ejecutoria:
+    sgdea: constancia
+    grupo: solicitud
+    tipo: booleano
+    validador: si_no
+    fuentes: [documento]
+    aplica: [medicina_laboral]
+    descripcion: '"si" si es constancia de ejecutoria o firmeza de un dictamen de junta'
+    consulta: constancia de ejecutoria firmeza del dictamen
+    alias: [constancia, constancia_junta]
+    alias_presencia: [firmeza_ejecutoria]
+    cita_debe_contener: [ejecutoria, ejecutoriedad, ejecutoriado, ejecutoriada, firmeza, firme]   # "firme" cubre "en firme"
+  numero_siniestro:
+    sgdea: numeroSiniestro
+    grupo: solicitud
+    validador: siniestro
+    fuentes: [formulario, documento]
+    descripcion: Número de siniestro
+    consulta: número de siniestro
+    alias: [siniestro, num_siniestro]
+    formulario: [numero_siniestro, siniestro]
+  radicado_judicial:
+    grupo: solicitud
+    validador: radicado_judicial
+    fuentes: [documento]
+    obligatorio: [tutela, notificacion_judicial]
+    aplica: [tutela, notificacion_judicial]
+    descripcion: Número del proceso judicial (23 dígitos)
+    consulta: radicado del proceso juzgado número de proceso
+    alias: [numero_proceso, radicado_proceso]

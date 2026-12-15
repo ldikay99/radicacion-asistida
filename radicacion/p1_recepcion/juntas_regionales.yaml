@@ -1,0 +1,80 @@
+# Catálogo de las 19 Juntas Regionales de Calificación de Invalidez con su NIT.
+# `alias`: formas en que se menciona la región después de "Junta Regional (de Calificación de Invalidez) de/del".
+# La coincidencia no distingue mayúsculas ni tildes.
+juntas:
+  - id: bogota_cundinamarca
+    nombre: Junta Regional de Calificación de Invalidez de Bogotá y Cundinamarca
+    nit: "830106999"
+    alias: ["Bogotá y Cundinamarca", "Bogotá D.C. y Cundinamarca", "Bogotá D.C.", "Bogotá", "Cundinamarca"]
+  - id: huila
+    nombre: Junta Regional de Calificación de Invalidez del Huila
+    nit: "813008428"
+    alias: ["Huila"]
+  - id: boyaca
+    nombre: Junta Regional de Calificación de Invalidez de Boyacá
+    nit: "900020280"
+    alias: ["Boyacá"]
+  - id: tolima
+    nombre: Junta Regional de Calificación de Invalidez del Tolima
+    nit: "809012454"
+    alias: ["Tolima"]
+  - id: antioquia
+    nombre: Junta Regional de Calificación de Invalidez de Antioquia
+    nit: "811044203"
+    alias: ["Antioquia"]
+  - id: meta
+    nombre: Junta Regional de Calificación de Invalidez del Meta
+    nit: "822001390"
+    alias: ["Meta"]
+  - id: norte_santander
+    nombre: Junta Regional de Calificación de Invalidez de Norte de Santander
+    nit: "807007370"
+    alias: ["Norte de Santander"]
+  - id: santander
+    nombre: Junta Regional de Calificación de Invalidez de Santander
+    nit: "804000705"
+    alias: ["Santander"]
+  - id: bolivar
+    nombre: Junta Regional de Calificación de Invalidez de Bolívar
+    nit: "806008908"
+    alias: ["Bolívar"]
+  - id: valle_cauca
+    nombre: Junta Regional de Calificación de Invalidez del Valle del Cauca
+    nit: "805012111"
+    alias: ["Valle del Cauca", "Valle"]
+  - id: magdalena
+    nombre: Junta Regional de Calificación de Invalidez del Magdalena
+    nit: "819001283"
+    alias: ["Magdalena"]
+  - id: caldas
+    nombre: Junta Regional de Calificación de Invalidez de Caldas
+    nit: "900600849"
+    alias: ["Caldas"]
+  - id: risaralda
+    nombre: Junta Regional de Calificación de Invalidez de Risaralda
+    nit: "900605547"
+    alias: ["Risaralda"]
+  - id: quindio
+    nombre: Junta Regional de Calificación de Invalidez del Quindío
+    nit: "801000451"
+    alias: ["Quindío"]
+  - id: narino
+    nombre: Junta Regional de Calificación de Invalidez de Nariño
+    nit: "900587628"
+    alias: ["Nariño"]
+  - id: atlantico
+    nombre: Junta Regional de Calificación de Invalidez del Atlántico
+    nit: "802016503"
+    alias: ["Atlántico"]
+  - id: cauca
+    nombre: Junta Regional de Calificación de Invalidez del Cauca
+    nit: "817006483"
+    alias: ["Cauca"]
+  - id: cesar
+    nombre: Junta Regional de Calificación de Invalidez del Cesar
+    nit: "901768746"
+    alias: ["Cesar"]
+  - id: casanare
+    nombre: Junta Regional de Calificación de Invalidez de Casanare
+    nit: "901768755"
+    alias: ["Casanare"]

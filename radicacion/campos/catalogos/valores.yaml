@@ -1,0 +1,42 @@
+version: 1
+
+# Valores internos de los campos con catálogo cerrado, sus formas de escritura y su código en SGDEA.
+# Género en SGDEA: 1 Ninguno (sin dato), 2 Femenino, 3 Masculino, 4 Trans, 5 No binario, 6 Otro.
+genero:
+  HOMBRE: {alias: [hombre, masculino, varon, h], codigo_sgdea: 3}
+  MUJER: {alias: [mujer, femenino, f], codigo_sgdea: 2}
+  TRANS: {alias: [trans, transgenero, transexual], codigo_sgdea: 4}
+  NO_BINARIO: {alias: [no binario, nb], codigo_sgdea: 5}
+  OTRO: {alias: [otro, o], codigo_sgdea: 6}
+  INDETERMINADO: {alias: [indeterminado, intersexual, i], codigo_sgdea: 6}
+
+# codigo_sgdea: código común a todos los trámites. codigo_sgdea_por_tramite: código propio de un trámite, que
+# prevalece sobre el común. Un valor sin código común solo tiene código en los trámites que lo declaran: sin trámite
+# o en otro trámite no tiene código (nunca se usa el de otro trámite).
+
+# Tipo de remitente: cada trámite tiene su propio catálogo en SGDEA.
+#   Medicina Laboral: 1 Afectado, 2 Apoderado, 3 Tercero.
+#   PQRD:             1 Apoderado, 2 Tercero, 3 Trabajador (no tiene "afectado": quien pide por sí mismo es 3).
+# Ninguno de los dos tiene "familiar": va como tercero.
+tipo_remitente:
+  afectado: {alias: [afectado, afectada, el afectado, la afectada, trabajador, trabajadora],
+             codigo_sgdea_por_tramite: {medicina_laboral: 1, pqrd: 3}}
+  apoderado: {alias: [apoderado, apoderada, apoderado judicial, apoderada judicial],
+              codigo_sgdea_por_tramite: {medicina_laboral: 2, pqrd: 1}}
+  familiar: {alias: [familiar, esposo, esposa, conyuge, compañero permanente, compañera permanente, hijo, hija, madre,
+                     padre, hermano, hermana, beneficiario, beneficiaria],
+             codigo_sgdea_por_tramite: {medicina_laboral: 3, pqrd: 2}}
+  tercero: {alias: [tercero, empleador, entidad, junta], codigo_sgdea_por_tramite: {medicina_laboral: 3, pqrd: 2}}
+
+tipo_evento:
+  accidente: {alias: [accidente, accidente de trabajo, accidente laboral, accidente comun, accidente de origen comun,
+                      accidente de origen laboral, at], codigo_sgdea: 1}   # "AT": sigla de accidente de trabajo
+  enfermedad: {alias: [enfermedad, enfermedad laboral, enfermedad profesional, enfermedad comun, enfermedad general,
+                       enfermedad de origen comun, enfermedad de origen laboral], codigo_sgdea: 2}
+
+# Letras o códigos de género según el sistema que los emite. null: el sistema usa ese valor para "sin dato".
+genero_por_fuente:
+  sgdea: {"1": null, "2": MUJER, "3": HOMBRE, "4": TRANS, "5": NO_BINARIO, "6": OTRO}
+  sgdea_personas: {"1": null, "2": MUJER, "3": HOMBRE, "4": TRANS, "5": NO_BINARIO, "6": OTRO}
+  sispro: {m: MUJER, h: HOMBRE, i: INDETERMINADO}
+  adres: {m: HOMBRE, f: MUJER}

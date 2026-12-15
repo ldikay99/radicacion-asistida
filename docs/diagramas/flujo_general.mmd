@@ -1,0 +1,41 @@
+%%{init: {"theme": "neutral", "htmlLabels": false, "flowchart": {"htmlLabels": false, "wrappingWidth": 320, "curve": "basis", "nodeSpacing": 40, "rankSpacing": 45}}}%%
+flowchart TD
+    CAN(["Correo y otros canales"])
+
+    subgraph P1["Job P1 · Recepción y lectura"]
+        R1["Reclamo y registro del mensaje, deduplicación"]
+        R2["Validación de seguridad de cada anexo"]
+        R3["Lectura por página: texto nativo u OCR*"]
+        R4["Fragmentos y datos clave con su página de origen"]
+    end
+
+    KB[("Base de conocimiento · cola de análisis por estados")]
+
+    subgraph P2["Job P2 · Análisis y radicación"]
+        A1["Recuperación del contenido de la misma solicitud"]
+        A2["Sugerencia de la IA: cada dato con su cita"]
+        A3["Validación de cada dato y nivel de confianza"]
+        D{"¿Confianza ≥ umbral y sin motivos de revisión?"}
+        AS["Asignación del área por reglas"]
+        API(["Radicación automática por servicio (API) de SGDEA"])
+        CO["Conciliación con la radicación final, sin IA"]
+    end
+
+    subgraph SG["SGDEA"]
+        FV(["Formulario de validación: caso prellenado con resumen, confianza, datos y anexos"])
+        RAD["El radicador confirma o corrige y SGDEA radica"]
+        REG[("Radicado final")]
+    end
+
+    CAN --> R1 --> R2 --> R3 --> R4 --> KB
+    KB --> A1 --> A2 --> A3 --> D
+    D -- Sí --> AS --> API
+    D -- "No (también si la IA no responde)" --> FV
+    FV --> RAD --> REG
+    API --> REG
+    API -. "SGDEA rechaza un dato o la radicación<br/>no se puede confirmar" .-> FV
+    REG -. "consulta del radicado final" .-> CO
+    CO --> KB
+
+    NOTA["* OCR: reconocimiento óptico de caracteres"]
+    style NOTA fill:none,stroke:none

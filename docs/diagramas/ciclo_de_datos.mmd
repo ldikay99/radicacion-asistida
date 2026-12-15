@@ -1,0 +1,43 @@
+%%{init: {"theme": "neutral", "htmlLabels": false, "flowchart": {"htmlLabels": false, "wrappingWidth": 420, "curve": "basis", "nodeSpacing": 40, "rankSpacing": 38}}}%%
+flowchart TD
+    CAN(["Mensaje en el buzón o en otro canal"])
+
+    subgraph P1["Job P1 · Recepción y lectura"]
+        A1["1. Llegada y reanudación<br/>lee: referencias_recepcion (huella del id externo)<br/>si ya existe: lee solicitudes y continúa la misma solicitud"]
+        A2["2. Registro de la solicitud<br/>escribe: objeto en Cloud Storage por anexo (sin sobrescribir)<br/>escribe: solicitudes (MERGE)"]
+        A3["3. Deduplicación<br/>escribe: referencias_recepcion (solo inserción)<br/>lee: referencias_recepcion por huella (contenido, hilo)<br/>duplicado: solicitudes.datos.duplicado_de (MERGE)"]
+        A4["4. Lectura prioritaria y lectura completa<br/>lee: contenido registrado (una consulta) y originales en Cloud Storage<br/>escribe: fragmentos y datos_extraidos (solo inserción)<br/>escribe: estado de lectura de cada anexo en solicitudes (MERGE)"]
+        A5["5. Lectura completa<br/>escribe: lecturas_completas (solo inserción)"]
+        A6["6. Cola de análisis<br/>escribe: cola_analisis (MERGE: versión 1 al entrar,<br/>lectura_version + 1 con cada lectura nueva)"]
+    end
+
+    subgraph P2["Job P2 · Análisis y radicación"]
+        B1["7. Solicitudes por analizar<br/>lee: cola_analisis y casos.lectura_evaluada"]
+        B2["8. Reclamo del caso<br/>escribe: casos (MERGE condicionado por versión)"]
+        B3["9. Contexto, sugerencia de la IA y validación<br/>lee en una consulta: solicitudes, fragmentos, datos_extraidos, lecturas_completas<br/>búsqueda y citas en memoria<br/>lee: parametros_negocio · consulta SGDEA (personas y empresas)"]
+        B4["10. Radicación por API o envío al formulario de SGDEA<br/>lee: originales en Cloud Storage<br/>escribe: casos (MERGE condicionado por versión)"]
+        B5["11. Pendientes sin IA<br/>lee: casos por estado · escribe: casos"]
+        B6["12. Conciliación con el radicado final<br/>lee: casos por conciliar · consulta SGDEA (radicados)<br/>escribe: casos (conciliación y comparación por campo)"]
+    end
+
+    T1[("eventos_auditoria<br/>cada paso inserta su evento<br/>(solo inserción, sello HMAC)")]
+    T2[("candados_corrida<br/>cada corrida toma, renueva<br/>y libera la fila de su job")]
+    T3[("parametros_negocio<br/>el negocio inserta cada cambio;<br/>P2 solo lee")]
+
+    CAN --> A1 --> A2 --> A3 --> A4 --> A5 --> A6
+    A6 -- "cola por estados en BigQuery" --> B1
+    B1 --> B2 --> B3 --> B4
+    B4 --> B5
+    B4 --> B6
+    A3 -. "complemento del mismo hilo:<br/>se leen los anexos nuevos" .-> A4
+    A4 -. "complemento: lectura nueva<br/>(sin el paso 5)" .-> A6
+
+    P1 -.- T1
+    P2 -.- T1
+    P1 -.- T2
+    P2 -.- T2
+    T3 -.- P2
+
+    style T1 fill:#eef3f8,stroke:#56708a
+    style T2 fill:#eef3f8,stroke:#56708a
+    style T3 fill:#eef3f8,stroke:#56708a

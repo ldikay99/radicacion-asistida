@@ -1,0 +1,77 @@
+# Reglas vigentes de asignación de oficina de Medicina Laboral.
+# Las reglas se evalúan en el orden de la lista. La primera que aplica decide.
+version: 1
+
+oficinas:
+  "7":  "5 - Grupo Centro de Excelencia (BELISARIO)"
+  "8":  "6 - Grupo Centro de Excelencia (GESTAR)"
+  "9":  "Gerencia Médica Excelencia"
+  "10": "5 - Grupo Juntas de Calificación (BELISARIO)"
+  "11": "6 - Grupo Juntas de Calificación (GESTAR)"
+  "12": "Gerencia Médica Juntas"
+  "13": "Mesa Back ML"
+  "14": "Grupo JRC Automática"
+
+documentos_genericos: ["00000000"]
+
+archivo_proveedores: empresas_proveedores.csv
+
+proveedor_por_digito:  # último dígito del siniestro
+  GESTAR: ["1", "2", "3", "4", "5"]
+  BELISARIO: ["6", "7", "8", "9", "0"]
+
+oficina_por_proveedor:
+  GESTAR: {juntas: "11", centro_excelencia: "8"}
+  BELISARIO: {juntas: "10", centro_excelencia: "7"}
+
+# Grupo por tipo de trámite (subtipo). null = sin grupo: oficina de respaldo, donde una persona reparte.
+grupo_por_subtipo:
+  controversia: juntas
+  comunicaciones_juntas: juntas
+  copias_expediente: juntas
+  determinacion_origen: centro_excelencia
+  aporte_pruebas: centro_excelencia
+  perdida_capacidad_laboral: centro_excelencia
+  adicion_diagnostica: centro_excelencia
+  otro: null
+
+nits_juntas_regionales: ["830106999", "813008428", "900020280", "809012454", "811044203", "822001390",
+                         "807007370", "804000705", "806008908", "805012111", "819001283", "900600849",
+                         "900605547", "801000451", "900587628", "802016503", "817006483", "901768746",
+                         "901768755"]
+
+# Gerencias Médicas: los criterios los define negocio. Una entrada aplica si el caso cumple todos los criterios que
+# tenga (subtipos y/o palabras); una entrada sin criterios no aplica, así que hoy ningún caso se asigna a 9 o 12.
+gerencias_medicas:
+  - {oficina: "9", subtipos: [], palabras: []}
+  - {oficina: "12", subtipos: [], palabras: []}
+
+# Si el texto menciona un recurso de reposición o la negación de la ejecutoria, NO es constancia
+excluyen_constancia: [reposición, negación acta ejecutoria, negación constancia ejecutoria]
+
+reglas:
+  - id: ML-GM
+    condicion: gerencia_medica
+    descripcion: Caso que cumple los criterios de una Gerencia Médica (gerencias_medicas) → oficina 9 o 12
+  - id: ML-01
+    condicion: remitente_generico
+    oficina: "13"
+    descripcion: Remitente genérico o no identificado → Mesa Back ML
+  - id: ML-02
+    condicion: constancia_ejecutoria_con_siniestro
+    oficina: "14"
+    descripcion: Constancia de ejecutoria de junta regional con siniestro → Grupo JRC Automática
+  - id: ML-03
+    condicion: sin_siniestro
+    oficina: "13"
+    descripcion: Sin siniestro → Mesa Back ML
+  - id: ML-04
+    condicion: proveedor_por_nit
+    descripcion: Proveedor por NIT del remitente (empresas_proveedores.csv) y grupo Juntas / Centro de Excelencia
+  - id: ML-05
+    condicion: proveedor_por_digito
+    descripcion: Proveedor por último dígito del siniestro (1-5 GESTAR, 6-0 BELISARIO) y grupo
+  - id: ML-06
+    condicion: respaldo
+    oficina: "13"
+    descripcion: No se pudo determinar el grupo u oficina → Mesa Back ML

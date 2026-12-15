@@ -1,0 +1,99 @@
+"""¿Cumple el nivel de confianza? Decide si la radicación es automática o el caso va al formulario."""
+from __future__ import annotations
+
+from radicacion.dominio.modelos import (
+    EstadoLecturaAnexo,
+    MotivoRevision,
+    ResultadoValidacion,
+    Solicitud,
+    SugerenciaIA,
+    TipoGestion,
+)
+from radicacion.p2_analisis.validacion import (
+    OBS_AFECTADO_SIN_DOCUMENTO,
+    OBS_CITA_RECHAZADA,
+    OBS_CITA_SOSPECHOSA,
+    OBS_FUENTE_NO_DISPONIBLE,
+    OBS_REQUERIDO_PENDIENTE,
+)
+from radicacion.parametros import Parametros
+
+_DOCUMENTO_POR_LECTURA = (
+    (EstadoLecturaAnexo.PROTEGIDO, MotivoRevision.DOCUMENTO_PROTEGIDO),
+    (EstadoLecturaAnexo.DANADO, MotivoRevision.DOCUMENTO_DANADO),
+    (EstadoLecturaAnexo.ILEGIBLE, MotivoRevision.DOCUMENTO_ILEGIBLE),
+    (EstadoLecturaAnexo.NO_SOPORTADO, MotivoRevision.DOCUMENTO_ILEGIBLE),
+)
+_LEGIBLES = frozenset({EstadoLecturaAnexo.LEIDO, EstadoLecturaAnexo.INCOMPLETO})
+SIN_ESPERA = frozenset({MotivoRevision.HALLAZGO_SEGURIDAD.value, MotivoRevision.DUPLICADO.value})
+_OBLIGAN_REVISION = (
+    ("fuente:identidad_no_confirmada", MotivoRevision.IDENTIDAD_NO_CONFIRMADA),
+    ("discrepancia_documento", MotivoRevision.DISCREPANCIA_DOCUMENTO),
+    ("discrepancia_nit", MotivoRevision.DISCREPANCIA_NIT),
+    ("lectura_sin_confirmar", MotivoRevision.LECTURA_SIN_CONFIRMAR),
+    (OBS_CITA_RECHAZADA, MotivoRevision.CITA_RECHAZADA),
+    (OBS_AFECTADO_SIN_DOCUMENTO, MotivoRevision.AFECTADO_SIN_DOCUMENTO),
+    ("verificacion:nombre_no_coincide", MotivoRevision.REGISTRO_NOMBRE_NO_COINCIDE),
+    ("verificacion:no_registrada", MotivoRevision.REGISTRO_NO_REGISTRADO),
+    ("verificacion:cancelada_por_muerte", MotivoRevision.REGISTRO_CANCELADA_POR_MUERTE),
+)
+
+
+def motivos_radicador(validacion: ResultadoValidacion, sugerencia: SugerenciaIA | None, parametros: Parametros,
+                      hallazgos_seguridad: bool = False, *, duplicado: bool = False,
+                      ia_no_disponible: bool = False) -> list[str]:
+    """Códigos de `MotivoRevision` por los que el caso NO puede ser automático."""
+    motivos: list[MotivoRevision] = []
+    if not parametros.asignacion_automatica_activa:
+        motivos.append(MotivoRevision.ASIGNACION_AUTOMATICA_DESACTIVADA)
+    if hallazgos_seguridad:
+        motivos.append(MotivoRevision.HALLAZGO_SEGURIDAD)
+    if duplicado:
+        motivos.append(MotivoRevision.DUPLICADO)
+    if ia_no_disponible:
+        motivos.append(MotivoRevision.IA_NO_DISPONIBLE)
+    if sugerencia is None:
+        motivos.append(MotivoRevision.SIN_SUGERENCIA)
+    elif sugerencia.tipo_gestion == TipoGestion.NO_DETERMINADO:
+        motivos.append(MotivoRevision.TIPO_NO_DETERMINADO)
+    if validacion.confianza_ajustada < parametros.umbral_confianza:
+        motivos.append(MotivoRevision.CONFIANZA_BAJO_UMBRAL)
+    if validacion.datos_pendientes:
+        motivos.append(MotivoRevision.DATOS_PENDIENTES)
+    if _con_prefijo(validacion, OBS_REQUERIDO_PENDIENTE):
+        motivos.append(MotivoRevision.OBLIGATORIO_SIN_EVIDENCIA)
+    if _con_prefijo(validacion, OBS_CITA_SOSPECHOSA):
+        motivos.append(MotivoRevision.CITA_SOSPECHOSA)
+    if _con_prefijo(validacion, OBS_FUENTE_NO_DISPONIBLE):
+        motivos.append(MotivoRevision.FUENTE_NO_DISPONIBLE)
+    motivos += [motivo for prefijo, motivo in _OBLIGAN_REVISION if _con_prefijo(validacion, prefijo)]
+    return [m.value for m in motivos]
+
+
+def causa_documento(validacion: ResultadoValidacion, sugerencia: SugerenciaIA | None, solicitud: Solicitud,
+                    lectura_completa: bool) -> MotivoRevision | None:
+    """Motivo de espera cuando falta un obligatorio y la causa es un documento: un anexo protegido."""
+    if not lectura_completa or not _con_prefijo(validacion, OBS_REQUERIDO_PENDIENTE):
+        return None
+    anexos = [a for a in solicitud.anexos if not a.bloqueado]
+    for estado, motivo in _DOCUMENTO_POR_LECTURA:
+        if any(a.lectura == estado for a in anexos):
+            return motivo
+    if sugerencia is not None and _faltan_sin_propuesta(validacion) \
+            and not any(a.lectura in _LEGIBLES for a in anexos):
+        return MotivoRevision.DOCUMENTO_FALTANTE
+    return None
+
+
+_PENDIENTE_POR_IDENTIDAD = ("fuente:identidad_no_confirmada", "discrepancia_nit", "verificacion:nombre_no_coincide",
+                            "verificacion:no_registrada")
+
+
+def _faltan_sin_propuesta(validacion: ResultadoValidacion) -> bool:
+    """Obligatorios pendientes sin citas de la IA rechazadas ni identidad sin confirmar: esos casos exigen revisión."""
+    return (_con_prefijo(validacion, OBS_REQUERIDO_PENDIENTE) and not _con_prefijo(validacion, "ia")
+            and not any(_con_prefijo(validacion, p) for p in _PENDIENTE_POR_IDENTIDAD))
+
+
+def _con_prefijo(validacion: ResultadoValidacion, prefijo: str) -> bool:
+    return any(o == prefijo or o.startswith(f"{prefijo}:") for o in validacion.observaciones)

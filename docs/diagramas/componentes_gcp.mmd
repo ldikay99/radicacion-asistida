@@ -1,0 +1,63 @@
+%%{init: {"theme": "neutral", "htmlLabels": false, "flowchart": {"htmlLabels": false, "wrappingWidth": 320, "curve": "basis", "nodeSpacing": 45, "rankSpacing": 60}}}%%
+flowchart LR
+    subgraph M365["Microsoft 365"]
+        BUZ["Buzón del proceso"]
+    end
+
+    subgraph GCP["Proyecto de Google Cloud · un ambiente: desarrollo, pruebas o producción"]
+        direction LR
+        SCH["Cloud Scheduler<br/>un disparador por job"]
+        AR["Artifact Registry<br/>una sola imagen"]
+
+        subgraph JOBS["Cloud Run Jobs · misma imagen<br/>(creados por el módulo con crear_jobs o por el pipeline)"]
+            direction TB
+            J1["Job P1 · Recepción y lectura<br/>1 tarea · 2 vCPU · 8 GiB<br/>OCR local en el contenedor"]
+            J2["Job P2 · Análisis y radicación<br/>1 tarea · 2 vCPU · 2 GiB"]
+        end
+
+        GCS[("Cloud Storage<br/>documentos originales")]
+        BQ[("BigQuery<br/>base de conocimiento, cola, casos,<br/>auditoría, candados y parámetros")]
+        SM["Secret Manager<br/>credenciales y llave de auditoría"]
+        VX["Vertex AI<br/>modelo de IA y vectores de<br/>búsqueda por significado"]
+        DAI["Document AI · opcional<br/>OCR en la nube (ocr_documentai)"]
+        KMS["Cloud KMS · opcional<br/>llaves de cifrado de Storage y BigQuery"]
+        DTS["BigQuery Data Transfer · opcional<br/>instantáneas de la auditoría"]
+        MON["Cloud Monitoring · opcional<br/>alerta de cambios en la auditoría"]
+        VPC["Red privada (VPC) · opcional (red_p2)<br/>salida hacia servicios internos"]
+    end
+
+    subgraph INT["Servicios internos"]
+        SG["SGDEA<br/>radicación, formulario de validación,<br/>personas, empresas y consultas"]
+        KC["Keycloak<br/>token de acceso"]
+    end
+
+    subgraph EXT["Servicios externos · opcional (verificacion_externa)"]
+        RP["Registros públicos<br/>personas y empresas"]
+        CAP["Servicio de captcha"]
+    end
+
+    SCH -- "ejecuta" --> J1
+    SCH -- "ejecuta" --> J2
+    AR -. "imagen" .-> JOBS
+
+    J1 -- "Microsoft Graph · HTTPS<br/>lectura y marcado de mensajes" --> BUZ
+    J1 -- "guarda originales" --> GCS
+    J1 -- "solicitudes, fragmentos,<br/>datos y cola" --> BQ
+    J1 -- "vectores · visión opcional" --> VX
+    J1 -. "OCR opcional" .-> DAI
+
+    J2 -- "lee originales" --> GCS
+    J2 -- "casos e historial" --> BQ
+    J2 -- "sugerencia y vectores" --> VX
+    J2 -- "HTTPS" --> VPC
+    VPC -- "HTTPS" --> SG
+    VPC -- "HTTPS" --> KC
+    J2 -. "HTTPS · identidad: nombres,<br/>tipo y número, razón social" .-> RP
+    J2 -. "HTTPS · reto del formulario" .-> CAP
+
+    SM -. "secretos" .-> J1
+    SM -.-> J2
+    KMS -. "cifrado" .-> GCS
+    KMS -.-> BQ
+    DTS -. "instantánea programada" .-> BQ
+    BQ -. "registros de auditoría" .-> MON

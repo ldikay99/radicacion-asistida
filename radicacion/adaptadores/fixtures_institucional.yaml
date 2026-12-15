@@ -1,0 +1,81 @@
+# Datos SINTÉTICOS para desarrollo y pruebas. No corresponden a personas reales.
+# Las empresas usan NIT del catálogo de proveedores (son empresas, no personas).
+# Los registros reproducen formatos históricos: cédulas antiguas, ceros a la izquierda, CE alfanumérica,
+# tipo de documento mal codificado y género con letras.
+personas:
+  - documento: "1012345678"
+    tipo_documento: CC
+    nombre: Laura Sintética Uno
+    genero: F
+    fecha_nacimiento: "1990-04-12"
+    correo: laura.uno@correo-sintetico.example
+    telefono: "3005550101"
+    direccion: "Calle 100 # 10-20 Apto 301"
+    pais: Colombia
+    departamento: "11"
+    municipio: "11001"
+  - documento: "52123456"
+    tipo_documento: CC
+    nombre: Marta Sintética Dos
+    genero: femenino
+    correo: marta.dos@correo-sintetico.example
+    telefono: "6045550102"
+    direccion: "Carrera 43A # 1-50"
+    pais: CO
+    departamento: "05"
+    municipio: "05001"
+  - documento: "80999888"
+    tipo_documento: CC
+    nombre: Pedro Sintético Tres
+    genero: "3"
+    catalogo_genero: sgdea_personas
+    correo: pedro.tres@correo-sintetico.example
+    telefono: "3105550103"
+    direccion: "Avenida Calle 26 # 68-20"
+    pais: CO
+    departamento: "11"
+    municipio: "11001"
+  - {documento: "4567", tipo_documento: CC, nombre: Anciano Sintético Cuatro, genero: masculino,
+     telefono: "6015550104", direccion: Vereda El Rosal finca La Esperanza, departamento: "25", municipio: "25175"}
+  - {documento: "1234567", tipo_documento: CC, nombre: Rosa Sintética Siete, genero: F,
+     correo: rosa.siete@correo-sintetico.example, telefono: "3205550107", departamento: "76", municipio: "76001"}
+  - {documento: "0072345678", tipo_documento: CC, nombre: Carlos Sintético Ceros, genero: H,
+     correo: carlos.ceros@correo-sintetico.example, telefono: "3015550108", departamento: "08", municipio: "08001"}
+  - {documento: "AB12345", tipo_documento: CE, nombre: Ana Sintética Extranjera, genero: F,
+     correo: ana.ce@correo-sintetico.example, telefono: "3125550109", departamento: "11", municipio: "11001"}
+  - {documento: "1023456789", tipo_documento: TI, nombre: Jorge Sintético Mal Codificado, genero: M,
+     correo: jorge.ti@correo-sintetico.example, telefono: "3155550110", departamento: "68", municipio: "68001"}
+
+siniestros:
+  - {numero: "501234563", documento_afectado: "1012345678", tipo_evento: accidente, estado: activo}
+  - {numero: "502345670", documento_afectado: "52123456", tipo_evento: enfermedad, estado: activo}
+  - {numero: "512345671", documento_afectado: "80999888", tipo_evento: accidente, estado: cerrado}
+  - {numero: "503456782", documento_afectado: "72345678", tipo_evento: enfermedad, estado: activo}
+
+empresas:
+  - nit: "860069804"
+    razon_social: Empresa Sintética A S.A.S.
+    proveedor: GESTAR
+    correo: notificaciones@empresa-sintetica-a.example
+    telefono: "6015550201"
+    direccion: "Carrera 7 # 71-21 Piso 5"
+    pais: CO
+    departamento: "11"
+    municipio: "11001"
+  - nit: "800215546"
+    razon_social: Empresa Sintética B S.A.
+    proveedor: BELISARIO
+    correo: contacto@empresa-sintetica-b.example
+    telefono: "6045550202"
+    direccion: "Calle 10 # 43-12"
+    pais: CO
+    departamento: "05"
+    municipio: "05001"
+  - nit: "830106999"
+    razon_social: Junta Regional de Calificación de Invalidez de Bogotá y Cundinamarca
+    correo: secretaria@junta-sintetica.example
+    telefono: "6015550203"
+    direccion: "Calle 50 # 25-36"
+    pais: CO
+    departamento: "11"
+    municipio: "11001"

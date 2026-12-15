@@ -1,0 +1,706 @@
+# Modelo de datos
+
+Describe dónde vive cada dato del sistema de recepción y radicación, qué tabla escribe cada paso, cómo se escribe sin conflictos, qué datos personales contiene cada tabla y el orden de magnitud de su volumen, del número de consultas y de los bytes que se consultan.
+
+Fuente de verdad: `infra/bigquery/esquema.sql`, `infra/bigquery/migraciones/`, `infra/bigquery/retencion.sql`, `radicacion/base_conocimiento/bigquery.py`, `radicacion/base_conocimiento/vista.py` y `radicacion/base_conocimiento/sqlite_local.py`, `radicacion/dominio/modelos.py` y los adaptadores de `radicacion/adaptadores/`.
+
+## Visión general
+
+| Almacén | Qué guarda | Escribe | Lee |
+|---|---|---|---|
+| **BigQuery** (un dataset por ambiente) | Base de conocimiento: `solicitudes`, `fragmentos`, `datos_extraidos`, `lecturas_completas`, `referencias_recepcion` | P1 | P1 y P2 |
+| | Cola de análisis: `cola_analisis` | P1 | P2 |
+| | Casos: `casos` | P2 | P2 y P1 (número de radicado de un hilo) |
+| | Auditoría: `eventos_auditoria` | P1 y P2 | P2 (motivos de los anexos en cuarentena) |
+| | Exclusión de corridas: `candados_corrida` | P1 y P2 (su fila) | P1 y P2 |
+| | Parámetros de negocio: `parametros_negocio` | El negocio (inserción manual) | P2 |
+| | Caché de la verificación externa: `verificaciones_externas` | P2 | P2 |
+| | Migraciones aplicadas: `migraciones_aplicadas` | Los scripts de `infra/bigquery/` | Operación |
+| **Cloud Storage** (bucket `RAD_BUCKET_DOCUMENTOS`) | Documentos originales de cada anexo, sin modificar | P1 | P1 (lectura) y P2 (radicación, adjuntos y formulario) |
+| **Fuente institucional** (SGDEA, solo lectura) | Personas (con sus siniestros) y empresas por NIT; radicados existentes para la conciliación | — | P2 |
+| **Registros públicos** (solo lectura, opcional) | Nombres y tipo de documento de personas; razón social y estado de empresas | — | P2 |
+
+### Cloud Storage
+
+Adaptador: `radicacion/adaptadores/almacen_gcs.py`.
+
+- Ruta de cada objeto: `documentos/<solicitud_id>/<sha256>_<anexo_id>`. Solo lleva identificadores: el nombre original del anexo vive en `solicitudes.datos.anexos[].nombre`, con la protección de esa columna.
+  - `<solicitud_id>`: identificador de la solicitud (`sol_` + 16 caracteres hexadecimales), saneado y de máximo 80 caracteres.
+  - `<sha256>`: huella del contenido del anexo.
+  - `<anexo_id>`: identificador del anexo (`anx_` + 16 caracteres hexadecimales), saneado.
+- Un objeto se escribe una sola vez: si ya existe no se sube; la subida usa `if_generation_match=0` (falla si otro proceso lo creó antes) y `content_type=application/octet-stream`.
+- La lectura usa la ruta guardada en `ruta_almacen` y acepta solo rutas de tres partes que empiecen por `documentos/` y sin `..`.
+- Se guardan solo originales. El texto leído (incluido el OCR) no se guarda como objeto: queda en `fragmentos`. Los documentos internos de un comprimido, correo o PDF portafolio no se guardan por separado: se leen desde el original del contenedor. El único objeto generado por el sistema es el texto propio de un mensaje complemento del mismo hilo, que se registra como un anexo de texto (`mensaje_<n>.txt`) de la solicitud original.
+- El cuerpo del correo no es un objeto: queda en `solicitudes.datos`.
+- La ruta queda en `solicitudes.datos.anexos[].ruta_almacen`, con `sha256`, `tamano_bytes` y `tipo_mime_real`.
+- Cifrado, versionado y retención del bucket los define la entidad; el código no los configura.
+
+### Fuente institucional
+
+Adaptadores: `radicacion/adaptadores/fuente_institucional_sgdea.py` (personas, siniestros y empresas) y `radicacion/adaptadores/sgdea_conciliacion.py` (radicados existentes). Son consultas HTTPS de solo lectura desde P2. El sistema no guarda copias de estas fuentes: lo que usa queda solo dentro del caso (`casos.datos.validacion.campos` con fuente `institucional`, y `casos.datos.conciliacion` con el radicado final).
+
+### Ambiente local
+
+Con `RAD_AMBIENTE=local` el modelo lógico es el mismo, sobre archivos en `.datos/`:
+
+| Componente | Local |
+|---|---|
+| Base de conocimiento, cola, casos, referencias y candados | SQLite en `.datos/conocimiento.db` (FTS5 para palabras y vectores `float32` en BLOB) |
+| Documentos originales | `.datos/documentos/<solicitud_id>/<sha256>_<anexo_id>`, escritura atómica |
+| Auditoría | `.datos/auditoria.jsonl`, solo agregar, con hash encadenado |
+| Parámetros de negocio | `.datos/parametros.json` |
+
+SQLite usa los mismos nombres de tabla y la misma semántica que BigQuery. Las diferencias son físicas:
+
+| Tabla | SQLite |
+|---|---|
+| `solicitudes` | `id`, `datos` |
+| `fragmentos` | Columnas de búsqueda (`id`, `solicitud_id`, `orden`, `padre_id`, `texto_compacto`) y el fragmento completo en `datos` (JSON). Palabras en la tabla virtual `fragmentos_fts` (puntaje bm25); vectores en `vectores`. Se actualiza en el lugar (upsert) |
+| `datos_extraidos` | Único por `solicitud_id, campo, valor, fragmento_id`; el dato completo en `datos` (JSON) |
+| `casos` | `solicitud_id`, `datos`, `actualizado_en`; los filtros leen el JSON (`json_extract`) |
+| `referencias_recepcion` | Sin `fecha_registro`; único por `huella, solicitud_id`; orden por `secuencia` |
+| `verificaciones_externas` | Sin `fecha_consulta`; `datos` como texto JSON; orden por `secuencia`. Sin `RAD_LLAVE_SEUDONIMO`, la huella usa una llave fija de desarrollo |
+| `candados_corrida` | Igual que en BigQuery: filas `p1` y `p2` creadas con el esquema, `vence_en` y `actualizado_en` como momento UTC (texto ISO 8601 de formato fijo), toma y renovación por actualización condicionada, liberar es vencer (la fila queda) y sin la fila del job la toma falla con `CandadoNoInicializado` |
+| `eventos_auditoria`, `parametros_negocio`, `migraciones_aplicadas` | No existen: archivos JSONL y JSON; la base local lleva su versión de esquema en `PRAGMA user_version` |
+
+Una base local con otra versión de esquema se rechaza al abrir (`BaseLocalDesactualizada`): se borra `.datos/conocimiento.db` y se vuelve a crear.
+
+## Diagramas
+
+### Entidad-relación
+
+Las relaciones son lógicas: BigQuery no exige llaves. Todas las tablas de contenido se unen por `solicitud_id` y su partición `fecha_recepcion`.
+
+![Modelo de datos](diagramas/modelo_datos.svg)
+
+Fuente: [`diagramas/modelo_datos.mmd`](diagramas/modelo_datos.mmd).
+
+### Ciclo de vida de los datos
+
+![Ciclo de vida de los datos](diagramas/ciclo_de_datos.svg)
+
+Fuente: [`diagramas/ciclo_de_datos.mmd`](diagramas/ciclo_de_datos.mmd).
+
+| Paso | Job | Tabla u objeto | Operación |
+|---|---|---|---|
+| 1. Llegada y reanudación | P1 | `referencias_recepcion` | Consulta la huella del id externo; si existe, continúa la solicitud registrada (lee `solicitudes`) |
+| 2. Registro | P1 | Cloud Storage · `solicitudes` | Un objeto por anexo · `MERGE` de la solicitud |
+| 3. Deduplicación | P1 | `referencias_recepcion` · `solicitudes` | Inserta las huellas (id externo, contenido, hilo) y consulta las anteriores · `MERGE` con `duplicado_de` |
+| 3b. Complemento del mismo hilo | P1 | `solicitudes` · `referencias_recepcion` | `MERGE` con los anexos nuevos · inserta las huellas del mensaje en la solicitud original |
+| 4. Lectura prioritaria y completa | P1 | Cloud Storage · `fragmentos` · `datos_extraidos` · `solicitudes` | Lee el contenido ya registrado (una consulta) y los originales · inserta fragmentos y datos · `MERGE` con el estado de lectura de cada anexo |
+| 5. Lectura completa | P1 | `lecturas_completas` | Inserta la marca |
+| 6. Cola de análisis | P1 | `cola_analisis` | `MERGE`: inserta la solicitud o sube `lectura_version` (lectura nueva de un complemento) |
+| 7. Solicitudes por analizar | P2 | `cola_analisis` · `casos` | Sin caso o con `lectura_version` mayor que `casos.lectura_evaluada` |
+| 8. Reclamo del caso | P2 | `casos` | `MERGE` condicionado por versión (`reclamado_por`, `reclamado_hasta`) |
+| 9. Análisis | P2 | `solicitudes` · `fragmentos` · `datos_extraidos` · `lecturas_completas` · `parametros_negocio` · SGDEA | Una consulta trae la solicitud y su contenido; búsqueda, citas y validación en memoria |
+| 10. Radicación o formulario | P2 | Cloud Storage · `casos` · SGDEA | Lee los originales · `MERGE` condicionado por versión |
+| 11. Pendientes | P2 | `casos` | Lista por estado y escribe con `MERGE` condicionado por versión |
+| 12. Conciliación | P2 | `casos` · SGDEA | Lista los vencidos; consulta SGDEA; `MERGE` condicionado por versión |
+| Transversal | P1 y P2 | `eventos_auditoria` | Inserta un evento por decisión |
+| Transversal | P1 y P2 | `candados_corrida` | `UPDATE` de la fila del job al iniciar, cada tercio de la vigencia y al terminar |
+| 9b. Verificación externa (opcional) | P2 | `verificaciones_externas` · registros públicos | Una consulta por caso con las huellas que necesita; consulta los registros de lo que no está vigente; inserta las respuestas definitivas |
+| Transversal | Negocio · P2 | `parametros_negocio` | El negocio inserta; P2 lee los valores vigentes al usarlos y los conserva 300 s en el proceso |
+
+## Convenciones comunes
+
+- **Fecha de recepción y partición.** `Solicitud.recibido_en` es el momento en que el mensaje llegó al buzón (`receivedDateTime` de Microsoft Graph, en UTC); en canales sin ese dato, el de llegada al canal (en la fuente local, la modificación del archivo o `recibido_en` del JSON). No es el momento en que P1 lo descarga. De ella corren los plazos y la ventana de la conciliación, y su fecha UTC es la partición `fecha_recepcion` (un momento sin zona horaria se toma tal cual, como UTC). El momento del registro por P1 queda en el evento `p1.registro` de la auditoría (`momento`); no hay una columna aparte.
+- **`require_partition_filter = TRUE`** en todas las tablas particionadas: una consulta sin filtro de partición falla.
+- **Lectura del contenido de una solicitud.** Una sola consulta acotada a `fecha_recepcion = @fecha_recepcion AND solicitud_id = @solicitud_id` trae, en una fila, la solicitud (si no está en memoria), sus fragmentos con texto compactado, palabras y vector (última versión de cada uno), sus datos extraídos y la marca de lectura completa. Queda en una vista en memoria del proceso (`vista.py`, hasta 8 solicitudes; las menos usadas se descartan) sobre la que se resuelven las lecturas, los fragmentos citados, los padres y la búsqueda híbrida (canal exacto por subcadena del texto compactado, canal de palabras por prefijo de raíz y canal de significado por similitud coseno). Las escrituras del proceso actualizan la vista; una escritura sobre una solicitud cuya vista no estaba cargada obliga a leerla de nuevo. La fecha de cada solicitud se busca una vez (en `solicitudes`, dentro de la ventana de 730 días) o se toma de la lista de cola, y queda en memoria.
+- **Casos escritos.** Un caso que el proceso escribió con éxito queda en memoria (hasta 256) y se relee de ahí: P2 es el único que escribe casos y corre en exclusión. Una escritura rechazada por versión o fallida lo descarta y la siguiente lectura va a la tabla. P1 nunca guarda casos en memoria.
+- **Vector de cada consulta.** Las consultas de búsqueda del catálogo se repiten en cada caso: su vector se calcula una vez por proceso (`RecuperadorHibrido`, hasta 512 consultas).
+- **Consultas de cola y listados.** Recorren la ventana `fecha_recepcion >= hoy − 730 días` leyendo solo columnas de estado.
+- **Escritura de contenido.** `insert_rows_json` (streaming), solo agregar; cada fila lleva un `row_id` (sha256) para la deduplicación de BigQuery, que es de mejor esfuerzo. La lectura toma la última versión con `QUALIFY ROW_NUMBER()`. No hay `UPDATE` ni `DELETE` sobre esas tablas en la operación normal.
+- **Escritura de estado.** `MERGE` parametrizado sobre una partición (`solicitudes`, `cola_analisis`, `casos`); `UPDATE` condicionado en `candados_corrida`.
+- **Seguridad del SQL.** Solo consultas parametrizadas; los nombres de proyecto, dataset y tabla se validan antes de llegar al SQL (`identificadores.py`).
+- **Tope y etiquetas de costo.** Toda consulta de los jobs (base de conocimiento, auditoría y parámetros) pasa por `EjecutorBigQuery` (`consultas_bigquery.py`): lleva `maximum_bytes_billed` (`RAD_BIGQUERY_MAX_BYTES`, 1 GiB por omisión) y las etiquetas `job` (`p1` o `p2`), `fase` (`recepcion`, `analisis`, `pendientes`, `conciliacion`, `candado` o `general`) y `consulta` (operación del adaptador: `contenido`, `caso`, `guardar_caso`, `cola`, `referencias`, …). La consulta de costo por etiqueta está en [`operacion.md`](operacion.md#costo-por-job-fase-y-consulta).
+- **Exclusión.** Cada job corre con un candado ([`candados_corrida`](#candados_corrida)), así cada tabla recibe las escrituras de una sola ejecución por job. Dentro de P1 el paralelismo es interno (`RAD_CONCURRENCIA_RECEPCION`, 1 por omisión) y los mensajes de un mismo hilo nunca se atienden a la vez. Un conflicto de escritura concurrente de BigQuery (`could not serialize access`, `concurrent update`) se trata como falla transitoria: el mensaje o el caso queda para la siguiente corrida.
+
+## Tablas
+
+Las columnas con datos personales llevan policy tags (column-level security) con tres niveles; la taxonomía y el acceso los define la entidad, y se aplican como se indica en [Migraciones](#ambiente-nuevo):
+
+| Nivel | Columnas |
+|---|---|
+| `dato_personal_sensible` | `solicitudes.datos`; `fragmentos.texto`, `fragmentos.texto_compacto`, `fragmentos.palabras`, `fragmentos.embedding`; `datos_extraidos.valor`, `datos_extraidos.cita`; `casos.datos`; `ejemplos_clasificacion.texto`, `ejemplos_clasificacion.embedding` (seudonimizados, pero con contenido de salud) |
+| `dato_personal` | `fragmentos.documento_nombre`, `datos_extraidos.documento_nombre`, `eventos_auditoria.actor`, `parametros_negocio.usuario`, `verificaciones_externas.datos` |
+| `seudonimo` | `casos.huella_documento` (HMAC con llave), `referencias_recepcion.huella`, `verificaciones_externas.huella` (HMAC con llave) |
+
+### `solicitudes`
+
+**Propósito.** Una fila por solicitud: lo recibido por cualquier canal, normalizado, con la referencia a sus originales. Es la unidad de trabajo.
+
+**Escribe:** P1. **Lee:** P1 (reanudación, hilo, lectura, complementos) y P2 (análisis, validación, radicación, formulario y conciliación).
+
+| Columna | Tipo | Obligatoria | Descripción |
+|---|---|---|---|
+| `solicitud_id` | STRING | Sí | Identificador (`sol_…`) |
+| `fecha_recepcion` | DATE | Sí | Partición: fecha (UTC) de llegada al buzón o al canal |
+| `datos` | JSON | Sí | Modelo `Solicitud` completo |
+| `relectura_pendiente` | BOOL | No | Columna de cola: algún anexo tiene partes sin leer por tiempo que P1 vuelve a leer (`anexos[].relectura.pendiente`). La escribe cada `MERGE` de la solicitud; vacía en las filas anteriores a la migración 005 |
+
+Estructura de `datos` (`Solicitud`):
+
+| Campo | Contenido |
+|---|---|
+| `id`, `canal`, `recibido_en`, `estado` | Identidad, canal (`correo`, `formulario_web`, `ventanilla` u `otro`), llegada al buzón o al canal y estado (`recibida`; el avance se lleva en la cola de análisis y en el caso) |
+| `remitente`, `remitente_nombre`, `asunto`, `cuerpo` | Correo o identificador del remitente, su nombre visible en el canal, asunto y texto normalizados, completos |
+| `campos` | Campos estructurados del formulario web (nombre → valor) |
+| `anexos[]` | `id`, `nombre`, `tipo_mime_declarado`, `tipo_mime_real`, `tamano_bytes`, `ruta_almacen`, `sha256`, `bloqueado`, `hallazgo_firma` (firma alterada, con algoritmo débil o revocada: el anexo se lee y se sube, y el caso va a revisión humana), `id_sgdea`, `lectura` (`leido`, `protegido`, `danado`, `ilegible`, `no_soportado`, `incompleto`, `error_lectura`, `bloqueado`), `relectura` (solo con partes sin leer por tiempo: `partes[]` con `documento_id`, `pagina`, `corte`, `hasta` e `intentos`; `lectura_sin_tiempo`, el estado del anexo sin contar esas partes; `pendiente`, si a alguna le quedan intentos) |
+| `id_externo` | Id del mensaje en el canal |
+| `clave_deduplicacion` | Huella del contenido (sha256) |
+| `duplicado_de` | Solicitud original si es un duplicado |
+
+El HTML original del cuerpo (`cuerpo_html`) solo sirve a la validación de seguridad de P1 y no se guarda: después de validar se descarta. Ningún paso posterior lo usa (la lectura, P2, la radicación y el formulario trabajan con `cuerpo`), y una solicitud retomada no se vuelve a validar.
+
+**Llave lógica:** `solicitud_id` (con `fecha_recepcion`). Es el padre de todas las tablas de contenido y del caso.
+
+**Partición y clúster:** `PARTITION BY fecha_recepcion`, `CLUSTER BY solicitud_id`. La lectura por solicitud lee una partición y solo los bloques de esa solicitud. La búsqueda de la fecha de una solicitud recorre la ventana leyendo solo `fecha_recepcion` y `solicitud_id`; el listado de solicitudes por releer, solo esas dos columnas y `relectura_pendiente`.
+
+**Escritura:** `MERGE` sin condición de versión (gana la última escritura). Una solicitud la escribe solo P1, que corre en exclusión; las escrituras de complementos y del estado de lectura de los anexos se serializan dentro del proceso.
+
+**Datos personales:** sí, en `datos` (remitente y su nombre visible, asunto, cuerpo, campos del formulario y nombres de los anexos). Protección: policy tag `dato_personal_sensible`, acceso solo a las cuentas de servicio de los jobs, lectura siempre acotada a una solicitud; la IA no consulta BigQuery.
+
+### `fragmentos`
+
+**Propósito.** Texto leído de cada documento, dividido por estructura (título, párrafo, tabla, campo), con su origen, su calidad de lectura y lo que usa la búsqueda.
+
+**Escribe:** P1. **Lee:** P1 (fragmentación incremental, conteos de auditoría) y P2 (búsqueda híbrida, contexto de la IA, verificación de citas, texto para las reglas de asignación), siempre en la consulta de contenido de la solicitud.
+
+| Columna | Tipo | Obligatoria | Descripción |
+|---|---|---|---|
+| `fragmento_id` | STRING | Sí | Identificador (`frg_…`) |
+| `solicitud_id` | STRING | Sí | Solicitud |
+| `fecha_recepcion` | DATE | Sí | Partición |
+| `documento_id` | STRING | Sí | `cuerpo`, `campos` o el id del anexo |
+| `documento_nombre` | STRING | Sí | Nombre del documento |
+| `tipo_documento` | STRING | Sí | `cuerpo`, `campos_formulario` o `anexo` |
+| `pagina` | INT64 | No | Página de origen |
+| `orden` | INT64 | Sí | Orden dentro de la solicitud |
+| `tipo` | STRING | Sí | `titulo`, `parrafo`, `tabla` o `campo` |
+| `texto` | STRING | Sí | Texto literal |
+| `padre_id` | STRING | No | Fragmento título del que depende (recuperación padre-hijo) |
+| `sospechoso` | BOOL | Sí | Contiene patrones de instrucción oculta: se cita, nunca se obedece |
+| `origen_texto` | STRING | No | `nativo`, `ocr`, `ocr_reintento` o `vision` |
+| `confianza_lectura` | FLOAT64 | No | Confianza del OCR de la página (0 a 1) |
+| `requiere_revision` | BOOL | No | Lectura dudosa: un dato citado de aquí no es definitivo |
+| `texto_compacto` | STRING | Sí | Texto normalizado para el canal exacto de la búsqueda |
+| `palabras` | ARRAY<STRING> | No | Palabras normalizadas (hasta 400) para el canal de palabras |
+| `embedding` | ARRAY<FLOAT64> | No | Vector del fragmento para el canal de significado (768 dimensiones con Vertex AI) |
+| `modelo_embedding` | STRING | No | Modelo y versión que produjo el vector (`text-multilingual-embedding-002` en GCP) |
+| `insertado_en` | TIMESTAMP | Sí | Versión: la lectura toma la más reciente por `fragmento_id` |
+
+**Llave lógica:** `fragmento_id` (última versión por `insertado_en`). Relación: `solicitud_id` → `solicitudes`; `padre_id` → `fragmentos`; referenciado por `datos_extraidos.fragmento_id` y por las evidencias dentro de `casos.datos`.
+
+**Partición y clúster:** `PARTITION BY fecha_recepcion`, `CLUSTER BY solicitud_id, documento_id`. Toda lectura filtra partición y solicitud (la de un fragmento sin solicitud, que la operación no usa, recorre la ventana).
+
+**Sin índice vectorial.** La búsqueda siempre se limita a una solicitud (decenas o pocos cientos de fragmentos) y se resuelve en memoria; el sistema no busca en todo el corpus (la IA nunca ve otros casos).
+
+**Escritura:** solo inserción por lotes; los fragmentos nuevos de una fase se agregan y los existentes no se reescriben. El `row_id` es la huella de solicitud, id y texto.
+
+**Datos personales:** sí. `texto`, `texto_compacto` y `palabras` contienen el contenido de los documentos (identificación, salud, contacto); `embedding` se deriva de ese texto (policy tag `dato_personal_sensible`); `documento_nombre` puede contener nombres de personas (`dato_personal`). Lectura acotada a una solicitud; la IA solo recibe fragmentos de su solicitud delimitados como datos.
+
+### `datos_extraidos`
+
+**Propósito.** Datos clave encontrados por las reglas de P1, cada uno con su evidencia (fragmento y cita literal). Son candidatos: P2 decide el rol y valida.
+
+**Escribe:** P1. **Lee:** P1 (para no repetir datos ya extraídos) y P2 (contexto de la IA, validación y huella de entrada del caso).
+
+| Columna | Tipo | Obligatoria | Descripción |
+|---|---|---|---|
+| `solicitud_id` | STRING | Sí | Solicitud |
+| `fecha_recepcion` | DATE | Sí | Partición |
+| `campo` | STRING | Sí | Nombre estable del dato (`documento_identidad`, `nit`, `numero_siniestro`, `fecha`, `fecha_dictamen`, `correo`, …) |
+| `valor` | STRING | Sí | Valor normalizado |
+| `fragmento_id` | STRING | Sí | Fragmento citado |
+| `documento_nombre` | STRING | Sí | Documento de la evidencia |
+| `pagina` | INT64 | No | Página de la evidencia |
+| `cita` | STRING | Sí | Texto literal del fragmento que soporta el dato |
+| `insertado_en` | TIMESTAMP | Sí | Versión |
+
+Todo lo de esta tabla lo extraen las reglas de P1 con la cita comprobada contra el fragmento: al leer, el dato vuelve con método `regla` y verificado. Por eso no se guardan columnas de método ni de verificación.
+
+**Llave lógica:** `solicitud_id, campo, valor, fragmento_id`. La lectura deduplica por esa llave, conserva la versión más reciente y ordena por la primera inserción.
+
+**Partición y clúster:** `PARTITION BY fecha_recepcion`, `CLUSTER BY solicitud_id, campo`. Toda lectura es de una solicitud, dentro de la consulta de contenido.
+
+**Escritura:** solo inserción; P1 solo agrega pares `campo`-`valor` que la solicitud no tenía.
+
+**Datos personales:** sí. `valor` y `cita` (documentos, NIT, correos, fechas, siniestros; `dato_personal_sensible`) y `documento_nombre` (`dato_personal`).
+
+### `lecturas_completas`
+
+**Propósito.** Marca de que P1 terminó la lectura completa de la solicitud. Evita repetir la lectura al retomar una corrida y le indica a P2 si el contexto está completo.
+
+**Escribe:** P1. **Lee:** P1 y P2 (cuentan filas de la solicitud en la consulta de contenido).
+
+| Columna | Tipo | Obligatoria | Descripción |
+|---|---|---|---|
+| `solicitud_id` | STRING | Sí | Solicitud |
+| `fecha_recepcion` | DATE | Sí | Partición |
+
+**Llave lógica:** `solicitud_id` (puede haber más de una fila; basta con que exista una). El momento de la marca queda en el evento `p1.lectura` · `lectura_completa` de la auditoría.
+
+**Partición y clúster:** `PARTITION BY fecha_recepcion`, `CLUSTER BY solicitud_id`.
+
+**Escritura:** solo inserción.
+
+**Datos personales:** no.
+
+### `cola_analisis`
+
+**Propósito.** Cola entre P1 y P2: una fila por solicitud lista para análisis. Cada marca de P1 (lectura completa o lectura nueva de un complemento) sube `lectura_version`; P2 atiende las solicitudes sin caso o con `lectura_version` mayor que `casos.lectura_evaluada`.
+
+**Escribe:** P1. **Lee:** P2.
+
+| Columna | Tipo | Obligatoria | Descripción |
+|---|---|---|---|
+| `solicitud_id` | STRING | Sí | Solicitud |
+| `fecha_recepcion` | DATE | Sí | Partición |
+| `lectura_version` | INT64 | Sí | 1 al entrar; +1 en cada marca |
+| `actualizado_en` | TIMESTAMP | Sí | Orden de atención (las más antiguas primero) |
+
+**Llave lógica:** `solicitud_id` (con `fecha_recepcion`). Relación 1 a 0..1 con `solicitudes`; se compara con `casos.lectura_evaluada`.
+
+**Partición y clúster:** `PARTITION BY fecha_recepcion`, `CLUSTER BY solicitud_id`. La consulta de P2 recorre la ventana leyendo `solicitud_id`, `fecha_recepcion`, `lectura_version` y `actualizado_en`, unida con `casos` por partición y solicitud.
+
+**Escritura:** `MERGE` que inserta con versión 1 o incrementa la versión en la misma sentencia.
+
+**Datos personales:** no.
+
+### `casos`
+
+**Propósito.** Estado completo del trabajo de P2 sobre una solicitud: sugerencia, validación, decisión, asignación, radicación, envío al formulario y conciliación. Las columnas de cola se materializan en cada escritura para que los listados no lean el JSON.
+
+**Escribe:** P2. **Lee:** P2; P1 (número de radicado de una solicitud para decidir duplicados y complementos de un hilo); la evaluación de calidad con `--conciliacion` (casos radicados).
+
+| Columna | Tipo | Obligatoria | Descripción |
+|---|---|---|---|
+| `solicitud_id` | STRING | Sí | Solicitud |
+| `fecha_recepcion` | DATE | Sí | Partición |
+| `estado` | STRING | Sí | `en_analisis`, `asignada`, `aplazada`, `radicada`, `enviada_formulario`, `esperando_documento` o `error` |
+| `datos` | JSON | Sí | Modelo `Caso` completo |
+| `lectura_evaluada` | INT64 | No | Versión de lectura de P1 ya atendida |
+| `conciliacion` | STRING | No | `pendiente`, `conciliada` o `sin_conciliar` |
+| `proxima_conciliacion` | TIMESTAMP | No | Próxima consulta del radicado final |
+| `adjuntos_pendientes` | INT64 | No | Adjuntos del radicado sin confirmar |
+| `formulario_enviado` | BOOL | No | Envío al formulario confirmado |
+| `numero_radicado` | STRING | No | Radicado asociado (conciliado o de una radicación exitosa por API) |
+| `actualizado_en` | TIMESTAMP | Sí | Última escritura; orden de los listados |
+| `proximo_envio_formulario` | TIMESTAMP | No | Próximo envío al formulario; NULL si ya se envió o se agotaron los intentos |
+| `huella_documento` | STRING | No | HMAC-SHA256, con la llave `RAD_LLAVE_SEUDONIMO`, del documento del afectado normalizado |
+
+Estructura de `datos` (`Caso`):
+
+| Campo | Contenido |
+|---|---|
+| `solicitud_id`, `estado`, `estado_desde` | Identidad y estado actual |
+| `version` | Contador de escrituras (bloqueo optimista) |
+| `reclamado_por`, `reclamado_hasta` | Corrida de P2 que trabaja el caso y vencimiento del reclamo |
+| `sugerencia` | Respuesta de la IA: `tipo_gestion`, `subtipo`, `datos[]` (dato con evidencia), `confianza`, `justificacion`, `evidencias_clasificacion[]`, `discrepancias[]` (campos en que el cuerpo y un anexo dicen cosas distintas) |
+| `validacion` | `valido`, `datos_verificados[]`, `datos_pendientes[]`, `observaciones[]`, `confianza_ajustada`, `campos[]` (por campo: `campo`, `obligatorio`, valor, fuente, método, evidencia, validación, confianza, advertencias) |
+| `origen_decision`, `motivos_revision[]` | `automatica` o `radicador` y códigos de `MotivoRevision` |
+| `huella_entrada`, `lectura_evaluada` | Información evaluada (sin cambios no se reevalúa) y versión de lectura atendida |
+| `asignacion` | `area`, `codigo_oficina`, `regla_aplicada`, `detalle` |
+| `radicacion` | `exitoso`, `numero_radicado`, `desenlace`, `motivo`, `error`, `rechazos[]`, `id_sgdea`, `adjuntos_pendientes[]`, `intentos_adjuntos`, `intentos_verificacion`, `observaciones[]`, `anexos_incluidos[]` |
+| `formulario_enviado_en`, `intentos_formulario`, `proximo_envio_formulario`, `anexos_formulario[]` | Envío al formulario de SGDEA |
+| `conciliacion` | `estado`, `desde`, `proxima_consulta`, `intentos`, `motivo`, `metodo`, `origen`, `numero_radicado`, `expediente`, `estado_final`, `usuario`, `radicado_en`, `valores_finales`, `comparacion`, `conciliada_en` |
+
+**Llave lógica:** `solicitud_id` (con `fecha_recepcion`). Relación 1 a 0..1 con `solicitudes`.
+
+**Partición y clúster:** `PARTITION BY fecha_recepcion`, `CLUSTER BY estado, conciliacion, solicitud_id`. Los listados de P2 filtran por estado (pendientes) o por conciliación (casos por conciliar); el agrupamiento por esas columnas reduce los bloques leídos dentro de la ventana. El caso completo se lee después solo para los casos listados, por sus particiones exactas.
+
+**Escritura y concurrencia:** `MERGE` condicionado por versión: actualiza solo si `datos.version` guardada es la esperada (con versión 0 también inserta). Cada escritura sube la versión; si no se aplica, la operación se considera un conflicto y no se escribe. Antes de trabajar un caso, P2 lo reclama (`reclamado_por`, `reclamado_hasta`) con la misma condición: dos corridas traslapadas nunca trabajan el mismo caso, y un reclamo vencido se puede retomar. Si la tabla no tiene las columnas de cola, la escritura falla con `EsquemaDesactualizado`, que indica la migración.
+
+**Huella del documento.** Permite encontrar otros casos con conciliación pendiente del mismo afectado (`conciliaciones_pendientes_por_documento`) sin guardar ni consultar el documento en claro. Es un HMAC-SHA256 con la llave `RAD_LLAVE_SEUDONIMO` (Secret Manager, 32 bytes o más, solo para P2): sin la llave no se puede recalcular a partir de un número de documento. La calcula solo la aplicación (`BaseConocimientoBigQuery.huella_documento`), en cada escritura del caso y con `python -m radicacion.app.cli recalcular-huellas` para los casos pendientes tras una migración o un cambio de llave.
+
+**Datos personales:** sí. En `datos`: valores y citas de la sugerencia y de la validación (documentos, nombres, contacto, ubicación, género, fecha de nacimiento cuando vienen de la fuente institucional), valores finales y usuario de la conciliación (`dato_personal_sensible`). `huella_documento` es un seudónimo (`seudonimo`). Lectura por caso; los listados no leen el JSON.
+
+### `candados_corrida`
+
+**Propósito.** Exclusión entre ejecuciones de un mismo job: una fila por job; la ejecución con el candado vigente trabaja y las demás terminan sin trabajar.
+
+**Escribe y lee:** P1 (fila `p1`) y P2 (fila `p2`).
+
+| Columna | Tipo | Obligatoria | Descripción |
+|---|---|---|---|
+| `job` | STRING | Sí | `p1` o `p2` |
+| `corrida_id` | STRING | Sí | Ejecución que tiene el candado |
+| `vence_en` | TIMESTAMP | Sí | Vencido: cualquier ejecución puede tomarlo |
+| `actualizado_en` | TIMESTAMP | Sí | Última toma, renovación o liberación; la usa la consulta de estado del candado de [`operacion.md`](operacion.md#estado-del-candado) |
+
+**Llave lógica:** `job`. Las dos filas las crea la carga inicial del esquema; el adaptador nunca las inserta y, si falta la fila, la corrida termina con `CandadoNoInicializado`.
+
+**Partición y clúster:** ninguno (dos filas).
+
+**Escritura y concurrencia:** `UPDATE` condicionado: tomar solo si venció o ya es de la corrida; renovar y liberar solo si es de la corrida; liberar es vencer (la fila queda). Una escritura concurrente perdida equivale a no tomar el candado. La vigencia es `RAD_CANDADO_CORRIDA_S` (1.200 s por omisión) y se renueva cada tercio.
+
+**Datos personales:** no.
+
+### `referencias_recepcion`
+
+**Propósito.** Huellas de recepción para deduplicar entre corridas e instancias: id externo del mensaje, contenido (clave de deduplicación) e hilo.
+
+**Escribe y lee:** P1.
+
+| Columna | Tipo | Obligatoria | Descripción |
+|---|---|---|---|
+| `huella` | STRING | Sí | sha256 de la capa y el valor (sin el valor en claro); la capa va dentro de la huella |
+| `solicitud_id` | STRING | Sí | Solicitud que registró la huella |
+| `fecha_registro` | DATE | Sí | Partición: fecha (UTC) del registro |
+| `registrado_en` | TIMESTAMP | Sí | Orden: la más antigua es la original |
+
+**Llave lógica:** `huella, solicitud_id`. La consulta devuelve, por huella, las solicitudes en orden de registro (hasta 5).
+
+**Partición y clúster:** `PARTITION BY fecha_registro`, `CLUSTER BY huella`. La consulta es por huella dentro de la ventana de 730 días: recorre las particiones de la ventana y el agrupamiento por huella limita los bloques leídos.
+
+**Escritura:** solo inserción; la consulta deduplica por `huella, solicitud_id`. La solicitud se guarda antes de registrar sus huellas: una referencia siempre apunta a una solicitud existente.
+
+**Datos personales:** no en claro (`seudonimo`). Las huellas son de identificadores del canal y del contenido completo.
+
+### `verificaciones_externas`
+
+**Propósito.** Caché de la verificación externa de identidad: respuesta de un registro público para un tipo y un número de documento, o para un NIT ([`arquitectura.md`](arquitectura.md#resolución-de-campos)). Evita pagar dos veces la misma consulta dentro de la vigencia.
+
+**Escribe y lee:** P2, solo con `RAD_VERIFICACION_EXTERNA=true`.
+
+| Columna | Tipo | Obligatoria | Descripción |
+|---|---|---|---|
+| `huella` | STRING | Sí | HMAC-SHA256 con `RAD_LLAVE_SEUDONIMO` de la clase (persona o empresa), el tipo y el número normalizados; sin el número en claro |
+| `fecha_consulta` | DATE | Sí | Partición: fecha (UTC) de la consulta |
+| `consultado_en` | TIMESTAMP | Sí | Orden: la más reciente es la vigente |
+| `datos` | JSON | Sí | `resultado` (`registrada` o `no_registrada`), `fuente` y, si está registrada, `tipo`, `nombres` y `apellidos`, o `razon_social` y `estado` |
+
+**Llave lógica:** `huella`. La lectura toma, en una consulta por caso, la fila más reciente de cada huella del caso con `consultado_en` dentro de la vigencia (`RAD_VERIFICACION_VIGENCIA_DIAS`), con `QUALIFY ROW_NUMBER()`.
+
+**Partición y clúster:** `PARTITION BY fecha_consulta`, `CLUSTER BY huella`. La consulta filtra las particiones de la vigencia.
+
+**Escritura:** solo inserción, por streaming, con `row_id`. Solo respuestas definitivas: una consulta sin respuesta no se guarda y se vuelve a intentar en el caso siguiente. Si cambia `RAD_LLAVE_SEUDONIMO`, las huellas cambian: las filas anteriores dejan de encontrarse y vencen con su retención.
+
+**Datos personales:** `datos` lleva nombres o razón social de un registro público (`dato_personal`); `huella` es un seudónimo (`seudonimo`). No hay datos de contacto.
+
+### `eventos_auditoria`
+
+**Propósito.** Historial de decisiones de P1 y P2 (registro, seguridad, lectura, sugerencia, validación, confianza, asignación, radicación, formulario, conciliación), solo inserción.
+
+**Escribe:** P1 y P2. **Lee:** P2 (motivo bloqueante de cada anexo en cuarentena, desde los eventos `p1.seguridad`, al radicar o enviar al formulario) y la verificación de integridad (`cli auditoria`: los eventos de una solicitud, o todos los de un rango de `fecha_evento`, que lee solo esas particiones).
+
+| Columna | Tipo | Obligatoria | Descripción |
+|---|---|---|---|
+| `evento_id` | STRING | Sí | Identificador (`evt_…`) |
+| `solicitud_id` | STRING | Sí | Solicitud |
+| `fecha_evento` | DATE | Sí | Partición: fecha del evento |
+| `etapa` | STRING | Sí | `p1.registro`, `p1.seguridad`, `p1.lectura`, `p2.sugerencia`, `p2.validacion`, `p2.radicacion`, `p2.conciliacion`, … |
+| `accion` | STRING | Sí | Acción registrada (enmascarada) |
+| `actor` | STRING | Sí | `sistema` o `ia` (el modelo admite también el usuario de una persona) |
+| `momento` | TIMESTAMP | Sí | Momento del evento |
+| `detalle` | JSON | No | Datos de la decisión: conteos, códigos, campos, confianzas, motivos; enmascarado |
+| `sello` | STRING | Sí | HMAC-SHA256 del evento canónico con la llave `RAD_LLAVE_AUDITORIA` |
+
+**Llave lógica:** `evento_id` (también `row_id` de la inserción). Relación: `solicitud_id` → `solicitudes`.
+
+**Partición y clúster:** `PARTITION BY fecha_evento`, `CLUSTER BY solicitud_id, etapa`. La lectura es por solicitud dentro de una ventana de 400 días.
+
+**Escritura e integridad:** solo inserción. Con varias instancias no hay una cadena única: la alteración se detecta recalculando el sello. IAM no impide modificar ni borrar filas (ver [Protección de la auditoría](despliegue.md#protección-de-la-auditoría)): cualquier cambio distinto de la inserción dispara la alerta `RAD-AUDITORIA-MODIFICADA`, y lo borrado o modificado se recupera de la instantánea diaria del dataset de resguardo o con el time travel.
+
+**Datos personales:** no en claro. `detalle` y `accion` se enmascaran antes de escribir (correos, documentos, NIT, teléfonos, direcciones, nombres con disparadores y claves sensibles del diccionario). `actor` puede contener el usuario de una persona (`dato_personal`).
+
+### `parametros_negocio`
+
+**Propósito.** Parámetros de negocio ajustables sin despliegue, con historial: cada cambio es una fila con autor y motivo.
+
+**Escribe:** el negocio, con su usuario (inserción manual). **Lee:** P2, al usar un parámetro, con una vigencia de 300 s en el proceso (P1 no los usa).
+
+| Columna | Tipo | Obligatoria | Descripción |
+|---|---|---|---|
+| `nombre` | STRING | Sí | `umbral_confianza`, `asignacion_automatica_activa` o `dias_maximos_conciliacion` (rangos y valores por defecto en [`configuracion.md`](configuracion.md#parámetros-de-negocio)) |
+| `valor` | JSON | Sí | Número o booleano |
+| `vigente_desde` | TIMESTAMP | Sí | Desde cuándo rige |
+| `usuario` | STRING | Sí | Quién hizo el cambio |
+| `motivo` | STRING | Sí | Por qué |
+
+**Llave lógica:** `nombre, vigente_desde`. El valor vigente de cada parámetro es la fila más reciente con `vigente_desde <= ahora`. Un valor de tipo inválido o fuera de rango se descarta y se conserva el último válido.
+
+**Partición y clúster:** ninguno (pocas filas).
+
+**Escritura:** solo inserción.
+
+**Datos personales:** `usuario` identifica a un funcionario (`dato_personal`).
+
+### `ejemplos_clasificacion`
+
+**Propósito.** Radicados históricos de SGDEA, seudonimizados, con el tipo de solicitud y el tipo de remitente con que se registraron. P2 los lee una vez por corrida y busca en memoria los parecidos a cada solicitud para orientar la clasificación ([`arquitectura.md`](arquitectura.md#base-de-conocimiento)). La escribe solo la carga (`cli cargar-ejemplos`, [`operacion.md`](operacion.md#índice-de-ejemplos-de-clasificación)); solo agregar, la lectura toma la última versión de cada `ejemplo_id`. Sin partición: se lee completa (decenas de miles de filas).
+
+| Columna | Tipo | Obligatoria | Descripción |
+|---|---|---|---|
+| `ejemplo_id` | STRING | Sí | Seudónimo estable del radicado (sha256); el número de radicado no se guarda |
+| `texto` | STRING | Sí | Descripción del radicado seudonimizada: sin nombres, documentos, correos, teléfonos, direcciones, enlaces ni números largos |
+| `tipo_gestion` | STRING | Sí | Valor interno (`medicina_laboral`) |
+| `subtipo` | STRING | No | Valor interno del tipo de solicitud (`tipos_gestion.yaml`) |
+| `tipo_remitente` | STRING | No | Valor interno del tipo de remitente (`valores.yaml`) |
+| `fecha_radicacion` | DATE | No | Día de radicación del original |
+| `embedding` | ARRAY<FLOAT64> | No | Vector del texto |
+| `modelo_embedding` | STRING | Sí | Modelo del vector; la búsqueda se apaga si no es el configurado |
+| `cargado_en` | TIMESTAMP | Sí | Momento de la carga |
+
+**Datos personales:** seudonimizados; el texto conserva contenido de salud (`dato_personal_sensible`).
+
+### `migraciones_aplicadas`
+
+**Propósito.** Registro de las migraciones de `infra/bigquery/migraciones/` aplicadas al dataset. Cada migración termina sin cambios si ya está registrada.
+
+| Columna | Tipo | Obligatoria | Descripción |
+|---|---|---|---|
+| `id` | STRING | Sí | Número de la migración (`001`, `002`, …) |
+| `aplicada_en` | TIMESTAMP | Sí | Momento en que se aplicó |
+| `checksum` | STRING | Sí | sha256 del archivo aplicado; `esquema` si vino incluida en la carga inicial |
+
+**Datos personales:** no.
+
+### Columnas sin lectura en el código
+
+Se conservan para operación y diagnóstico:
+
+| Columna | Uso |
+|---|---|
+| `fragmentos.modelo_embedding` | Detectar vectores de otro modelo tras un cambio de modelo ([`operacion.md`](operacion.md#vectores-por-modelo)); la búsqueda descarta vectores de otra dimensión |
+| `candados_corrida.actualizado_en` | Diagnóstico del candado ([`operacion.md`](operacion.md#estado-del-candado)) |
+| `migraciones_aplicadas.*` | Procedimiento de migraciones |
+
+## Volumen y costo estimado
+
+### Supuestos
+
+| Supuesto | Valor |
+|---|---|
+| Solicitudes | 360 por día hábil; 21 días hábiles por mes → 7.560 por mes |
+| Anexos | 3,8 por solicitud |
+| Originales | 2,5 MB por solicitud (p95: 11,3 MB) |
+| Páginas | 3 por anexo → unas 11 por solicitud (supuesto) |
+| Fragmentos | 6 por página más 4 del cuerpo → unos 70 por solicitud (supuesto) |
+| Texto por fragmento | 400 caracteres (máximo 1.200) |
+| Datos extraídos | 15 por solicitud (supuesto) |
+| Referencias de recepción | 3 por solicitud (contenido, id externo e hilo) |
+| Eventos de auditoría | 15 por solicitud: 5 de P1, unos 7 del análisis y 3 de conciliación (supuesto) |
+| JSON de `solicitudes.datos` y de `casos.datos` | 20 KB cada uno (supuesto; depende del cuerpo y del número de campos) |
+| Programación | P1 cada 5 minutos (288 corridas por día) y P2 cada 2 minutos (720 corridas por día), todos los días |
+| Tamaño de fila | Bytes lógicos de BigQuery: STRING = 2 + bytes UTF-8; INT64, FLOAT64, DATE y TIMESTAMP = 8; BOOL = 1 |
+
+### Filas y tamaño por tabla
+
+| Tabla u objeto | Filas por día hábil | Tamaño por fila | Por día | Por mes |
+|---|---|---|---|---|
+| `fragmentos` | 25.200 | 7,7 KB (6,1 KB son el vector de 768 × 8 bytes) | 194 MB | 4,1 GB |
+| `solicitudes` | 360 (una por solicitud) | 20 KB | 7,2 MB | 151 MB |
+| `casos` | hasta 360 (una por caso) | 20 KB | 7,2 MB | 151 MB |
+| `eventos_auditoria` | 5.400 | 0,6 KB | 3,1 MB | 64 MB |
+| `datos_extraidos` | 5.400 | 0,2 KB | 1,1 MB | 23 MB |
+| `referencias_recepcion` | 1.080 | 100 B | 0,11 MB | 2,3 MB |
+| `cola_analisis` | 360 | 50 B | 18 KB | 0,4 MB |
+| `lecturas_completas` | 360 | 30 B | 11 KB | 0,2 MB |
+| `verificaciones_externas` (solo activa) | hasta unas 720 (dos consultas por caso que la necesita, sin contar la caché) | 0,2 KB | 0,14 MB | 3 MB |
+| `candados_corrida` · `parametros_negocio` · `migraciones_aplicadas` | fijas · una por cambio · una por migración | — | — | — |
+| `ejemplos_clasificacion` (opcional) | fija: unos 24.000 radicados de seis meses; crece solo con una carga nueva | 7,5 KB (6,1 KB son el vector) | — | ≈ 180 MB en total |
+| **Total BigQuery** | | | **≈ 213 MB** | **≈ 4,5 GB** (≈ 107 GB en 24 meses) |
+| Cloud Storage | 1.368 objetos | 0,66 MB en promedio | 900 MB | 18,9 GB (≈ 454 GB en 24 meses) |
+
+`solicitudes`, `cola_analisis` y `casos` no crecen con las actualizaciones (`MERGE`): una fila por solicitud. El volumen de BigQuery lo domina el vector de `fragmentos`.
+
+### Consultas por corrida
+
+BigQuery factura en demanda un mínimo de 10 MB por tabla referenciada en cada consulta. Con particiones pequeñas y lecturas acotadas a una solicitud, casi todas las consultas del sistema quedan en ese mínimo: el costo lo define el **número de consultas por tabla**, no el tamaño de los datos. Se usa como unidad **U = 10 MB por tabla referenciada**; para las sentencias DML se supone el mismo mínimo. Además, cada consulta tarda del orden de 1 a 2 s, así que el número de consultas también define la duración de un caso.
+
+**Costo fijo por corrida (aunque no haya trabajo):**
+
+| Job | Sentencias | Tablas y columnas | Particiones | Unidades |
+|---|---|---|---|---|
+| P1 | `UPDATE` al tomar y al liberar el candado (más uno cada 400 s) | `candados_corrida` | Sin partición | 2 U |
+| P1 | Solicitudes por releer (partes sin leer por tiempo), si la corrida no se cortó | `solicitudes` (`solicitud_id`, `fecha_recepcion`, `relectura_pendiente`) | Ventana de 730 días | 1 U |
+| P2 | `UPDATE` al tomar y al liberar el candado | `candados_corrida` | Sin partición | 2 U |
+| P2 | Solicitudes por analizar | `cola_analisis` (`solicitud_id`, `fecha_recepcion`, `lectura_version`, `actualizado_en`) unida con `casos` (`solicitud_id`, `fecha_recepcion`, `lectura_evaluada`) | Ventana de 730 días | 2 U |
+| P2 | Pendientes: aplazados, radicados con adjuntos pendientes y formularios sin envío | `casos` (columnas de estado) | Ventana de 730 días, agrupada por estado | 3 U (+1 U por grupo con resultados, que lee `datos` de los casos listados) |
+| P2 | Casos por conciliar | `casos` (`solicitud_id`, `fecha_recepcion`, `conciliacion`, `proxima_conciliacion`) | Ventana de 730 días | 1 U |
+| P2 | Parámetros de negocio, cuando la corrida decide un caso o concilia | `parametros_negocio` | Sin partición | 0 o 1 U |
+
+Fijo por día: P1 288 × 3 U ≈ 8,6 GB; P2 720 × 8 U ≈ 57,6 GB (hasta 64,8 GB con los parámetros).
+
+**Por caso en el análisis de P2:**
+
+| Operación | Tabla | Consultas |
+|---|---|---|
+| Reclamo, escrituras del caso y liberación | `casos` | 1 lectura y 4 o 5 `MERGE` (el caso escrito se relee de memoria) |
+| Solicitud, fragmentos con su vector, datos extraídos y lectura completa | `solicitudes`, `fragmentos`, `datos_extraidos`, `lecturas_completas` | 1 consulta |
+| Fragmentos citados por los datos de P1 y por la IA, padres y verificación de citas | `fragmentos` | En memoria |
+| Búsqueda híbrida (una consulta por campo y por tipo de gestión, con expansión y respaldo) | `fragmentos` | En memoria |
+| Motivos de anexos en cuarentena (solo con anexos bloqueados) | `eventos_auditoria` (ventana de 400 días) | 0 o 1 |
+| Ejemplos de clasificación, con `RAD_EJEMPLOS_CLASIFICACION=true`: lectura completa del índice la primera vez que la corrida clasifica; las búsquedas siguientes, en memoria | `ejemplos_clasificacion` | 1 por corrida (≈ 180 MB) |
+| Caché de la verificación externa (solo activa y si la fuente institucional no confirmó la identidad) | `verificaciones_externas` (particiones de la vigencia) | 0 o 1, más una inserción por streaming |
+| **Total por caso** | | **7** (radicado por API) · **6** (formulario), +1 con anexos en cuarentena |
+
+En unidades: unas 10 U por caso (casos 6 U, contenido 4 U) → 360 × 100 MB ≈ 36 GB por día hábil. El vector de cada consulta de búsqueda se calcula una vez por proceso, no por caso.
+
+**Por solicitud en P1** (solicitud nueva, sin complementos):
+
+| Operación | Tabla | Consultas |
+|---|---|---|
+| Reanudación y deduplicación | `referencias_recepcion` (`huella`, `solicitud_id`, `registrado_en`; ventana de 730 días) | 3 consultas |
+| Solicitud, estado de lectura de los anexos y cola | `solicitudes`, `cola_analisis` | 2 a 5 `MERGE` |
+| Solicitud, fragmentos existentes, datos ya extraídos y marca de lectura, por fase y para la auditoría | `solicitudes`, `fragmentos`, `datos_extraidos`, `lecturas_completas` | 1 consulta (la solicitud recién guardada y lo que P1 escribe quedan en la vista) |
+| Inserciones por streaming | `referencias_recepcion`, `fragmentos`, `datos_extraidos`, `lecturas_completas`, `eventos_auditoria` | Unas 11 llamadas (no son consultas) |
+
+≈ 6 a 9 consultas y ≈ 10 U por solicitud → 360 × 100 MB ≈ 36 GB por día hábil. Una relectura de lo que no se leyó por tiempo (solo bajo carga) cuesta como una fase de lectura: la consulta de contenido de la solicitud, si no está en la vista, y 1 o 2 `MERGE` (solicitud y cola).
+
+**Por intento de conciliación:** lectura del caso, reclamo, lectura de la solicitud (solo `solicitudes`), verificación de otros casos pendientes con el mismo documento y de radicados ya asociados (`casos`, columnas `huella_documento`, `conciliacion`, `numero_radicado`), escritura y liberación (el caso escrito se relee de memoria) ≈ 7 U. La espera entre intentos empieza en 1 hora y se duplica hasta 24 horas, durante `dias_maximos_conciliacion` (15 días): hasta unas 19 consultas por caso (la última, al vencer el plazo). Con 5 intentos por caso y todos los casos al formulario: 360 × 5 × 70 MB ≈ 126 GB por día hábil.
+
+**Por corrida de P2:** 6 a 8 consultas fijas más unas 7 por caso analizado, unas 4 por caso pendiente y unas 7 por intento de conciliación. Una corrida con 50 casos nuevos hace del orden de 360 consultas.
+
+**Orden de magnitud diario:**
+
+| Componente | Bytes facturados por día |
+|---|---|
+| Fijo (P1 y P2, también en días no hábiles) | ≈ 66 a 73 GB |
+| P1 por solicitud | ≈ 36 GB |
+| P2 análisis | ≈ 36 GB |
+| P2 conciliación | ≈ 126 GB |
+| Ejemplos de clasificación (opcional) | hasta ≈ 65 GB (una lectura por corrida con casos; 360 corridas en el peor caso) |
+| **Total por día hábil** | **≈ 0,27 TB** |
+
+El total lo dominan la conciliación y el costo fijo de las corridas de P2. Las palancas principales, en ese orden, son la frecuencia de P2 (cada 5 minutos en lugar de cada 2 baja el fijo de P2 de ≈ 58 GB a ≈ 23 GB por día) y el número de intentos de conciliación. Cuando la ventana de 730 días se llena, los listados de cola leen del orden de 10 a 20 MB cada uno (unos 181.000 casos × 70 a 85 bytes de columnas de estado); siguen cerca de la unidad.
+
+Las filas recién insertadas por streaming pasan un tiempo en el búfer de streaming antes de quedar en almacenamiento agrupado. P2 lee el contenido pocos minutos después de que P1 lo escribe; si la poda por agrupamiento no aplica a esas filas, la consulta de contenido de un caso puede leer los bloques de toda la partición del día (hasta unos 194 MB en lugar de 10 MB por tabla); es una sola consulta por caso. La consulta de costo por etiqueta de [`operacion.md`](operacion.md#costo-por-job-fase-y-consulta) muestra los bytes facturados por `consulta`.
+
+### Fórmula de costo
+
+```text
+Bytes facturados por día  = Σ consultas y DML  max(bytes leídos, 10 MB × tablas referenciadas)
+                          ≈ 10 MB × [ N_P1 × 3 + N_P2 × 8 + S × 10 + S × 10 + S_f × I × 7 ]
+
+  N_P1, N_P2  corridas por día de cada job (288 y 720 con la programación sugerida)
+  S           solicitudes del día (P1 por solicitud y P2 por caso)
+  S_f         casos con conciliación (enviados al formulario o radicados con lectura del radicado final)
+  I           intentos de conciliación por caso
+
+Costo de consultas        = Bytes facturados (TiB) × precio en demanda por TiB de la región
+Costo de almacenamiento   = Σ tablas  bytes almacenados (GiB) × precio por GiB-mes (activo o de largo plazo)
+Costo de inserción        = bytes insertados por streaming (GiB) × precio de inserción por streaming
+Costo de Cloud Storage    = GB-mes almacenados × precio de la clase + operaciones
+                            (por anexo: una consulta de existencia y una subida; lecturas de P1 y P2)
+```
+
+Con capacidad reservada (slots) el costo de consultas no depende de los bytes sino de la capacidad contratada. El costo de Vertex AI (vectores, IA y visión) se calcula aparte. El tope por consulta está en [Convenciones comunes](#convenciones-comunes): una consulta que fuera a facturar más falla en lugar de cobrarse.
+
+## Retención
+
+**Lo que define el código:**
+
+| Ventana | Valor | Efecto |
+|---|---|---|
+| Ventana de consulta de la base de conocimiento (`BaseConocimientoBigQuery.ventana_dias`) | 730 días | Las consultas de cola, los listados de casos, la búsqueda de la fecha de una solicitud y la deduplicación por huella solo ven los últimos 730 días. No borra datos: una solicitud más antigua deja de encontrarse (no se deduplica contra ella ni se lista para pendientes o conciliación) |
+| Ventana de lectura de la auditoría (`AuditoriaBigQuery`, argumento `ventana_dias`) | 400 días | La lectura de eventos de una solicitud solo ve los últimos 400 días. No borra datos |
+| Plazo de conciliación (`dias_maximos_conciliacion`) | 15 días (1 a 180) | Vencido, el caso queda `sin_conciliar`. No borra datos |
+
+**Vencimiento de particiones (configurable, sin plazos fijados).** Los plazos los define la entidad (tabla de retención documental y concepto jurídico); hasta entonces ninguna tabla vence. El vencimiento se configura por tabla con `infra/bigquery/retencion.sql`: una variable por tabla particionada (`RETENCION_SOLICITUDES`, `RETENCION_FRAGMENTOS`, `RETENCION_DATOS_EXTRAIDOS`, `RETENCION_LECTURAS_COMPLETAS`, `RETENCION_COLA_ANALISIS`, `RETENCION_CASOS`, `RETENCION_REFERENCIAS_RECEPCION`, `RETENCION_EVENTOS_AUDITORIA`, `RETENCION_VERIFICACIONES_EXTERNAS`), con un número de días o `NULL` (sin vencimiento):
+
+```bash
+export PROYECTO=mi-proyecto DATASET=radicacion REGION=us-east1
+export RETENCION_SOLICITUDES=NULL RETENCION_FRAGMENTOS=NULL RETENCION_DATOS_EXTRAIDOS=NULL \
+       RETENCION_LECTURAS_COMPLETAS=NULL RETENCION_COLA_ANALISIS=NULL RETENCION_CASOS=NULL \
+       RETENCION_REFERENCIAS_RECEPCION=NULL RETENCION_EVENTOS_AUDITORIA=NULL \
+       RETENCION_VERIFICACIONES_EXTERNAS=NULL
+envsubst < infra/bigquery/retencion.sql > retencion_ambiente.sql
+bq query --use_legacy_sql=false --location="$REGION" "$(cat retencion_ambiente.sql)"
+bq show --format=prettyjson "$PROYECTO:$DATASET.casos" | grep -i expiration      # verificación
+```
+
+Reglas de coherencia al fijar los plazos:
+
+- Las seis tablas de una solicitud (`solicitudes`, `fragmentos`, `datos_extraidos`, `lecturas_completas`, `cola_analisis`, `casos`) comparten la partición `fecha_recepcion`: deben llevar el mismo plazo, o un caso queda sin su contenido.
+- Un plazo menor que 730 días acorta la deduplicación y los listados; uno menor que 400 días en `eventos_auditoria` acorta la lectura de los motivos de cuarentena.
+- `referencias_recepcion` (por fecha de registro) y `eventos_auditoria` (por fecha del evento) se particionan por otra fecha: su plazo se cuenta desde esa fecha.
+- `verificaciones_externas` se particiona por fecha de consulta: un plazo menor que `RAD_VERIFICACION_VIGENCIA_DIAS` acorta la caché.
+- El bucket de documentos lleva su propia política de retención y ciclo de vida; los objetos de una solicitud están bajo `documentos/<solicitud_id>/`.
+- La ventana de time travel del dataset (2 a 7 días) y el período a prueba de fallos (7 días) conservan lo borrado o vencido durante ese tiempo; para la auditoría, además, la instantánea diaria del dataset de resguardo conserva el historial más allá de esa ventana.
+
+**Supresión de los datos de una persona.** Procedimiento con consultas preparadas por documento o por solicitud en [`operacion.md`](operacion.md#supresión-de-los-datos-de-una-persona).
+
+## Migraciones
+
+### Ambiente nuevo
+
+1. Definir el proyecto, el dataset y la región, y reemplazar las variables del script:
+
+   ```bash
+   export PROYECTO=mi-proyecto DATASET=radicacion REGION=us-east1
+   envsubst '${PROYECTO} ${DATASET} ${REGION}' < infra/bigquery/esquema.sql > esquema_ambiente.sql
+   ```
+
+2. Ejecutar el script completo con la región explícita (el dataset queda en `${REGION}`; `--location` debe coincidir):
+
+   ```bash
+   bq query --use_legacy_sql=false --location="$REGION" "$(cat esquema_ambiente.sql)"
+   ```
+
+   El script crea el dataset, las trece tablas, las filas iniciales de `candados_corrida` (`p1` y `p2`) y registra las migraciones ya incluidas (`001` a `005`, checksum `esquema`) en `migraciones_aplicadas`. Se puede repetir: todas las sentencias son `IF NOT EXISTS` y las filas fijas se insertan solo si no existen.
+
+3. Aplicar fuera del script: policy tags sobre las columnas de la tabla de niveles de [Tablas](#tablas) (por cada tabla: `bq show --schema --format=prettyjson PROYECTO:DATASET.tabla > tabla.json`, agregar `"policyTags": {"names": ["<id del policy tag>"]}` a cada columna y `bq update PROYECTO:DATASET.tabla tabla.json`), permisos por cuenta de servicio ([`despliegue.md`](despliegue.md#cuentas-de-servicio-permisos-mínimos)), time travel del dataset y, cuando la entidad lo defina, la retención (`infra/bigquery/retencion.sql`).
+
+### Ambiente existente
+
+`CREATE TABLE IF NOT EXISTS` no modifica una tabla que ya existe. Los cambios de estructura se publican como scripts numerados en `infra/bigquery/migraciones/`, que se aplican en orden y quedan registrados en `migraciones_aplicadas` (`id`, `aplicada_en`, `checksum`).
+
+| Migración | Propósito | Pasos |
+|---|---|---|
+| `001_casos_columnas_cola.sql` | Agrega a `casos` las columnas de cola y el agrupamiento por estado | 1. `ALTER TABLE … ADD COLUMN IF NOT EXISTS` de las ocho columnas de cola. 2. `UPDATE` que las llena desde `datos` solo donde están vacías y deja `huella_documento` vacía (la calcula la aplicación). 3. Si `casos` aún no está agrupada por estado, la reemplaza con su propio contenido y el agrupamiento `estado, conciliacion, solicitud_id` en una sola sentencia (`CREATE OR REPLACE TABLE … AS SELECT`). 4. Registro |
+| `002_modelo_datos.sql` | Lleva el dataset al modelo de este documento | 1. Elimina el índice vectorial `ix_fragmentos_embedding` si existe. 2. Elimina las columnas que el modelo no usa (`DROP COLUMN IF EXISTS`): `solicitudes.canal`, `solicitudes.estado`, `solicitudes.actualizado_en`, `cola_analisis.estado`, `lecturas_completas.marcado_en`, `referencias_recepcion.capa`, `datos_extraidos.metodo` y `datos_extraidos.verificado` (su dato, cuando aplica, sigue en el JSON). 3. Vacía `casos.huella_documento`, que la aplicación recalcula con la llave (paso 6 del procedimiento). 4. Registro |
+| `003_verificaciones_externas.sql` | Crea la caché de la verificación externa | 1. `CREATE TABLE IF NOT EXISTS verificaciones_externas` con su partición, agrupamiento y filtro de partición obligatorio. 2. Registra la migración. Sin la verificación activa la tabla no se lee ni se escribe |
+
+| `004_ejemplos_clasificacion.sql` | Crea la tabla `ejemplos_clasificacion` | 1. `CREATE TABLE IF NOT EXISTS`. 2. Registro. Se puede aplicar con los jobs en marcha: la versión que lee la tabla trabaja sin ejemplos mientras esté vacía |
+
+| `005_solicitudes_relectura.sql` | Agrega a `solicitudes` la columna de cola de las relecturas | 1. `ALTER TABLE … ADD COLUMN IF NOT EXISTS relectura_pendiente BOOL` (las filas existentes quedan vacías: ninguna tiene partes sin leer por tiempo registradas). 2. Registro |
+
+Cada migración empieza creando `migraciones_aplicadas` si no existe y termina sin cambios (`RETURN`) si su id ya está registrado; cada paso deja la tabla igual si se repite. La 002 se niega a correr sin la 001, la 003 sin la 002, la 004 sin la 003 y la 005 sin la 004. Si P1 escribe una solicitud sobre una tabla sin `relectura_pendiente`, la escritura falla con `EsquemaDesactualizado`, que indica la migración que falta.
+
+**Procedimiento** (con los dos jobs detenidos: P1 escribe solicitudes, contenido y cola; P2 escribe casos):
+
+1. Pausar los dos disparadores de Cloud Scheduler y esperar a que terminen las ejecuciones en curso:
+
+   ```bash
+   gcloud scheduler jobs pause DISPARADOR_P1 --location="$REGION"
+   gcloud scheduler jobs pause DISPARADOR_P2 --location="$REGION"
+   gcloud run jobs executions list --job=JOB_P1 --region="$REGION" --limit=3   # ninguna en curso (ídem JOB_P2)
+   ```
+
+2. Ver qué migraciones faltan:
+
+   ```bash
+   bq query --use_legacy_sql=false --location="$REGION" \
+     "SELECT id, aplicada_en, checksum FROM \`$PROYECTO.$DATASET.migraciones_aplicadas\` ORDER BY id"
+   ```
+
+   Si la tabla no existe, faltan todas.
+
+3. Aplicar cada migración pendiente en orden, con su checksum:
+
+   ```bash
+   for m in infra/bigquery/migraciones/0*.sql; do
+     export CHECKSUM=$(sha256sum "$m" | cut -c1-64)
+     envsubst '${PROYECTO} ${DATASET} ${CHECKSUM}' < "$m" > migracion_ambiente.sql
+     bq query --use_legacy_sql=false --location="$REGION" "$(cat migracion_ambiente.sql)" || break
+   done
+   ```
+
+   Repetir el paso es seguro: las ya registradas terminan sin cambios. Si una falla, se corrige la causa y se vuelve a ejecutar.
+
+4. Si la 001 reagrupó `casos`, volver a aplicar sus policy tags y permisos de tabla.
+5. Desplegar la versión de la aplicación que corresponde al esquema migrado: la aplicación y el esquema deben coincidir.
+6. Recalcular las huellas del documento con la llave (`RAD_LLAVE_SEUDONIMO` configurada), con la configuración de P2, por ejemplo con una ejecución del job P2 con otro comando:
+
+   ```bash
+   gcloud run jobs execute JOB_P2 --region="$REGION" --wait \
+     --args="python,-m,radicacion.app.cli,recalcular-huellas"
+   ```
+
+   Imprime el número de casos con conciliación pendiente actualizados. Se puede repetir.
+
+7. Reanudar los disparadores (`gcloud scheduler jobs resume …`) y verificar el primer resumen de cada job.
+
+Si P2 corre sobre una tabla `casos` sin las columnas de cola, la escritura falla con `EsquemaDesactualizado`, que indica la migración 001. Para revertir una migración dentro de la ventana de time travel, se restaura la tabla a un momento anterior (`CREATE OR REPLACE TABLE … CLONE … FOR SYSTEM_TIME AS OF …`) y se borra su fila de `migraciones_aplicadas`.

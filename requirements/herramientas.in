@@ -1,0 +1,4 @@
+# Herramientas de calidad y seguridad del pipeline de CI (se bloquean con hashes en requirements/ci.txt)
+pip-audit
+bandit
+cyclonedx-bom

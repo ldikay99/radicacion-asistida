@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Radicación asistida · Volumetría, base de conocimiento, tiempos y costos</title>
+<style>
+  :root{--n:#FF7500;--nb:#C45500;--ns:#FFF2E6;--t:#263238;--g:#5D6977;--l:#E6E1DC;--f:#FBF9F7;--ok:#1E7B4D;--oks:#E6F4EC;--av:#8F5300;--avs:#FFF3DC}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:Segoe UI,Calibri,Arial,sans-serif;color:var(--t);background:var(--f);line-height:1.5;font-size:15.5px}
+  header{background:linear-gradient(90deg,#E86A00,#FF8A1F);color:#fff;padding:28px 6vw 24px}
+  header h1{margin:0 0 4px;font-size:28px}
+  header p{margin:0;opacity:.95}
+  main{padding:10px 6vw 50px;max-width:1440px;margin:auto}
+  h2{font-size:21px;margin:38px 0 12px;display:flex;align-items:center;gap:10px}
+  h2 .num{background:var(--n);color:#fff;border-radius:50%;width:30px;height:30px;display:inline-flex;align-items:center;justify-content:center;font-size:15px;flex:none}
+  h3{font-size:16.5px;margin:20px 0 8px}
+  .tarjeta{background:#fff;border-radius:14px;box-shadow:0 1px 2px rgba(0,0,0,.04),0 8px 24px rgba(0,0,0,.05);padding:20px 22px;margin:12px 0}
+  .rejilla{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(175px,1fr))}
+  .cifra{background:#fff;border-radius:14px;padding:16px 18px;box-shadow:0 1px 2px rgba(0,0,0,.04),0 8px 24px rgba(0,0,0,.05);border-top:4px solid var(--n)}
+  .cifra b{display:block;font-size:27px;color:var(--nb);line-height:1.15}
+  .cifra span{color:var(--g);font-size:13.5px}
+  table{border-collapse:collapse;width:100%;font-size:14.5px}
+  th{text-align:left;font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--g);border-bottom:2px solid var(--l);padding:8px 10px;background:#fff}
+  td{border-bottom:1px solid var(--l);padding:8px 10px;vertical-align:top}
+  td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+  tr.g td{background:var(--ns);font-weight:600}
+  .chip{display:inline-block;border-radius:999px;padding:1px 9px;font-size:12px;font-weight:600;white-space:nowrap}
+  .ia{background:var(--n);color:#fff}.sis{background:#EEF0F2;color:#3E4A56}.lec{background:var(--oks);color:var(--ok)}.esc{background:var(--avs);color:var(--av)}
+  .b{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:var(--t);color:#fff;font-size:12px;font-weight:700}
+  .nota{font-size:13px;color:var(--g);margin:8px 0 0}
+  .ley{display:flex;flex-wrap:wrap;gap:18px;font-size:13px;color:var(--g);margin-top:8px}
+  .ley i{display:inline-block;width:14px;height:14px;border-radius:4px;margin-right:6px;vertical-align:-2px}
+  .nivel{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+  .nivel .tarjeta{margin:0;border-top:5px solid var(--n);display:flex;flex-direction:column}
+  .nivel .tarjeta.n2{border-top-color:#E8A060}.nivel .tarjeta.n3{border-top-color:#8A96A3}
+  .nivel h3{margin:0 0 4px}
+  .nivel .que{color:var(--g);font-size:14px;min-height:64px}
+  .dato{display:flex;justify-content:space-between;border-bottom:1px solid var(--l);padding:7px 0;font-size:14.5px}
+  .dato b{font-variant-numeric:tabular-nums}
+  .rec{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+  .rec .tarjeta{margin:0;border-left:5px solid var(--n)}
+  .rec .k{font-size:34px;font-weight:700;color:var(--n);line-height:1}
+  .rec h3{margin:6px 0}
+  .rec p{margin:4px 0;font-size:14.5px}
+  .rec .pie{margin-top:10px;padding-top:8px;border-top:1px solid var(--l);font-size:13.5px;color:var(--g)}
+  svg text{font-family:Segoe UI,Calibri,Arial,sans-serif}
+  footer{color:var(--g);font-size:12.5px;padding:10px 6vw 36px;max-width:1440px;margin:auto}
+  @media (max-width:1000px){.nivel,.rec{grid-template-columns:1fr}}
+  @media print{header,.chip,.b,tr.g td{-webkit-print-color-adjust:exact;print-color-adjust:exact}.tarjeta,.cifra{box-shadow:none;border:1px solid var(--l)}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Radicación asistida · Volumetría, base de conocimiento, tiempos y costos</h1>
+  <p>Datos del gestor documental en producción · Consumo de IA y tiempos medidos sobre solicitudes reales</p>
+</header>
+<main>
+
+<h2><span class="num">1</span>Flujo de una solicitud</h2>
+<div class="tarjeta" style="overflow-x:auto">
+<svg viewBox="0 0 1280 520" width="100%" style="min-width:1100px" role="img" aria-label="Flujo de una solicitud desde la entrada hasta la radicación">
+  <defs>
+    <marker id="fg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8A96A3"/></marker>
+    <marker id="fn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#E86A00"/></marker>
+  </defs>
+  <!-- encabezados de columna -->
+  <g font-size="12" font-weight="700" fill="#5D6977" letter-spacing=".5">
+    <text x="95" y="30" text-anchor="middle">ENTRADA</text>
+    <text x="290" y="30" text-anchor="middle">LECTURA</text>
+    <text x="500" y="30" text-anchor="middle">BASE DE CONOCIMIENTO</text>
+    <text x="720" y="30" text-anchor="middle">ANÁLISIS CON IA</text>
+    <text x="950" y="30" text-anchor="middle">COMPROBACIÓN</text>
+    <text x="1170" y="30" text-anchor="middle">RESULTADO</text>
+  </g>
+  <!-- 1 entrada -->
+  <rect x="20" y="60" width="150" height="62" rx="10" fill="#fff" stroke="#C9C2BB" stroke-width="1.5"/>
+  <text x="95" y="86" text-anchor="middle" font-size="14" font-weight="700" fill="#263238">Correo</text>
+  <text x="95" y="105" text-anchor="middle" font-size="11.5" fill="#5D6977">≈ 7.670 al mes (ML)</text>
+  <rect x="20" y="140" width="150" height="62" rx="10" fill="#fff" stroke="#C9C2BB" stroke-width="1.5"/>
+  <text x="95" y="166" text-anchor="middle" font-size="14" font-weight="700" fill="#263238">Formulario web</text>
+  <text x="95" y="185" text-anchor="middle" font-size="11.5" fill="#5D6977">≈ 320 al mes (ML)</text>
+  <circle cx="28" cy="60" r="11" fill="#263238"/><text x="28" y="64" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">1</text>
+  <!-- 2 lectura -->
+  <rect x="205" y="60" width="170" height="56" rx="10" fill="#fff" stroke="#C9C2BB" stroke-width="1.5"/>
+  <text x="290" y="83" text-anchor="middle" font-size="13.5" font-weight="700" fill="#263238">Seguridad de anexos</text>
+  <text x="290" y="101" text-anchor="middle" font-size="11.5" fill="#5D6977">macros, texto oculto, firmas</text>
+  <rect x="205" y="130" width="170" height="56" rx="10" fill="#fff" stroke="#C9C2BB" stroke-width="1.5"/>
+  <text x="290" y="153" text-anchor="middle" font-size="13.5" font-weight="700" fill="#263238">Texto digital</text>
+  <text x="290" y="171" text-anchor="middle" font-size="11.5" fill="#5D6977">se toma tal cual · 5,8 págs.</text>
+  <rect x="205" y="200" width="170" height="56" rx="10" fill="#fff" stroke="#C9C2BB" stroke-width="1.5"/>
+  <text x="290" y="223" text-anchor="middle" font-size="13.5" font-weight="700" fill="#263238">OCR</text>
+  <text x="290" y="241" text-anchor="middle" font-size="11.5" fill="#5D6977">páginas escaneadas · 5,7 págs.</text>
+  <circle cx="213" cy="60" r="11" fill="#263238"/><text x="213" y="64" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">2</text>
+  <circle cx="213" cy="130" r="11" fill="#263238"/><text x="213" y="134" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">3</text>
+  <path d="M170 91 H203" stroke="#8A96A3" stroke-width="1.6" fill="none" marker-end="url(#fg)"/>
+  <path d="M170 171 H188 V91 H203" stroke="#8A96A3" stroke-width="1.6" fill="none"/>
+  <path d="M290 116 V128" stroke="#8A96A3" stroke-width="1.6" fill="none" marker-end="url(#fg)"/>
+  <path d="M290 186 V198" stroke="#8A96A3" stroke-width="1.6" fill="none" marker-end="url(#fg)"/>
+  <!-- 3 base de conocimiento -->
+  <path d="M420 72 a80 12 0 0 1 160 0 v190 a80 12 0 0 1 -160 0 z" fill="#F1F4F6" stroke="#8A96A3" stroke-width="1.5"/>
+  <ellipse cx="500" cy="72" rx="80" ry="12" fill="#E3E8EC" stroke="#8A96A3" stroke-width="1.5"/>
+  <text x="500" y="110" text-anchor="middle" font-size="14" font-weight="700" fill="#263238">Base de</text>
+  <text x="500" y="127" text-anchor="middle" font-size="14" font-weight="700" fill="#263238">conocimiento</text>
+  <g font-size="11.5" fill="#5D6977" text-anchor="middle">
+    <text x="500" y="153">solicitud y anexos</text>
+    <text x="500" y="171">texto por página</text>
+    <text x="500" y="189">(fragmentos con cita)</text>
+    <text x="500" y="211">propuesta y decisión</text>
+    <text x="500" y="229">auditoría</text>
+  </g>
+  <circle cx="428" cy="70" r="11" fill="#263238"/><text x="428" y="74" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">4</text>
+  <path d="M375 158 H418" stroke="#8A96A3" stroke-width="1.6" fill="none" marker-end="url(#fg)"/>
+  <path d="M375 228 H398 V158" stroke="#8A96A3" stroke-width="1.6" fill="none"/>
+  <!-- índice histórico -->
+  <path d="M420 330 a80 11 0 0 1 160 0 v70 a80 11 0 0 1 -160 0 z" fill="#FFF7EF" stroke="#E8A060" stroke-width="1.5"/>
+  <ellipse cx="500" cy="330" rx="80" ry="11" fill="#FFE9D4" stroke="#E8A060" stroke-width="1.5"/>
+  <text x="500" y="362" text-anchor="middle" font-size="13.5" font-weight="700" fill="#263238">Índice histórico</text>
+  <text x="500" y="380" text-anchor="middle" font-size="11.5" fill="#5D6977">radicados históricos</text>
+  <text x="500" y="396" text-anchor="middle" font-size="11.5" fill="#5D6977">anonimizados · RAG híbrido</text>
+  <circle cx="428" cy="328" r="11" fill="#263238"/><text x="428" y="332" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">7</text>
+  <!-- 4 ia -->
+  <rect x="625" y="60" width="190" height="48" rx="10" fill="#fff" stroke="#C9C2BB" stroke-width="1.5"/>
+  <text x="720" y="81" text-anchor="middle" font-size="13.5" font-weight="700" fill="#263238">Mapa del caso</text>
+  <text x="720" y="98" text-anchor="middle" font-size="11.5" fill="#5D6977">índice completo, sin recortes</text>
+  <circle cx="633" cy="60" r="11" fill="#263238"/><text x="633" y="64" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">5</text>
+  <rect x="625" y="128" width="190" height="78" rx="10" fill="#FF7500"/>
+  <text x="720" y="153" text-anchor="middle" font-size="14" font-weight="700" fill="#fff">IA · Extracción</text>
+  <text x="720" y="171" text-anchor="middle" font-size="11.5" fill="#fff">lee los anexos y saca cada dato</text>
+  <text x="720" y="189" text-anchor="middle" font-size="11.5" fill="#fff">con la frase de donde sale</text>
+  <circle cx="633" cy="128" r="11" fill="#263238"/><text x="633" y="132" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">6</text>
+  <rect x="625" y="226" width="190" height="78" rx="10" fill="#FF7500"/>
+  <text x="720" y="251" text-anchor="middle" font-size="14" font-weight="700" fill="#fff">IA · Clasificación</text>
+  <text x="720" y="269" text-anchor="middle" font-size="11.5" fill="#fff">decide el tipo de trámite</text>
+  <text x="720" y="287" text-anchor="middle" font-size="11.5" fill="#fff">y de solicitud</text>
+  <circle cx="633" cy="226" r="11" fill="#263238"/><text x="633" y="230" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">8</text>
+  <path d="M580 84 H623" stroke="#8A96A3" stroke-width="1.6" fill="none" marker-end="url(#fg)"/>
+  <path d="M720 108 V126" stroke="#8A96A3" stroke-width="1.6" fill="none" marker-end="url(#fg)"/>
+  <path d="M720 206 V224" stroke="#8A96A3" stroke-width="1.6" fill="none" marker-end="url(#fg)"/>
+  <!-- herramientas buscar/leer -->
+  <path d="M623 160 H584" stroke="#E86A00" stroke-width="1.8" stroke-dasharray="5 4" fill="none" marker-start="url(#fn)" marker-end="url(#fn)"/>
+  <text x="603" y="152" text-anchor="middle" font-size="11" font-weight="700" fill="#C45500">buscar</text>
+  <text x="603" y="176" text-anchor="middle" font-size="11" font-weight="700" fill="#C45500">leer</text>
+  <path d="M623 262 H584" stroke="#E86A00" stroke-width="1.8" stroke-dasharray="5 4" fill="none" marker-start="url(#fn)" marker-end="url(#fn)"/>
+  <!-- índice -> clasificación -->
+  <path d="M580 365 H600 V290 H623" stroke="#E86A00" stroke-width="1.8" fill="none" marker-end="url(#fn)"/>
+  <text x="606" y="352" font-size="11" font-weight="700" fill="#C45500">casos parecidos</text>
+  <!-- 5 comprobación -->
+  <rect x="855" y="60" width="190" height="50" rx="10" fill="#fff" stroke="#C9C2BB" stroke-width="1.5"/>
+  <text x="950" y="82" text-anchor="middle" font-size="13.5" font-weight="700" fill="#263238">Cita literal</text>
+  <text x="950" y="99" text-anchor="middle" font-size="11.5" fill="#5D6977">la frase existe en el documento</text>
+  <rect x="855" y="124" width="190" height="50" rx="10" fill="#fff" stroke="#C9C2BB" stroke-width="1.5"/>
+  <text x="950" y="146" text-anchor="middle" font-size="13.5" font-weight="700" fill="#263238">Consulta al gestor</text>
+  <text x="950" y="163" text-anchor="middle" font-size="11.5" fill="#5D6977">persona o entidad por documento</text>
+  <rect x="855" y="188" width="190" height="50" rx="10" fill="#fff" stroke="#C9C2BB" stroke-width="1.5"/>
+  <text x="950" y="210" text-anchor="middle" font-size="13.5" font-weight="700" fill="#263238">Catálogos y registros</text>
+  <text x="950" y="227" text-anchor="middle" font-size="11.5" fill="#5D6977">juntas, DIVIPOLA, Registraduría</text>
+  <rect x="855" y="252" width="190" height="50" rx="10" fill="#fff" stroke="#C9C2BB" stroke-width="1.5"/>
+  <text x="950" y="274" text-anchor="middle" font-size="13.5" font-weight="700" fill="#263238">Nivel de confianza</text>
+  <text x="950" y="291" text-anchor="middle" font-size="11.5" fill="#5D6977">mínimo 90 % para radicar sola</text>
+  <circle cx="863" cy="60" r="11" fill="#263238"/><text x="863" y="64" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">9</text>
+  <circle cx="863" cy="124" r="11" fill="#263238"/><text x="863" y="128" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">10</text>
+  <circle cx="863" cy="188" r="11" fill="#263238"/><text x="863" y="192" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">11</text>
+  <circle cx="863" cy="252" r="11" fill="#263238"/><text x="863" y="256" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">12</text>
+  <path d="M815 167 H835 V85 H853" stroke="#8A96A3" stroke-width="1.6" fill="none" marker-end="url(#fg)"/>
+  <path d="M815 265 H835 V167" stroke="#8A96A3" stroke-width="1.6" fill="none"/>
+  <path d="M950 110 V122" stroke="#8A96A3" stroke-width="1.6" fill="none" marker-end="url(#fg)"/>
+  <path d="M950 174 V186" stroke="#8A96A3" stroke-width="1.6" fill="none" marker-end="url(#fg)"/>
+  <path d="M950 238 V250" stroke="#8A96A3" stroke-width="1.6" fill="none" marker-end="url(#fg)"/>
+  <!-- Gestor documental externo -->
+  <path d="M870 352 a80 11 0 0 1 160 0 v62 a80 11 0 0 1 -160 0 z" fill="#fff" stroke="#263238" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <ellipse cx="950" cy="352" rx="80" ry="11" fill="#F1F4F6" stroke="#263238" stroke-width="1.5"/>
+  <text x="950" y="384" text-anchor="middle" font-size="14" font-weight="700" fill="#263238">Gestor documental</text>
+  <text x="950" y="402" text-anchor="middle" font-size="11.5" fill="#5D6977">consulta: solo lectura</text>
+  <path d="M1045 150 H1062 V365 H1032" stroke="#263238" stroke-width="1.4" stroke-dasharray="4 4" fill="none" marker-start="url(#fg)"/>
+  <text x="1070" y="330" font-size="11" fill="#5D6977">consulta por documento o NIT</text>
+  <path d="M500 411 V450 H950 V425" stroke="#263238" stroke-width="1.4" stroke-dasharray="4 4" fill="none" marker-start="url(#fg)"/>
+  <text x="725" y="468" text-anchor="middle" font-size="11" fill="#5D6977">carga periódica del histórico (lectura, anonimizado)</text>
+  <!-- 6 resultado -->
+  <rect x="1090" y="100" width="170" height="70" rx="10" fill="#E6F4EC" stroke="#1E7B4D" stroke-width="1.6"/>
+  <text x="1175" y="126" text-anchor="middle" font-size="13.5" font-weight="700" fill="#1E7B4D">Radicación</text>
+  <text x="1175" y="143" text-anchor="middle" font-size="13.5" font-weight="700" fill="#1E7B4D">automática</text>
+  <text x="1175" y="160" text-anchor="middle" font-size="11.5" fill="#1E7B4D">API del gestor documental</text>
+  <rect x="1090" y="200" width="170" height="70" rx="10" fill="#FFF3DC" stroke="#C98A1B" stroke-width="1.6"/>
+  <text x="1175" y="226" text-anchor="middle" font-size="13.5" font-weight="700" fill="#8F5300">Revisión por</text>
+  <text x="1175" y="243" text-anchor="middle" font-size="13.5" font-weight="700" fill="#8F5300">una persona</text>
+  <text x="1175" y="260" text-anchor="middle" font-size="11.5" fill="#8F5300">formulario ya diligenciado</text>
+  <circle cx="1098" cy="100" r="11" fill="#263238"/><text x="1098" y="104" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">13</text>
+  <path d="M1045 277 H1070 V135 H1088" stroke="#1E7B4D" stroke-width="1.6" fill="none" marker-end="url(#fg)"/>
+  <path d="M1070 235 H1088" stroke="#C98A1B" stroke-width="1.6" fill="none" marker-end="url(#fg)"/>
+  <path d="M1175 170 V190" stroke="#fff" stroke-width="0"/>
+</svg>
+<div class="ley"><span><i style="background:#FF7500"></i>Interviene la IA (pago por uso)</span><span><i style="background:#fff;border:1.5px solid #C9C2BB"></i>Reglas y lectura, sin IA</span><span><i style="background:#F1F4F6;border:1.5px solid #8A96A3"></i>Base de conocimiento propia</span><span><i style="background:#FFF7EF;border:1.5px solid #E8A060"></i>Índice histórico para RAG</span><span><i style="background:#fff;border:1.5px dashed #263238"></i>Gestor documental</span><span style="color:#C45500">- - - herramientas de la IA: solo leen el caso actual</span></div>
+</div>
+<h2><span class="num">2</span>Cómo se mueve una solicitud</h2>
+<div class="tarjeta" style="overflow-x:auto">
+<svg viewBox="0 0 1240 350" width="100%" style="min-width:1000px" role="img" aria-label="Mecánica: dos etapas conectadas por una lista">
+  <defs>
+    <marker id="fm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8A96A3"/></marker>
+    <marker id="fn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#C45500"/></marker>
+  </defs>
+  <g font-size="12" fill="#5D6977" font-weight="700" letter-spacing=".06em" text-anchor="middle">
+    <text x="105" y="22">ENTRADA</text><text x="330" y="22">FILTRO</text>
+    <text x="580" y="22">ETAPA 1 · TRABAJA SIN PARAR</text><text x="815" y="22">LISTA</text><text x="1080" y="22">ETAPA 2 · POR TURNOS</text>
+  </g>
+  <!-- entrada -->
+  <rect x="20" y="40" width="170" height="90" rx="12" fill="#fff" stroke="#C9C2BB" stroke-width="1.5"/>
+  <text x="105" y="76" text-anchor="middle" font-size="14" font-weight="700" fill="#263238">Llegan solicitudes</text>
+  <text x="105" y="96" text-anchor="middle" font-size="12" fill="#5D6977">correo y formulario web</text>
+  <!-- filtro -->
+  <rect x="230" y="40" width="200" height="90" rx="12" fill="#fff" stroke="#263238" stroke-width="1.5"/>
+  <text x="330" y="72" text-anchor="middle" font-size="14" font-weight="700" fill="#263238">¿Ya la conocemos?</text>
+  <text x="330" y="92" text-anchor="middle" font-size="12" fill="#5D6977">compara contenido y conversación</text>
+  <text x="330" y="110" text-anchor="middle" font-size="12" fill="#5D6977">con lo ya recibido</text>
+  <rect x="230" y="170" width="200" height="50" rx="10" fill="#F1F4F6" stroke="#8A96A3" stroke-width="1.2"/>
+  <text x="330" y="191" text-anchor="middle" font-size="12.5" font-weight="700" fill="#263238">Repetida</text>
+  <text x="330" y="208" text-anchor="middle" font-size="11.5" fill="#5D6977">se une a la original · sin IA</text>
+  <rect x="230" y="245" width="200" height="50" rx="10" fill="#FFF7EF" stroke="#E8A060" stroke-width="1.2"/>
+  <text x="330" y="266" text-anchor="middle" font-size="12.5" font-weight="700" fill="#263238">Anexo que llega después</text>
+  <text x="330" y="283" text-anchor="middle" font-size="11.5" fill="#5D6977">se suma a su solicitud</text>
+  <!-- etapa 1 -->
+  <rect x="470" y="40" width="220" height="100" rx="12" fill="#fff" stroke="#C9C2BB" stroke-width="1.5"/>
+  <text x="580" y="70" text-anchor="middle" font-size="14" font-weight="700" fill="#263238">Recepción y lectura</text>
+  <text x="580" y="90" text-anchor="middle" font-size="12" fill="#5D6977">seguridad · texto · OCR</text>
+  <text x="580" y="108" text-anchor="middle" font-size="12" fill="#5D6977">guarda cada página una sola vez</text>
+  <text x="580" y="126" text-anchor="middle" font-size="11.5" fill="#1E7B4D" font-weight="600">sin IA</text>
+  <!-- lista -->
+  <rect x="742" y="48" width="150" height="88" rx="10" fill="#FFF2E6" stroke="#E8A060" stroke-width="1.2"/>
+  <rect x="736" y="44" width="150" height="88" rx="10" fill="#FFF2E6" stroke="#E8A060" stroke-width="1.2"/>
+  <rect x="730" y="40" width="150" height="88" rx="10" fill="#fff" stroke="#FF7500" stroke-width="1.6"/>
+  <text x="805" y="68" text-anchor="middle" font-size="14" font-weight="700" fill="#263238">Listas para analizar</text>
+  <text x="805" y="88" text-anchor="middle" font-size="11.5" fill="#5D6977">entra solo la leída completa</text>
+  <text x="805" y="105" text-anchor="middle" font-size="11.5" fill="#5D6977">la más antigua primero</text>
+  <!-- etapa 2 -->
+  <rect x="930" y="40" width="290" height="100" rx="12" fill="#FF7500"/>
+  <text x="1075" y="70" text-anchor="middle" font-size="14" font-weight="700" fill="#fff">Análisis con IA</text>
+  <text x="1075" y="90" text-anchor="middle" font-size="12" fill="#fff">analiza cada solicitud con sus documentos</text>
+  <text x="1075" y="108" text-anchor="middle" font-size="12" fill="#fff">atiende varias solicitudes al mismo tiempo</text>
+  <rect x="930" y="170" width="290" height="50" rx="10" fill="#fff" stroke="#C9C2BB" stroke-width="1.5"/>
+  <text x="1075" y="191" text-anchor="middle" font-size="12.5" font-weight="700" fill="#263238">Queda marcada como analizada</text>
+  <text x="1075" y="208" text-anchor="middle" font-size="11.5" fill="#5D6977">no se analiza otra vez si no hay nada nuevo</text>
+  <rect x="930" y="245" width="138" height="56" rx="10" fill="#E6F4EC" stroke="#1E7B4D" stroke-width="1.5"/>
+  <text x="999" y="268" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1E7B4D">Radicación</text>
+  <text x="999" y="285" text-anchor="middle" font-size="11" fill="#1E7B4D">nunca dos veces</text>
+  <rect x="1082" y="245" width="138" height="56" rx="10" fill="#FFF3DC" stroke="#E8A060" stroke-width="1.5"/>
+  <text x="1151" y="268" text-anchor="middle" font-size="12.5" font-weight="700" fill="#8F5300">Revisión</text>
+  <text x="1151" y="285" text-anchor="middle" font-size="11" fill="#8F5300">por una persona</text>
+  <!-- flechas -->
+  <g stroke="#8A96A3" stroke-width="1.6" fill="none" marker-end="url(#fm)">
+    <path d="M190,85 L228,85"/><path d="M430,85 L468,85"/><path d="M690,85 L728,85"/><path d="M880,85 L928,85"/>
+    <path d="M1075,140 L1075,168"/><path d="M1010,220 L1004,243"/><path d="M1140,220 L1146,243"/>
+    <path d="M330,130 L330,168"/><path d="M238,130 L238,140 L214,140 L214,270 L228,270"/>
+    <path d="M430,195 L910,195 Q918,195 918,203 L918,320 L1151,320 L1151,303"/>
+  </g>
+  <path d="M430,270 L560,270 Q580,270 580,250 L580,142" stroke="#C45500" stroke-width="1.6" fill="none" stroke-dasharray="5 4" marker-end="url(#fn)"/>
+  <text x="434" y="74" font-size="11" fill="#5D6977">nueva</text>
+  <text x="595" y="230" font-size="11.5" fill="#C45500">se lee solo lo nuevo y vuelve a la lista</text>
+  <text x="640" y="314" font-size="11.5" fill="#5D6977">una persona solo confirma que es la misma</text>
+</svg>
+</div>
+
+<div class="rejilla" style="grid-template-columns:repeat(3,1fr)">
+  <div class="cifra"><b style="font-size:18px">La lectura no espera a la IA</b><span>Son dos etapas independientes. En un pico de llegada, la lectura sigue y las solicitudes esperan en la lista; ninguna se pierde.</span></div>
+  <div class="cifra"><b style="font-size:18px">La IA solo ve solicitudes completas</b><span>Una solicitud entra a la lista cuando todos sus anexos están leídos. La IA no trabaja sobre información a medias.</span></div>
+  <div class="cifra"><b style="font-size:18px">Lo repetido no se paga</b><span>Un correo repetido se une a la original y no pasa por la IA. Una persona solo confirma que es la misma.</span></div>
+  <div class="cifra"><b style="font-size:18px">Lo que llega después se suma</b><span>Un anexo enviado más tarde no crea otra solicitud: se lee solo ese anexo y se vuelve a analizar esa solicitud.</span></div>
+  <div class="cifra"><b style="font-size:18px">Crece según la demanda</b><span>Se atienden varias solicitudes al mismo tiempo. Si llega más volumen, se agrega capacidad sin cambiar nada más.</span></div>
+  <div class="cifra"><b style="font-size:18px">Si algo falla, retoma</b><span>Lo leído no se vuelve a leer y lo radicado no se reenvía: antes de cada envío se verifica si ya quedó radicado.</span></div>
+</div>
+
+<h2><span class="num">3</span>Volumen en producción</h2>
+<div class="tarjeta">
+<table>
+<tr><th>Flujo</th><th class="n">Radicados</th><th class="n">Nuevos al mes</th><th class="n">Documentos</th><th class="n">Solo registros</th><th class="n">Con anexos</th></tr>
+<tr><td>PQRD</td><td class="n">309.666</td><td class="n">13.967</td><td class="n">764.802</td><td class="n">965 MB</td><td class="n">≈ 485 GB</td></tr>
+<tr><td>Medicina Laboral</td><td class="n">126.409</td><td class="n">7.988</td><td class="n">324.198</td><td class="n">321 MB</td><td class="n">≈ 250 GB</td></tr>
+<tr><td>Tutelas</td><td class="n">43.578</td><td class="n">4.073</td><td class="n">179.563</td><td class="n">98 MB</td><td class="n">≈ 126 GB</td></tr>
+<tr><td>Correspondencia</td><td class="n">18.748</td><td class="n">546</td><td class="n">37.701</td><td class="n">17 MB</td><td class="n">≈ 23 GB</td></tr>
+<tr><td>Entes de control</td><td class="n">12.081</td><td class="n">800</td><td class="n">47.645</td><td class="n">37 MB</td><td class="n">≈ 23 GB</td></tr>
+<tr><td>Facturas administrativas</td><td class="n">42</td><td class="n">2</td><td class="n">758</td><td class="n">0,2 MB</td><td class="n">&lt; 1 GB</td></tr>
+<tr class="g"><td>Total</td><td class="n">510.524</td><td class="n">27.376</td><td class="n">1.354.667</td><td class="n">1,4 GB</td><td class="n">≈ 906 GB</td></tr>
+</table>
+</div>
+
+<h2><span class="num">4</span>Costo en 15 y 30 días</h2>
+<p style="margin:0 0 10px">Con el volumen actual de entrada (≈ 27.400 solicitudes al mes). Incluye todo: servidor, lectura, IA y base de conocimiento.</p>
+<div class="rec" style="grid-template-columns:repeat(2,1fr)">
+  <div class="tarjeta"><h3>Solución base</h3>
+    <p>Aprende del histórico y de cada solicitud que una persona revisa y radica: cada caso validado pasa a ser un ejemplo para los siguientes.</p>
+    <div class="dato"><span>15 días</span><b>≈ US$1.590</b></div>
+    <div class="dato"><span>30 días</span><b>≈ US$2.690</b></div>
+    <div class="dato"><span>Cada mes después</span><b>≈ US$2.190</b></div>
+  </div>
+  <div class="tarjeta" style="border-left-color:#C45500"><h3>Con capa cognitiva</h3>
+    <p>Además, la IA se entrena con 10.000 casos de Positiva y cada mes se vuelve a entrenar con lo que validaron las personas, para mejorar sola.</p>
+    <div class="dato"><span>15 días</span><b>≈ US$3.280</b></div>
+    <div class="dato"><span>30 días</span><b>≈ US$4.370</b></div>
+    <div class="dato"><span>Cada mes después</span><b>≈ US$3.050</b></div>
+  </div>
+</div>
+<div class="tarjeta">
+<table>
+<tr><th>Qué incluye</th><th class="n">Solución base</th><th class="n">Con capa cognitiva</th></tr>
+<tr><td>Servidor</td><td class="n">US$300 / mes</td><td class="n">US$300 / mes</td></tr>
+<tr><td>IA y lectura de las solicitudes</td><td class="n">US$1.890 / mes</td><td class="n">US$1.890 / mes</td></tr>
+<tr><td>Cargar el histórico (una vez)</td><td class="n">US$500</td><td class="n">US$500</td></tr>
+<tr><td>Entrenamiento inicial con 10.000 casos (una vez)</td><td class="n">—</td><td class="n">US$1.690</td></tr>
+<tr><td>Reentrenamiento con 5.000 casos validados</td><td class="n">—</td><td class="n">US$860 / mes</td></tr>
+</table>
+</div>
+
+<h2><span class="num">5</span>La máquina que se necesita</h2>
+<div class="tarjeta">
+<table>
+<tr><td>Servidor (encendido todo el tiempo)</td><td>8 vCPU · 32 GB de memoria · 200 GB de disco SSD<br><span class="nota">Referencia Google Cloud: n2-standard-8 · ≈ US$300/mes</span></td></tr>
+<tr><td>Base de conocimiento</td><td>≈ 57 GB en la nube</td></tr>
+<tr><td>Carga del histórico (una vez)</td><td>4 servidores temporales de 32 vCPU · 32 GB (referencia n2-highcpu-32) durante ≈ 15 horas; se apagan al terminar</td></tr>
+<tr><td>Tarjeta gráfica (GPU)</td><td>No se necesita: la IA y sus entrenamientos son un servicio en la nube</td></tr>
+</table>
+</div>
+
+</main>
+<footer>Radicación asistida · Documento de trabajo</footer>
+</body>
+</html>

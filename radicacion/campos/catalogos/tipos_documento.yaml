@@ -1,0 +1,183 @@
+version: 1
+
+# codigo_sgdea: código del tipo en la radicación (Medicina Laboral, PQRD y correspondencia comparten el catálogo).
+# codigo_sgdea_por_tramite: código propio de un trámite cuyo catálogo usa otra numeración; prevalece sobre el común.
+# sigla_sgdea: sigla del tipo en la consulta de personas.
+# longitud: válida; longitud_revision: plausible pero no confirmada (va a revisión con `motivo_revision`).
+# sin_numero: el tipo declara que no hay documento; un número con este tipo va a revisión.
+
+# Caracteres que admite el número de documento en SGDEA. Un número más largo no se radica automáticamente.
+longitud_maxima_sgdea: 15
+
+tipos:
+  CC:
+    nombre: Cédula de ciudadanía
+    alfabeto: numerico
+    longitud: [3, 10]
+    siglas: [CC]
+    palabras: [cédula de ciudadanía, cédula, céd., ced.]
+    codigo_sgdea: 1
+    sigla_sgdea: CC
+  TI:
+    nombre: Tarjeta de identidad
+    alfabeto: numerico
+    longitud: [10, 11]
+    siglas: [TI]
+    palabras: [tarjeta de identidad, T. de I.]
+    codigo_sgdea: 6
+    codigo_sgdea_por_tramite: {ente_control: 7}
+    sigla_sgdea: TI
+  RC:
+    nombre: Registro civil de nacimiento
+    alfabeto: numerico
+    longitud: [10, 11]
+    longitud_revision: [9, 9]
+    motivo_revision: longitud_no_confirmada
+    siglas: [RC, NUIP]
+    palabras: [registro civil de nacimiento, registro civil]
+    codigo_sgdea: 7
+    codigo_sgdea_por_tramite: {ente_control: 9}
+    sigla_sgdea: NUIP
+  CN:
+    nombre: Certificado de nacido vivo
+    alfabeto: numerico
+    longitud: [9, 14]
+    siglas: []
+    palabras: [certificado de nacido vivo]
+    codigo_sgdea: null
+    sigla_sgdea: null
+  CE:
+    nombre: Cédula de extranjería
+    alfabeto: alfanumerico
+    longitud: [3, 7]
+    longitud_revision: [8, 12]
+    siglas: [CE]
+    palabras: [cédula de extranjería, céd. de extranjería, ced. extranjería]
+    codigo_sgdea: 2
+    sigla_sgdea: CE
+  PA:
+    nombre: Pasaporte
+    alfabeto: alfanumerico
+    longitud: [3, 16]
+    siglas: [PA, PP]
+    palabras: [pasaporte, pas., passport]
+    codigo_sgdea: 11
+    codigo_sgdea_por_tramite: {ente_control: 6}
+    sigla_sgdea: PA
+  PE:
+    nombre: Permiso especial de permanencia (PEP)
+    alfabeto: numerico
+    longitud: [15, 15]
+    longitud_revision: [6, 7]
+    motivo_revision: longitud_no_confirmada
+    siglas: [PEP, PE]
+    palabras: [permiso especial de permanencia]
+    codigo_sgdea: 5
+    sigla_sgdea: PEP
+  PT:
+    nombre: Permiso por protección temporal (PPT)
+    alfabeto: numerico
+    longitud: [7, 8]
+    longitud_revision: [6, 6]
+    siglas: [PPT, PT]
+    palabras: [permiso por protección temporal, permiso de protección temporal]
+    codigo_sgdea: 4
+    sigla_sgdea: PPT
+  PC:
+    nombre: PEP-TUTOR
+    alfabeto: numerico
+    longitud: [7, 8]
+    siglas: []
+    palabras: [PEP-TUTOR, PEP tutor]
+    codigo_sgdea: null
+    sigla_sgdea: null
+  SC:
+    nombre: Salvoconducto de permanencia
+    alfabeto: numerico
+    longitud: [1, 8]
+    siglas: [SC]
+    palabras: [salvoconducto, SC-2]
+    codigo_sgdea: null
+    sigla_sgdea: null
+  CD:
+    nombre: Carné diplomático
+    alfabeto: alfanumerico
+    longitud: [3, 11]
+    siglas: [CD]
+    palabras: [carné diplomático, carnet diplomático]
+    codigo_sgdea: 3
+    sigla_sgdea: CD
+  AS:
+    nombre: Adulto sin identificación
+    alfabeto: alfanumerico
+    longitud: [10, 12]
+    siglas: []
+    palabras: [adulto sin identificación]
+    codigo_sgdea: null
+    sigla_sgdea: null
+  MS:
+    nombre: Menor sin identificación
+    alfabeto: alfanumerico
+    longitud: [10, 12]
+    siglas: []
+    palabras: [menor sin identificación]
+    codigo_sgdea: null
+    sigla_sgdea: null
+  SI:
+    nombre: Sin identificación (RIPS)
+    alfabeto: numerico
+    longitud: [10, 10]
+    siglas: []
+    palabras: []
+    codigo_sgdea: null
+    sigla_sgdea: null
+  DE:
+    nombre: Documento extranjero
+    alfabeto: alfanumerico
+    longitud: [4, 20]
+    siglas: []
+    palabras: [documento extranjero]
+    codigo_sgdea: null
+    sigla_sgdea: null
+  NIT:
+    nombre: Número de identificación tributaria
+    alfabeto: numerico
+    longitud: [3, 10]
+    siglas: [NIT, NI, RUT]
+    palabras: [número de identificación tributaria]
+    codigo_sgdea: 10
+    codigo_sgdea_por_tramite: {ente_control: 11}
+    sigla_sgdea: NIT
+  SX:
+    nombre: Sociedad extranjera
+    alfabeto: alfanumerico
+    longitud: [3, 20]
+    siglas: []
+    palabras: [sociedad extranjera]
+    codigo_sgdea: 8
+    sigla_sgdea: null
+  FI:
+    nombre: Fideicomiso
+    alfabeto: alfanumerico
+    longitud: [3, 20]
+    siglas: []
+    palabras: [fideicomiso]
+    codigo_sgdea: 9
+    codigo_sgdea_por_tramite: {ente_control: 10}
+    sigla_sgdea: null
+  NG:
+    nombre: Ninguno
+    alfabeto: alfanumerico
+    longitud: [1, 15]
+    sin_numero: true
+    siglas: [NINGUNO, NINGUNA, SIN DOCUMENTO]
+    palabras: []
+    codigo_sgdea: 12
+    sigla_sgdea: null
+
+# Etiquetas que anuncian un documento sin decir su tipo.
+genericas: [documento de identidad, doc. de identidad, doc. identidad, documento de identificación,
+            número de identificación, número de documento, identificación, identificado con, identificada con]
+
+# Siglas que solo se reconocen como tipo al normalizar un valor (no se buscan en texto libre).
+solo_valor: [NI, NINGUNO, NINGUNA, SIN DOCUMENTO]

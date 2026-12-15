@@ -1,0 +1,26 @@
+# Área responsable por tipo de gestión. Primer paso del motor de reglas.
+# Medicina Laboral se resuelve con reglas_medicina_laboral.yaml (oficinas vigentes).
+version: 1
+areas:
+  medicina_laboral:
+    area: Medicina Laboral
+    codigo_oficina: null          # lo define reglas_medicina_laboral.yaml
+    reglas_especificas: reglas_medicina_laboral.yaml
+  pqrd:
+    area: Servicio al Cliente - PQRD
+    codigo_oficina: null
+  tutela:
+    area: Jurídica - Tutelas
+    codigo_oficina: null
+  ente_control:
+    area: Jurídica - Entes de control
+    codigo_oficina: null
+  notificacion_judicial:
+    area: Jurídica - Notificaciones judiciales
+    codigo_oficina: null
+  denuncia:
+    area: Control Interno - Denuncias
+    codigo_oficina: null
+  no_determinado:
+    area: Mesa de radicación - revisión
+    codigo_oficina: null

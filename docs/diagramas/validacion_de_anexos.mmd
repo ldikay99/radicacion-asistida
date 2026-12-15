@@ -1,0 +1,35 @@
+%%{init: {"theme": "neutral", "htmlLabels": false, "flowchart": {"htmlLabels": false, "wrappingWidth": 700, "curve": "basis", "nodeSpacing": 40, "rankSpacing": 32}}}%%
+flowchart TD
+    A(["Anexo recibido: el original se guarda sin abrirlo"])
+
+    S1["1. Protecciones de memoria de la solicitud<br/>más de 200 anexos o más de 1 GB en total: los sobrantes quedan sin abrir y marcados"]
+    S2["2. Protección de memoria del anexo<br/>más de 200 MB: queda sin inspeccionar y marcado"]
+    S3["3. Tipo real por la firma de bytes<br/>la extensión no decide el tipo de un binario; un texto con extensión de marcado se trata como HTML"]
+    S4["4. Nombre y extensión<br/>bloquea: extensión de programa (también tras un flujo alternativo de NTFS),<br/>extensión que oculta un programa<br/>cuarentena: caracteres invisibles o de control de dirección, documento con otra extensión"]
+    S5["5. Lista de tipos permitidos<br/>bloquea: cualquier tipo fuera de la lista (binarios no reconocidos)"]
+    S6["6. Inspección según el tipo<br/>en memoria y con límites; PDF, 7z, RAR, TAR, GZ/BZ2/XZ y cabeceras de imagen (salvo PNG, JPEG y GIF) en un proceso aislado<br/>bloquea: ejecutables, instaladores y OLE que no son documentos<br/>cuarentena: macros, scripts, JavaScript, acciones automáticas, objetos incrustados,<br/>campos de ejecución, referencias externas, Office 97-2003, XLSB, imágenes políglotas<br/>en comprimidos: bloquea bombas, más de 10.000 entradas, anidamiento excesivo, daño;<br/>cuarentena: rutas inseguras, enlaces simbólicos, entradas cifradas o comprimido cifrado<br/>bloquea en imágenes: más de 1.000 megapíxeles (bomba); una imagen grande se lee reducida<br/>advierte: documento cifrado o con contraseña (no se puede leer)"]
+    S7["7. Adjuntos embebidos<br/>PDF con archivos incrustados, correos, comprimidos y contenido firmado:<br/>cada documento interno repite la validación, con profundidad y presupuesto limitados"]
+    S8["8. Texto oculto e instrucciones ocultas<br/>advierte: texto invisible en PDF y HTML, instrucciones dirigidas a la IA,<br/>Unicode engañoso (invisibles dentro de palabras, control de dirección, palabras que mezclan alfabetos)"]
+
+    D1{"¿Algún hallazgo<br/>bloqueante?"}
+    D3{"¿Contenido activo<br/>(cuarentena)?"}
+    D2{"¿Alguna<br/>advertencia?"}
+
+    BLQ(["BLOQUEADO<br/>programas, bombas y límites: no se abre, no se lee y nunca llega a la IA<br/>el original queda como constancia, no se sube a SGDEA<br/>y el radicador ve el nombre y el motivo<br/>el caso va siempre a revisión humana"])
+    CUA(["CUARENTENA<br/>se lee con lectores de solo lectura que descartan lo activo;<br/>el texto llega a los fragmentos y a la IA<br/>el original no se sube a SGDEA y el radicador ve el nombre y el motivo<br/>el caso va siempre a revisión humana"])
+    ADV(["ADVERTENCIA<br/>se lee y queda en la auditoría<br/>instrucciones ocultas en el texto: el fragmento queda sospechoso<br/>y el caso va a revisión humana<br/>con contraseña: se pide la versión sin clave"])
+    APTO(["APTO<br/>pasa a la lectura por página; antes de leer<br/>se verifica su huella (sha256) y se reutiliza la validación<br/>del mismo contenido (si no está, se repite)"])
+
+    A --> S1 --> S2 --> S3 --> S4 --> S5 --> S6 --> S7 --> S8 --> D1
+    S7 -. "cada documento interno" .-> S2
+    D1 -- Sí --> BLQ
+    D1 -- No --> D3
+    D3 -- Sí --> CUA
+    D3 -- No --> D2
+    D2 -- Sí --> ADV
+    D2 -- No --> APTO
+
+    style BLQ fill:#f6d5d5,stroke:#a33
+    style CUA fill:#f3dcc4,stroke:#a55a00
+    style ADV fill:#f8ecc9,stroke:#a77b00
+    style APTO fill:#d8ecd8,stroke:#3a7a3a

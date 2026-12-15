@@ -31,29 +31,46 @@ Nada se procesa hasta que se pide. El resultado se guarda y se reutiliza al volv
 
 **Un proceso por caso.** Pulsar varias veces, o desde varias pestañas, lleva siempre al mismo proceso. Se atienden hasta tres casos a la vez, y reprocesar uno no afecta a los demás.
 
-## Buzón real
+## Buzones reales
 
-Con un buzón de Microsoft 365 configurado, la bandeja muestra sus correos en lugar de los casos guardados. **Conectar** da un código; la persona entra con su cuenta en la página de Microsoft, y la demostración nunca ve la contraseña.
+Con un buzón de Microsoft 365 configurado, la bandeja muestra sus correos en lugar de los casos guardados, que siguen a un clic. Puede haber varios a la vez; **Buzones** dice cuáles están conectados y cuál se está viendo.
 
-- **Solo lectura:** el conector (`radicacion/adaptadores/buzon_lectura.py`) pide únicamente `Mail.Read` y no tiene forma de escribir: no marca, no mueve, no borra y no envía.
+- **El de la operación** entra con la clave de la aplicación: no pide código ni vence por falta de uso.
+- **Agregar buzón** da un código; la persona entra con esa cuenta en la página de Microsoft, y la demostración nunca ve la contraseña. Solo se pide leer (`Mail.Read`). **Renovar permiso** y **Conectar** piden un código nuevo para la misma cuenta; **Desconectar** borra el permiso y conserva el buzón en la lista; **Quitar** borra todo.
 - **Completo:** se trae toda la carpeta elegida, sin tope, y cada 10 segundos lo nuevo, lo que cambió y lo que salió. La pantalla muestra de a 50, con el total a la vista, y la búsqueda es sobre todos.
 - **Nada se procesa solo:** el correo se descarga al pulsar **Procesar** y queda en la carpeta de trabajo.
-- **Sin comparación:** un correo que acaba de llegar no tiene radicado contra el cual compararlo.
+
+## Interruptores
+
+Arriba, en todas las pantallas. Los dos arrancan apagados cada vez que se inicia la demostración, y cada cambio queda anotado en `interruptores.jsonl`.
+
+| Interruptor | Apagado | Encendido |
+|---|---|---|
+| **Radicar** | Se arma la radicación y no sale nada | El botón **Radicar** de cada correo crea un radicado real, previa confirmación |
+| **Mover correos** | El buzón no se toca | Al radicar, el correo pasa a la carpeta elegida; también se puede mover desde cada caso y devolver a su carpeta |
+
+- El bloqueo está en la salida, no en el botón: se consulta en el instante de cada envío. Apagarlo frena lo que no haya salido; un radicado ya creado sí termina de recibir sus anexos, para no quedar a medias.
+- Cada caso lo radica una persona. Encender el interruptor no radica nada por sí solo.
+- Un correo se radica una sola vez, aunque se pulse varias veces, se reprocese o se reinicie. Si el envío queda sin respuesta, el caso pasa a **por verificar** y no se repite hasta que la persona confirme que no quedó radicado.
+- Los casos guardados son del histórico: nunca se radican. Solo se mueven correos del buzón de la operación.
 
 | Variable | Qué es |
 |---|---|
 | `RAD_BUZON_ORGANIZACION` | Identificador de la organización en Microsoft |
-| `RAD_BUZON_APLICACIONES` | Aplicaciones con las que se puede entrar, separadas por comas; **Probar otra forma de ingreso** pasa a la siguiente |
-| `RAD_BUZON_COMPARTIDO` | Dirección del buzón compartido, si no es el de la cuenta que entra (pide `Mail.Read.Shared`) |
+| `RAD_BUZON_PRINCIPAL` | Dirección del buzón de la operación |
+| `RAD_BUZON_APLICACION_CLAVE` | Aplicación que entra a ese buzón con su clave (permisos de aplicación `Mail.Read` y, para mover, `Mail.ReadWrite`) |
+| `RAD_BUZON_CLAVE_ARCHIVO` | Archivo con esa clave, legible solo por el usuario del equipo |
+| `RAD_BUZON_APLICACIONES` | Aplicaciones para entrar con código, separadas por comas; `aplicacion@organizacion` si es de otra. **Probar otra forma de ingreso** pasa a la siguiente |
+| `RAD_SGDEA_*` | Conexión al gestor documental ([configuración](../docs/configuracion.md)); sin ella, **Radicar** no se puede encender |
 
-Requiere `--casos`. El permiso queda en `~/.config/radicacion/buzon.json`, legible solo por el usuario del equipo; **Desconectar** lo borra.
+Requiere `--casos`. Los permisos quedan en `~/.config/radicacion/buzones/`, legibles solo por el usuario del equipo.
 
 ## Qué es real y qué no
 
 | Pieza | En la demostración |
 |---|---|
 | Recepción, seguridad, lectura, OCR, fragmentación, extracción, validación, confianza, reglas de asignación y armado del formulario | Código del producto (`job_p1`, `CorridaP2.analizar`) con los adaptadores locales |
-| Radicación | `RadicacionDemostracion`: el adaptador real de SGDEA arma la solicitud y un transporte local la registra y la detiene; nunca abre una conexión |
+| Radicación | `RadicacionDemostracion`: el adaptador real de SGDEA arma la solicitud y un transporte local la registra y la detiene; nunca abre una conexión. Con **Radicar** encendido, los correos del buzón salen por el mismo adaptador (`radicacion_real.py`) |
 | Fuente institucional | Adaptador local del producto con los datos ficticios de `datos/institucional.yaml` |
 | Firma digital | Verificación real de P1; la firma y su autoridad certificadora son de demostración y se configuran como raíz de confianza |
 | Formulario del radicador | Bandeja local del producto; la pantalla es una propuesta, no SGDEA |

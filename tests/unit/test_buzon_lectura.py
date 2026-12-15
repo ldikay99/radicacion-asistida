@@ -1,6 +1,7 @@
 """El buzón real: ingreso con código, lectura completa y por cambios, y ninguna escritura."""
 from __future__ import annotations
 
+import json
 import os
 import stat
 import threading
@@ -14,8 +15,10 @@ from radicacion.adaptadores.buzon_lectura import (
     BuzonNoDisponible,
     IngresoRequerido,
     MarcadorVencido,
+    SesionAplicacion,
     SesionMicrosoft,
 )
+from radicacion.adaptadores.buzon_movimiento import BuzonMovimiento
 from tests.microsoft_falso import MicrosoftFalso
 
 
@@ -39,14 +42,15 @@ def _entrar(falso, tmp_path) -> BuzonLectura:
 def test_el_ingreso_espera_a_la_persona_y_solo_pide_leer(falso, tmp_path):
     sesion = _sesion(falso, tmp_path)
     codigo = sesion.pedir_codigo(1)
-    assert codigo.codigo == "COD-B" and falso.permisos == "https://graph.microsoft.com/Mail.Read offline_access"
+    assert codigo.codigo == "COD-B" and falso.permisos == "https://graph.microsoft.com/Mail.Read offline_access openid profile"
     threading.Timer(0.2, falso.entro.set).start()
     assert not sesion.abierta and sesion.esperar_ingreso(lambda: True) and sesion.abierta
     archivo = tmp_path / "permiso" / "buzon.json"
     if os.name == "posix":
         assert stat.S_IMODE(archivo.stat().st_mode) == 0o600
     assert "acceso-" not in archivo.read_text(encoding="utf-8")
-    assert _sesion(falso, tmp_path).acceso() == "acceso-2"
+    otra = _sesion(falso, tmp_path)
+    assert otra.acceso() == "acceso-2" and otra.cuenta == "persona@ficticio.example"
 
 
 def test_un_ingreso_que_se_deja_de_esperar_o_se_rechaza(falso, tmp_path):
@@ -96,7 +100,8 @@ def test_reintenta_lo_pasajero_renueva_el_permiso_y_explica_lo_demas(falso, tmp_
     falso.errores, falso.permiso_vencido = [httpx.Response(401)], True
     with pytest.raises(IngresoRequerido):
         buzon.mensaje("m")
-    assert not (tmp_path / "permiso" / "buzon.json").exists()
+    guardado = json.loads((tmp_path / "permiso" / "buzon.json").read_text(encoding="utf-8"))
+    assert guardado["renovacion"] == "" and guardado["cuenta"] == "persona@ficticio.example"
 
 
 def test_nunca_escribe_en_el_buzon_ni_entrega_el_permiso_a_otro_sitio(falso, tmp_path):
@@ -107,3 +112,34 @@ def test_nunca_escribe_en_el_buzon_ni_entrega_el_permiso_a_otro_sitio(falso, tmp
     with pytest.raises(BuzonNoDisponible):
         list(buzon.cambios("c-entrada", "https://otro.example/v1.0/me"))
     assert not any("otro.example" in url for _, url in falso.peticiones)
+
+
+def test_con_la_clave_de_la_aplicacion_no_hace_falta_codigo(falso):
+    falso.llega("m", b"hola")
+    buzon = BuzonLectura(SesionAplicacion("org", "app", "clave", http=falso.http), "ml@ficticio.example", http=falso.http)
+    assert buzon.mensaje("m") == b"hola" and buzon.entrada() == "c-entrada"
+    falso.validos.clear()
+    assert buzon.mensaje("m") == b"hola" and falso.accesos == 2
+    assert all("/users/ml@ficticio.example/" in u for m, u in falso.peticiones if u.startswith(GRAPH))
+
+
+def test_mover_pregunta_justo_antes_de_cada_envio(falso):
+    class Apagado(Exception):
+        pass
+
+    permisos = iter([True, False])
+
+    def permitir():
+        if not next(permisos):
+            raise Apagado
+    falso.llega("m", b"hola")
+    sesion = SesionAplicacion("org", "app", "clave", http=falso.http)
+    mudanza = BuzonMovimiento(sesion, "ml@ficticio.example", permitir, http=falso.http, dormir=lambda _: None)
+    assert mudanza.carpeta_de("m") == "c-entrada"
+    falso.errores = [httpx.Response(503)]
+    with pytest.raises(Apagado):
+        mudanza.mover("m", "c-ml")
+    assert mudanza.carpeta_de("m") == "c-entrada"
+    permisos = iter([True])
+    mudanza.mover("m", "c-ml")
+    assert mudanza.carpeta_de("m") == "c-ml"

@@ -52,7 +52,7 @@ function pct(v) { return v == null ? "—" : `${Math.round(v * 100)} %`; }
 function plural(n, uno, varios) { return `${n} ${n === 1 ? uno : (varios || uno + "s")}`; }
 async function api(ruta, opciones) {
   const r = await fetch(ruta, opciones);
-  if (!r.ok) throw new Error(r.status === 502 ? (await r.json()).error : `respuesta ${r.status}`);
+  if (!r.ok) throw new Error(r.status === 409 ? (await r.json()).error : `respuesta ${r.status}`);
   return r.json();
 }
 function fecha(texto, conAnio = true) {
@@ -121,20 +121,64 @@ window.addEventListener("hashchange", pintar);
 async function iniciar() {
   estado.general = await api(rutaEstado());
   document.getElementById("modo-ia").textContent = estado.general.ia.rotulo;
+  pintarLlaves(estado.general.llaves);
   pintar();
   setInterval(() => refrescarBandeja(), REFRESCO_BANDEJA_MS);
+  setInterval(refrescarLlaves, 2000);
+}
+
+const LLAVES = {
+  radicar: ["Encender «Radicar»", "Desde este momento, el botón «Radicar» de cada correo crea un radicado real en el gestor documental. Nada se radica solo: cada caso lo confirma una persona."],
+  mover: ["Encender «Mover correos»", () => `Desde este momento, al radicar un correo se mueve a «${((estado.general.buzon || {}).destino || {}).nombre || ""}» en el buzón real. También se puede mover desde cada caso y devolver a su carpeta.`],
+};
+async function refrescarLlaves() {
+  try { pintarLlaves(await api("/api/llaves")); } catch (e) { /* se reintenta en el siguiente ciclo */ }
+}
+function pintarLlaves(llaves) {
+  const antes = JSON.stringify(estado.llaves);
+  estado.llaves = llaves;
+  if (!llaves || !(estado.general.buzon || llaves.radicar.activa || llaves.mover.activa) || JSON.stringify(llaves) === antes) return;
+  document.getElementById("llaves").innerHTML = Object.entries(llaves).map(([k, l]) =>
+    `<button class="llave ${l.activa ? "llave--activa" : ""}" role="switch" aria-checked="${l.activa}" onclick="tocarLlave('${k}')" title="${esc(l.impedimento || (l.activa ? "Encendido: toque para apagar" : "Apagado: toque para encender"))}">
+      <span class="llave__riel"></span>${esc(l.nombre)}</button>`).join("");
+  document.body.classList.toggle("flujo-real", llaves.radicar.activa || llaves.mover.activa);
+  if (antes && vistaDe(location.hash.split("/")[2]) === "decision") pintar();
+}
+function tocarLlave(k) {
+  const l = estado.llaves[k];
+  if (l.activa) return ponerLlave(k, false);
+  if (l.impedimento) return avisar("No se puede encender todavía", l.impedimento);
+  const [titulo, texto] = LLAVES[k];
+  preguntar(titulo, typeof texto === "function" ? texto() : texto, "Encender", () => ponerLlave(k, true));
+}
+async function ponerLlave(k, activa) {
+  try { pintarLlaves(await api(`/api/llaves/${k}?activa=${activa ? "si" : "no"}`, { method: "POST" })); } catch (e) { avisar("No se pudo cambiar", e.message); }
+}
+function avisar(titulo, texto) { preguntar(titulo, texto); }
+function preguntar(titulo, texto, si = "", hacer = null) {
+  const modal = document.getElementById("modal");
+  modal.innerHTML = `<div class="aviso-modal__caja" role="dialog" aria-modal="true" aria-label="${esc(titulo)}"><h2>${esc(titulo)}</h2><p>${esc(texto)}</p>
+    <div class="aviso-modal__botones"><button class="boton boton--secundario" onclick="cerrarModal()">${hacer ? "Cancelar" : "Cerrar"}</button>
+    ${hacer ? `<button class="boton boton--primario" id="modal-si">${esc(si)}</button>` : ""}</div></div>`;
+  modal.hidden = false;
+  modal.onclick = e => { if (e.target === modal) cerrarModal(); };
+  const boton = document.getElementById("modal-si") || modal.querySelector("button");
+  boton.focus();
+  if (hacer) boton.onclick = () => { cerrarModal(); hacer(); };
 }
 
 const buzon = { cantidad: 50, buscar: "", guardados: false, espera: 0 };
-function rutaEstado() { return `/api/estado?cantidad=${buzon.cantidad}&buscar=${encodeURIComponent(buzon.buscar)}`; }
-async function accionBuzon(accion, boton, consulta = "") {
+function rutaEstado() { return `/api/estado?cantidad=${buzon.cantidad}&buscar=${encodeURIComponent(buzon.buscar)}${buzon.guardados ? "&guardados=si" : ""}`; }
+async function accionBuzon(accion, boton, id = "") {
   if (boton) boton.disabled = true;
   try {
-    estado.general.buzon = await api(`/api/buzon/${accion}${consulta}`, { method: "POST" });
-    if (accion === "desconectar" || accion === "carpeta") Object.assign(buzon, { cantidad: 50, buscar: "" });
+    estado.general.buzon = await api(`/api/buzon/${accion}?id=${encodeURIComponent(id)}`, { method: "POST" });
+    if (["ver", "desconectar", "quitar", "carpeta"].includes(accion)) Object.assign(buzon, { cantidad: 50, buscar: "" });
+    if (document.activeElement) document.activeElement.blur();
     vistaBandeja();
     refrescarBandeja(true);
-  } catch (e) { if (boton) boton.disabled = false; }
+    refrescarLlaves();
+  } catch (e) { if (boton) boton.disabled = false; avisar("No se pudo completar", e.message); }
 }
 function buscarBuzon(texto) {
   buzon.buscar = texto;
@@ -143,28 +187,40 @@ function buscarBuzon(texto) {
   buzon.espera = setTimeout(() => refrescarBandeja(true), 250);
 }
 function masBuzon(boton) { boton.disabled = true; buzon.cantidad += 50; refrescarBandeja(true); }
+function panelBuzones(b) {
+  const a = b.activo;
+  const fila = x => `<li class="buzones__uno ${a && x.id === a.id ? "buzones__uno--activo" : ""}">
+      <button class="buzones__ver" onclick="accionBuzon('ver', this, '${x.id}')" ${a && x.id === a.id ? 'aria-current="true"' : ""}>${icono("correo")}<span class="buzones__cuenta">${esc(x.cuenta)}</span>
+        <span class="etiqueta etiqueta--${x.error ? "falta" : x.conectado ? "ok" : "neutra"}">${x.error ? "Con problemas" : x.conectado ? "Conectado" : "Desconectado"}</span></button>
+      <span class="buzones__acciones">${x.conectado ? `<button class="enlace-btn" onclick="accionBuzon('desconectar', this, '${x.id}')">Desconectar</button>` : ""}
+        ${!x.con_clave || !x.conectado ? `<button class="enlace-btn" onclick="accionBuzon('reconectar', this, '${x.id}')">${x.conectado ? "Renovar permiso" : "Conectar"}</button>` : ""}
+        ${x.con_clave ? "" : `<button class="enlace-btn" onclick="preguntar('Quitar el buzón', 'Se borra su permiso de este equipo. Los correos ya procesados se conservan.', 'Quitar', () => accionBuzon('quitar', null, '${x.id}'))">Quitar</button>`}</span></li>`;
+  return `<section class="tarjeta buzones"><div class="tarjeta__cabeza"><h2>${icono("bandeja")}Buzones</h2>
+      ${b.formas && !b.ingreso ? `<button class="boton boton--secundario boton--chico" onclick="accionBuzon('agregar', this)">Agregar buzón</button>` : ""}</div>
+    ${b.lista.length ? `<ul class="buzones__lista">${b.lista.map(fila).join("")}</ul>` : `<p>Agregue un buzón para ver los correos que llegan.</p>`}
+    ${panelIngreso(b)}
+    <div class="buzones__pie">${b.destinos.length ? `<label class="buzon__campo buzones__destino">Al radicar, mover el correo a<select onchange="accionBuzon('destino', this, this.value)">
+      <option value="">Elija una carpeta</option>${b.destinos.map(c => `<option value="${esc(c.id)}" ${b.destino && c.id === b.destino.id ? "selected" : ""}>${esc(c.nombre)}</option>`).join("")}</select></label>` : ""}<button class="enlace-btn" onclick="buzon.guardados = !buzon.guardados; vistaBandeja(); refrescarBandeja(true)">${buzon.guardados ? "Volver al buzón" : "Ver los casos guardados"}</button></div></section>`;
+}
 function panelIngreso(b) {
   const i = b.ingreso;
-  return `<section class="tarjeta ingreso">
-    <div class="tarjeta__cabeza"><h2>${icono("correo")}Conectar el correo real</h2></div>
+  if (!i && !b.error) return "";
+  return `<div class="ingreso">
     ${i ? `<ol class="ingreso__pasos"><li>Abra <a href="${esc(i.direccion)}" target="_blank" rel="noopener noreferrer">${esc(i.direccion.replace("https://", ""))}</a></li>
         <li>Escriba este código:<div class="ingreso__codigo"><b>${esc(i.codigo)}</b><button class="boton boton--secundario boton--chico" onclick="navigator.clipboard.writeText('${esc(i.codigo)}'); this.textContent = 'Copiado'">Copiar</button></div></li>
         <li>Entre con la cuenta del buzón y acepte el permiso de lectura.</li></ol>
-      <p class="nota ingreso__espera"><span class="cargando">Esperando el ingreso…</span><span>El código sirve hasta las ${new Date(i.vence_en * 1000).toLocaleTimeString("es-CO", { hour: "numeric", minute: "2-digit" })}</span></p>`
-    : `<p>Se entra en la página de Microsoft con la cuenta del buzón. Aquí solo se leen los correos: no se marcan, no se mueven, no se borran y no se envía nada.</p>`}
+      <p class="nota ingreso__espera"><span class="cargando">Esperando el ingreso…</span><span>El código sirve hasta las ${new Date(i.vence_en * 1000).toLocaleTimeString("es-CO", { hour: "numeric", minute: "2-digit" })}</span></p>` : ""}
     ${b.error ? `<div class="aviso aviso--alerta">${icono("alerta")}${esc(b.error)}</div>` : ""}
-    <div class="ingreso__botones">${i ? "" : `<button class="boton boton--primario" onclick="accionBuzon('conectar', this)">Conectar</button>`}
-      ${b.formas > 1 && (i || b.error) ? `<button class="boton boton--secundario" onclick="accionBuzon('otra', this)">Probar otra forma de ingreso</button>` : ""}
-      <button class="enlace-btn" onclick="buzon.guardados = !buzon.guardados; vistaBandeja()">${buzon.guardados ? "Ocultar" : "Ver"} los casos guardados</button></div></section>`;
+    <div class="ingreso__botones">${b.formas > 1 ? `<button class="boton boton--secundario boton--chico" onclick="accionBuzon('otra', this)">Probar otra forma de ingreso</button>` : ""}
+      <button class="enlace-btn" onclick="accionBuzon('cancelar', this)">Cancelar</button></div></div>`;
 }
 function barraBuzon(g) {
-  const b = g.buzon;
+  const b = g.buzon.activo;
   return `${b.error ? `<div class="aviso aviso--alerta">${icono("alerta")}${esc(b.error)}</div>` : ""}
-    <div class="buzon"><label class="buzon__campo">Carpeta<select onchange="accionBuzon('carpeta', this, '?id=' + encodeURIComponent(this.value))">
+    <div class="buzon"><label class="buzon__campo">Carpeta<select onchange="accionBuzon('carpeta', this, this.value)">
         ${b.carpetas.map(c => `<option value="${esc(c.id)}" ${c.id === b.carpeta ? "selected" : ""}>${esc(c.nombre)} (${c.total})</option>`).join("")}</select></label>
       <label class="buzon__campo buzon__campo--ancho">Buscar<input id="buzon-buscar" type="search" value="${esc(buzon.buscar)}" placeholder="Remitente, asunto o texto" oninput="buscarBuzon(this.value)"></label>
-      <span class="nota buzon__estado">${b.completa ? "Al día con el buzón" : `<span class="cargando">Trayendo correos…</span>`}</span>
-      <button class="enlace-btn" onclick="accionBuzon('desconectar', this)">Desconectar</button></div>`;
+      <span class="nota buzon__estado">${b.completa ? "Al día con el buzón" : `<span class="cargando">Trayendo correos…</span>`}</span></div>`;
 }
 
 async function refrescarBandeja(siempre = false) {
@@ -173,7 +229,7 @@ async function refrescarBandeja(siempre = false) {
   try {
     const ruta = rutaEstado(), nuevo = await api(ruta);
     if (ruta !== rutaEstado()) return;
-    const firma = x => JSON.stringify([x.buzon, x.coinciden, x.resumen, x.bandeja.map(m => [m.id, !!m.escaneados, m.adjuntos.length, m.en_curso, m.vista])]);
+    const firma = x => JSON.stringify([x.buzon, x.coinciden, x.resumen, x.bandeja.map(m => [m.id, !!m.escaneados, m.radicado, m.adjuntos.length, m.en_curso, m.vista])]);
     const cambio = firma(nuevo) !== firma(estado.general);
     estado.general = nuevo;
     if (cambio && (document.activeElement || {}).tagName !== "SELECT" && location.hash.replace(/^#\/?/, "") === "") vistaBandeja();
@@ -243,7 +299,7 @@ function horaCorreo(texto) {
     <span class="correo-fecha__hora">${d.toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" })}</span>`;
 }
 function vistaBandeja() {
-  const g = estado.general, b = g.buzon, real = !!(b && b.conectado);
+  const g = estado.general, b = g.buzon, real = !!(b && b.conectado && !buzon.guardados), guardados = !b || buzon.guardados;
   const foco = document.activeElement && document.activeElement.id === "buzon-buscar" ? document.activeElement.selectionStart : null;
   const items = g.bandeja.map(m => {
     const de = m.de || {};
@@ -263,6 +319,7 @@ function vistaBandeja() {
           ${m.adjuntos.length ? `<span class="etiqueta etiqueta--neutra" title="${esc(m.adjuntos.map(a => a.nombre).join(", "))}">${icono("clip")}${plural(m.adjuntos.length, "adjunto")} · ${tipos.join(", ")}</span>` : ""}
           ${m.en_curso ? `<span class="etiqueta etiqueta--info">Procesando…</span>` : visto ? `<span class="etiqueta etiqueta--${r.faltan || r.revisar ? "aviso" : "ok"}">${icono(r.faltan || r.revisar ? "alerta" : "check")}${r.ruta === "automatica" ? "Lista para radicar" : r.faltan || r.revisar ? [r.faltan ? `Falta${r.faltan > 1 ? "n" : ""} ${r.faltan}` : "", r.revisar ? `${r.revisar} por confirmar` : ""].filter(Boolean).join(" · ") : "Lista para revisión"}</span>
             ${r.tipo ? `<span class="correo-item__tipo">${esc(r.tipo)}${r.subtipo ? ` · ${esc(r.subtipo)}` : ""}</span>` : ""}<span class="nota">${esc(cuandoProceso(m))}</span>` : m.fallo ? "" : `<span class="etiqueta etiqueta--neutra">Sin procesar</span>`}
+          ${m.radicado ? `<span class="etiqueta etiqueta--ok">${icono("check")}Radicado ${esc(m.radicado)}</span>` : ""}
           ${m.fallo && !m.en_curso ? `<span class="etiqueta etiqueta--falta">El último intento no terminó</span>` : ""}
         </div>
       </div>
@@ -277,15 +334,15 @@ function vistaBandeja() {
   app.innerHTML = `
     ${g.aviso ? `<div class="aviso aviso--aviso aviso--grande">${esc(g.aviso)}</div>` : ""}
     <div class="encabezado"><div><h1>Bandeja de entrada</h1>
-      <p>${b && !real ? "Conecte el buzón para ver los correos que llegan." : reales ? "Correos recibidos en el buzón de radicación." : "Correos de ejemplo, con datos ficticios."}</p></div></div>
-    ${b && !real ? panelIngreso(b) : ""}${real ? barraBuzon(g) : ""}
-    ${b && !real && !buzon.guardados ? "" : `<div class="cifras">
+      <p>${!real && !guardados ? "Conecte un buzón para ver los correos que llegan." : b && guardados ? "Casos guardados, ya radicados." : reales ? "Correos recibidos en el buzón de radicación." : "Correos de ejemplo, con datos ficticios."}</p></div></div>
+    ${b ? panelBuzones(b) : ""}${real ? barraBuzon(g) : ""}
+    ${!real && !guardados ? "" : `<div class="cifras">
       ${cifra("bandeja", real ? "Correos en la carpeta" : "Correos recibidos", total)}
       ${cifra("clip", "Con anexos", conAnexos, total ? `${Math.round(100 * conAnexos / total)} % de los correos` : "")}
       ${cifra("documento", "Con anexos escaneados", escaneados, real ? "Entre los procesados" : "Se leen como imagen")}
       ${cifra("check", "Procesados", `${hechos} de ${total}`)}
     </div>
-    <div class="tarjeta tarjeta--lista">${items ? `<ul class="correos">${items}</ul>` : `<p class="vacio" style="padding:20px">${real && !b.completa ? "Trayendo los correos del buzón…" : buzon.buscar ? "Ningún correo coincide con la búsqueda." : "No hay mensajes."}</p>`}</div>
+    <div class="tarjeta tarjeta--lista">${items ? `<ul class="correos">${items}</ul>` : `<p class="vacio" style="padding:20px">${real && !b.activo.completa ? "Trayendo los correos del buzón…" : buzon.buscar ? "Ningún correo coincide con la búsqueda." : "No hay mensajes."}</p>`}</div>
     ${g.coinciden > g.bandeja.length ? `<div class="buzon__mas"><button class="boton boton--secundario" onclick="masBuzon(this)">Ver más (${g.bandeja.length} de ${g.coinciden})</button></div>` : ""}`}`;
   const campo = foco == null ? null : document.getElementById("buzon-buscar");
   if (campo) { campo.focus(); campo.setSelectionRange(foco, foco); }
@@ -1291,7 +1348,7 @@ function vistaDecision(c) {
     : ["aviso", "persona", "Va a revisión de una persona.", " Confirma y radica."];
   app.innerHTML = `${c.resultado.analisis ? resumenCaso(c, datos, sinComparar(c) ? "" : botonPaso(c.id, "despues", "Comparar con lo radicado")) : ""}
     <div class="aviso aviso--${estadoCaso[0]} aviso--grande">${icono(estadoCaso[1])}<span><b>${estadoCaso[2]}</b>${estadoCaso[3]}${confianza}${otras.length ? ` ${otras.map(x => esc(limpio(x.texto)) + (x.detalle ? ` (${esc(x.detalle)})` : "")).join(". ")}.` : ""}</span></div>
-    ${auto ? panelEnvio(d, c) : panelFormulario(d, c)}`;
+    ${panelRadicacion(c, auto, datos)}${auto ? panelEnvio(d, c) : panelFormulario(d, c)}`;
 }
 
 const ENVIO_TRAMITE = new Set(["tipoTramite", "tipoSolicitud", "tipoEvento", "fechaDictamen", "radicadoRelacionado", "constancia", "numeroSiniestro"]);
@@ -1322,8 +1379,50 @@ function filaEnvio(f, area = "") {
     <span class="envio__valor">${principal}${codigo ? `<span class="envio__codigo">${/^\d+$/.test(codigo) ? `código ${esc(codigo)}` : esc(codigo)}</span>` : ""}</span></div>`;
 }
 
+function panelRadicacion(c, auto, datos) {
+  const r = c.radicacion;
+  if (!r) return "";
+  const cuando = r.momento ? ` ${fecha(r.momento)}.` : "", encendida = estado.llaves.radicar.activa, m = r.correo;
+  const boton = (texto, accion, clase = "primario") => `<button class="boton boton--${clase} boton--chico" onclick="${accion}">${texto}</button>`;
+  let aviso, botones = "";
+  if (r.estado === "radicado") {
+    aviso = ["ok", "check", `Radicado con el número ${esc(r.numero)}.`, `${cuando}${r.anexos_pendientes ? ` Falta confirmar ${plural(r.anexos_pendientes, "anexo")}.` : ""}${r.sin_mover ? ` El correo no se movió: ${esc(r.sin_mover)}` : ""}`];
+    if (r.anexos_pendientes && encendida) botones = boton("Completar anexos", `enviarCaso('radicar', '${c.id}')`);
+  } else if (r.estado === "enviando") aviso = ["info", "reloj", "Radicando…", ""];
+  else if (r.estado === "por_verificar") {
+    aviso = ["alerta", "alerta", "El envío quedó sin respuesta.", ` Pudo quedar radicado: búsquelo en el gestor documental antes de intentarlo de nuevo.${cuando}`];
+    botones = boton("Ya lo busqué y no está", `preguntar('Permitir radicarlo de nuevo', 'Si el caso sí quedó radicado, se crearía un radicado repetido. Confirme que lo buscó y no está.', 'No está, permitir', () => enviarCaso('liberar', '${c.id}'))`, "secundario");
+  } else {
+    const faltan = !auto && datos.faltan.length;
+    aviso = r.estado ? ["falta", "alerta", "No se radicó.", ` ${r.motivos.map(esc).join(". ")}`]
+      : faltan ? ["neutra", "pausa", "Todavía no se puede radicar.", ` ${datos.faltan.length > 1 ? "Faltan" : "Falta"} ${plural(datos.faltan.length, "dato obligatorio", "datos obligatorios")}.`]
+      : encendida ? ["aviso", "enviar", "Se puede radicar de verdad.", " Revise los datos de abajo."] : ["neutra", "pausa", "Radicar está apagado.", " No sale nada al gestor documental."];
+    if (!faltan) botones = encendida ? boton(`${icono("check")}Radicar`, `confirmarRadicar('${c.id}')`) : boton("Encender", "tocarLlave('radicar')", "secundario");
+  }
+  if (r.estado === "enviando") botones = "";
+  else if (m && m.se_puede && m.movido_a) {
+    aviso[3] += ` El correo está en «${esc(m.movido_a)}».`;
+    if (estado.llaves.mover.activa) botones += boton(`Devolver a «${esc(m.de)}»`, `enviarCaso('devolver', '${c.id}')`, "secundario");
+  } else if (m && m.se_puede && m.destino && estado.llaves.mover.activa) botones += boton(`Mover a «${esc(m.destino)}»`, `enviarCaso('mover', '${c.id}')`, "secundario");
+  return `<div class="aviso aviso--${aviso[0]} aviso--grande radicacion">${icono(aviso[1])}<span><b>${aviso[2]}</b>${aviso[3]}</span><span class="radicacion__botones">${botones}</span></div>`;
+}
+function confirmarRadicar(id) {
+  const mueve = estado.llaves.mover.activa && ((estado.corridas[id].radicacion || {}).correo || {}).se_puede;
+  preguntar("¿Radicar este correo de verdad?", `Se crea un radicado real en el gestor documental con los datos de esta pantalla${mueve ? " y el correo se mueve de carpeta" : ""}. No se puede deshacer. Confirme que nadie del equipo lo haya radicado ya.`, "Sí, radicar", () => enviarCaso("radicar", id));
+}
+async function enviarCaso(accion, id) {
+  const c = estado.corridas[id], antes = c.radicacion;
+  if (accion === "radicar") { c.radicacion = { ...antes, estado: "enviando" }; pintar(); }
+  document.querySelectorAll(".radicacion button").forEach(b => { b.disabled = true; });
+  try { c.radicacion = await api(`/api/corridas/${id}/${accion}`, { method: "POST" }); } catch (e) {
+    try { c.radicacion = (await api(`/api/corridas/${id}`)).radicacion; } catch (x) { c.radicacion = antes; }
+    avisar("No se completó", e.message.startsWith("respuesta") ? "Hubo un error. Revise el estado del caso antes de repetirlo." : e.message);
+  }
+  pintar();
+}
+
 function panelEnvio(d, c) {
-  const banda = `<div class="banda-demo">${icono("pausa")}<div><strong>Lista, sin enviar.</strong>
+  const banda = c.radicacion ? "" : `<div class="banda-demo">${icono("pausa")}<div><strong>Lista, sin enviar.</strong>
     El envío al gestor documental está apagado. Esto es lo que recibiría.</div></div>`;
   const asig = d.asignacion ? `<div class="cifras cifras--planas">
     ${cifra("edificio", "Área asignada por reglas", esc(d.asignacion.area), "", "", true)}
@@ -1371,7 +1470,7 @@ function panelFormulario(d, c) {
     </div>
     <div class="formulario__botones"><span class="formulario__pregunta">¿Confirma la sugerencia?</span>
       <button class="boton boton--no" onclick="explicar('no','${c.id}')">No, corregir</button>
-      <button class="boton boton--si" onclick="explicar('si','${c.id}')">${icono("check")}Sí, radicar</button></div>
+      <button class="boton boton--si" onclick="${c.radicacion && estado.llaves.radicar.activa && !["radicado", "enviando", "por_verificar"].includes(c.radicacion.estado) && !(p.datos || { faltan: [] }).faltan.length ? "confirmarRadicar" : "explicar.bind(null,'si')"}('${c.id}')">${icono("check")}Sí, radicar</button></div>
   </div>`;
 }
 
@@ -1383,7 +1482,7 @@ function explicar(opcion, id) {
   const modal = document.getElementById("modal");
   modal.hidden = false;
   modal.innerHTML = `<div class="aviso-modal__caja" role="dialog" aria-modal="true"><h2>${textos[0]}</h2><p>${textos[1]}</p>
-    <div class="aviso aviso--neutra">El envío al gestor documental está apagado: este botón no radica.</div>
+    <div class="aviso aviso--neutra">${!(estado.corridas[id] || {}).radicacion ? "Este caso es del histórico: ya está radicado y aquí no se repite." : estado.llaves.radicar.activa ? "Este caso no se puede radicar ahora: arriba dice por qué." : "«Radicar» está apagado: este botón no radica."}</div>
     <div class="aviso-modal__botones"><button class="boton boton--secundario" onclick="cerrarModal()">Cerrar</button>
     ${sinComparar(estado.corridas[id]) ? "" : `<button class="boton boton--primario" onclick="cerrarModal();ir('#/caso/${id}/despues')">Comparar con lo radicado ${icono("flecha")}</button>`}</div></div>`;
   modal.onclick = e => { if (e.target === modal) cerrarModal(); };

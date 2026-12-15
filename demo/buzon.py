@@ -1,61 +1,80 @@
-"""Bandeja conectada al buzón real: lista los mensajes de una carpeta al día y trae cada correo al procesarlo."""
+"""Buzones conectados: cada uno se mantiene al día por su cuenta y la bandeja muestra el que la persona elige."""
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import os
+import re
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
+import httpx
+
 from demo import bandeja
+from demo.llaves import MOVER, Llaves
 from radicacion.adaptadores.buzon_lectura import (
     BuzonLectura,
     BuzonNoDisponible,
     IngresoRequerido,
     MarcadorVencido,
+    Sesion,
+    SesionAplicacion,
     SesionMicrosoft,
 )
+from radicacion.adaptadores.buzon_movimiento import BuzonMovimiento
 
 log = logging.getLogger(__name__)
 
 REVISAR_S = 10.0
 ORIGEN = "buzon"
+PRINCIPAL = "principal"
+PROCEDENCIA = "procedencia.json"
+_ID = re.compile(r"^[0-9a-f]{12}$")
 
 
-def desde_entorno(dir_trabajo: Path) -> Buzon | None:
-    """El buzón de `RAD_BUZON_ORGANIZACION` y `RAD_BUZON_APLICACIONES`; None si no están configurados."""
-    organizacion = os.environ.get("RAD_BUZON_ORGANIZACION", "").strip()
-    aplicaciones = tuple(a.strip() for a in os.environ.get("RAD_BUZON_APLICACIONES", "").split(",") if a.strip())
-    if not organizacion or not aplicaciones:
+def desde_entorno(dir_trabajo: Path, llaves: Llaves) -> Buzones | None:
+    """Los buzones configurados en `RAD_BUZON_*`; None si no hay organización."""
+    def valor(nombre: str) -> str:
+        return os.environ.get(f"RAD_BUZON_{nombre}", "").strip()
+
+    if not valor("ORGANIZACION"):
         return None
-    compartido = os.environ.get("RAD_BUZON_COMPARTIDO", "").strip() or None
-    sesion = SesionMicrosoft(organizacion, aplicaciones, Path.home() / ".config" / "radicacion" / "buzon.json",
-                             compartido=bool(compartido))
-    return Buzon(sesion, BuzonLectura(sesion, compartido), dir_trabajo / "buzon")
+    buzones = Buzones(valor("ORGANIZACION"), tuple(a.strip() for a in valor("APLICACIONES").split(",") if a.strip()),
+                      Path.home() / ".config" / "radicacion" / "buzones", dir_trabajo / "buzon", llaves)
+    clave = Path(valor("CLAVE_ARCHIVO")).expanduser() if valor("CLAVE_ARCHIVO") else None
+    if valor("PRINCIPAL") and clave and clave.is_file():
+        buzones.con_clave(valor("PRINCIPAL"), valor("APLICACION_CLAVE"), clave.read_text(encoding="utf-8").strip())
+    return buzones
 
 
 class Buzon:
-    def __init__(self, sesion: SesionMicrosoft, lectura: BuzonLectura, carpeta: Path, *, revisar_s: float = REVISAR_S) -> None:
-        self._sesion, self._lectura, self._dir, self._revisar_s = sesion, lectura, carpeta, revisar_s
+    """Un buzón: sus carpetas, la que se está viendo y sus mensajes, al día por cambios."""
+
+    def __init__(self, buzon_id: str, cuenta: str, sesion: Sesion, dir_casos: Path, *, direccion: str | None = None,
+                 http: httpx.Client | None = None, pausado: bool = False, revisar_s: float = REVISAR_S) -> None:
+        self.id, self.cuenta, self.sesion = buzon_id, cuenta, sesion
+        self._direccion, self._http = direccion, http
+        self._lectura = BuzonLectura(sesion, direccion, http=http)
+        self._dir, self._revisar_s = dir_casos, revisar_s
         self._candado = threading.RLock()
         self._despertar = threading.Event()
         self._fin = threading.Event()
         self._por_caso: dict[str, threading.Lock] = {}
         self._detalles = ThreadPoolExecutor(4, thread_name_prefix="adjuntos")
         self._pedidos: set[str] = set()
-        self.codigo: dict[str, Any] | None = None
+        self.pausado = pausado
         self.error: str | None = None
         self.carpetas: list[dict[str, Any]] = []
         self._elegida: str | None = None
-        self._vuelta = self._forma = 0
         self._vaciar()
 
     def iniciar(self) -> None:
-        threading.Thread(target=self._ciclo, name="buzon", daemon=True).start()
+        threading.Thread(target=self._ciclo, name=f"buzon-{self.id}", daemon=True).start()
 
     def detener(self) -> None:
         self._fin.set()
@@ -64,49 +83,25 @@ class Buzon:
 
     @property
     def conectado(self) -> bool:
-        return self._sesion.abierta
+        return self.sesion.abierta and not self.pausado
 
-    def conectar(self) -> None:
-        """Pide un código a Microsoft. Pedirlo otra vez mientras uno está vigente no lo cambia."""
+    @property
+    def con_clave(self) -> bool:
+        return isinstance(self.sesion, SesionAplicacion)
+
+    def entrar(self, sesion: Sesion | None = None) -> None:
+        """Reanuda el buzón, con un permiso nuevo si se entrega."""
         with self._candado:
-            if self.conectado or self.codigo and self.codigo["vence_en"] > time.time():
-                return
-            self._vuelta += 1
-            self._pedir_codigo(self._forma, self._vuelta)
-
-    def _pedir_codigo(self, aplicacion: int, vuelta: int) -> None:
-        self.error = None
-        try:
-            c = self._sesion.pedir_codigo(aplicacion)
-        except BuzonNoDisponible as error:
-            self.codigo, self.error = None, str(error)
-            return
-        self.codigo = {"codigo": c.codigo, "direccion": c.direccion, "vence_en": c.vence_en}
-        threading.Thread(target=self._esperar_ingreso, args=(vuelta,), name="ingreso", daemon=True).start()
-
-    def _esperar_ingreso(self, vuelta: int) -> None:
-        try:
-            entro = self._sesion.esperar_ingreso(lambda: not self._fin.is_set() and vuelta == self._vuelta)
-            if entro:
-                self.codigo = None
-                self._despertar.set()
-        except BuzonNoDisponible as error:
-            with self._candado:
-                if vuelta == self._vuelta:
-                    self.codigo, self.error = None, str(error)
-
-    def otra_forma(self) -> None:
-        """Pide el código con la siguiente aplicación configurada."""
-        with self._candado:
-            self._vuelta += 1
-            self._forma = (self._forma + 1) % self._sesion.formas
-            self._pedir_codigo(self._forma, self._vuelta)
+            if sesion is not None:
+                self.sesion, self._lectura = sesion, BuzonLectura(sesion, self._direccion, http=self._http)
+            self.pausado, self.error = False, None
+        self._despertar.set()
 
     def desconectar(self) -> None:
         with self._candado:
-            self._vuelta += 1
-            self._sesion.cerrar()
-            self.codigo = self.error = None
+            self.pausado, self.error = True, None
+            if isinstance(self.sesion, SesionMicrosoft):
+                self.sesion.cerrar()
             self.carpetas, self._elegida = [], None
             self._vaciar()
 
@@ -177,8 +172,8 @@ class Buzon:
             self.carpetas = self._lectura.carpetas()
 
     def estado(self) -> dict[str, Any]:
-        return {"conectado": self.conectado, "ingreso": self.codigo, "error": self.error, "carpetas": self.carpetas,
-                "carpeta": self._elegida, "completa": self.completa, "formas": self._sesion.formas}
+        return {"id": self.id, "cuenta": self.cuenta, "conectado": self.conectado, "con_clave": self.con_clave,
+                "error": self.error, "carpetas": self.carpetas, "carpeta": self._elegida, "completa": self.completa}
 
     def lista(self) -> list[dict[str, Any]]:
         """Los más recientes primero."""
@@ -218,13 +213,255 @@ class Buzon:
                 return None
             carpeta = self._dir / caso
             carpeta.mkdir(parents=True, exist_ok=True)
+            (carpeta / PROCEDENCIA).write_text(json.dumps({"buzon": self.id, "graph": mensaje["graph"]}), encoding="utf-8")
             temporal = carpeta / ".parcial"
             temporal.write_bytes(self._lectura.mensaje(mensaje["graph"]))
             temporal.replace(carpeta / bandeja.MENSAJE)
             return bandeja.uno(carpeta, caso, ORIGEN)
 
+
+class Buzones:
+    """Los buzones de la persona y el ingreso con código para agregar otro o renovar el permiso de uno."""
+
+    def __init__(self, organizacion: str, aplicaciones: tuple[str, ...], dir_permisos: Path, dir_casos: Path,
+                 llaves: Llaves, *, http: httpx.Client | None = None, revisar_s: float = REVISAR_S) -> None:
+        self._organizacion, self._aplicaciones = organizacion, aplicaciones
+        self._permisos, self._casos, self._llaves = dir_permisos, dir_casos, llaves
+        self._http, self._revisar_s = http, revisar_s
+        self._candado = threading.RLock()
+        self._iniciado = False
+        self.ingreso: dict[str, Any] | None = None
+        self.error: str | None = None
+        self._vuelta = self._forma = 0
+        self._preferencias = self._leer_preferencias()
+        self.buzones: dict[str, Buzon] = {}
+        for archivo in sorted(dir_permisos.glob("*.json")) if dir_permisos.is_dir() else ():
+            if _ID.match(archivo.stem):
+                sesion = SesionMicrosoft(organizacion, aplicaciones, archivo, http=http)
+                if sesion.cuenta:
+                    self._sumar(Buzon(archivo.stem, sesion.cuenta, sesion, dir_casos, http=http, revisar_s=revisar_s))
+
+    def con_clave(self, direccion: str, aplicacion: str, clave: str) -> None:
+        """El buzón de la operación: la aplicación entra con su clave, sin código."""
+        sesion = SesionAplicacion(self._organizacion, aplicacion, clave, http=self._http)
+        principal = Buzon(PRINCIPAL, direccion, sesion, self._casos, direccion=direccion, http=self._http,
+                          pausado=PRINCIPAL in self._preferencias.get("pausados", []), revisar_s=self._revisar_s)
+        self.buzones = {PRINCIPAL: principal, **self.buzones}
+        self._mudanza = BuzonMovimiento(sesion, direccion, lambda: self._llaves.exigir(MOVER), http=self._http)
+        self._revisar_mover()
+
+    _mudanza: BuzonMovimiento | None = None
+
+    def iniciar(self) -> None:
+        self._iniciado = True
+        for b in self.buzones.values():
+            b.iniciar()
+
+    def detener(self) -> None:
+        self._vuelta += 1
+        for b in list(self.buzones.values()):
+            b.detener()
+
+    @property
+    def activo(self) -> Buzon | None:
+        elegido = self.buzones.get(self._preferencias.get("activo", ""))
+        return elegido or next(iter(self.buzones.values()), None)
+
+    @property
+    def conectado(self) -> bool:
+        return self.activo is not None and self.activo.conectado
+
+    def ver(self, buzon_id: str) -> None:
+        self._guardar_preferencias(activo=self._uno(buzon_id).id)
+
+    def agregar(self) -> None:
+        """Pide un código a Microsoft. Pedirlo otra vez mientras uno está vigente no lo cambia."""
+        with self._candado:
+            if not self.ingreso or self.ingreso["vence_en"] <= time.time():
+                self._pedir_codigo()
+
+    def otra_forma(self) -> None:
+        with self._candado:
+            self._forma = (self._forma + 1) % max(1, len(self._aplicaciones))
+            self._pedir_codigo()
+
+    def cancelar(self) -> None:
+        with self._candado:
+            self._vuelta += 1
+            self.ingreso = self.error = None
+
+    def reconectar(self, buzon_id: str) -> None:
+        """El que entra con clave se reanuda; los demás piden un código nuevo, que renueva su permiso."""
+        b = self._uno(buzon_id)
+        if b.con_clave:
+            b.entrar()
+            self._guardar_pausados()
+        else:
+            self.agregar()
+
+    def desconectar(self, buzon_id: str) -> None:
+        self._uno(buzon_id).desconectar()
+        self._guardar_pausados()
+
+    def quitar(self, buzon_id: str) -> None:
+        with self._candado:
+            b = self._uno(buzon_id)
+            if b.con_clave:
+                raise KeyError(buzon_id)
+            b.detener()
+            b.desconectar()
+            (self._permisos / f"{b.id}.json").unlink(missing_ok=True)
+            self.buzones = {k: v for k, v in self.buzones.items() if k != b.id}
+
+    def elegir(self, carpeta: str) -> None:
+        if self.activo:
+            self.activo.elegir(carpeta)
+
+    def destino(self, carpeta: str) -> None:
+        """Carpeta del buzón de la operación a la que van los correos radicados."""
+        elegida = next(c for c in self._uno(PRINCIPAL).carpetas if c["id"] == carpeta) if carpeta else None
+        self._guardar_preferencias(destino=elegida and {"id": elegida["id"], "nombre": elegida["nombre"]})
+        self._revisar_mover()
+
+    def _revisar_mover(self) -> None:
+        motivo = None if self._preferencias.get("destino") else "Elija primero la carpeta a la que van los correos."
+        self._llaves.impedimentos.pop(MOVER, None)
+        if motivo:
+            self._llaves.poner(MOVER, False)
+            self._llaves.impedimentos[MOVER] = motivo
+
+    def estado(self) -> dict[str, Any]:
+        activo = self.activo
+        return {"lista": [{**b.estado(), "carpetas": None, "total": len(b.mensajes)} for b in self.buzones.values()],
+                "conectado": self.conectado, "activo": activo.estado() if activo else None,
+                "ingreso": self.ingreso, "error": self.error, "formas": len(self._aplicaciones),
+                "destino": self._preferencias.get("destino"),
+                "destinos": self.buzones[PRINCIPAL].carpetas if PRINCIPAL in self.buzones else []}
+
+    def lista(self) -> list[dict[str, Any]]:
+        return self.activo.lista() if self.activo else []
+
+    def detallar(self, casos: list[str]) -> None:
+        if self.activo:
+            self.activo.detallar(casos)
+
+    def traer(self, caso: str, guardado: Callable[[str], bool]) -> bandeja.CasoBandeja | None:
+        duenos = (b for b in self._por_turno() if caso in b.mensajes)
+        return next((b.traer(caso, guardado) for b in duenos), None)
+
     def guardados(self) -> list[bandeja.CasoBandeja]:
-        return list(bandeja.externa(self._dir, ORIGEN).values()) if self._dir.is_dir() else []
+        return list(bandeja.externa(self._casos, ORIGEN).values()) if self._casos.is_dir() else []
+
+    def movimiento(self, caso: str) -> dict[str, Any]:
+        """Dónde se puede mover el correo de un caso y de dónde salió, si ya se movió."""
+        datos = self._procedencia(caso)
+        return {"se_puede": datos.get("buzon") == PRINCIPAL and self._mudanza is not None,
+                "destino": (self._preferencias.get("destino") or {}).get("nombre"), "movido_a": datos.get("movido_a"),
+                "de": datos.get("de", {}).get("nombre")}
+
+    def mover(self, caso: str) -> None:
+        destino = self._preferencias.get("destino")
+        if not destino:
+            raise BuzonNoDisponible("Elija primero la carpeta a la que van los correos.")
+        datos, mudanza = self._del_principal(caso)
+        self._llaves.exigir(MOVER)
+        origen = mudanza.carpeta_de(datos["graph"])
+        if origen == destino["id"]:
+            raise BuzonNoDisponible(f"El correo ya está en «{destino['nombre']}».")
+        nombre = next((c["nombre"] for c in self.buzones[PRINCIPAL].carpetas if c["id"] == origen), "su carpeta")
+        mudanza.mover(datos["graph"], destino["id"])
+        self._anotar(caso, {**datos, "movido_a": destino["nombre"], "de": {"id": origen, "nombre": nombre}})
+
+    def devolver(self, caso: str) -> None:
+        datos, mudanza = self._del_principal(caso)
+        if not datos.get("movido_a"):
+            raise BuzonNoDisponible("Este correo no se ha movido desde aquí.")
+        mudanza.mover(datos["graph"], datos["de"]["id"])
+        self._anotar(caso, {k: v for k, v in datos.items() if k not in ("movido_a", "de")})
+
+    def _del_principal(self, caso: str) -> tuple[dict[str, Any], BuzonMovimiento]:
+        datos = self._procedencia(caso)
+        if datos.get("buzon") != PRINCIPAL or self._mudanza is None:
+            raise BuzonNoDisponible("Este correo es de un buzón conectado solo para leer.")
+        return datos, self._mudanza
+
+    def _procedencia(self, caso: str) -> dict[str, Any]:
+        try:
+            return json.loads((self._casos / caso / PROCEDENCIA).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+
+    def _anotar(self, caso: str, datos: dict[str, Any]) -> None:
+        _escribir(self._casos / caso / PROCEDENCIA, datos)
+
+    def _pedir_codigo(self) -> None:
+        self._vuelta += 1
+        self.ingreso = self.error = None
+        sesion = SesionMicrosoft(self._organizacion, self._aplicaciones, http=self._http)
+        try:
+            c = sesion.pedir_codigo(self._forma)
+        except BuzonNoDisponible as error:
+            self.error = str(error)
+            return
+        self.ingreso = {"codigo": c.codigo, "direccion": c.direccion, "vence_en": c.vence_en}
+        threading.Thread(target=self._esperar_ingreso, args=(sesion, self._vuelta), name="ingreso", daemon=True).start()
+
+    def _esperar_ingreso(self, sesion: SesionMicrosoft, vuelta: int) -> None:
+        try:
+            entro = sesion.esperar_ingreso(lambda: vuelta == self._vuelta)
+            if entro and not sesion.cuenta:
+                raise BuzonNoDisponible("Microsoft no dijo qué cuenta entró. Pruebe otra forma de ingreso.")
+        except BuzonNoDisponible as error:
+            with self._candado:
+                if vuelta == self._vuelta:
+                    self.ingreso, self.error = None, str(error)
+            return
+        with self._candado:
+            if not entro or vuelta != self._vuelta:
+                return
+            self.ingreso = None
+            buzon_id = hashlib.sha256(sesion.cuenta.encode()).hexdigest()[:12]
+            sesion.guardar_en(self._permisos / f"{buzon_id}.json")
+            if buzon_id in self.buzones:
+                self.buzones[buzon_id].entrar(sesion)
+            else:
+                self._sumar(Buzon(buzon_id, sesion.cuenta, sesion, self._casos, http=self._http, revisar_s=self._revisar_s))
+            self._guardar_preferencias(activo=buzon_id)
+
+    def _sumar(self, b: Buzon) -> None:
+        self.buzones = {**self.buzones, b.id: b}
+        if self._iniciado:
+            b.iniciar()
+
+    def _uno(self, buzon_id: str) -> Buzon:
+        return self.buzones[buzon_id]
+
+    def _por_turno(self) -> Iterator[Buzon]:
+        activo = self.activo
+        if activo:
+            yield activo
+        yield from (b for b in list(self.buzones.values()) if b is not activo)
+
+    def _guardar_pausados(self) -> None:
+        self._guardar_preferencias(pausados=[b.id for b in self.buzones.values() if b.con_clave and b.pausado])
+
+    def _leer_preferencias(self) -> dict[str, Any]:
+        try:
+            return json.loads((self._permisos / "preferencias.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+
+    def _guardar_preferencias(self, **cambios: Any) -> None:
+        with self._candado:
+            self._preferencias = {**self._preferencias, **cambios}
+            _escribir(self._permisos / "preferencias.json", self._preferencias)
+
+
+def _escribir(archivo: Path, datos: dict[str, Any]) -> None:
+    archivo.parent.mkdir(parents=True, exist_ok=True)
+    temporal = archivo.with_suffix(".tmp")
+    temporal.write_text(json.dumps(datos, ensure_ascii=False), encoding="utf-8")
+    temporal.replace(archivo)
 
 
 def _identificador(mensaje_id: str) -> str:

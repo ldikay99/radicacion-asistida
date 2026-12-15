@@ -1,6 +1,7 @@
-"""Microsoft de mentira: ingreso con código y un buzón con carpetas, páginas, cambios y anexos."""
+"""Microsoft de mentira: ingreso con código o con clave y un buzón con carpetas, páginas, cambios, anexos y traslados."""
 from __future__ import annotations
 
+import base64
 import json
 import threading
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -24,6 +25,9 @@ class MicrosoftFalso:
         self.permiso_vencido = False
         self.marcador_vencido = False
         self.accesos = 0
+        self.validos: set[str] = set()
+        self.cuenta = "persona@ficticio.example"
+        self.ajeno: MicrosoftFalso | None = None
         self.http = httpx.Client(transport=httpx.MockTransport(self._responder))
 
     def llega(self, mensaje_id: str, original: bytes, *, carpeta: str = "c-entrada", asunto: str = "Asunto",
@@ -47,9 +51,13 @@ class MicrosoftFalso:
         assert str(p.url).startswith(GRAPH)
         if self.errores:
             return self.errores.pop(0)
-        if p.headers["Authorization"] != f"Bearer acceso-{self.accesos}":
+        if p.headers["Authorization"].removeprefix("Bearer ") not in self.validos:
             return httpx.Response(401)
-        return self._buzon(url.path, {k: v[0] for k, v in parse_qs(url.query).items()})
+        consulta = {k: v[0] for k, v in parse_qs(url.query).items()}
+        dueno = self.ajeno if self.ajeno and url.path.startswith("/v1.0/me/") else self
+        if p.method == "POST":
+            return dueno._mover(url.path, json.loads(p.content))
+        return dueno._buzon(url.path, consulta)
 
     def _ingreso(self, ruta: str, datos: dict[str, str]) -> httpx.Response:
         if ruta.endswith("/devicecode"):
@@ -64,10 +72,14 @@ class MicrosoftFalso:
             if not self.entro.is_set():
                 return httpx.Response(400, json={"error": "authorization_pending"})
         self.accesos += 1
-        return httpx.Response(200, json={"access_token": f"acceso-{self.accesos}", "refresh_token": "renovar", "expires_in": 3600})
+        self.validos.add(f"acceso-{self.accesos}")
+        if datos["grant_type"] == "client_credentials":
+            return httpx.Response(200, json={"access_token": f"acceso-{self.accesos}", "expires_in": 3600})
+        ficha = base64.urlsafe_b64encode(json.dumps({"preferred_username": self.cuenta}).encode()).decode().rstrip("=")
+        return httpx.Response(200, json={"id_token": f"x.{ficha}.x", "access_token": f"acceso-{self.accesos}", "refresh_token": "renovar", "expires_in": 3600})
 
     def _buzon(self, ruta: str, consulta: dict[str, str]) -> httpx.Response:
-        partes = [unquote(p) for p in ruta.split("/")[3:]]
+        partes = _partes(ruta)
         if partes == ["mailFolders"]:
             return httpx.Response(200, json={"value": [
                 {"id": c, "displayName": n, "totalItemCount": len(self.mensajes[c]), "childFolderCount": int(c == "c-entrada")}
@@ -78,17 +90,32 @@ class MicrosoftFalso:
         if partes == ["mailFolders", "inbox"]:
             return httpx.Response(200, json={"id": "c-entrada"})
         if partes[-1] == "delta":
-            return self._delta(partes[1], consulta)
-        mensaje = next((m for lista in self.mensajes.values() for m in lista if m["id"] == partes[1]), None)
+            return self._delta(f"{GRAPH}{ruta.removeprefix('/v1.0')}", partes[1], consulta)
+        carpeta, mensaje = self._ubicar(partes[1])
         if mensaje is None:
             return httpx.Response(404)
+        if "parentFolderId" in consulta.get("$select", ""):
+            return httpx.Response(200, json={"parentFolderId": carpeta})
         if partes[-1] == "attachments":
             return httpx.Response(200, json={"value": [{"name": a, "contentType": "application/pdf", "size": 2048,
                                                         "isInline": False} for a in mensaje["_adjuntos"]]})
         return httpx.Response(200, content=self.originales[mensaje["id"]])
 
-    def _delta(self, carpeta: str, consulta: dict[str, str]) -> httpx.Response:
-        base = f"{GRAPH}/me/mailFolders/{carpeta}/messages/delta"
+    def _ubicar(self, mensaje_id: str) -> tuple[str, dict | None]:
+        return next(((c, m) for c, lista in self.mensajes.items() for m in lista if m["id"] == mensaje_id), ("", None))
+
+    def _mover(self, ruta: str, cuerpo: dict) -> httpx.Response:
+        partes = _partes(ruta)
+        assert partes[0] == "messages" and partes[2] == "move" and set(cuerpo) == {"destinationId"}
+        carpeta, mensaje = self._ubicar(partes[1])
+        if mensaje is None or cuerpo["destinationId"] not in self.carpetas:
+            return httpx.Response(404)
+        self.sale(mensaje["id"], carpeta)
+        self.mensajes[cuerpo["destinationId"]].insert(0, mensaje)
+        self.cambios[cuerpo["destinationId"]].append(mensaje)
+        return httpx.Response(201, json={"id": mensaje["id"]})
+
+    def _delta(self, base: str, carpeta: str, consulta: dict[str, str]) -> httpx.Response:
         if "marcador" in consulta:
             if self.marcador_vencido:
                 self.marcador_vencido = False
@@ -103,3 +130,9 @@ class MicrosoftFalso:
         else:
             cuerpo["@odata.deltaLink"] = f"{base}?marcador={len(self.cambios[carpeta])}"
         return httpx.Response(200, content=json.dumps(cuerpo))
+
+
+def _partes(ruta: str) -> list[str]:
+    """Lo que va después de `/v1.0/me` o de `/v1.0/users/<dirección>`."""
+    trozos = [unquote(p) for p in ruta.split("/")[2:]]
+    return trozos[1:] if trozos[0] == "me" else trozos[2:]

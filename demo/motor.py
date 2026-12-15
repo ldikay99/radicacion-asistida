@@ -18,8 +18,11 @@ from itertools import chain
 from pathlib import Path
 
 from demo import bandeja, casos, correo, entorno, paginas
-from demo.buzon import Buzon
+from demo.buzon import ORIGEN, Buzones
+from demo.llaves import MOVER, RADICAR, LlaveNoDisponible, Llaves
 from demo.radicacion_demo import RadicacionDemostracion
+from demo.radicacion_real import RADICADO, NoSeRadica, RadicacionReal, Registro
+from radicacion.adaptadores.buzon_lectura import BuzonNoDisponible
 from radicacion.adaptadores.registro_sqlite import TrabajosSQLite
 from radicacion.servicio.gestor import Gestor
 from radicacion.servicio.trabajos import Prioridad, Trabajo
@@ -28,7 +31,8 @@ log = logging.getLogger(__name__)
 
 _RAIZ = Path(__file__).resolve().parent.parent
 _CODIGO = (("radicacion", ("*.py", "*.yaml", "*.yml", "*.json")), ("demo", ("*.py",)))
-_SOLO_AL_SERVIR = frozenset({"presentacion.py", "servidor.py", "__main__.py", "buzon.py"})
+_SOLO_AL_SERVIR = frozenset({"presentacion.py", "servidor.py", "__main__.py", "buzon.py", "llaves.py",
+                              "radicacion_real.py"})
 
 
 @lru_cache(maxsize=1)
@@ -101,7 +105,8 @@ class Motor:
     """Bandeja, corridas y su resultado. Exige el ambiente local al crearse."""
 
     def __init__(self, dir_trabajo: Path | None = None, *, casos_externos: Path | None = None,
-                 regenerar: bool = True, buzon: Buzon | None = None) -> None:
+                 regenerar: bool = True, buzon: Buzones | None = None, llaves: Llaves | None = None,
+                 radicacion_real: RadicacionReal | None = None) -> None:
         entorno.exigir_local()
         self.externos = casos_externos is not None
         if self.externos:
@@ -119,6 +124,13 @@ class Motor:
             self.raiz_firma = raiz
             self.casos = bandeja.ficticia(self.dir)
         self.buzon = buzon
+        self.llaves = llaves or Llaves()
+        self.real = radicacion_real
+        self.radicaciones = radicacion_real.registro if radicacion_real else Registro(self.dir / "radicaciones.json")
+        if radicacion_real is None:
+            self.llaves.impedimentos[RADICAR] = "Falta conectar el gestor documental."
+        if buzon is None:
+            self.llaves.impedimentos[MOVER] = "Falta conectar el buzón."
         self.ultimas: dict[str, Corrida] = {}
         self.corridas: dict[str, Corrida] = {}
         self._vigentes: dict[str, Corrida] = {}
@@ -243,6 +255,27 @@ class Motor:
         if esperar and corrida.trabajo_id:
             self.gestor.esperar(corrida.trabajo_id)
         return corrida
+
+    def radicar(self, corrida_id: str) -> dict:
+        """Radica de verdad el correo que la persona está viendo. Si «Mover correos» está encendido, además lo mueve."""
+        corrida = self.corridas[corrida_id]
+        if self.casos[corrida.caso_id].origen != ORIGEN:
+            raise NoSeRadica("Este caso es del histórico: ya está radicado.")
+        if self.real is None:
+            raise LlaveNoDisponible(self.llaves.impedimentos[RADICAR])
+        if corrida.estado != "terminada" or self.ultimas.get(corrida.caso_id) is not corrida:
+            raise NoSeRadica("Hay un análisis más reciente de este correo: ábralo y radique desde ahí.")
+        from radicacion.reglas.motor import MotorReglas
+
+        contexto = self._contexto(corrida)
+        e = contexto["ensamblado"]
+        hecho = self.real.radicar(corrida.caso_id, e, contexto["solicitud_id"], MotorReglas(e.cfg.dir_catalogos).asignar)
+        if hecho["estado"] == RADICADO and self.llaves.activa(MOVER) and self.buzon.movimiento(corrida.caso_id)["se_puede"]:
+            try:
+                self.buzon.mover(corrida.caso_id)
+            except (BuzonNoDisponible, RuntimeError) as error:
+                hecho = self.radicaciones.anotar(corrida.caso_id, {**hecho, "sin_mover": str(error)})
+        return hecho
 
     def vigente(self, caso_id: str) -> str | None:
         """La última corrida del caso, haya terminado bien o no."""

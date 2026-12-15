@@ -11,7 +11,10 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from demo import entorno, presentacion, vista
+from demo.buzon import ORIGEN
+from demo.llaves import LlaveApagada, LlaveNoDisponible
 from demo.motor import Motor
+from demo.radicacion_real import NoSeRadica
 from radicacion.adaptadores.buzon_lectura import BuzonNoDisponible
 from radicacion.texto import plegar
 
@@ -22,16 +25,40 @@ _ID_CORRIDA = re.compile(r"^[a-z0-9-]{1,80}$")
 _ID_DOCUMENTO = re.compile(r"^[A-Za-z0-9_-]{1,64}(:\d{1,4}){0,6}$")
 
 ANFITRIONES = {"localhost", "127.0.0.1"}
-ACCIONES_BUZON = {"conectar": lambda b, _: b.conectar(), "otra": lambda b, _: b.otra_forma(),
-                  "desconectar": lambda b, _: b.desconectar(), "carpeta": lambda b, q: b.elegir(q.get("id", [""])[0])}
+ACCIONES_BUZON = {"agregar": lambda b, _: b.agregar(), "otra": lambda b, _: b.otra_forma(),
+                  "cancelar": lambda b, _: b.cancelar(), "ver": lambda b, i: b.ver(i),
+                  "reconectar": lambda b, i: b.reconectar(i), "desconectar": lambda b, i: b.desconectar(i),
+                  "quitar": lambda b, i: b.quitar(i), "carpeta": lambda b, i: b.elegir(i),
+                  "destino": lambda b, i: b.destino(i)}
+ACCIONES_CASO = {"radicar": lambda m, c: m.radicar(c.id), "mover": lambda m, c: m.buzon.mover(c.caso_id),
+                 "devolver": lambda m, c: m.buzon.devolver(c.caso_id),
+                 "liberar": lambda m, c: m.radicaciones.liberar(c.caso_id)}
 
 
-def bandeja(motor: Motor) -> list[dict]:
+def _ve_buzon(motor: Motor, consulta: dict) -> bool:
+    return motor.buzon is not None and motor.buzon.conectado and not consulta.get("guardados")
+
+
+def bandeja(motor: Motor, del_buzon: bool) -> list[dict]:
     """Mensajes de la bandeja como en un cliente de correo: remitente, asunto, extracto, fecha y adjuntos."""
     en_curso = _en_curso(motor)
-    if motor.buzon is not None and motor.buzon.conectado:
+    if del_buzon:
         return [_del_buzon(motor, m, en_curso) for m in motor.buzon.lista()]
     return [_item(motor, caso, en_curso) for caso in list(motor.casos.values()) if caso.origen != "buzon"]
+
+
+def radicacion(motor: Motor, caso_id: str) -> dict | None:
+    """Lo radicado de un correo del buzón y dónde está el correo. None en los casos del histórico."""
+    if motor.casos[caso_id].origen != ORIGEN:
+        return None
+    r = motor.radicaciones.de(caso_id) or {}
+    resultado = r.get("resultado") or {}
+    motivos = [f"{vista.etiqueta(x['campo'])}: {presentacion.legible(x['motivo'])}" for x in resultado.get("rechazos") or []]
+    if not motivos and r.get("estado") == "sin_radicar":
+        motivos = [r.get("motivo") or presentacion.legible(resultado.get("motivo") or "") or "No se envió."]
+    return {"estado": r.get("estado"), "numero": r.get("numero"), "momento": r.get("momento"), "motivos": motivos,
+            "anexos_pendientes": len(resultado.get("adjuntos_pendientes") or []), "sin_mover": r.get("sin_mover"),
+            "correo": motor.buzon.movimiento(caso_id) if motor.buzon else None}
 
 
 def mensaje(motor: Motor, caso_id: str) -> dict:
@@ -55,7 +82,7 @@ def _del_buzon(motor: Motor, m: dict, en_curso: set[str]) -> dict:
 
 def _pagina(motor: Motor, items: list[dict], consulta: dict) -> tuple[list[dict], int]:
     """Los mensajes que se ven: con el buzón conectado, los que coinciden con la búsqueda y hasta donde se ha bajado."""
-    if motor.buzon is None or not motor.buzon.conectado:
+    if not _ve_buzon(motor, consulta):
         return items, len(items)
     palabras = plegar(consulta.get("buscar", [""])[0]).split()
     if palabras:
@@ -80,7 +107,7 @@ def _item(motor: Motor, caso, en_curso: set[str]) -> dict:
             "con_adjuntos": bool(r.get("adjuntos")), "escaneados": escaneados,
             "con_verdad": caso.verdad is not None, "en_curso": caso.id in en_curso,
             "corrida": ultima.id if ultima is not None else None, "vista": motor.vigente(caso.id),
-            "fallo": motor.fallo(caso.id),
+            "fallo": motor.fallo(caso.id), "radicado": (motor.radicaciones.de(caso.id) or {}).get("numero"),
             "procesado_en": ultima.terminada_en if ultima is not None else None,
             "duracion_s": ultima.duracion_s if ultima is not None else None,
             "resultado": presentacion.resumen_caso(ultima.resultado if ultima is not None else None)}
@@ -145,14 +172,17 @@ def crear_manejador(motor: Motor, umbral: float, ia_real: bool, aviso: str | Non
                 elif partes[0] == "static" and len(partes) in (2, 3) and all(_NOMBRE_SEGURO.match(p) for p in partes[1:]):
                     self._archivo(ESTATICOS.joinpath(*partes[1:]))
                 elif partes == ["api", "estado"]:
-                    items = bandeja(motor)
-                    visibles, coinciden = _pagina(motor, items, parse_qs(url.query))
+                    consulta = parse_qs(url.query)
+                    items = bandeja(motor, _ve_buzon(motor, consulta))
+                    visibles, coinciden = _pagina(motor, items, consulta)
                     self._json({"ia": {"real": ia_real, "rotulo": "IA activa" if ia_real
                                        else "IA apagada: respuestas de prueba"},
                                 "umbral": umbral, "origen": "externo" if motor.externos else "ficticio",
                                 "aviso": aviso, "bandeja": visibles, "coinciden": coinciden,
-                                "buzon": motor.buzon.estado() if motor.buzon else None,
+                                "buzon": motor.buzon.estado() if motor.buzon else None, "llaves": motor.llaves.estado(),
                                 "resumen": presentacion.resumen_bandeja(items)})
+                elif partes == ["api", "llaves"]:
+                    self._json(motor.llaves.estado())
                 elif len(partes) == 3 and partes[:2] == ["api", "corridas"]:
                     corrida = self._corrida(partes[2])
                     self._json(self._corrida_completa(corrida) if corrida else {"error": "no encontrado"},
@@ -196,8 +226,15 @@ def crear_manejador(motor: Motor, umbral: float, ia_real: bool, aviso: str | Non
             partes = [p for p in url.path.split("/") if p]
             try:
                 if len(partes) == 3 and partes[:2] == ["api", "buzon"] and motor.buzon and partes[2] in ACCIONES_BUZON:
-                    ACCIONES_BUZON[partes[2]](motor.buzon, parse_qs(url.query))
+                    ACCIONES_BUZON[partes[2]](motor.buzon, parse_qs(url.query).get("id", [""])[0])
                     self._json(motor.buzon.estado())
+                elif len(partes) == 3 and partes[:2] == ["api", "llaves"]:
+                    motor.llaves.poner(partes[2], parse_qs(url.query).get("activa", [""])[0] == "si")
+                    self._json(motor.llaves.estado())
+                elif len(partes) == 4 and partes[:2] == ["api", "corridas"] and partes[3] in ACCIONES_CASO and motor.buzon \
+                        and (corrida := self._corrida(partes[2])):
+                    ACCIONES_CASO[partes[3]](motor, corrida)
+                    self._json(radicacion(motor, corrida.caso_id))
                 elif len(partes) == 3 and partes[:2] == ["api", "procesar"] and _ID_CORRIDA.match(partes[2]):
                     visto = parse_qs(url.query).get("despues_de", [None])[0]
                     corrida = motor.procesar(partes[2], despues_de=visto)
@@ -209,8 +246,8 @@ def crear_manejador(motor: Motor, umbral: float, ia_real: bool, aviso: str | Non
                         self._json(motor.despues(partes[2]))
                 else:
                     self._json({"error": "no encontrado"}, 404)
-            except BuzonNoDisponible as error:
-                self._json({"error": str(error)}, 502)
+            except (BuzonNoDisponible, LlaveApagada, LlaveNoDisponible, NoSeRadica) as error:
+                self._json({"error": str(error)}, 409)
             except KeyError:
                 self._json({"error": "no encontrado"}, 404)
             except Exception as error:
@@ -227,7 +264,7 @@ def crear_manejador(motor: Motor, umbral: float, ia_real: bool, aviso: str | Non
                 **self._estado(corrida), "duracion_s": corrida.duracion_s, "procesado_en": corrida.terminada_en,
                 "pasos": motor.pasos(corrida) if corrida.estado != "en_curso" else [],
                 "resultado": corrida.resultado if terminada else None, "despues": corrida.contexto.get("despues"),
-                "mensaje": mensaje(motor, corrida.caso_id)})
+                "radicacion": radicacion(motor, corrida.caso_id), "mensaje": mensaje(motor, corrida.caso_id)})
 
         def _en_vivo(self, corrida, desde: int) -> None:
             """Cada evento en cuanto ocurre. Si la conexión se cae, el navegador la retoma desde el último que recibió."""

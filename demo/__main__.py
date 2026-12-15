@@ -52,7 +52,9 @@ def main(argv: list[str] | None = None) -> int:
         sys.stderr.write(f"No se inicia la demostración: {error}\n")
         return 2
     from demo.buzon import desde_entorno
+    from demo.llaves import Llaves
     from demo.motor import Motor, fuente_institucional
+    from demo.radicacion_real import desde_configuracion
     from demo.servidor import crear_servidor
 
     sys.stdout.write("Preparando la bandeja de la demostración...\n")
@@ -64,8 +66,12 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         externos, aviso = None, "No hay casos reales cargados: se muestran casos ficticios."
     trabajo = Path(a.trabajo).expanduser() if a.trabajo else None
-    correo_real = desde_entorno(trabajo or externos / "_demo_trabajo") if externos is not None else None
-    motor = Motor(trabajo, casos_externos=externos, buzon=correo_real)
+    correo_real = real = llaves = None
+    if externos is not None:
+        propio = trabajo or externos / "_demo_trabajo"
+        llaves = Llaves(propio / "interruptores.jsonl")
+        correo_real, real = desde_entorno(propio, llaves), desde_configuracion(entorno.exigir_local(), llaves, propio)
+    motor = Motor(trabajo, casos_externos=externos, buzon=correo_real, llaves=llaves, radicacion_real=real)
     if correo_real is not None:
         correo_real.iniciar()
     if externos is not None and not motor.casos:

@@ -1,6 +1,7 @@
-"""Buzón de Microsoft 365 en solo lectura, con el ingreso de una persona."""
+"""Buzones de Microsoft 365 en solo lectura: con la clave de la aplicación o con el ingreso de una persona."""
 from __future__ import annotations
 
+import base64
 import json
 import os
 import threading
@@ -8,7 +9,7 @@ import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 from urllib.parse import quote, urlsplit
 
 import httpx
@@ -19,6 +20,7 @@ _REINTENTABLES = {429, 500, 502, 503, 504}
 _INTENTOS = 5
 _ESPERA_MAXIMA_S = 60.0
 _POR_PAGINA = 200
+PERMISOS = "https://graph.microsoft.com/Mail.Read offline_access openid profile"
 _CAMPOS = "subject,from,receivedDateTime,hasAttachments,bodyPreview,conversationId"
 
 
@@ -41,15 +43,49 @@ class Codigo:
     vence_en: float
 
 
+class Sesion(Protocol):
+    @property
+    def abierta(self) -> bool: ...
+    def acceso(self, *, renovar: bool = False) -> str: ...
+
+
+class SesionAplicacion:
+    """La aplicación entra con su propia clave: no hay código ni permiso de una persona que venza."""
+
+    def __init__(self, tenant: str, aplicacion: str, clave: str, *, http: httpx.Client | None = None,
+                 reloj: Callable[[], float] = time.time) -> None:
+        self._url = f"{INGRESO}/{quote(tenant)}/oauth2/v2.0/token"
+        self._datos = {"grant_type": "client_credentials", "client_id": aplicacion, "client_secret": clave,
+                       "scope": "https://graph.microsoft.com/.default"}
+        self._http = http or httpx.Client(timeout=30.0)
+        self._reloj = reloj
+        self._candado = threading.Lock()
+        self._acceso, self._vence = "", 0.0
+
+    @property
+    def abierta(self) -> bool:
+        return True
+
+    def acceso(self, *, renovar: bool = False) -> str:
+        with self._candado:
+            if renovar or self._reloj() >= self._vence:
+                datos = _pedir(self._http, self._url, self._datos)
+                if "access_token" not in datos:
+                    raise BuzonNoDisponible(_motivo(datos))
+                self._acceso = datos["access_token"]
+                self._vence = self._reloj() + max(60.0, float(datos.get("expires_in", 3600)) - 120)
+            return self._acceso
+
+
 class SesionMicrosoft:
     """Ingreso con código: la persona entra en la página de Microsoft y aquí solo llega el permiso de leer."""
 
-    def __init__(self, tenant: str, aplicaciones: tuple[str, ...], archivo: Path, *, compartido: bool = False,
+    def __init__(self, tenant: str, aplicaciones: tuple[str, ...], archivo: Path | None = None, *,
                  http: httpx.Client | None = None, reloj: Callable[[], float] = time.time) -> None:
-        self._url = f"{INGRESO}/{quote(tenant)}/oauth2/v2.0"
+        """Cada aplicación puede llevar su propia organización: `aplicacion@organizacion`."""
+        self._tenant = tenant
         self._aplicaciones = aplicaciones
         self._archivo = archivo
-        self._permisos = f"https://graph.microsoft.com/Mail.Read{'.Shared' if compartido else ''} offline_access"
         self._http = http or httpx.Client(timeout=30.0)
         self._reloj = reloj
         self._candado = threading.Lock()
@@ -59,7 +95,12 @@ class SesionMicrosoft:
 
     @property
     def abierta(self) -> bool:
-        return bool(self._guardado)
+        return bool(self._guardado.get("renovacion"))
+
+    @property
+    def cuenta(self) -> str:
+        """La dirección con la que se entró; se conserva al desconectar."""
+        return self._guardado.get("cuenta", "")
 
     @property
     def formas(self) -> int:
@@ -67,7 +108,7 @@ class SesionMicrosoft:
 
     def pedir_codigo(self, aplicacion: int = 0) -> Codigo:
         app = self._aplicaciones[aplicacion]
-        datos = self._enviar("devicecode", client_id=app, scope=self._permisos)
+        datos = self._enviar(app, "devicecode", scope=PERMISOS)
         if "device_code" not in datos:
             raise BuzonNoDisponible(_motivo(datos))
         self._pendiente = {"aplicacion": app, "codigo": datos["device_code"], "cada_s": float(datos.get("interval", 5))}
@@ -78,8 +119,8 @@ class SesionMicrosoft:
         pendiente = self._pendiente or {}
         pausa = pendiente.get("cada_s", 5.0)
         while seguir():
-            datos = self._enviar("token", grant_type="urn:ietf:params:oauth:grant-type:device_code",
-                                 client_id=pendiente["aplicacion"], device_code=pendiente["codigo"])
+            datos = self._enviar(pendiente["aplicacion"], "token", device_code=pendiente["codigo"],
+                                 grant_type="urn:ietf:params:oauth:grant-type:device_code")
             if "access_token" in datos:
                 self._recibir(datos, pendiente["aplicacion"])
                 return True
@@ -94,11 +135,11 @@ class SesionMicrosoft:
 
     def acceso(self, *, renovar: bool = False) -> str:
         with self._candado:
-            if not self._guardado:
+            if not self.abierta:
                 raise IngresoRequerido("Hay que conectar el buzón.")
             if renovar or self._reloj() >= self._vence:
-                datos = self._enviar("token", grant_type="refresh_token", client_id=self._guardado["aplicacion"],
-                                     refresh_token=self._guardado["renovacion"], scope=self._permisos)
+                datos = self._enviar(self._guardado["aplicacion"], "token", grant_type="refresh_token",
+                                     refresh_token=self._guardado["renovacion"], scope=PERMISOS)
                 if "access_token" not in datos:
                     if datos.get("error") in ("invalid_grant", "interaction_required"):
                         self._olvidar()
@@ -108,44 +149,75 @@ class SesionMicrosoft:
             return self._acceso
 
     def cerrar(self) -> None:
+        """Borra el permiso y conserva de qué cuenta era, para volver a entrar."""
         with self._candado:
             self._olvidar()
 
-    def _enviar(self, ruta: str, **datos: str) -> dict[str, Any]:
+    def guardar_en(self, archivo: Path) -> None:
+        with self._candado:
+            self._archivo = archivo
+            self._escribir()
+
+    def _enviar(self, aplicacion: str, ruta: str, **datos: str) -> dict[str, Any]:
+        app, _, tenant = aplicacion.partition("@")
         try:
-            return self._http.post(f"{self._url}/{ruta}", data=datos).json()
-        except (httpx.HTTPError, ValueError) as error:
-            if ruta == "token" and "device_code" in datos:
+            return _pedir(self._http, f"{INGRESO}/{quote(tenant or self._tenant)}/oauth2/v2.0/{ruta}",
+                          {"client_id": app, **datos})
+        except BuzonNoDisponible:
+            if "device_code" in datos:
                 return {"error": "authorization_pending"}
-            raise BuzonNoDisponible("No se pudo hablar con Microsoft. Revise la conexión a internet.") from error
+            raise
 
     def _recibir(self, datos: dict[str, Any], aplicacion: str) -> None:
         self._acceso = datos["access_token"]
         self._vence = self._reloj() + max(60.0, float(datos.get("expires_in", 3600)) - 120)
-        self._guardado = {"aplicacion": aplicacion,
-                          "renovacion": datos.get("refresh_token") or (self._guardado or {}).get("renovacion", "")}
+        self._guardado = {"aplicacion": aplicacion, "cuenta": _cuenta(datos.get("id_token")) or self.cuenta,
+                          "renovacion": datos.get("refresh_token") or self._guardado.get("renovacion", "")}
+        self._escribir()
+
+    def _escribir(self) -> None:
+        if self._archivo is None:
+            return
         self._archivo.parent.mkdir(parents=True, exist_ok=True)
         temporal = self._archivo.with_suffix(".tmp")
         with os.fdopen(os.open(temporal, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
             json.dump(self._guardado, f)
         temporal.replace(self._archivo)
 
-    def _leer(self) -> dict[str, str] | None:
+    def _leer(self) -> dict[str, str]:
         try:
-            datos = json.loads(self._archivo.read_text(encoding="utf-8"))
-            return datos if datos.get("renovacion") and datos.get("aplicacion") else None
-        except (OSError, ValueError, AttributeError):
-            return None
+            datos = json.loads(self._archivo.read_text(encoding="utf-8")) if self._archivo else {}
+            return datos if isinstance(datos, dict) and datos.get("aplicacion") else {}
+        except (OSError, ValueError):
+            return {}
 
     def _olvidar(self) -> None:
-        self._guardado, self._acceso, self._vence = None, "", 0.0
-        self._archivo.unlink(missing_ok=True)
+        self._guardado = {**self._guardado, "renovacion": ""} if self._guardado else {}
+        self._acceso, self._vence = "", 0.0
+        self._escribir()
+
+
+def _pedir(http: httpx.Client, url: str, datos: dict[str, str]) -> dict[str, Any]:
+    try:
+        return http.post(url, data=datos).json()
+    except (httpx.HTTPError, ValueError) as error:
+        raise BuzonNoDisponible("No se pudo hablar con Microsoft. Revise la conexión a internet.") from error
+
+
+def _cuenta(id_token: str | None) -> str:
+    """La dirección de quien entró, según la ficha que Microsoft entrega junto con el permiso."""
+    try:
+        cuerpo = (id_token or "").split(".")[1]
+        datos = json.loads(base64.urlsafe_b64decode(cuerpo + "=" * (-len(cuerpo) % 4)))
+        return str(datos.get("preferred_username") or datos.get("email") or "").lower()
+    except (IndexError, ValueError):
+        return ""
 
 
 class BuzonLectura:
     """Solo hace GET: no marca como leído, no mueve, no etiqueta, no borra y no envía."""
 
-    def __init__(self, sesion: SesionMicrosoft, buzon: str | None = None, *, http: httpx.Client | None = None,
+    def __init__(self, sesion: Sesion, buzon: str | None = None, *, http: httpx.Client | None = None,
                  dormir: Callable[[float], None] = time.sleep) -> None:
         self._sesion = sesion
         self._raiz = f"{GRAPH}/users/{quote(buzon, safe='@.')}" if buzon else f"{GRAPH}/me"
@@ -229,7 +301,9 @@ _MOTIVOS = {"AADSTS65001": "La cuenta necesita que un administrador apruebe el p
             "AADSTS7000218": "Esta forma de ingreso no está habilitada para la aplicación.",
             "AADSTS50020": "Esa cuenta no pertenece a la organización del buzón.",
             "AADSTS53003": "Las reglas de acceso de la organización bloquearon el ingreso desde este equipo.",
-            "AADSTS700016": "La aplicación no está registrada en la organización."}
+            "AADSTS700016": "La aplicación no está registrada en la organización.",
+            "AADSTS7000215": "La clave de la aplicación no es válida.",
+            "AADSTS7000222": "La clave de la aplicación venció."}
 
 
 def _motivo(datos: dict[str, Any]) -> str:

@@ -1,4 +1,4 @@
-"""La bandeja conectada al buzón: lista al día, trae el correo al procesarlo y no mezcla los casos guardados."""
+"""Los buzones conectados: lista al día, varios a la vez, y nada se radica ni se mueve con los interruptores apagados."""
 from __future__ import annotations
 
 import json
@@ -10,13 +10,16 @@ import urllib.request
 from email.message import EmailMessage
 from email.policy import SMTP
 
+import httpx
 import pytest
 
-from demo.buzon import Buzon
+from demo.buzon import PRINCIPAL, Buzones
+from demo.llaves import Llaves
 from demo.motor import Motor
+from demo.radicacion_real import RadicacionReal, Registro
 from demo.servidor import crear_servidor
-from radicacion.adaptadores.buzon_lectura import BuzonLectura, SesionMicrosoft
 from tests.microsoft_falso import MicrosoftFalso
+from tests.unit import sgdea_apoyo as apoyo
 
 pytestmark = pytest.mark.skipif(shutil.which("tesseract") is None, reason="requiere Tesseract (OCR real)")
 
@@ -39,7 +42,17 @@ def _hasta(condicion, limite: float = 20) -> None:
 
 @pytest.fixture()
 def conectado(tmp_path):
+    yield from _demo(tmp_path, con_clave=False)
+
+
+@pytest.fixture()
+def operacion(tmp_path):
+    yield from _demo(tmp_path, con_clave=True)
+
+
+def _demo(tmp_path, *, con_clave: bool):
     falso = MicrosoftFalso(por_pagina=40)
+    gestor = apoyo.SGDEAFalso()
     for k in range(120):
         falso.llega(f"m{k}", _correo(f"Solicitud {k}"), asunto=f"Solicitud {k}", adjuntos=("soporte.txt",),
                     fecha=f"2026-12-01T{k // 60:02d}:{k % 60:02d}:00Z")
@@ -49,9 +62,14 @@ def conectado(tmp_path):
     (casos / "guardado" / "mensaje.eml").write_bytes(_correo("Guardado"))
 
     def abrir() -> Motor:
-        sesion = SesionMicrosoft("org", ("a", "b"), tmp_path / "permiso.json", http=falso.http)
-        buzon = Buzon(sesion, BuzonLectura(sesion, http=falso.http), tmp_path / "trabajo" / "buzon", revisar_s=0.05)
-        motor = Motor(tmp_path / "trabajo", casos_externos=casos, buzon=buzon)
+        llaves = Llaves(tmp_path / "interruptores.jsonl")
+        buzon = Buzones("org", ("a", "b"), tmp_path / "permisos", tmp_path / "trabajo" / "buzon", llaves,
+                        http=falso.http, revisar_s=0.05)
+        if con_clave:
+            buzon.con_clave("ml@ficticio.example", "app", "clave")
+        real = RadicacionReal(llaves, Registro(tmp_path / "radicaciones.json"), apoyo.config(), 77,
+                              transporte=httpx.MockTransport(gestor)) if con_clave else None
+        motor = Motor(tmp_path / "trabajo", casos_externos=casos, buzon=buzon, llaves=llaves, radicacion_real=real)
         buzon.iniciar()
         return motor
     motor = abrir()
@@ -62,6 +80,7 @@ def conectado(tmp_path):
     def pedir(ruta: str, metodo: str = "GET", **encabezados) -> dict:
         with urllib.request.urlopen(urllib.request.Request(base + ruta, method=metodo, headers=encabezados), timeout=60) as r:
             return json.load(r)
+    motor.gestor_falso = gestor
     yield falso, motor, pedir, abrir
     servidor.shutdown()
     motor.buzon.detener()
@@ -72,11 +91,11 @@ def test_del_ingreso_a_procesar_un_correo_real(conectado):
     falso, motor, pedir, abrir = conectado
     antes = pedir("/api/estado")
     assert [m["asunto"] for m in antes["bandeja"]] == ["Guardado"] and not antes["buzon"]["conectado"]
-    ingreso = pedir("/api/buzon/conectar", "POST")["ingreso"]
-    assert ingreso["codigo"] == "COD-A" and pedir("/api/buzon/conectar", "POST")["ingreso"] == ingreso
+    ingreso = pedir("/api/buzon/agregar", "POST")["ingreso"]
+    assert ingreso["codigo"] == "COD-A" and pedir("/api/buzon/agregar", "POST")["ingreso"] == ingreso
     assert pedir("/api/buzon/otra", "POST")["ingreso"]["codigo"] == "COD-B"
     falso.entro.set()
-    _hasta(lambda: motor.buzon.completa)
+    _hasta(lambda: motor.buzon.activo and motor.buzon.activo.completa)
     _hasta(lambda: all(m["adjuntos"] for m in pedir("/api/estado")["bandeja"]))
     g = pedir("/api/estado")
     assert (len(g["bandeja"]), g["coinciden"], g["resumen"]["total"], g["resumen"]["con_anexos"]) == (50, 120, 120, 120)
@@ -102,31 +121,33 @@ def test_del_ingreso_a_procesar_un_correo_real(conectado):
     assert pedir("/api/estado")["bandeja"][0]["corrida"] == corridas[0]
     assert {m for m, u in falso.peticiones if "graph" in u} == {"GET"}
 
-    ml = next(c["id"] for c in g["buzon"]["carpetas"] if "Radicación" in c["nombre"])
+    ml = next(c["id"] for c in g["buzon"]["activo"]["carpetas"] if "Radicación" in c["nombre"])
     pedir(f"/api/buzon/carpeta?id={ml}", "POST")
-    _hasta(lambda: motor.buzon.completa)
+    _hasta(lambda: motor.buzon.activo and motor.buzon.activo.completa)
     assert [m["asunto"] for m in pedir("/api/estado")["bandeja"]] == ["Otra carpeta"]
 
     otro = abrir()
     assert caso in otro.casos and otro.buzon.conectado
     otro.buzon.detener()
     otro.gestor.detener()
-    assert not pedir("/api/buzon/desconectar", "POST")["conectado"]
+    assert [m["asunto"] for m in pedir("/api/estado?guardados=si")["bandeja"]] == ["Guardado"]
+    cuenta = g["buzon"]["activo"]["id"]
+    assert not pedir(f"/api/buzon/desconectar?id={cuenta}", "POST")["conectado"]
     assert [m["asunto"] for m in pedir("/api/estado")["bandeja"]] == ["Guardado"]
 
 
 def test_si_el_permiso_vence_o_el_marcador_caduca_se_recupera_o_lo_dice(conectado):
     falso, motor, pedir, _ = conectado
-    pedir("/api/buzon/conectar", "POST")
+    pedir("/api/buzon/agregar", "POST")
     falso.entro.set()
-    _hasta(lambda: motor.buzon.completa)
+    _hasta(lambda: motor.buzon.activo and motor.buzon.activo.completa)
     falso.mensajes["c-entrada"].pop()
     falso.marcador_vencido = True
     _hasta(lambda: pedir("/api/estado")["resumen"]["total"] == 119)
     falso.permiso_vencido = True
-    falso.accesos += 1
+    falso.validos.clear()
     _hasta(lambda: not motor.buzon.conectado)
-    _hasta(lambda: "conectar el buzón de nuevo" in (pedir("/api/estado")["buzon"]["error"] or ""))
+    _hasta(lambda: "conectar el buzón de nuevo" in (pedir("/api/estado")["buzon"]["activo"]["error"] or ""))
 
 
 def test_otra_pagina_del_navegador_no_puede_leer_la_bandeja(conectado):
@@ -135,3 +156,176 @@ def test_otra_pagina_del_navegador_no_puede_leer_la_bandeja(conectado):
         with pytest.raises(urllib.error.HTTPError) as error:
             pedir("/api/estado", **encabezados)
         assert error.value.code == 403
+
+
+def _rechaza(pedir, ruta: str, texto: str) -> None:
+    with pytest.raises(urllib.error.HTTPError) as error:
+        pedir(ruta, "POST")
+    assert error.value.code == 409 and texto in json.load(error.value)["error"]
+
+
+def _procesado(falso, motor, pedir) -> tuple[str, str]:
+    _hasta(lambda: motor.buzon.activo.completa)
+    caso = pedir("/api/estado")["bandeja"][0]["id"]
+    corrida = pedir(f"/api/procesar/{caso}", "POST")["corrida"]
+    motor.gestor.esperar(motor.corridas[corrida].trabajo_id, 120)
+    return caso, corrida
+
+
+def _completar(motor, corrida: str) -> None:
+    """Deja el caso con todos los datos, como si la persona hubiera confirmado los que faltaban."""
+    contexto = motor._contexto(motor.corridas[corrida])
+    kb, sid = contexto["ensamblado"].kb, contexto["solicitud_id"]
+    listo, version = apoyo.caso(solicitud_id=sid), kb.obtener_caso(sid).version
+    listo.version = version
+    kb.guardar_caso(listo)
+
+
+def _escrituras(falso) -> list[str]:
+    return [u for m, u in falso.peticiones if m != "GET" and "graph" in u]
+
+
+def test_varios_buzones_a_la_vez(operacion):
+    falso, motor, pedir, abrir = operacion
+    falso.ajeno = MicrosoftFalso(por_pagina=40)
+    falso.ajeno.llega("z", _correo("Del otro buzón"), asunto="Del otro buzón")
+    _hasta(lambda: motor.buzon.activo.completa)
+    assert pedir("/api/estado")["resumen"]["total"] == 120 and not falso.entro.is_set()
+
+    pedir("/api/buzon/agregar", "POST")
+    falso.entro.set()
+    _hasta(lambda: len(pedir("/api/estado")["buzon"]["lista"]) == 2)
+    _hasta(lambda: motor.buzon.activo.id != PRINCIPAL and motor.buzon.activo.completa)
+    g = pedir("/api/estado")
+    otro = g["buzon"]["activo"]["id"]
+    assert [m["asunto"] for m in g["bandeja"]] == ["Del otro buzón"] and g["buzon"]["activo"]["cuenta"] == falso.cuenta
+    caso, corrida = _procesado(falso, motor, pedir)
+    motor.llaves.impedimentos.clear()
+    motor.llaves.poner("mover", True)
+    _rechaza(pedir, f"/api/corridas/{corrida}/mover", "Elija primero")
+    assert not pedir(f"/api/corridas/{corrida}")["radicacion"]["correo"]["se_puede"]
+
+    pedir(f"/api/buzon/ver?id={PRINCIPAL}", "POST")
+    assert pedir("/api/estado")["resumen"]["total"] == 120
+    pedir(f"/api/buzon/desconectar?id={otro}", "POST")
+    assert [b["conectado"] for b in pedir("/api/estado")["buzon"]["lista"]] == [True, False]
+    falso.entro.clear()
+    assert pedir(f"/api/buzon/reconectar?id={otro}", "POST")["ingreso"]["codigo"] == "COD-A"
+    falso.entro.set()
+    _hasta(lambda: [b["conectado"] for b in pedir("/api/estado")["buzon"]["lista"]] == [True, True])
+
+    pedir(f"/api/buzon/desconectar?id={PRINCIPAL}", "POST")
+    vuelto = abrir()
+    assert [(b.id == PRINCIPAL, b.conectado) for b in vuelto.buzon.buzones.values()] == [(True, False), (False, True)]
+    vuelto.buzon.detener()
+    vuelto.gestor.detener()
+    assert pedir(f"/api/buzon/reconectar?id={PRINCIPAL}", "POST")["ingreso"] is None
+    assert len(pedir(f"/api/buzon/quitar?id={otro}", "POST")["lista"]) == 1
+    assert not list((motor.dir.parent / "permisos").glob(f"{otro}*")) and caso in motor.casos
+    _hasta(lambda: motor.buzon.activo.completa)
+
+
+def test_con_los_interruptores_apagados_no_sale_nada(operacion):
+    falso, motor, pedir, _ = operacion
+    caso, corrida = _procesado(falso, motor, pedir)
+    _completar(motor, corrida)
+    assert {k: v["activa"] for k, v in pedir("/api/llaves").items()} == {"radicar": False, "mover": False}
+    _rechaza(pedir, f"/api/corridas/{corrida}/radicar", "está apagado")
+    _rechaza(pedir, "/api/llaves/mover?activa=si", "Elija primero la carpeta")
+    pedir("/api/buzon/destino?id=c-ml", "POST")
+    _rechaza(pedir, f"/api/corridas/{corrida}/mover", "está apagado")
+    assert motor.gestor_falso.llamadas == [] and _escrituras(falso) == [] and motor.radicaciones.de(caso) is None
+
+
+def test_radica_una_sola_vez_mueve_y_se_puede_devolver(operacion):
+    falso, motor, pedir, abrir = operacion
+    caso, corrida = _procesado(falso, motor, pedir)
+    _completar(motor, corrida)
+    pedir("/api/buzon/destino?id=c-ml", "POST")
+    pedir("/api/llaves/radicar?activa=si", "POST")
+    pedir("/api/llaves/mover?activa=si", "POST")
+    salidas = []
+    radicar = motor.gestor_falso.colas[("POST", apoyo.RUTA_RADICAR)][0]
+    motor.gestor_falso.en("POST", apoyo.RUTA_RADICAR, lambda p: time.sleep(0.5) or radicar(p))
+
+    def tocar():
+        try:
+            salidas.append(pedir(f"/api/corridas/{corrida}/radicar", "POST")["numero"])
+        except urllib.error.HTTPError:
+            salidas.append(None)
+    hilos = [threading.Thread(target=tocar) for _ in range(12)]
+    [h.start() for h in hilos]
+    [h.join() for h in hilos]
+    gestor = motor.gestor_falso
+    assert [s for s in salidas if s] == [apoyo.NUMERO] and len(gestor.a("POST", apoyo.RUTA_RADICAR)) == 1
+    estado = pedir(f"/api/corridas/{corrida}")["radicacion"]
+    assert estado["estado"] == "radicado" and estado["correo"]["movido_a"].endswith("Radicación")
+    assert estado["anexos_pendientes"] == 0 and len(_escrituras(falso)) == 1 and falso._ubicar("m119")[0] == "c-ml"
+    _rechaza(pedir, f"/api/corridas/{corrida}/radicar", apoyo.NUMERO)
+
+    otra = pedir(f"/api/procesar/{caso}?despues_de={corrida}", "POST")["corrida"]
+    motor.gestor.esperar(motor.corridas[otra].trabajo_id, 120)
+    _rechaza(pedir, f"/api/corridas/{otra}/radicar", "ya se radicó")
+    _rechaza(pedir, f"/api/corridas/{corrida}/radicar", "más reciente")
+    pedir(f"/api/corridas/{otra}/devolver", "POST")
+    assert falso._ubicar("m119")[0] == "c-entrada"
+
+    reinicio = abrir()
+    assert not any(v["activa"] for v in reinicio.llaves.estado().values())
+    assert reinicio.radicaciones.de(caso)["numero"] == apoyo.NUMERO
+    reinicio.buzon.detener()
+    reinicio.gestor.detener()
+
+
+def test_apagar_mientras_se_prepara_frena_el_envio_y_apagar_despues_no_lo_deja_a_medias(operacion):
+    falso, motor, pedir, _ = operacion
+    caso, corrida = _procesado(falso, motor, pedir)
+    _completar(motor, corrida)
+    gestor = motor.gestor_falso
+    pedir("/api/llaves/radicar?activa=si", "POST")
+
+    def apagar_y_dar_acceso(_):
+        motor.llaves.poner("radicar", False)
+        return httpx.Response(200, json={"access_token": "t", "expires_in": 300})
+    gestor.respuesta_token = apagar_y_dar_acceso
+    _rechaza(pedir, f"/api/corridas/{corrida}/radicar", "está apagado")
+    assert gestor.llamadas == [] and pedir(f"/api/corridas/{corrida}")["radicacion"]["estado"] == "sin_radicar"
+
+    gestor.respuesta_token = None
+    radicar = gestor.colas[("POST", apoyo.RUTA_RADICAR)][0]
+
+    def radicar_y_apagar(peticion):
+        motor.llaves.poner("radicar", False)
+        return radicar(peticion)
+    gestor.en("POST", apoyo.RUTA_RADICAR, radicar_y_apagar)
+    gestor.guardar_adjuntos = False
+    pedir("/api/llaves/radicar?activa=si", "POST")
+    hecho = pedir(f"/api/corridas/{corrida}/radicar", "POST")
+    assert (hecho["estado"], hecho["numero"], hecho["anexos_pendientes"]) == ("radicado", apoyo.NUMERO, 0)
+    assert len(gestor.a("POST", "/trazabilidad/crear")) == 1 and _escrituras(falso) == []
+
+
+def test_una_respuesta_perdida_no_se_repite_sola(operacion):
+    falso, motor, pedir, abrir = operacion
+    caso, corrida = _procesado(falso, motor, pedir)
+    _completar(motor, corrida)
+    gestor = motor.gestor_falso
+    gestor.en("POST", apoyo.RUTA_RADICAR, apoyo.falla(httpx.ReadTimeout))
+    pedir("/api/llaves/radicar?activa=si", "POST")
+    assert pedir(f"/api/corridas/{corrida}/radicar", "POST")["estado"] == "por_verificar"
+    _rechaza(pedir, f"/api/corridas/{corrida}/radicar", "búsquelo")
+    assert len(gestor.a("POST", apoyo.RUTA_RADICAR)) == 1
+    assert pedir(f"/api/corridas/{corrida}/liberar", "POST")["estado"] == "sin_radicar"
+
+
+def test_un_corte_en_pleno_envio_queda_por_verificar(tmp_path):
+    Registro(tmp_path / "r.json").apartar("caso")
+    assert Registro(tmp_path / "r.json").de("caso")["estado"] == "por_verificar"
+
+
+def test_un_caso_del_historico_no_se_radica(operacion):
+    _, motor, pedir, _ = operacion
+    corrida = motor.procesar("guardado", esperar=True)
+    pedir("/api/llaves/radicar?activa=si", "POST")
+    _rechaza(pedir, f"/api/corridas/{corrida.id}/radicar", "histórico")
+    assert motor.gestor_falso.llamadas == []

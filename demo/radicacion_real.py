@@ -1,0 +1,180 @@
+"""Radicación real de un correo del buzón: la pide una persona, solo con el interruptor encendido y una sola vez."""
+from __future__ import annotations
+
+import json
+import os
+import threading
+from collections.abc import Callable
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+from demo.llaves import RADICAR, LlaveApagada, Llaves
+from radicacion.adaptadores.sgdea_cliente import ClienteSGDEA, ConfigSGDEA
+from radicacion.adaptadores.sgdea_radicacion import (
+    ParametrosRadicacion,
+    RadicacionSGDEA,
+    motivos_bloqueo_desde_auditoria,
+)
+from radicacion.campos.sgdea import cargar_catalogo_sgdea
+from radicacion.dominio.modelos import Desenlace, ResultadoRadicacion
+from radicacion.p2_analisis.radicador import clasificacion_final, datos_finales
+
+ENVIANDO, RADICADO, POR_VERIFICAR, SIN_RADICAR = "enviando", "radicado", "por_verificar", "sin_radicar"
+_PASADAS_ADJUNTOS = 3
+
+
+class NoSeRadica(RuntimeError):
+    """El mensaje se le muestra a la persona."""
+
+
+class SalidaConLlave(httpx.BaseTransport):
+    """Última puerta antes de la red. Crear un radicado exige el interruptor en ese instante; lo que completa ese mismo
+    radicado (anexos y traza) termina aunque se apague en el camino, para no dejarlo a medias."""
+
+    def __init__(self, llaves: Llaves, rutas_radicar: frozenset[str], url_token: str,
+                 interno: httpx.BaseTransport | None = None) -> None:
+        self._llaves, self._rutas, self._token = llaves, rutas_radicar, httpx.URL(url_token)
+        self._interno = interno or httpx.HTTPTransport()
+        self._hilo = threading.local()
+
+    def empezar(self, completando: bool = False) -> None:
+        self._llaves.exigir(RADICAR)
+        self._hilo.abierta = completando
+
+    def terminar(self) -> None:
+        self._hilo.abierta = False
+
+    def handle_request(self, solicitud: httpx.Request) -> httpx.Response:
+        if solicitud.method != "GET" and solicitud.url != self._token:
+            if solicitud.url.path.endswith(tuple(self._rutas)):
+                self._llaves.exigir(RADICAR)
+                self._hilo.abierta = True
+            elif not getattr(self._hilo, "abierta", False):
+                raise LlaveApagada("Envío sin una radicación en curso.")
+        return self._interno.handle_request(solicitud)
+
+
+class Registro:
+    """Lo radicado de cada correo. Se anota antes de enviar: un corte deja el caso por verificar, nunca por repetir."""
+
+    def __init__(self, archivo: Path) -> None:
+        self._archivo = archivo
+        self._candado = threading.Lock()
+        try:
+            self._datos: dict[str, dict[str, Any]] = json.loads(archivo.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            self._datos = {}
+        for r in self._datos.values():
+            if r["estado"] == ENVIANDO:
+                r["estado"] = POR_VERIFICAR
+
+    def de(self, caso_id: str) -> dict[str, Any] | None:
+        return self._datos.get(caso_id)
+
+    def apartar(self, caso_id: str) -> dict[str, Any] | None:
+        """Toma el caso para enviarlo. Devuelve lo que había; falla si ya se está enviando o puede estar radicado."""
+        with self._candado:
+            previo = self._datos.get(caso_id)
+            if previo and previo["estado"] == ENVIANDO:
+                raise NoSeRadica("Este correo ya se está radicando.")
+            if previo and previo["estado"] == POR_VERIFICAR:
+                raise NoSeRadica("El envío anterior quedó sin respuesta y el caso pudo quedar radicado: búsquelo en el "
+                                 "gestor documental antes de radicarlo de nuevo.")
+            if previo and previo["estado"] == RADICADO and not previo["resultado"].get("adjuntos_pendientes"):
+                raise NoSeRadica(f"Este correo ya se radicó con el número {previo['numero']}.")
+            self._guardar(caso_id, {**(previo or {}), "estado": ENVIANDO, "momento": _ahora()})
+            return previo
+
+    def liberar(self, caso_id: str) -> None:
+        """La persona buscó el caso en el gestor documental y no está: se puede volver a enviar."""
+        with self._candado:
+            if (self._datos.get(caso_id) or {}).get("estado") != POR_VERIFICAR:
+                raise NoSeRadica("Este correo no está por verificar.")
+            self._guardar(caso_id, {"estado": SIN_RADICAR, "resultado": {}, "numero": None, "momento": _ahora()})
+
+    def anotar(self, caso_id: str, datos: dict[str, Any]) -> dict[str, Any]:
+        with self._candado:
+            self._guardar(caso_id, {"momento": _ahora(), **datos})
+            return self._datos[caso_id]
+
+    def _guardar(self, caso_id: str, datos: dict[str, Any]) -> None:
+        nuevos = {**self._datos, caso_id: datos}
+        temporal = self._archivo.with_suffix(".tmp")
+        self._archivo.parent.mkdir(parents=True, exist_ok=True)
+        with temporal.open("w", encoding="utf-8") as f:
+            json.dump(nuevos, f, ensure_ascii=False, default=str)
+            f.flush()
+            os.fsync(f.fileno())
+        temporal.replace(self._archivo)
+        self._datos = nuevos
+
+
+def _ahora() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def desde_configuracion(cfg, llaves: Llaves, dir_trabajo: Path) -> RadicacionReal | None:
+    """Con las `RAD_SGDEA_*` completas; None si falta alguna."""
+    from radicacion.app.contenedor import ConfiguracionIncompleta, config_sgdea
+
+    try:
+        config = config_sgdea(cfg)
+    except ConfiguracionIncompleta:
+        return None
+    return RadicacionReal(llaves, Registro(dir_trabajo / "radicaciones.json"), config, cfg.sgdea_usuario_creador)
+
+
+class RadicacionReal:
+    def __init__(self, llaves: Llaves, registro: Registro, config: ConfigSGDEA, usuario_creador: int, *,
+                 transporte: httpx.BaseTransport | None = None) -> None:
+        self.registro = registro
+        self._usuario = usuario_creador
+        self._catalogo = cargar_catalogo_sgdea()
+        self._salida = SalidaConLlave(llaves, frozenset(t.radicar for t in self._catalogo.tramites.values()),
+                                      config.token_url, transporte)
+        self._cliente = ClienteSGDEA(config, catalogo=self._catalogo, http=httpx.Client(
+            transport=self._salida, timeout=config.timeout_s, follow_redirects=False))
+
+    def radicar(self, caso_id: str, ensamblado, solicitud_id: str, asignar: Callable[..., Any]) -> dict[str, Any]:
+        e = ensamblado
+        caso, solicitud = e.kb.obtener_caso(solicitud_id), e.kb.obtener_solicitud(solicitud_id)
+        if caso is None or solicitud is None:
+            raise NoSeRadica("El análisis de este correo no está disponible: reprocéselo.")
+        caso = caso.model_copy(deep=True)
+        if caso.asignacion is None:
+            tipo, subtipo = clasificacion_final(caso)
+            texto = "\n".join(f.texto for f in e.kb.fragmentos(solicitud_id) if not f.sospechoso)
+            caso.asignacion = asignar(tipo, subtipo, datos_finales(caso), texto)
+        conector = RadicacionSGDEA(self._cliente, e.almacen, e.catalogo, ParametrosRadicacion(self._usuario),
+                                   motivos_bloqueo=motivos_bloqueo_desde_auditoria(e.auditoria))
+        self._salida.empezar()
+        previo = self.registro.apartar(caso_id)
+        caso.radicacion = ResultadoRadicacion.model_validate(previo["resultado"]) \
+            if previo and previo["estado"] == RADICADO else None
+        try:
+            if caso.radicacion:
+                self._salida.empezar(completando=True)
+            for _ in range(_PASADAS_ADJUNTOS):
+                caso.radicacion = conector.radicar(caso, solicitud)
+                if not (caso.radicacion.exitoso and caso.radicacion.adjuntos_pendientes):
+                    break
+        except LlaveApagada:
+            self.registro.anotar(caso_id, previo or {"estado": SIN_RADICAR, "resultado": {}, "numero": None,
+                                                     "motivo": "El interruptor se apagó antes de enviar: no salió nada."})
+            raise
+        except Exception:
+            self.registro.anotar(caso_id, _anotacion(caso.radicacion) if caso.radicacion and caso.radicacion.exitoso
+                                 else {"estado": POR_VERIFICAR, "resultado": {}, "numero": None})
+            raise
+        finally:
+            self._salida.terminar()
+        return self.registro.anotar(caso_id, _anotacion(caso.radicacion))
+
+
+def _anotacion(r: ResultadoRadicacion) -> dict[str, Any]:
+    estado = RADICADO if r.exitoso and r.numero_radicado else \
+        POR_VERIFICAR if r.desenlace in (Desenlace.POR_VERIFICAR, Desenlace.RADICACION_AMBIGUA) else SIN_RADICAR
+    return {"estado": estado, "numero": r.numero_radicado, "resultado": r.model_dump(mode="json")}

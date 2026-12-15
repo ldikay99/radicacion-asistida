@@ -189,3 +189,26 @@ def test_el_servidor_arranca_y_responde(procesados):
     finally:
         servidor.shutdown()
         servidor.server_close()
+
+
+def test_cada_imagen_de_la_marca_que_pide_la_pagina_existe_y_lleva_su_tipo(tmp_path):
+    import re
+
+    from demo.motor import Motor
+    from demo.servidor import ESTATICOS, crear_servidor
+
+    pagina = (ESTATICOS / "index.html").read_text(encoding="utf-8")
+    manifiesto = json.loads((ESTATICOS / "marca" / "aplicacion.webmanifest").read_text(encoding="utf-8"))
+    rutas = set(re.findall(r'(?:href|src|content)="(/[^"]+)"', pagina)) | {i["src"] for i in manifiesto["icons"]}
+    assert {"/favicon.ico", "/static/marca/icono.svg", "/static/marca/banner.png"} <= rutas
+    tipos = {".svg": "image/svg+xml", ".ico": "image/x-icon", ".png": "image/png", ".webmanifest": "application/manifest+json"}
+    servidor = crear_servidor(Motor(tmp_path / "t"), "127.0.0.1", 0)
+    threading.Thread(target=servidor.serve_forever, daemon=True).start()
+    try:
+        for ruta in rutas:
+            with urllib.request.urlopen(f"http://127.0.0.1:{servidor.server_address[1]}{ruta}", timeout=30) as r:
+                assert r.status == 200 and r.read()
+                extension = "." + ruta.rsplit(".", 1)[1]
+                assert r.headers["Content-Type"] == tipos.get(extension, r.headers["Content-Type"]), ruta
+    finally:
+        servidor.shutdown()

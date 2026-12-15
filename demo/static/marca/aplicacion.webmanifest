@@ -1,0 +1,14 @@
+{
+  "name": "Radicación asistida",
+  "short_name": "Radicación",
+  "lang": "es",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FBF8F5",
+  "theme_color": "#C45500",
+  "icons": [
+    { "src": "/static/marca/icono.svg", "type": "image/svg+xml", "sizes": "any" },
+    { "src": "/static/marca/icono-192.png", "type": "image/png", "sizes": "192x192", "purpose": "any maskable" },
+    { "src": "/static/marca/icono-512.png", "type": "image/png", "sizes": "512x512", "purpose": "any maskable" }
+  ]
+}

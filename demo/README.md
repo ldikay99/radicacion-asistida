@@ -138,4 +138,4 @@ Corren en Linux con Tesseract y siempre con la IA simulada y los registros públ
 
 ## Datos y licencias
 
-Todos los nombres, documentos, correos y números son ficticios. Los colores, la tipografía y el logo corresponden a la identidad visual pública de la entidad. La fuente Poppins (`static/fuentes/`) se distribuye bajo la SIL Open Font License 1.1.
+Todos los nombres, documentos, correos y números son ficticios. Los colores, la tipografía y el logo corresponden a la identidad visual pública de la entidad. La marca está en `static/marca/`: isotipo, logotipo e imagotipo en naranja y en blanco, los iconos de la pestaña y de la aplicación, y el banner; todos salen del mismo logo vectorial. La fuente Poppins (`static/fuentes/`) se distribuye bajo la SIL Open Font License 1.1.

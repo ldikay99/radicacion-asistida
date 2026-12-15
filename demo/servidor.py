@@ -20,6 +20,7 @@ from radicacion.texto import plegar
 
 log = logging.getLogger(__name__)
 ESTATICOS = Path(__file__).with_name("static")
+_TIPOS = {".woff2": "font/woff2", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".webmanifest": "application/manifest+json"}
 _NOMBRE_SEGURO = re.compile(r"^[A-Za-z0-9_.-]{1,120}$")
 _ID_CORRIDA = re.compile(r"^[a-z0-9-]{1,80}$")
 _ID_DOCUMENTO = re.compile(r"^[A-Za-z0-9_-]{1,64}(:\d{1,4}){0,6}$")
@@ -138,9 +139,7 @@ def crear_manejador(motor: Motor, umbral: float, ia_real: bool, aviso: str | Non
                 self._json({"error": "no encontrado"}, 404)
                 return
             contenido = ruta.read_bytes()
-            tipo = mimetypes.guess_type(ruta.name)[0] or "application/octet-stream"
-            if ruta.suffix == ".woff2":
-                tipo = "font/woff2"
+            tipo = _TIPOS.get(ruta.suffix) or mimetypes.guess_type(ruta.name)[0] or "application/octet-stream"
             self.send_response(200)
             self.send_header("Content-Type", tipo + ("; charset=utf-8" if tipo.startswith("text/") or
                                                      tipo.endswith("javascript") else ""))
@@ -169,6 +168,8 @@ def crear_manejador(motor: Motor, umbral: float, ia_real: bool, aviso: str | Non
             try:
                 if not partes:
                     self._archivo(ESTATICOS / "index.html")
+                elif partes == ["favicon.ico"]:
+                    self._archivo(ESTATICOS / "marca" / "favicon.ico")
                 elif partes[0] == "static" and len(partes) in (2, 3) and all(_NOMBRE_SEGURO.match(p) for p in partes[1:]):
                     self._archivo(ESTATICOS.joinpath(*partes[1:]))
                 elif partes == ["api", "estado"]:

@@ -63,7 +63,11 @@ def ficticia(dir_trabajo: Path) -> dict[str, CasoBandeja]:
     return salida
 
 
-def externa(carpeta: Path) -> dict[str, CasoBandeja]:
+def uno(carpeta: Path, caso_id: str, origen: str) -> CasoBandeja:
+    return _con_resumen(CasoBandeja(caso_id, origen, carpeta, MENSAJE))
+
+
+def externa(carpeta: Path, origen: str = "externo") -> dict[str, CasoBandeja]:
     """Cada subcarpeta con `mensaje.eml` es un caso (las que empiezan por "_" o "." se ignoran)."""
     carpeta = Path(carpeta).expanduser()
     if not carpeta.is_dir():
@@ -74,7 +78,7 @@ def externa(carpeta: Path) -> dict[str, CasoBandeja]:
         if not (sub / MENSAJE).is_file():
             continue
         verdad = sub / VERDAD
-        caso = CasoBandeja(_identificador(sub.name, usados), "externo", sub, MENSAJE,
+        caso = CasoBandeja(_identificador(sub.name, usados), origen, sub, MENSAJE,
                            verdad=verdad if verdad.is_file() else None)
         try:
             caso = _con_resumen(caso)

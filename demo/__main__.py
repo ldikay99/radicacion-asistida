@@ -51,6 +51,7 @@ def main(argv: list[str] | None = None) -> int:
     except entorno.AmbienteNoPermitido as error:
         sys.stderr.write(f"No se inicia la demostración: {error}\n")
         return 2
+    from demo.buzon import desde_entorno
     from demo.motor import Motor, fuente_institucional
     from demo.servidor import crear_servidor
 
@@ -62,7 +63,11 @@ def main(argv: list[str] | None = None) -> int:
             sys.stderr.write("No se inicia la demostración: la carpeta de casos no existe\n")
             return 2
         externos, aviso = None, "No hay casos reales cargados: se muestran casos ficticios."
-    motor = Motor(Path(a.trabajo).expanduser() if a.trabajo else None, casos_externos=externos)
+    trabajo = Path(a.trabajo).expanduser() if a.trabajo else None
+    correo_real = desde_entorno(trabajo or externos / "_demo_trabajo") if externos is not None else None
+    motor = Motor(trabajo, casos_externos=externos, buzon=correo_real)
+    if correo_real is not None:
+        correo_real.iniciar()
     if externos is not None and not motor.casos:
         aviso = "La carpeta de casos no tiene correos (mensaje.eml)."
     threading.Thread(target=fuente_institucional, name="carga-fuente", daemon=True).start()

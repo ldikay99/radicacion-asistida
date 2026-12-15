@@ -31,6 +31,23 @@ Nada se procesa hasta que se pide. El resultado se guarda y se reutiliza al volv
 
 **Un proceso por caso.** Pulsar varias veces, o desde varias pestañas, lleva siempre al mismo proceso. Se atienden hasta tres casos a la vez, y reprocesar uno no afecta a los demás.
 
+## Buzón real
+
+Con un buzón de Microsoft 365 configurado, la bandeja muestra sus correos en lugar de los casos guardados. **Conectar** da un código; la persona entra con su cuenta en la página de Microsoft, y la demostración nunca ve la contraseña.
+
+- **Solo lectura:** el conector (`radicacion/adaptadores/buzon_lectura.py`) pide únicamente `Mail.Read` y no tiene forma de escribir: no marca, no mueve, no borra y no envía.
+- **Completo:** se trae toda la carpeta elegida, sin tope, y cada 10 segundos lo nuevo, lo que cambió y lo que salió. La pantalla muestra de a 50, con el total a la vista, y la búsqueda es sobre todos.
+- **Nada se procesa solo:** el correo se descarga al pulsar **Procesar** y queda en la carpeta de trabajo.
+- **Sin comparación:** un correo que acaba de llegar no tiene radicado contra el cual compararlo.
+
+| Variable | Qué es |
+|---|---|
+| `RAD_BUZON_ORGANIZACION` | Identificador de la organización en Microsoft |
+| `RAD_BUZON_APLICACIONES` | Aplicaciones con las que se puede entrar, separadas por comas; **Probar otra forma de ingreso** pasa a la siguiente |
+| `RAD_BUZON_COMPARTIDO` | Dirección del buzón compartido, si no es el de la cuenta que entra (pide `Mail.Read.Shared`) |
+
+Requiere `--casos`. El permiso queda en `~/.config/radicacion/buzon.json`, legible solo por el usuario del equipo; **Desconectar** lo borra.
+
 ## Qué es real y qué no
 
 | Pieza | En la demostración |

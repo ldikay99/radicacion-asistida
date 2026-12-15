@@ -18,6 +18,7 @@ from itertools import chain
 from pathlib import Path
 
 from demo import bandeja, casos, correo, entorno, paginas
+from demo.buzon import Buzon
 from demo.radicacion_demo import RadicacionDemostracion
 from radicacion.adaptadores.registro_sqlite import TrabajosSQLite
 from radicacion.servicio.gestor import Gestor
@@ -27,7 +28,7 @@ log = logging.getLogger(__name__)
 
 _RAIZ = Path(__file__).resolve().parent.parent
 _CODIGO = (("radicacion", ("*.py", "*.yaml", "*.yml", "*.json")), ("demo", ("*.py",)))
-_SOLO_AL_SERVIR = frozenset({"presentacion.py", "servidor.py", "__main__.py"})
+_SOLO_AL_SERVIR = frozenset({"presentacion.py", "servidor.py", "__main__.py", "buzon.py"})
 
 
 @lru_cache(maxsize=1)
@@ -100,7 +101,7 @@ class Motor:
     """Bandeja, corridas y su resultado. Exige el ambiente local al crearse."""
 
     def __init__(self, dir_trabajo: Path | None = None, *, casos_externos: Path | None = None,
-                 regenerar: bool = True) -> None:
+                 regenerar: bool = True, buzon: Buzon | None = None) -> None:
         entorno.exigir_local()
         self.externos = casos_externos is not None
         if self.externos:
@@ -117,6 +118,7 @@ class Motor:
                 raiz = casos.generar(self.dir)
             self.raiz_firma = raiz
             self.casos = bandeja.ficticia(self.dir)
+        self.buzon = buzon
         self.ultimas: dict[str, Corrida] = {}
         self.corridas: dict[str, Corrida] = {}
         self._vigentes: dict[str, Corrida] = {}
@@ -129,7 +131,8 @@ class Motor:
         self.fuentes_verificacion = entorno.fuentes_verificacion(casos_externos=self.externos)
         self._verificacion = None
         if self.externos:
-            self._cargar_cache()
+            self.casos.update((c.id, c) for c in (buzon.guardados() if buzon else ()))
+            self._cargar_cache(list(self.casos))
         for archivo in self.dir.glob("trabajos.db*"):
             archivo.unlink()
         self.gestor = Gestor(TrabajosSQLite(self.dir / "trabajos.db"), self._atender, personas=PERSONAS_A_LA_VEZ,
@@ -149,9 +152,9 @@ class Motor:
         modo = "ia_real" if entorno.ia_real(casos_externos=True) else "ia_simulada"
         return f"{h.hexdigest()[:32]}-{modo}{'-verificacion' if self.fuentes_verificacion else ''}"
 
-    def _cargar_cache(self) -> None:
+    def _cargar_cache(self, casos_id: list[str]) -> None:
         """Corridas guardadas de una sesión anterior, para los casos cuyo correo no cambió."""
-        for caso_id in self.casos:
+        for caso_id in casos_id:
             try:
                 ruta = self.dir_cache / f"{self._llave(caso_id)}.json"
                 if not ruta.is_file():
@@ -186,7 +189,8 @@ class Motor:
     def precalentar(self, memoria_minima_mb: int | None = None) -> threading.Thread:
         """Procesa de a uno, en el turno de fondo, los casos externos que no tienen un resultado guardado."""
         def todos() -> None:
-            for caso_id in chain(list(self.casos), list(self.casos)):
+            propios = [c.id for c in self.casos.values() if c.origen == "externo"]
+            for caso_id in chain(propios, propios):
                 previa = self._vigentes.get(caso_id)
                 if previa is not None and previa.estado == "terminada" and not self._sin_ia(previa):
                     continue
@@ -207,14 +211,20 @@ class Motor:
         """Contexto vivo de la corrida; el de una corrida de la caché se reconstruye al primer uso."""
         if corrida.contexto.get("perezoso"):
             cfg = entorno.configuracion(corrida.carpeta, self.raiz_firma, casos_externos=self.externos)
-            origen = self.casos[corrida.caso_id].carpeta.name if self.externos else None
-            corrida.contexto = {"ensamblado": ensamblar_p2(cfg, origen=origen),
+            corrida.contexto = {"ensamblado": ensamblar_p2(cfg, origen=self._radicado(corrida.caso_id)),
                                 "solicitud_id": corrida.contexto["solicitud_id"]}
         return corrida.contexto
+
+    def _radicado(self, caso_id: str) -> str | None:
+        """Radicado que ya tiene un caso guardado, para no consultarlo a él mismo. Un correo del buzón no tiene."""
+        caso = self.casos[caso_id]
+        return caso.carpeta.name if caso.origen == "externo" else None
 
     def procesar(self, caso_id: str, *, despues_de: str | None = None, esperar: bool = False,
                  prioridad: Prioridad = Prioridad.PERSONA) -> Corrida:
         """La corrida vigente del caso. Solo empieza otra si no hay ninguna o si `despues_de` es la última que hubo."""
+        if self.buzon is not None and (caso := self.buzon.traer(caso_id, self.casos.__contains__)):
+            self.casos[caso.id] = caso
         if caso_id not in self.casos:
             raise KeyError(caso_id)
         with self._candado:
@@ -323,7 +333,7 @@ class Motor:
         caso = self.casos[corrida.caso_id]
         cfg = entorno.configuracion(corrida.carpeta, self.raiz_firma, casos_externos=self.externos, de_fondo=de_fondo)
         verificacion = self.verificacion()
-        ensamblado = ensamblar_p2(cfg, origen=caso.carpeta.name if self.externos else None,
+        ensamblado = ensamblar_p2(cfg, origen=self._radicado(caso.id),
                                   verificacion=VerificacionCronometrada(
                                       verificacion, corrida.ruta_tiempos_verificacion) if verificacion else None)
         corrida.contexto = {"ensamblado": ensamblado, "solicitud_id": None}

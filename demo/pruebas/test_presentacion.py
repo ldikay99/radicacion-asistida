@@ -149,9 +149,9 @@ def test_bandeja_resume_con_las_mismas_cifras():
                     "motivo": "Falta 1 dato obligatorio"}
     assert presentacion.resumen_caso(None) is None
     items = [{"resultado": caso, "con_verdad": True}, {"resultado": {**caso, "ruta": "automatica"}},
-             {"en_curso": True}, {}]
+             {"en_curso": True, "con_adjuntos": True}, {}]
     assert presentacion.resumen_bandeja(items) == {"total": 4, "procesados": 2, "en_curso": 1, "automatica": 1,
-                                                    "revision": 1, "con_verdad": 1}
+                                                    "revision": 1, "con_anexos": 1, "escaneados": 0, "con_verdad": 1}
 
 
 def test_presentacion_no_entra_en_la_huella_de_la_cache():

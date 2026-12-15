@@ -494,6 +494,8 @@ def resumen_bandeja(items: list[dict]) -> dict:
             "en_curso": sum(1 for i in items if i.get("en_curso")),
             "automatica": sum(1 for p in procesados if p["ruta"] == "automatica"),
             "revision": sum(1 for p in procesados if p["ruta"] != "automatica"),
+            "con_anexos": sum(1 for i in items if i.get("con_adjuntos")),
+            "escaneados": sum(1 for i in items if i.get("escaneados")),
             "con_verdad": sum(1 for i in items if i.get("con_verdad"))}
 
 

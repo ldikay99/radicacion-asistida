@@ -5,12 +5,15 @@ import json
 import logging
 import mimetypes
 import re
+from contextlib import suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from demo import entorno, presentacion, vista
 from demo.motor import Motor
+from radicacion.adaptadores.buzon_lectura import BuzonNoDisponible
+from radicacion.texto import plegar
 
 log = logging.getLogger(__name__)
 ESTATICOS = Path(__file__).with_name("static")
@@ -18,28 +21,69 @@ _NOMBRE_SEGURO = re.compile(r"^[A-Za-z0-9_.-]{1,120}$")
 _ID_CORRIDA = re.compile(r"^[a-z0-9-]{1,80}$")
 _ID_DOCUMENTO = re.compile(r"^[A-Za-z0-9_-]{1,64}(:\d{1,4}){0,6}$")
 
+ANFITRIONES = {"localhost", "127.0.0.1"}
+ACCIONES_BUZON = {"conectar": lambda b, _: b.conectar(), "otra": lambda b, _: b.otra_forma(),
+                  "desconectar": lambda b, _: b.desconectar(), "carpeta": lambda b, q: b.elegir(q.get("id", [""])[0])}
+
 
 def bandeja(motor: Motor) -> list[dict]:
     """Mensajes de la bandeja como en un cliente de correo: remitente, asunto, extracto, fecha y adjuntos."""
-    salida = []
-    en_curso = {c.caso_id for c in list(motor.corridas.values()) if c.estado == "en_curso"}
-    for caso in motor.casos.values():
-        r = caso.resumen
-        ultima = motor.ultimas.get(caso.id)
-        escaneados = None
-        if ultima is not None and ultima.resultado and ultima.resultado.get("correo"):
-            escaneados = any(a["escaneado"] for a in ultima.resultado["correo"]["adjuntos"])
-        salida.append({"id": caso.id, "origen": caso.origen, "titulo": caso.titulo, "que_muestra": caso.que_muestra,
-                       "canal": vista.CANALES.get(caso.canal, caso.canal), "canal_codigo": caso.canal,
-                       "de": r.get("de"), "asunto": r.get("asunto"), "extracto": r.get("extracto"),
-                       "recibido": r.get("fecha"), "adjuntos": r.get("adjuntos", []), "escaneados": escaneados,
-                       "con_verdad": caso.verdad is not None, "en_curso": caso.id in en_curso,
-                       "corrida": ultima.id if ultima is not None else None, "vista": motor.vigente(caso.id),
-                       "fallo": motor.fallo(caso.id),
-                       "procesado_en": ultima.terminada_en if ultima is not None else None,
-                       "duracion_s": ultima.duracion_s if ultima is not None else None,
-                       "resultado": presentacion.resumen_caso(ultima.resultado if ultima is not None else None)})
-    return salida
+    en_curso = _en_curso(motor)
+    if motor.buzon is not None and motor.buzon.conectado:
+        return [_del_buzon(motor, m, en_curso) for m in motor.buzon.lista()]
+    return [_item(motor, caso, en_curso) for caso in list(motor.casos.values()) if caso.origen != "buzon"]
+
+
+def mensaje(motor: Motor, caso_id: str) -> dict:
+    """El mensaje de un caso, esté o no en la parte de la bandeja que se ve."""
+    return _item(motor, motor.casos[caso_id], _en_curso(motor))
+
+
+def _en_curso(motor: Motor) -> set[str]:
+    return {c.caso_id for c in list(motor.corridas.values()) if c.estado == "en_curso"}
+
+
+def _del_buzon(motor: Motor, m: dict, en_curso: set[str]) -> dict:
+    if m["id"] in motor.casos:
+        return {**_item(motor, motor.casos[m["id"]], en_curso), "recibido": m["fecha"]}
+    return {"id": m["id"], "origen": "buzon", "titulo": "", "que_muestra": "", "canal": vista.CANALES["correo"],
+            "canal_codigo": "correo", "de": m["de"], "asunto": m["asunto"], "extracto": m["extracto"],
+            "recibido": m["fecha"], "adjuntos": m.get("adjuntos", []), "con_adjuntos": m["con_adjuntos"],
+            "escaneados": None, "con_verdad": False, "en_curso": False, "corrida": None, "vista": None, "fallo": False,
+            "procesado_en": None, "duracion_s": None, "resultado": presentacion.resumen_caso(None)}
+
+
+def _pagina(motor: Motor, items: list[dict], consulta: dict) -> tuple[list[dict], int]:
+    """Los mensajes que se ven: con el buzón conectado, los que coinciden con la búsqueda y hasta donde se ha bajado."""
+    if motor.buzon is None or not motor.buzon.conectado:
+        return items, len(items)
+    palabras = plegar(consulta.get("buscar", [""])[0]).split()
+    if palabras:
+        items = [i for i in items if all(p in plegar(" ".join(str(x or "") for x in (
+            i["de"]["nombre"], i["de"]["correo"], i["asunto"], i["extracto"], *(a["nombre"] for a in i["adjuntos"]))))
+            for p in palabras)]
+    visibles = items[:max(int(consulta.get("cantidad", ["50"])[0]), 1)]
+    motor.buzon.detallar([i["id"] for i in visibles if i["id"] not in motor.casos])
+    return visibles, len(items)
+
+
+def _item(motor: Motor, caso, en_curso: set[str]) -> dict:
+    r = caso.resumen
+    ultima = motor.ultimas.get(caso.id)
+    escaneados = None
+    if ultima is not None and ultima.resultado and ultima.resultado.get("correo"):
+        escaneados = any(a["escaneado"] for a in ultima.resultado["correo"]["adjuntos"])
+    return {"id": caso.id, "origen": caso.origen, "titulo": caso.titulo, "que_muestra": caso.que_muestra,
+            "canal": vista.CANALES.get(caso.canal, caso.canal), "canal_codigo": caso.canal,
+            "de": r.get("de"), "asunto": r.get("asunto"), "extracto": r.get("extracto"),
+            "recibido": r.get("fecha"), "adjuntos": r.get("adjuntos", []),
+            "con_adjuntos": bool(r.get("adjuntos")), "escaneados": escaneados,
+            "con_verdad": caso.verdad is not None, "en_curso": caso.id in en_curso,
+            "corrida": ultima.id if ultima is not None else None, "vista": motor.vigente(caso.id),
+            "fallo": motor.fallo(caso.id),
+            "procesado_en": ultima.terminada_en if ultima is not None else None,
+            "duracion_s": ultima.duracion_s if ultima is not None else None,
+            "resultado": presentacion.resumen_caso(ultima.resultado if ultima is not None else None)}
 
 
 def crear_manejador(motor: Motor, umbral: float, ia_real: bool, aviso: str | None = None):
@@ -48,6 +92,10 @@ def crear_manejador(motor: Motor, umbral: float, ia_real: bool, aviso: str | Non
 
         def log_message(self, formato, *args):
             return
+
+        def handle(self) -> None:
+            with suppress(ConnectionError):
+                super().handle()
 
         def _json(self, datos, estado: int = 200) -> None:
             cuerpo = json.dumps(datos, ensure_ascii=False, default=str).encode("utf-8")
@@ -77,7 +125,18 @@ def crear_manejador(motor: Motor, umbral: float, ia_real: bool, aviso: str | Non
         def _corrida(self, corrida_id: str):
             return motor.corrida(corrida_id) if _ID_CORRIDA.match(corrida_id) else None
 
+        def _de_este_equipo(self) -> bool:
+            """Otra página abierta en el navegador no puede leer la bandeja ni pedir nada."""
+            anfitrion = (self.headers.get("Host") or "").rsplit(":", 1)[0]
+            propia = self.headers.get("Sec-Fetch-Site", "none") in ("same-origin", "none")
+            if anfitrion in ANFITRIONES and (propia or self.command == "GET" and not self.path.startswith("/api/")):
+                return True
+            self._json({"error": "no permitido"}, 403)
+            return False
+
         def do_GET(self) -> None:  # noqa: N802
+            if not self._de_este_equipo():
+                return
             url = urlsplit(self.path)
             partes = [p for p in url.path.split("/") if p]
             try:
@@ -86,10 +145,13 @@ def crear_manejador(motor: Motor, umbral: float, ia_real: bool, aviso: str | Non
                 elif partes[0] == "static" and len(partes) in (2, 3) and all(_NOMBRE_SEGURO.match(p) for p in partes[1:]):
                     self._archivo(ESTATICOS.joinpath(*partes[1:]))
                 elif partes == ["api", "estado"]:
+                    items = bandeja(motor)
+                    visibles, coinciden = _pagina(motor, items, parse_qs(url.query))
                     self._json({"ia": {"real": ia_real, "rotulo": "IA activa" if ia_real
                                        else "IA apagada: respuestas de prueba"},
                                 "umbral": umbral, "origen": "externo" if motor.externos else "ficticio",
-                                "aviso": aviso, "bandeja": (items := bandeja(motor)),
+                                "aviso": aviso, "bandeja": visibles, "coinciden": coinciden,
+                                "buzon": motor.buzon.estado() if motor.buzon else None,
                                 "resumen": presentacion.resumen_bandeja(items)})
                 elif len(partes) == 3 and partes[:2] == ["api", "corridas"]:
                     corrida = self._corrida(partes[2])
@@ -128,10 +190,15 @@ def crear_manejador(motor: Motor, umbral: float, ia_real: bool, aviso: str | Non
                 self._json({"error": type(error).__name__}, 500)
 
         def do_POST(self) -> None:  # noqa: N802
+            if not self._de_este_equipo():
+                return
             url = urlsplit(self.path)
             partes = [p for p in url.path.split("/") if p]
             try:
-                if len(partes) == 3 and partes[:2] == ["api", "procesar"] and partes[2] in motor.casos:
+                if len(partes) == 3 and partes[:2] == ["api", "buzon"] and motor.buzon and partes[2] in ACCIONES_BUZON:
+                    ACCIONES_BUZON[partes[2]](motor.buzon, parse_qs(url.query))
+                    self._json(motor.buzon.estado())
+                elif len(partes) == 3 and partes[:2] == ["api", "procesar"] and _ID_CORRIDA.match(partes[2]):
                     visto = parse_qs(url.query).get("despues_de", [None])[0]
                     corrida = motor.procesar(partes[2], despues_de=visto)
                     self._json({"corrida": corrida.id})
@@ -142,6 +209,10 @@ def crear_manejador(motor: Motor, umbral: float, ia_real: bool, aviso: str | Non
                         self._json(motor.despues(partes[2]))
                 else:
                     self._json({"error": "no encontrado"}, 404)
+            except BuzonNoDisponible as error:
+                self._json({"error": str(error)}, 502)
+            except KeyError:
+                self._json({"error": "no encontrado"}, 404)
             except Exception as error:
                 log.error("error en la solicitud error=%s", type(error).__name__)
                 self._json({"error": type(error).__name__}, 500)
@@ -155,7 +226,8 @@ def crear_manejador(motor: Motor, umbral: float, ia_real: bool, aviso: str | Non
             return presentacion.corrida({
                 **self._estado(corrida), "duracion_s": corrida.duracion_s, "procesado_en": corrida.terminada_en,
                 "pasos": motor.pasos(corrida) if corrida.estado != "en_curso" else [],
-                "resultado": corrida.resultado if terminada else None, "despues": corrida.contexto.get("despues")})
+                "resultado": corrida.resultado if terminada else None, "despues": corrida.contexto.get("despues"),
+                "mensaje": mensaje(motor, corrida.caso_id)})
 
         def _en_vivo(self, corrida, desde: int) -> None:
             """Cada evento en cuanto ocurre. Si la conexión se cae, el navegador la retoma desde el último que recibió."""

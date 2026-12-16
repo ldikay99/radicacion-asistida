@@ -9,6 +9,8 @@ from email.utils import getaddresses, parseaddr, parsedate_to_datetime
 from html.parser import HTMLParser
 from pathlib import Path
 
+from radicacion.texto import reparar_codificacion
+
 _BLOQUES = {"p", "div", "br", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "table", "blockquote", "hr"}
 EXTRACTO = 180
 
@@ -53,7 +55,7 @@ def html_a_texto(contenido: str) -> str:
 
 
 def _direccion(valor: str | None) -> dict:
-    nombre, correo = parseaddr(valor or "")
+    nombre, correo = parseaddr(reparar_codificacion(valor or ""))
     return {"nombre": nombre or correo, "correo": correo}
 
 
@@ -76,7 +78,7 @@ def leer(ruta: Path) -> dict:
     cuerpo, tiene_html = "", False
     parte = mensaje.get_body(preferencelist=("plain", "html"))
     if parte is not None:
-        contenido = parte.get_content()
+        contenido = reparar_codificacion(parte.get_content())
         if parte.get_content_type() == "text/html":
             cuerpo = html_a_texto(contenido)
         else:
@@ -85,7 +87,7 @@ def leer(ruta: Path) -> dict:
     adjuntos = []
     for adjunto in mensaje.iter_attachments():
         contenido = adjunto.get_payload(decode=True) or b""
-        adjuntos.append({"nombre": adjunto.get_filename() or "adjunto", "tipo": adjunto.get_content_type(),
+        adjuntos.append({"nombre": reparar_codificacion(adjunto.get_filename() or "adjunto"), "tipo": adjunto.get_content_type(),
                          "tamano_bytes": len(contenido)})
     try:
         fecha = parsedate_to_datetime(str(mensaje["Date"])).isoformat() if mensaje["Date"] else None
@@ -94,7 +96,7 @@ def leer(ruta: Path) -> dict:
     return {"formato": "correo", "de": _direccion(str(mensaje["From"] or "")),
             "para": [{"nombre": n or c, "correo": c} for n, c in getaddresses([str(mensaje["To"] or "")]) if c],
             "cc": [{"nombre": n or c, "correo": c} for n, c in getaddresses([str(mensaje["Cc"] or "")]) if c],
-            "fecha": fecha, "asunto": str(mensaje["Subject"] or ""), "cuerpo": cuerpo, "tiene_html": tiene_html,
+            "fecha": fecha, "asunto": reparar_codificacion(str(mensaje["Subject"] or "")), "cuerpo": cuerpo, "tiene_html": tiene_html,
             "adjuntos": adjuntos}
 
 

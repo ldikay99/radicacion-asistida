@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 import threading
 from collections import Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 
 from radicacion.config import Config
@@ -285,18 +285,19 @@ class ProyectoRecepcion:
             if not self.kb.lectura_completa(solicitud_id):
                 self._reiniciar_partes(solicitud_id)
                 self.lector.iniciar(solicitud.id)
-                self.leer_prioritario(solicitud)
+                self.leer_prioritario(solicitud, seguido=True)
                 self.leer_resto(solicitud)
         finally:
             self.lector.finalizar(solicitud.id)
         self.kb.marcar_lista(solicitud_id)
 
-    def leer_prioritario(self, solicitud: Solicitud) -> None:
-        """Fase prioritaria: primeras páginas de cada anexo (y cuerpo/formulario si aún no se indexaron)."""
+    def leer_prioritario(self, solicitud: Solicitud, seguido: bool = False) -> None:
+        """Primeras páginas de cada anexo (y cuerpo/formulario si faltan). `seguido`: el resto se lee a continuación."""
         niveles = {Prioridad.PAGINAS_INICIALES}
         if not self.kb.fragmentos(solicitud.id):
             niveles.add(Prioridad.CUERPO_Y_FORMULARIO)
-        self._fase(solicitud, self._pasos(solicitud, niveles), "prioritaria")
+        self._fase(solicitud, self._pasos(solicitud, niveles), "prioritaria",
+                   siguientes=self._pasos(solicitud, {Prioridad.RESTO}) if seguido else [])
 
     def leer_resto(self, solicitud: Solicitud) -> None:
         """Fase completa: resto de páginas. Al final marca la lectura completa."""
@@ -371,9 +372,9 @@ class ProyectoRecepcion:
         return decidir_lectura(solicitud, self.cfg, frozenset(self._bloqueados.get(solicitud.id, set())))
 
     def _fase(self, solicitud: Solicitud, pasos: list[PasoLectura], fase: str,
-              intentadas: frozenset | set = frozenset()) -> bool:
+              intentadas: frozenset | set = frozenset(), siguientes: Sequence[PasoLectura] = ()) -> bool:
         """Lee los pasos, indexa lo nuevo y guarda el estado de lectura de los anexos."""
-        lectura = self.lector.ejecutar(solicitud, pasos)
+        lectura = self.lector.ejecutar(solicitud, pasos, siguientes)
         existentes = self.kb.fragmentos(solicitud.id)
         leidas = {(f.documento_id, f.pagina) for f in existentes}
         actual = self.kb.obtener_solicitud(solicitud.id)

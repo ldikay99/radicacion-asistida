@@ -135,7 +135,8 @@ Contexto de cada límite en [`seguridad.md`](seguridad.md#6-aislamiento-y-límit
 | `RAD_TIEMPO_MAXIMO_SOLICITUD_S` | Tiempo máximo de lectura por solicitud, OCR incluido; la verificación de firmas de los anexos tiene su propio tope (`RAD_FIRMA_TIEMPO_MAXIMO_S`) y no se descuenta de este | `420` |
 | `RAD_MAX_PAGINAS_OCR_ANEXO` | Páginas o regiones que van a OCR por anexo; pasado el tope solo se usa el texto nativo y el anexo queda incompleto, a la vista del radicador | `3000` |
 | `RAD_MEMORIA_MAXIMA_LECTURA_MB` | Memoria por proceso de lectura (solo Linux) | `1536` |
-| `RAD_HILOS_OCR` | Páginas leídas a la vez por documento; igual a los vCPU del job P1 | `2` |
+| `RAD_HILOS_OCR` | Páginas leídas a la vez en todo el equipo, entre todos los anexos de todas las solicitudes; igual a los vCPU del job P1 | `2` |
+| `RAD_LECTURA_DE_FONDO` | La lectura usa hasta la mitad de los lectores y cede el turno a las solicitudes que una persona está esperando | `false` |
 | `RAD_MAX_INTENTOS_LECTURA` | Lecturas en total, contando la primera, de una página o un tramo que no se leyó por tiempo; las siguientes ocurren en corridas posteriores ([`arquitectura.md`](arquitectura.md#lectura)). Con `documentai` cada relectura de una página se cobra. `1`: no se relee. Mínimo 1 | `3` |
 | `RAD_MAX_CLAVES_CANDIDATAS` | PDF, comprimido o documento de Office con contraseña: cuántos documentos, NIT y números del caso se prueban como clave (nunca se registran) | `300` |
 

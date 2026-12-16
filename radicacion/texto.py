@@ -59,6 +59,38 @@ def plegar(texto: str) -> str:
     return texto.translate(_TABLA_PLEGADO)
 
 
+_PROPIOS_1252 = "\u0152\u0153\u0160\u0161\u0178\u017d\u017e\u0192\u02c6\u02dc\u2013-\u203a\u20ac\u2122"
+_SIGUE = rf"[\u0080-\u00bf{_PROPIOS_1252}]"
+_SECUENCIA_UTF8 = re.compile(rf"[\u00c2\u00c3\u00c5\u00c6\u00cb]{_SIGUE}|\u00e2{_SIGUE}{_SIGUE}")
+_REPARABLE = re.compile(rf"[\u0080-\u00ff{_PROPIOS_1252}\u2010-\u2044]")
+_VECES_CODIFICADO = 3
+
+
+def _byte_original(c: str) -> bytes:
+    try:
+        return c.encode("cp1252")
+    except UnicodeEncodeError:
+        return c.encode("latin-1")
+
+
+def _decodificar_secuencia(m: re.Match[str]) -> str:
+    try:
+        letra = b"".join(_byte_original(c) for c in m.group(0)).decode("utf-8")
+    except UnicodeError:
+        return m.group(0)
+    return letra if _REPARABLE.fullmatch(letra) else m.group(0)
+
+
+def reparar_codificacion(texto: str) -> str:
+    """Letras en UTF-8 leídas como Windows-1252 («informaciÃ³n» → «información»). Lo que no vuelve exacto no se toca."""
+    for _ in range(_VECES_CODIFICADO):
+        reparado = _SECUENCIA_UTF8.sub(_decodificar_secuencia, texto)
+        if reparado == texto:
+            break
+        texto = reparado
+    return texto
+
+
 def colapsar_espacios(texto: str) -> str:
     """Cada tramo de espacios en blanco (`str.isspace`, la misma clase que usa `re`) como un espacio, sin bordes."""
     return " ".join(texto.split())

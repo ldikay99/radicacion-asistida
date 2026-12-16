@@ -11,6 +11,7 @@ from email.parser import BytesParser
 from email.utils import format_datetime, parseaddr
 
 from radicacion.p1_recepcion.formatos.html import html_a_texto
+from radicacion.texto import reparar_codificacion
 
 
 @dataclass
@@ -56,7 +57,7 @@ def parsear_correo(contenido: bytes, max_profundidad: int = MAX_PROFUNDIDAD_MIME
     return CorreoParseado(
         remitente=direccion or None,
         remitente_nombre=nombre_visible(nombre, direccion),
-        asunto=str(msg.get("Subject", "") or ""),
+        asunto=reparar_codificacion(str(msg.get("Subject", "") or "")),
         cuerpo=_cuerpo(msg),
         cuerpo_html=_html(msg),
         fecha=str(msg.get("Date")) if msg.get("Date") else None,
@@ -66,7 +67,7 @@ def parsear_correo(contenido: bytes, max_profundidad: int = MAX_PROFUNDIDAD_MIME
 
 def nombre_visible(nombre: str | None, direccion: str | None) -> str | None:
     """Nombre del encabezado From en una línea, sin comillas; None si está vacío o es la misma dirección."""
-    limpio = " ".join((nombre or "").split()).strip("\"' ")[:120]
+    limpio = " ".join(reparar_codificacion(nombre or "").split()).strip("\"' ")[:120]
     return limpio if limpio and limpio.lower() != (direccion or "").lower() else None
 
 
@@ -102,9 +103,9 @@ def _texto_parte(parte: EmailMessage) -> str:
     try:
         contenido = parte.get_content()
     except (LookupError, ValueError):
-        crudo = parte.get_payload(decode=True) or b""
-        return crudo.decode("utf-8", errors="replace")
-    return contenido if isinstance(contenido, str) else bytes(contenido).decode("utf-8", errors="replace")
+        contenido = parte.get_payload(decode=True) or b""
+    texto = contenido if isinstance(contenido, str) else bytes(contenido).decode("utf-8", errors="replace")
+    return reparar_codificacion(texto)
 
 
 def _partes_adjuntas(msg: EmailMessage) -> list[EmailMessage]:
@@ -125,7 +126,7 @@ def _partes_adjuntas(msg: EmailMessage) -> list[EmailMessage]:
 def _adjuntos(msg: EmailMessage) -> list[AdjuntoCorreo]:
     adjuntos: list[AdjuntoCorreo] = []
     for i, parte in enumerate(_partes_adjuntas(msg), start=1):
-        nombre = parte.get_filename() or f"adjunto_{i}"
+        nombre = reparar_codificacion(parte.get_filename() or "") or f"adjunto_{i}"
         if parte.get_content_type() == "message/rfc822":
             contenido = _bytes_mensaje_adjunto(parte)
         else:
@@ -206,7 +207,8 @@ def _valor(ole, raiz: list[str], identificador: str) -> str:
     for tipo, codificacion in (("001F", "utf-16-le"), ("001E", "cp1252"), ("0102", "utf-8")):
         ruta = "/".join([*raiz, f"__substg1.0_{identificador}{tipo}"])
         if ole.exists(ruta):
-            return ole.openstream(ruta).read().decode(codificacion, errors="replace").rstrip("\x00")
+            return reparar_codificacion(
+                ole.openstream(ruta).read().decode(codificacion, errors="replace").rstrip("\x00"))
     return ""
 
 

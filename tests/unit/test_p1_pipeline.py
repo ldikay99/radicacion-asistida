@@ -588,3 +588,18 @@ def test_un_ejecutable_dentro_de_un_zip_con_clave_lo_bloquea(tmp_path, en_otro_a
     proyecto.leer(s.id)
     anexo = kb.obtener_solicitud(s.id).anexos[0]
     assert anexo.bloqueado and anexo.lectura == EstadoLecturaAnexo.BLOQUEADO
+
+
+def test_correo_con_tildes_mal_codificadas_se_lee_bien():
+    from email.message import EmailMessage
+
+    from radicacion.p1_recepcion.correo import parsear_correo
+
+    msg = EmailMessage()
+    msg["From"], msg["Subject"] = "Ana MuÃ±oz <ana@correo.example>", "Solicitud de calificaciÃ³n"
+    msg.set_content("La informaciÃ³n de la señora está completa.")
+    msg.add_attachment(b"%PDF-1.4", maintype="application", subtype="pdf", filename="historia clÃ­nica.pdf")
+    correo = parsear_correo(msg.as_bytes())
+    assert (correo.remitente_nombre, correo.asunto) == ("Ana Muñoz", "Solicitud de calificación")
+    assert correo.cuerpo == "La información de la señora está completa."
+    assert [a.nombre for a in correo.adjuntos] == ["historia clínica.pdf"]

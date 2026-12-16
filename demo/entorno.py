@@ -86,10 +86,9 @@ def dir_trabajo() -> Path:
 def lectura_completa(base: Config, de_fondo: bool = False) -> dict:
     os.environ.setdefault("OMP_THREAD_LIMIT", "1")
     hilos = max(2, (os.cpu_count() or 4) - 2)
-    if de_fondo:
-        hilos = max(1, hilos // 2)
     propios = {"hilos_ocr": hilos, "procesos_lectura": hilos + 1, "tiempo_maximo_documento_s": 3600.0,
-               "tiempo_maximo_solicitud_s": 3600.0}
+               "tiempo_maximo_solicitud_s": 3600.0,
+               "lectura_de_fondo": de_fondo}
     return {k: v for k, v in propios.items() if k not in base.model_fields_set}
 
 

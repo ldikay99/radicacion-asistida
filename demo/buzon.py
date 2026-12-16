@@ -27,6 +27,7 @@ from radicacion.adaptadores.buzon_lectura import (
     SesionMicrosoft,
 )
 from radicacion.adaptadores.buzon_movimiento import BuzonMovimiento
+from radicacion.texto import reparar_codificacion
 
 log = logging.getLogger(__name__)
 
@@ -195,7 +196,7 @@ class Buzon:
             with self._candado:
                 if caso in self.mensajes:
                     self.mensajes[caso]["adjuntos"] = [
-                        {"nombre": a.get("name") or "adjunto", "tipo": a.get("contentType") or "",
+                        {"nombre": reparar_codificacion(a.get("name") or "adjunto"), "tipo": a.get("contentType") or "",
                          "tamano_kb": max(1, round((a.get("size") or 0) / 1024))} for a in adjuntos if not a.get("isInline")]
         except (BuzonNoDisponible, KeyError):
             pass
@@ -472,11 +473,11 @@ def _resumen(m: dict[str, Any]) -> dict[str, Any]:
     datos: dict[str, Any] = {"graph": m["id"]}
     if "from" in m:
         de = (m["from"] or {}).get("emailAddress") or {}
-        datos["de"] = {"nombre": de.get("name") or de.get("address") or "", "correo": de.get("address") or ""}
+        datos["de"] = {"nombre": reparar_codificacion(de.get("name") or de.get("address") or ""), "correo": de.get("address") or ""}
     for clave, campo in (("asunto", "subject"), ("fecha", "receivedDateTime"), ("extracto", "bodyPreview"),
                          ("con_adjuntos", "hasAttachments")):
         if campo in m:
-            datos[clave] = m[campo]
+            datos[clave] = reparar_codificacion(m[campo]) if isinstance(m[campo], str) else m[campo]
     if "extracto" in datos:
         datos["extracto"] = bandeja.correo.extracto(datos["extracto"] or "")
     return {"de": {"nombre": "", "correo": ""}, "asunto": "", "fecha": None, "extracto": "", "con_adjuntos": False,

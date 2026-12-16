@@ -73,7 +73,8 @@ class Config(BaseSettings):
     tiempo_maximo_solicitud_s: float = 420.0
     max_paginas_ocr_anexo: int = 3000              # páginas (y regiones) a OCR por anexo; lo gobierna el tiempo
     memoria_maxima_lectura_mb: int = 1536            # solo POSIX (RLIMIT_AS)
-    hilos_ocr: int = 2                               # igual a los vCPU del job de P1
+    hilos_ocr: int = 2                               # páginas a la vez en todo el equipo; igual a los vCPU
+    lectura_de_fondo: bool = False                   # cede el turno a lo que una persona está esperando
     max_intentos_lectura: int = 3                    # lecturas de una parte que no se leyó por tiempo (OCR de la
 
     firma_raices: tuple[Path, ...] = ()              # certificados raíz de confianza (PEM o DER); vacío: sin confianza

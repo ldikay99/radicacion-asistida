@@ -8,7 +8,7 @@ import threading
 import time
 from collections import Counter, OrderedDict
 from collections.abc import Iterable
-from concurrent.futures import Future, ThreadPoolExecutor, wait
+from concurrent.futures import Future, wait
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from enum import IntEnum
@@ -24,10 +24,10 @@ from radicacion.p1_recepcion.formatos.base import (
     DocumentoExtraido,
     Estado,
     PaginaExtraida,
-    RegionImagen,
 )
 from radicacion.p1_recepcion.formatos.firmados import MIME_P7M
 from radicacion.p1_recepcion.formatos.despacho import es_paginado, extraer_en_trabajador, por_bloques
+from radicacion.p1_recepcion.lectores import Lectores, compartidos
 from radicacion.p1_recepcion.ocr import diagnostico, preprocesamiento
 from radicacion.p1_recepcion.ocr.cascada import (
     Cupo,
@@ -52,6 +52,7 @@ NOMBRE_CUERPO = "Cuerpo de la solicitud"
 NOMBRE_CAMPOS = "Campos del formulario"
 MAX_SOLICITUDES_EN_CURSO = 10_000
 _MARGEN_FIRMAS_S = 5.0
+_EN_TURNO_POR_LECTOR = 8
 _NUMEROS = re.compile(r"(\d(?<![\d.,]\d)(?:\d{0,2}(?:[.,]\d{3}){1,3}|\d{5,11}))(?!\d)")
 
 
@@ -124,6 +125,29 @@ class ResultadoLectura:
     reabiertos: set[str] = field(default_factory=set)
     liberados: set[str] = field(default_factory=set)
 
+    def agregar(self, otro: ResultadoLectura) -> None:
+        self.textos += otro.textos
+        self.errores += otro.errores
+        self.tramos += otro.tramos
+
+
+@dataclass
+class _Abierto:
+    """Paso de lectura en curso: sus páginas están con los lectores y lo leído se recoge en orden."""
+    anexo: Anexo | None = None
+    paso: PasoLectura | None = None
+    paginado: bool = False
+    resultado: ResultadoLectura = field(default_factory=ResultadoLectura)
+    paginas: list[tuple[PaginaExtraida, Future[PaginaLeida]]] = field(default_factory=list)
+    en_turno: list[Future[PaginaLeida]] = field(default_factory=list)
+    extraido: bool = False
+    empezo: bool = False
+    total_paginas: int = 0
+
+    def cancelar(self) -> None:
+        for futuro in self.en_turno:
+            self.empezo |= not futuro.cancel()
+
 
 class AnexoBloqueado(Exception):
     """El anexo no pasa la validación de seguridad: no se lee."""
@@ -147,9 +171,11 @@ class _EnCurso:
     claves: tuple[str, ...] | None = None
     cerrados: dict[str, set[str]] = field(default_factory=dict)
     clave_de: dict[str, str] = field(default_factory=dict, repr=False)
+    adelantados: dict[PasoLectura, _Abierto] = field(default_factory=dict)
     con_fallas: set[str] = field(default_factory=set)
     paginas_ocr: Counter[str] = field(default_factory=Counter)
     ocr_agotado: set[str] = field(default_factory=set)
+    en_turno: list[Future[PaginaLeida]] = field(default_factory=list)
 
 
 def decidir_lectura(solicitud: Solicitud, cfg: Config, bloqueados: set[str] | frozenset[str] = frozenset()
@@ -179,8 +205,9 @@ class Lector:
     """Ejecuta los pasos de lectura. Lee los originales desde el almacén; nunca desde el canal."""
 
     def __init__(self, cfg: Config, almacen: AlmacenDocumentos, ocr: OCR, vision: LectorRegiones | None = None,
-                 aislador: aislamiento.Aislador | None = None) -> None:
+                 aislador: aislamiento.Aislador | None = None, lectores: Lectores | None = None) -> None:
         self.cfg = cfg
+        self.lectores = lectores or compartidos(cfg.hilos_ocr)
         self.almacen = almacen
         self.ocr = ocr
         if aislador is None and cfg.aislar_lectura:
@@ -197,30 +224,52 @@ class Lector:
         self._validaciones: OrderedDict[str, dict[tuple[str, str], list[HallazgoSeguridad]]] = OrderedDict()
         self._candado = threading.Lock()
 
-    def ejecutar(self, solicitud: Solicitud, pasos: list[PasoLectura]) -> ResultadoLectura:
+    def ejecutar(self, solicitud: Solicitud, pasos: list[PasoLectura],
+                 siguientes: Iterable[PasoLectura] = ()) -> ResultadoLectura:
+        """Lee los pasos. `siguientes`: los de la próxima fase; sus páginas entran al turno detrás de las de esta."""
         resultado = ResultadoLectura()
         anexos = {a.id: a for a in solicitud.anexos}
         en_curso = self._presupuesto(solicitud.id)
         motores = replace(self.motores, cupo_vision=en_curso.cupo_vision)
         if en_curso.claves is None:
             en_curso.claves = claves_candidatas(solicitud, self.cfg.max_claves_candidatas)
-        for paso in pasos:
-            if paso.documento_id == DOC_CAMPOS:
-                resultado.textos.extend(textos_campos(solicitud))
-            elif paso.documento_id == DOC_CUERPO:
-                resultado.textos.extend(mensaje := texto_cuerpo(solicitud))
-                for parte in mensaje:
-                    avance.emitir("pagina", documento=DOC_CUERPO, nombre=NOMBRE_CUERPO, pagina=None, como_imagen=False,
-                                  calidad=None, estado=EstadoPagina.ACEPTADA.value, texto=parte.texto)
-            elif paso.documento_id in anexos:
-                if time.monotonic() >= en_curso.limite:
-                    resultado.errores.append(ErrorLectura(paso.documento_id, Estado.EXCEDIDO.value,
-                                                          "limite_tiempo_solicitud", paso.desde + 1, por_tiempo=True,
-                                                          corte=True, hasta=paso.hasta, intentada=False))
+        abiertos: list[_Abierto] = []
+        try:
+            for paso in pasos:
+                abiertos.append(abierto := en_curso.adelantados.pop(paso, None) or _Abierto())
+                if abierto.anexo is not None:
                     continue
-                if paso.desde and paso.documento_id in en_curso.cerrados.get(paso.documento_id, ()):
+                if paso.documento_id == DOC_CAMPOS:
+                    abierto.resultado.textos.extend(textos_campos(solicitud))
+                elif paso.documento_id == DOC_CUERPO:
+                    abierto.resultado.textos.extend(mensaje := texto_cuerpo(solicitud))
+                    for parte in mensaje:
+                        avance.emitir("pagina", documento=DOC_CUERPO, nombre=NOMBRE_CUERPO, pagina=None,
+                                      como_imagen=False, calidad=None, estado=EstadoPagina.ACEPTADA.value,
+                                      texto=parte.texto)
+                elif paso.documento_id in anexos:
+                    self._esperar_lectores(en_curso)
+                    if time.monotonic() >= en_curso.limite:
+                        abierto.resultado.errores.append(ErrorLectura(
+                            paso.documento_id, Estado.EXCEDIDO.value, "limite_tiempo_solicitud", paso.desde + 1,
+                            por_tiempo=True, corte=True, hasta=paso.hasta, intentada=False))
+                        continue
+                    if paso.desde and paso.documento_id in en_curso.cerrados.get(paso.documento_id, ()):
+                        continue
+                    self._abrir_anexo(abierto, solicitud, anexos[paso.documento_id], paso, motores, en_curso)
+            paginas = {a.paso.documento_id: a.total_paginas for a in abiertos if a.paso is not None}
+            for paso in siguientes:
+                if paginas.get(paso.documento_id, 0) <= paso.desde:
                     continue
-                self._leer_anexo(solicitud, anexos[paso.documento_id], paso, resultado, motores, en_curso)
+                self._esperar_lectores(en_curso)
+                if time.monotonic() < en_curso.limite:
+                    en_curso.adelantados[paso] = siguiente = _Abierto()
+                    self._abrir_anexo(siguiente, solicitud, anexos[paso.documento_id], paso, motores, en_curso)
+            for abierto in abiertos:
+                self._cerrar_anexo(abierto, resultado, en_curso)
+        finally:
+            for abierto in abiertos:
+                abierto.cancelar()
         self._reintentar_con_clave(solicitud, anexos, pasos, resultado, motores, en_curso)
         en_curso.con_fallas |= {e.documento_id.split(":", 1)[0] for e in resultado.errores
                                 if e.codigo in _LECTURA_PARCIAL and e.detalle not in CON_CLAVE}
@@ -253,9 +302,13 @@ class Lector:
             cerrados = en_curso.cerrados.get(paso.documento_id)
             if not cerrados or paso.documento_id not in anexos or time.monotonic() >= en_curso.limite:
                 continue
-            intento = ResultadoLectura()
-            self._leer_anexo(solicitud, anexos[paso.documento_id], replace(paso, desde=0), intento, motores, en_curso,
-                             solo=cerrados)
+            intento, abierto = ResultadoLectura(), _Abierto()
+            try:
+                self._abrir_anexo(abierto, solicitud, anexos[paso.documento_id], replace(paso, desde=0), motores,
+                                  en_curso, solo=cerrados)
+                self._cerrar_anexo(abierto, intento, en_curso)
+            finally:
+                abierto.cancelar()
             siguen = _con_clave(intento.errores)
             if siguen >= cerrados:
                 continue
@@ -271,14 +324,19 @@ class Lector:
 
     def iniciar(self, solicitud_id: str) -> None:
         """Abre el presupuesto de tiempo y de visión de una lectura completa de la solicitud."""
-        with self._candado:
-            self._en_curso.pop(solicitud_id, None)
+        self._soltar(solicitud_id)
         self._presupuesto(solicitud_id)
 
     def finalizar(self, solicitud_id: str) -> None:
+        self._soltar(solicitud_id)
         with self._candado:
-            self._en_curso.pop(solicitud_id, None)
             self._validaciones.pop(solicitud_id, None)
+
+    def _soltar(self, solicitud_id: str) -> None:
+        with self._candado:
+            en_curso = self._en_curso.pop(solicitud_id, None)
+        for abierto in en_curso.adelantados.values() if en_curso else ():
+            abierto.cancelar()
 
     def recordar_validaciones(self, solicitud_id: str,
                               validaciones: dict[tuple[str, str], list[HallazgoSeguridad]]) -> None:
@@ -299,9 +357,11 @@ class Lector:
                     self._en_curso.popitem(last=False)
             return self._en_curso[solicitud_id]
 
-    def _leer_anexo(self, solicitud: Solicitud, anexo: Anexo, paso: PasoLectura, resultado: ResultadoLectura,
-                    motores: Motores, en_curso: _EnCurso, solo: set[str] | None = None) -> None:
-        """`solo`: de un anexo con documentos dentro, los que se leen (None: todos)."""
+    def _abrir_anexo(self, abierto: _Abierto, solicitud: Solicitud, anexo: Anexo, paso: PasoLectura,
+                     motores: Motores, en_curso: _EnCurso, solo: set[str] | None = None) -> None:
+        """Extrae el anexo y deja sus páginas con los lectores. `solo`: los documentos que se leen (None: todos)."""
+        resultado = abierto.resultado
+        abierto.anexo, abierto.paso = anexo, paso
         try:
             contenido = self._contenido_verificado(anexo, solicitud.id)
         except AnexoBloqueado as e:
@@ -322,30 +382,28 @@ class Lector:
         if paso.desde == 0 and not paso.relectura:
             self._verificar_firmas(solicitud, anexo, contenido, mime, resultado.errores, en_curso)
         limite = min(time.monotonic() + self.cfg.tiempo_maximo_documento_s, en_curso.limite)
-        hilos = ThreadPoolExecutor(max_workers=max(self.cfg.hilos_ocr, 1))
-        completo = True
-        extraido = [False]
-        try:
-            pendientes: list[tuple[PaginaExtraida, Future[PaginaLeida]]] = []
-            propia = en_curso.clave_de.get(anexo.id)
-            claves = ((propia,) if propia else ()) + (en_curso.claves or ())
-            for documento in self._extraer(contenido, mime, anexo, paso, resultado.errores, claves,
-                                           limite, solicitud.recibido_en, extraido):
-                if documento.clave:
-                    en_curso.clave_de[anexo.id] = documento.clave
-                self._registrar_documento(anexo.id, documento, paso.desde, resultado.errores)
-                _avisar_paginas(anexo, documento)
-                for pagina in documento.paginas:
-                    if solo is None or _dentro_de(_documento_id(anexo, pagina), solo):
-                        pendientes += self._encolar(hilos, pagina, anexo, motores, en_curso, resultado.errores)
-                if anexo.id in en_curso.ocr_agotado and not any(p.texto.strip() for p in documento.paginas):
-                    extraido[0] = True
-                    break
-            completo = self._recoger(anexo, pendientes, resultado, en_curso.limite, paso.hasta)
-        finally:
-            hilos.shutdown(wait=completo, cancel_futures=True)
-        if completo and extraido[0]:
-            resultado.tramos.append(Tramo(anexo.id, paso.desde, paso.hasta if es_paginado(mime) else None))
+        abierto.paginado = es_paginado(mime)
+        propia = en_curso.clave_de.get(anexo.id)
+        claves = ((propia,) if propia else ()) + (en_curso.claves or ())
+        for documento in self._extraer(contenido, mime, abierto, claves, limite, solicitud.recibido_en, en_curso):
+            if documento.clave:
+                en_curso.clave_de[anexo.id] = documento.clave
+            if documento.estado == Estado.LEIDO:
+                abierto.total_paginas = documento.total_paginas or 0
+            self._registrar_documento(anexo.id, documento, paso.desde, resultado.errores)
+            _avisar_paginas(anexo, documento)
+            for pagina in documento.paginas:
+                if solo is None or _dentro_de(_documento_id(anexo, pagina), solo):
+                    self._encolar(abierto, solicitud.id, pagina, motores, en_curso)
+            if anexo.id in en_curso.ocr_agotado and not any(p.texto.strip() for p in documento.paginas):
+                abierto.extraido = True
+                break
+
+    def _cerrar_anexo(self, abierto: _Abierto, resultado: ResultadoLectura, en_curso: _EnCurso) -> None:
+        anexo, paso = abierto.anexo, abierto.paso
+        if anexo is not None and self._recoger(abierto, en_curso.limite) and abierto.extraido:
+            abierto.resultado.tramos.append(Tramo(anexo.id, paso.desde, paso.hasta if abierto.paginado else None))
+        resultado.agregar(abierto.resultado)
 
     def _verificar_firmas(self, solicitud: Solicitud, anexo: Anexo, contenido: bytes, mime: str,
                           errores: list[ErrorLectura], en_curso: _EnCurso) -> None:
@@ -399,24 +457,49 @@ class Lector:
 
         return firmas.documento_de_firma(anexo.nombre, digests, candidatos, resumen)
 
-    def _encolar(self, hilos: ThreadPoolExecutor, pagina: PaginaExtraida, anexo: Anexo, motores: Motores,
-                 en_curso: _EnCurso, errores: list[ErrorLectura]) -> list[tuple[PaginaExtraida, Future[PaginaLeida]]]:
-        """Envía la página y sus regiones a la cascada."""
-        leer = avance.enlazar(_leer_avisando)
+    def _encolar(self, abierto: _Abierto, solicitud_id: str, pagina: PaginaExtraida, motores: Motores,
+                 en_curso: _EnCurso) -> None:
+        """Envía la página y sus regiones a los lectores. La imagen solo la guarda la tarea: se suelta al leerla."""
+        anexo, errores = abierto.anexo, abierto.resultado.errores
         documento = (_documento_id(anexo, pagina), _nombre(anexo, pagina))
+        leer = avance.enlazar(_leer_avisando)
+        ligera = replace(pagina, imagen=None, regiones=[])
+
+        def enviar(leida: PaginaExtraida, *argumentos) -> None:
+            futuro = self.lectores.enviar(solicitud_id, leer, *documento, *argumentos,
+                                          de_fondo=self.cfg.lectura_de_fondo)
+            abierto.en_turno.append(futuro)
+            en_curso.en_turno.append(futuro)
+            abierto.paginas.append((leida, futuro))
+
+        def con_su_texto() -> None:
+            futuro: Future[PaginaLeida] = Future()
+            futuro.set_result(_leer_avisando(*documento, pagina.numero, pagina.texto, None, None, motores))
+            abierto.paginas.append((ligera, futuro))
+
         if pagina.imagen is not None and not self._cupo_ocr(anexo.id, pagina.numero, en_curso, errores):
-            if not pagina.texto.strip():
-                return []
-            return [(pagina, hilos.submit(leer, *documento, pagina.numero, pagina.texto, None, None, motores))]
-        trabajos = [(pagina, hilos.submit(leer, *documento, pagina.numero, pagina.texto, pagina.imagen,
-                                          pagina.mime_imagen, motores, pagina.mixta, pagina.clave))]
+            if pagina.texto.strip():
+                con_su_texto()
+            return
+        if pagina.imagen is None:
+            con_su_texto()
+        else:
+            enviar(ligera, pagina.numero, pagina.texto, pagina.imagen, pagina.mime_imagen, motores, pagina.mixta,
+                   pagina.clave)
         for k, region in enumerate(pagina.regiones, start=1):
             if not self._cupo_ocr(anexo.id, pagina.numero, en_curso, errores):
                 break
-            trabajos.append((_pagina_de_region(pagina, region, k),
-                             hilos.submit(leer, *documento, pagina.numero, "", region.imagen, region.mime, motores, False,
-                                          f"{pagina.clave}:r{k}", region.baja_resolucion)))
-        return trabajos
+            enviar(_pagina_de_region(pagina, k), pagina.numero, "", region.imagen, region.mime, motores, False,
+                   f"{pagina.clave}:r{k}", region.baja_resolucion)
+
+    def _esperar_lectores(self, en_curso: _EnCurso) -> float:
+        """Con muchas páginas en turno no se extraen más: sus imágenes ocupan memoria. Devuelve lo que esperó."""
+        inicio = time.monotonic()
+        en_curso.en_turno = [f for f in en_curso.en_turno if not f.done()]
+        sobran = len(en_curso.en_turno) - _EN_TURNO_POR_LECTOR * self.lectores.cantidad
+        if sobran > 0:
+            wait(en_curso.en_turno[:sobran], timeout=max(en_curso.limite - inicio, 0.0))
+        return time.monotonic() - inicio
 
     def _cupo_ocr(self, anexo_id: str, pagina: int | None, en_curso: _EnCurso, errores: list[ErrorLectura]) -> bool:
         if en_curso.paginas_ocr[anexo_id] < self.cfg.max_paginas_ocr_anexo:
@@ -427,19 +510,19 @@ class Lector:
             errores.append(ErrorLectura(anexo_id, Estado.EXCEDIDO.value, "max_paginas_ocr_anexo", pagina))
         return False
 
-    def _recoger(self, anexo: Anexo, pendientes: list[tuple[PaginaExtraida, Future[PaginaLeida]]],
-                 resultado: ResultadoLectura, limite: float, hasta: int | None) -> bool:
+    def _recoger(self, abierto: _Abierto, limite: float) -> bool:
         """Agrega las páginas en orden hasta el límite de la solicitud; al vencer, cancela las pendientes."""
+        anexo, pendientes, resultado, hasta = abierto.anexo, abierto.paginas, abierto.resultado, abierto.paso.hasta
         for i, (pagina, futuro) in enumerate(pendientes):
             wait([futuro], timeout=max(limite - time.monotonic(), 0.0))
             if not futuro.done():
-                for _, resto in pendientes[i:]:
-                    resto.cancel()
+                abierto.cancelar()
                 resto = [p for p, _ in pendientes[i:]]
                 desde = 1 if any(p.sufijo for p in resto) else \
                     min((p.numero for p in resto if p.numero is not None), default=pagina.numero)
                 resultado.errores.append(ErrorLectura(anexo.id, Estado.EXCEDIDO.value, "limite_tiempo_solicitud",
-                                                      desde, por_tiempo=True, corte=True, hasta=hasta))
+                                                      desde, por_tiempo=True, corte=True, hasta=hasta,
+                                                      intentada=abierto.empezo))
                 if any((p.sufijo, p.numero) == (pagina.sufijo, pagina.numero) for p, _ in pendientes[:i]):
                     resultado.errores.append(ErrorLectura(_documento_id(anexo, pagina), Estado.EXCEDIDO.value,
                                                           "limite_tiempo_solicitud", pagina.numero, por_tiempo=True))
@@ -447,12 +530,15 @@ class Lector:
             self._agregar_pagina(anexo, pagina, futuro, resultado)
         return True
 
-    def _extraer(self, contenido: bytes, mime: str, anexo: Anexo, paso: PasoLectura, errores: list[ErrorLectura],
-                 claves: tuple[str, ...], limite: float, recepcion: datetime, extraido: list[bool]):
+    def _extraer(self, contenido: bytes, mime: str, abierto: _Abierto, claves: tuple[str, ...], limite: float,
+                 recepcion: datetime, en_curso: _EnCurso):
         """Genera los tramos extraídos; los formatos paginados se piden por bloques dentro del tiempo máximo."""
+        anexo, paso, errores = abierto.anexo, abierto.paso, abierto.resultado.errores
         bloque = max(self.cfg.paginas_por_bloque, 1) if por_bloques(mime) else None
         desde = paso.desde
         while True:
+            if desde > paso.desde:
+                limite = min(limite + self._esperar_lectores(en_curso), en_curso.limite)
             if desde > paso.desde and time.monotonic() >= limite:
                 errores.append(ErrorLectura(anexo.id, Estado.EXCEDIDO.value, "limite_tiempo", desde + 1,
                                             por_tiempo=True, corte=True, hasta=paso.hasta))
@@ -472,11 +558,11 @@ class Lector:
                 return
             yield documento
             if bloque is None or documento.estado != Estado.LEIDO or documento.total_paginas is None:
-                extraido[0] = True
+                abierto.extraido = True
                 return
             fin = _minimo(paso.hasta, documento.total_paginas)
             if hasta >= fin:
-                extraido[0] = True
+                abierto.extraido = True
                 return
             desde = hasta
 
@@ -632,9 +718,9 @@ def _leer_avisando(documento_id: str, nombre: str, numero: int | None, texto: st
     return leida
 
 
-def _pagina_de_region(pagina: PaginaExtraida, region: RegionImagen, indice: int) -> PaginaExtraida:
-    return PaginaExtraida(pagina.numero, imagen=region.imagen, mime_imagen=region.mime,
-                          clave=f"{pagina.clave}:r{indice}", sufijo=pagina.sufijo, nombre_interno=pagina.nombre_interno)
+def _pagina_de_region(pagina: PaginaExtraida, indice: int) -> PaginaExtraida:
+    return PaginaExtraida(pagina.numero, clave=f"{pagina.clave}:r{indice}", sufijo=pagina.sufijo,
+                          nombre_interno=pagina.nombre_interno)
 
 
 def claves_candidatas(solicitud: Solicitud, maximo: int, textos: Iterable[str] = ()) -> tuple[str, ...]:

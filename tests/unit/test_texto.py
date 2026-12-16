@@ -39,3 +39,24 @@ def test_posiciones_validas_en_el_original():
 def test_plegar_conserva_longitud():
     texto = "Cédula Ñ １２ ﬁ"
     assert len(plegar(texto)) == len(texto) and plegar(texto).startswith("cedula n 12")
+
+
+def _danado(texto: str) -> str:
+    return "".join(bytes([b]).decode("cp1252", errors="ignore") or chr(b) for b in texto.encode("utf-8"))
+
+
+def test_repara_tildes_y_enies_mal_codificadas():
+    from radicacion.texto import reparar_codificacion
+
+    for sano in ("información", "Peña Muñoz", "ÁÉÍÓÚÑ áéíóúñü", "N.º 12 — «cita» “texto” 5 €…", "¿Cómo está? ¡Bien!"):
+        assert reparar_codificacion(_danado(sano)) == sano
+        assert reparar_codificacion(_danado(_danado(sano))) == sano
+        assert reparar_codificacion(sano) == sano
+    assert reparar_codificacion("Señora: la informaciÃ³n llegó") == "Señora: la información llegó"
+
+
+def test_lo_que_no_vuelve_exacto_no_se_toca():
+    from radicacion.texto import reparar_codificacion
+
+    for texto in ("MAÇÃO", "Ã", "SÃO PAULO", "â", "Â 5", "château", "Ã³"[:1] + "x", "25 °C ± 2", ""):
+        assert reparar_codificacion(texto) == texto

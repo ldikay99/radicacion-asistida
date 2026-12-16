@@ -258,6 +258,18 @@ def test_cada_caso_avanza_por_su_lado_y_el_fondo_no_frena_a_las_personas(tmp_pat
     assert len({c.carpeta for c in (fondo, *personas)}) == 5
 
 
+def test_un_trabajo_tomado_antes_de_anotar_la_corrida_se_procesa(tmp_path, monkeypatch):
+    motor = Motor(tmp_path / "carrera")
+    caso, solicitar = next(iter(motor.casos)), motor.gestor.solicitar
+
+    def con_demora(*a, **k):
+        salida = solicitar(*a, **k)
+        time.sleep(0.5)
+        return salida
+    monkeypatch.setattr(motor.gestor, "solicitar", con_demora)
+    assert motor.procesar(caso, esperar=True).estado == "terminada"
+
+
 def test_repetir_el_clic_no_repite_el_proceso(tmp_path, monkeypatch):
     motor = Motor(tmp_path / "t")
     caso = next(iter(motor.casos))

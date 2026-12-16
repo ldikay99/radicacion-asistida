@@ -331,7 +331,8 @@ class Motor:
 
     def _atender(self, trabajo: Trabajo) -> None:
         """Una corrida completa en su propia carpeta. El resultado solo se publica si la toma del caso sigue vigente."""
-        corrida = self._por_trabajo[trabajo.id]
+        with self._candado:
+            corrida = self._por_trabajo[trabajo.id]
         if trabajo.prioridad == Prioridad.FONDO:
             _bajar_prioridad()
         if trabajo.intentos > 1:

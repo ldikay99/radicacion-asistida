@@ -10,7 +10,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from radicacion.dominio.modelos import FORMATO_REFERENCIA
 
 RAIZ = Path(__file__).resolve().parent.parent
-MIN_PRESUPUESTO_OCR_PAGINA_S = 10.0               # menos no alcanza para una lectura y su orientación
+MIN_PRESUPUESTO_OCR_PAGINA_S = 10.0
 
 
 CAMPOS_VOLATILES_FORMULARIO = (
@@ -35,14 +35,14 @@ class Config(BaseSettings):
         """Hay cómo llamar a la IA real: clave de la API de Gemini o proyecto de GCP (Vertex AI)."""
         return bool(self.clave_gemini or self.proyecto_gcp)
 
-    ambiente: str = "local"                          # local | dev | uat | prd
+    ambiente: str = "local"
 
-    tamano_maximo_anexo_mb: int = 200                # protección de memoria por anexo (y por entrada de un comprimido)
-    tamano_maximo_total_mb: int = 1024               # protección de memoria por solicitud
-    max_anexos: int = 200                            # límite de seguridad muy amplio: lo gobiernan el tamaño y el tiempo
-    max_profundidad_zip: int = 5                     # comprimidos dentro de comprimidos
-    max_paginas_pdf: int = 3000                      # contra bombas de páginas; el tiempo de lectura es el límite real
-    max_inspecciones_anexo: int = 100                # inspecciones aisladas (PDF, 7z, imágenes) por anexo raíz
+    tamano_maximo_anexo_mb: int = 200
+    tamano_maximo_total_mb: int = 1024
+    max_anexos: int = 200
+    max_profundidad_zip: int = 5
+    max_paginas_pdf: int = 3000
+    max_inspecciones_anexo: int = 100
     tipos_permitidos: tuple[str, ...] = (
         "application/pdf", "image/png", "image/jpeg", "image/tiff",
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -62,142 +62,142 @@ class Config(BaseSettings):
     )
     dominios_url_permitidos: tuple[str, ...] = ("positiva.gov.co", "sealmail.juntanacional.co")
 
-    paginas_prioritarias: int = 2                    # "decisión de lectura": primero lo que define el caso
+    paginas_prioritarias: int = 2
     max_caracteres_fragmento: int = 1200
-    max_profundidad_contenedores: int = 5            # EML, MSG y ZIP dentro de otros contenedores
+    max_profundidad_contenedores: int = 5
     ppp_ocr: int = 300
-    paginas_por_bloque: int = 15                     # páginas extraídas por tarea aislada
-    aislar_lectura: bool = True                      # cada documento se analiza en un proceso aparte
-    procesos_lectura: int = 3                      # hilos_ocr + 1: la extracción no espera a las páginas
+    paginas_por_bloque: int = 15
+    aislar_lectura: bool = True
+    procesos_lectura: int = 3
     tiempo_maximo_documento_s: float = 240.0
     tiempo_maximo_solicitud_s: float = 420.0
-    max_paginas_ocr_anexo: int = 3000              # páginas (y regiones) a OCR por anexo; lo gobierna el tiempo
-    memoria_maxima_lectura_mb: int = 1536            # solo POSIX (RLIMIT_AS)
-    hilos_ocr: int = 2                               # páginas a la vez en todo el equipo; igual a los vCPU
-    lectura_de_fondo: bool = False                   # cede el turno a lo que una persona está esperando
-    max_intentos_lectura: int = 3                    # lecturas de una parte que no se leyó por tiempo (OCR de la
+    max_paginas_ocr_anexo: int = 3000
+    memoria_maxima_lectura_mb: int = 1536
+    hilos_ocr: int = 2
+    lectura_de_fondo: bool = False
+    max_intentos_lectura: int = 3
 
-    firma_raices: tuple[Path, ...] = ()              # certificados raíz de confianza (PEM o DER); vacío: sin confianza
-    firma_revocacion: str = "desactivada"            # desactivada | local | en_linea
-    firma_crls: tuple[Path, ...] = ()                # listas de revocación locales (PEM o DER)
-    firma_timeout_revocacion_s: float = 10.0         # por consulta OCSP o descarga de CRL (en_linea)
-    firma_tiempo_maximo_s: float = 60.0              # verificación de firmas por solicitud (y por contenedor)
-    firma_antiguedad_maxima_ocsp_s: float = 3600.0   # respuesta OCSP sin nextUpdate: antigüedad máxima
+    firma_raices: tuple[Path, ...] = ()
+    firma_revocacion: str = "desactivada"
+    firma_crls: tuple[Path, ...] = ()
+    firma_timeout_revocacion_s: float = 10.0
+    firma_tiempo_maximo_s: float = 60.0
+    firma_antiguedad_maxima_ocsp_s: float = 3600.0
 
-    proveedor_ocr: str = "tesseract"                 # tesseract | documentai | simulado
+    proveedor_ocr: str = "tesseract"
     ruta_tesseract: str | None = None
     idioma_tesseract: str = "spa"
-    timeout_ocr_s: float = 40.0                      # por llamada al OCR o tarea de preparación de la imagen
-    max_reintentos_ocr: int = 2                      # por página, dirigidos por el diagnóstico
-    presupuesto_ocr_pagina_s: float = 90.0           # lectura completa de una página (reintentos y campos)
-    releer_campos_ocr: bool = True                   # segunda lectura de cédula, NIT, siniestro, radicado y fechas
-    documentai_procesador: str | None = None         # id del procesador Enterprise Document OCR
-    documentai_region: str = "us"                    # us | eu
+    timeout_ocr_s: float = 40.0
+    max_reintentos_ocr: int = 2
+    presupuesto_ocr_pagina_s: float = 90.0
+    releer_campos_ocr: bool = True
+    documentai_procesador: str | None = None
+    documentai_region: str = "us"
     documentai_version: str = "pretrained-ocr-v2.1-2024-08-07"
-    vision_regiones: bool = False                    # Gemini sobre recortes de baja confianza
-    max_regiones_vision: int = 50                    # por página: solo regiones dudosas, el costo lo da la relevancia
-    max_imagenes_vision_solicitud: int = 500         # tope de seguridad del gasto, no de cobertura
-    max_claves_candidatas: int = 300                 # PDF con clave: documentos y NIT que se prueban
+    vision_regiones: bool = False
+    max_regiones_vision: int = 50
+    max_imagenes_vision_solicitud: int = 500
+    max_claves_candidatas: int = 300
 
-    proveedor_ia: str = "simulado"                   # simulado | gemini
+    proveedor_ia: str = "simulado"
     modelo_ia: str = "gemini-2.5-flash"
     proyecto_gcp: str | None = None
     region_gcp: str = "us-east1"
     gemini_api_key: SecretStr | None = Field(default=None, validation_alias=AliasChoices("RAD_GEMINI_API_KEY", "GEMINI_API_KEY"))
     timeout_ia_s: float = 30.0
-    intentos_ia: int = 4                             # por llamada, ante fallas pasajeras
-    votos_ia: int = 3                                # respuestas independientes (semillas distintas), en paralelo:
-    votos_ia_desempate: int = 2                      # votos más si no son unánimes en clasificación o identidad
+    intentos_ia: int = 4
+    votos_ia: int = 3
+    votos_ia_desempate: int = 2
     ejemplos_clasificacion: bool = False
     ejemplos_clasificacion_k: int = 5
     ruta_ejemplos: Path | None = None
-    replica_sgdea_proyecto: str | None = None        # réplica de SGDEA en BigQuery (solo lectura): fuente de la carga
+    replica_sgdea_proyecto: str | None = None
     replica_sgdea_dataset: str = "bronce_gcpprolinktic"
 
     fallas_para_abrir_circuito: int = 5
     segundos_reapertura_circuito: float = 60.0
 
     lote_recepcion: int = 20
-    lote_relectura: int = 20                             # solicitudes con partes sin leer por tiempo, por corrida
+    lote_relectura: int = 20
     graph_tenant_id: str | None = None
     graph_client_id: str | None = None
-    graph_client_secret: str | None = None              # desde Secret Manager
+    graph_client_secret: str | None = None
     buzon: str | None = None
     carpeta_entrada: str = "inbox"
     carpeta_procesadas: str | None = None
     correo_prefijo_categorias: str = "RAD"
-    correo_nombres_categorias: dict[str, str] = {}      # reemplaza etiquetas: {"revision": "REVISION-MANUAL"}
+    correo_nombres_categorias: dict[str, str] = {}
     campos_volatiles_formulario: list[str] = list(CAMPOS_VOLATILES_FORMULARIO)
-    correo_max_reclamos: int = 5                         # reclamos vencidos antes de pasar a revisión
-    correo_max_reintentos: int = 12                      # aplazamientos por fallas transitorias
-    correo_reclamo_vence_s: float = 1800.0               # un reclamo sin cierre se puede retomar pasado este tiempo
-    correo_ventana_dias: int = 0                         # solo mensajes recibidos en los últimos N días (0 = todos)
-    timeout_corrida_s: float = 3600.0                    # igual al timeout de la tarea del Cloud Run Job
+    correo_max_reclamos: int = 5
+    correo_max_reintentos: int = 12
+    correo_reclamo_vence_s: float = 1800.0
+    correo_ventana_dias: int = 0
+    timeout_corrida_s: float = 3600.0
     margen_corrida_s: float = 180.0
-    presupuesto_solicitud_s: float = 600.0               # tiempo reservado por mensaje antes de reclamarlo
+    presupuesto_solicitud_s: float = 600.0
     concurrencia_recepcion: int = 1
-    candado_corrida_s: float = 1200.0                    # vigencia del candado de exclusión de cada job
+    candado_corrida_s: float = 1200.0
 
-    lote_analisis: int = 50                              # solicitudes como máximo por corrida
-    lote_pendientes: int = 100                           # casos como máximo por grupo de pendientes
+    lote_analisis: int = 50
+    lote_pendientes: int = 100
     lote_conciliacion: int = 100
-    presupuesto_caso_s: float = 180.0                    # tiempo reservado por caso antes de reclamarlo
-    reclamo_caso_s: float = 900.0                        # un caso reclamado se puede retomar pasado este tiempo
-    formato_referencia: str = FORMATO_REFERENCIA         # marca de la solicitud en los textos del radicado
-    conciliar_automaticas: bool = False                  # leer el radicado final también de las radicaciones por API
+    presupuesto_caso_s: float = 180.0
+    reclamo_caso_s: float = 900.0
+    formato_referencia: str = FORMATO_REFERENCIA
+    conciliar_automaticas: bool = False
     conciliacion_espera_inicial_s: float = 3600.0
     conciliacion_espera_maxima_s: float = 86400.0
-    conciliacion_ventana_dias: int = 3                   # fecha del radicado frente a la de recepción (claves naturales)
-    formulario_max_intentos: int = 10                    # envíos fallidos al formulario antes de dejar de reintentar
-    formulario_espera_inicial_s: float = 120.0           # espera tras el primer envío fallido; se duplica
+    conciliacion_ventana_dias: int = 3
+    formulario_max_intentos: int = 10
+    formulario_espera_inicial_s: float = 120.0
     formulario_espera_maxima_s: float = 21600.0
 
     verificacion_externa: bool = False
-    verificacion_cuando: tuple[str, ...] = VERIFICAR_CUANDO      # situaciones en que se consulta
-    verificacion_fuentes_personas: tuple[str, ...] = ()          # orden de la cadena; en local, vacío es `simulado`
+    verificacion_cuando: tuple[str, ...] = VERIFICAR_CUANDO
+    verificacion_fuentes_personas: tuple[str, ...] = ()
     verificacion_fuentes_empresas: tuple[str, ...] = ()
     verificacion_tipos_alternativos: tuple[str, ...] = ("CC", "TI", "CE", "PT", "PE", "PA")
-    verificacion_concurrencia: int = 4                           # consultas a la vez (ritmo, no tope)
-    verificacion_timeout_s: float = 15.0                         # por solicitud HTTP a un registro
-    verificacion_vigencia_dias: int = 30                         # caché por huella del tipo y el número
-    captcha_variable_clave: str = "TWOCAPTCHA_API_KEY"           # nombre de la variable con la clave, nunca el valor
-    captcha_espera_maxima_s: float = 50.0                        # resolución de un reto
-    verificacion_ip_salida: str | None = None                    # IP pública fija de salida; vacía: se consulta
-    datos_abiertos_variable_token: str = "DATOS_GOV_CO_APP_TOKEN"  # nombre de la variable del token, nunca el valor
+    verificacion_concurrencia: int = 4
+    verificacion_timeout_s: float = 15.0
+    verificacion_vigencia_dias: int = 30
+    captcha_variable_clave: str = "TWOCAPTCHA_API_KEY"
+    captcha_espera_maxima_s: float = 50.0
+    verificacion_ip_salida: str | None = None
+    datos_abiertos_variable_token: str = "DATOS_GOV_CO_APP_TOKEN"
 
     bucket_documentos: str | None = None
     dataset_bigquery: str | None = None
-    llave_auditoria: str | None = None                  # desde Secret Manager, mínimo 32 bytes
-    llave_seudonimo: str | None = None                  # desde Secret Manager, mínimo 32 bytes; huella del documento (P2)
-    bigquery_max_bytes: int = 1024**3                   # tope de bytes facturables de cada consulta
+    llave_auditoria: str | None = None
+    llave_seudonimo: str | None = None
+    bigquery_max_bytes: int = 1024**3
 
-    sgdea_url: str | None = None                        # API de radicación, trazabilidad y documentos
-    sgdea_url_personas: str | None = None               # si es otro servicio; por defecto sgdea_url
-    sgdea_url_empresas: str | None = None               # si es otro servicio; por defecto sgdea_url
-    sgdea_token_url: str | None = None                  # endpoint de token del realm de Keycloak
+    sgdea_url: str | None = None
+    sgdea_url_personas: str | None = None
+    sgdea_url_empresas: str | None = None
+    sgdea_token_url: str | None = None
     sgdea_client_id: str | None = None
     sgdea_client_secret: SecretStr | None = None
-    sgdea_grant: str = "client_credentials"             # client_credentials | password
-    sgdea_usuario: str | None = None                    # solo con grant password
-    sgdea_contrasena: SecretStr | None = None           # solo con grant password
+    sgdea_grant: str = "client_credentials"
+    sgdea_usuario: str | None = None
+    sgdea_contrasena: SecretStr | None = None
     sgdea_scope: str | None = None
     sgdea_usuario_creador: int | None = None
     sgdea_timeout_s: float = 15.0
     sgdea_timeout_radicacion_s: float = 60.0
-    sgdea_max_verificaciones: int = 3                   # corridas que verifican una radicación ambigua
-    sgdea_max_intentos_adjuntos: int = 3                # corridas que reintentan adjuntos no confirmados
+    sgdea_max_verificaciones: int = 3
+    sgdea_max_intentos_adjuntos: int = 3
 
-    servicio_claves: dict[str, str] = {}                # sistema que llama → sha256 de su clave
-    servicio_destinos: dict[str, str] = {}              # nombre del destino → dirección https que recibe los resultados
-    servicio_llave_firma: SecretStr | None = None       # firma de los envíos, mínimo 32 caracteres
+    servicio_claves: dict[str, str] = {}
+    servicio_destinos: dict[str, str] = {}
+    servicio_llave_firma: SecretStr | None = None
     servicio_registro: Literal["sqlite", "firestore"] = "sqlite"
     servicio_base_firestore: str = "(default)"
-    servicio_bucket: str | None = None                  # contenido y resultados cuando el registro es firestore
+    servicio_bucket: str | None = None
     servicio_trabajos_a_la_vez: int = Field(default=3, ge=1, le=32)
     servicio_retencion_dias: int = Field(default=7, ge=1)
 
     dir_datos: Path = RAIZ / ".datos"
-    dir_entrada: Path = RAIZ / "muestras"              # carpeta de la fuente de P1 en local
+    dir_entrada: Path = RAIZ / "muestras"
     dir_catalogos: Path = RAIZ / "radicacion" / "reglas" / "catalogos"
 
     @field_validator("formato_referencia")

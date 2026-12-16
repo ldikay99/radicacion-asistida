@@ -1,6 +1,6 @@
 # Integración continua: calidad y seguridad del repositorio.
-# Herramientas de contenedor fijadas por versión y digest; OpenTofu fijado por versión y sha256. Trivy 0.69.3 es la última versión limpia anterior al
-# compromiso de marzo de 2026 (0.69.4 a 0.69.6 fueron maliciosas): no actualizar sin verificar el digest publicado.
+# Herramientas de contenedor fijadas por versión y digest; OpenTofu fijado por versión y sha256.
+# Trivy: no pasar a 0.69.4-0.69.6 (publicadas con código malicioso) ni actualizar sin verificar el digest.
 # No construye para publicar ni despliega: el despliegue a cada ambiente lo hace el release central
 # (ver docs/despliegue.md).
 

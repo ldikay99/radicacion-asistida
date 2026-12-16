@@ -83,6 +83,14 @@ def decodificador_que_se_cae() -> None:
     ctypes.string_at(0)
 
 
+@pytest.mark.skipif(os.name != "posix", reason="señales POSIX")
+def test_un_decodificador_que_se_cae_solo_tumba_el_proceso_aislado(aislador):
+    pid = aislador.ejecutar(identificar, tiempo_maximo=30)
+    with pytest.raises(LimiteExcedido, match="proceso_terminado"):
+        aislador.ejecutar(decodificador_que_se_cae, tiempo_maximo=30)
+    assert aislador.ejecutar(identificar, tiempo_maximo=30) not in (pid, os.getpid())
+
+
 @pytest.mark.skipif(os.name != "posix", reason="grupos de procesos de POSIX")
 def test_la_senal_de_apagado_del_servidor_no_llega_al_lector(aislador):
     assert os.getpgid(aislador.ejecutar(identificar, tiempo_maximo=30)) != os.getpgid(0)

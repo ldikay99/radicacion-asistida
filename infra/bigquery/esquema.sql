@@ -1,44 +1,5 @@
--- =============================================================================
--- Base de conocimiento en BigQuery (producción)
--- Reemplazar ${PROYECTO}, ${DATASET} y ${REGION} antes de ejecutar (p. ej. con envsubst) y ejecutar con
--- `bq query --location=${REGION}`. Procedimiento completo en docs/modelo_datos.md (Migraciones).
--- Adaptador: radicacion/base_conocimiento/bigquery.py
---
--- Reglas de costo (facturación por bytes leídos, mínimo de 10 MB por tabla referenciada en cada consulta):
---   * Las tablas se particionan por fecha_recepcion (DATE de la solicitud) y se agrupan (CLUSTER)
---     por solicitud_id (casos, por estado). La lectura del contenido de una solicitud filtra por
---     fecha_recepcion = @fecha_recepcion AND solicitud_id = @solicitud_id en una sola consulta que trae
---     fragmentos, datos extraídos y la marca de lectura; la búsqueda se resuelve en memoria sobre esos fragmentos.
---   * require_partition_filter = TRUE impide por diseño consultas que recorran toda la tabla.
---   * Toda consulta de los jobs lleva maximum_bytes_billed (RAD_BIGQUERY_MAX_BYTES) y las etiquetas
---     job (p1 | p2), fase y consulta, para atribuir el costo en INFORMATION_SCHEMA.JOBS.
---   * Contenido (fragmentos, datos, lecturas) se escribe solo agregando (insert_rows_json);
---     la lectura toma la última versión con QUALIFY ROW_NUMBER(). Solicitudes, cola de análisis y casos usan
---     MERGE parametrizado (DML sobre una partición).
---   * Las consultas de cola (solicitudes por analizar y por releer, casos por estado, casos por conciliar,
---     radicados asociados) solo leen columnas materializadas de estado dentro de la ventana de
---     particiones; el caso completo (datos) se lee después, acotado a las particiones y solicitudes listadas.
---   * Si el volumen de escritura crece, cambiar insert_rows_json (streaming, se cobra) por la
---     Storage Write API o por cargas por lotes (gratuitas).
---   * El vencimiento de particiones no se fija aquí: lo define la entidad y se aplica con
---     infra/bigquery/retencion.sql (NULL = sin vencimiento).
---
--- Datos personales: aplicar policy tags (column-level security) a estas columnas y dar acceso solo a las
--- cuentas de servicio de los jobs y a los roles que la entidad autorice:
---   * dato_personal_sensible (contenido de la solicitud, incluye salud):
---       solicitudes.datos; fragmentos.texto, fragmentos.texto_compacto, fragmentos.palabras,
---       fragmentos.embedding; datos_extraidos.valor, datos_extraidos.cita; casos.datos
---   * dato_personal (nombres de documentos que pueden nombrar personas, usuarios de funcionarios, nombres de un
---     registro público): fragmentos.documento_nombre, datos_extraidos.documento_nombre, eventos_auditoria.actor,
---       parametros_negocio.usuario, verificaciones_externas.datos
---   * seudonimo (huellas sin el valor en claro): casos.huella_documento (HMAC-SHA256 con llave),
---       referencias_recepcion.huella (sha256 del id del mensaje, del contenido o del hilo),
---       verificaciones_externas.huella (HMAC-SHA256 con llave)
--- Escrituras por job: P1 escribe solicitudes, fragmentos, datos_extraidos, lecturas_completas,
--- referencias_recepcion y cola_analisis; P2 escribe casos y verificaciones_externas, y lee ejemplos_clasificacion,
--- que escribe la carga (`cli cargar-ejemplos`). Los dos escriben su fila de candados_corrida e insertan
--- en eventos_auditoria. La IA nunca consulta BigQuery: solo recibe los fragmentos de su solicitud.
--- =============================================================================
+-- Base de conocimiento en BigQuery. Reemplazar ${PROYECTO}, ${DATASET} y ${REGION} y ejecutar con
+-- `bq query --location=${REGION}`. Columnas, datos personales, costos y procedimiento: docs/modelo_datos.md.
 
 CREATE SCHEMA IF NOT EXISTS `${PROYECTO}.${DATASET}`
 OPTIONS (location = '${REGION}', description = 'Base de conocimiento de recepción y radicación');

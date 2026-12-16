@@ -50,7 +50,7 @@ def main() -> int:
     for problema in problemas:
         print(problema)
     if problemas:
-        print("Regenere los archivos bloqueados (ver el encabezado de este script).")
+        print("Regenere los archivos bloqueados (el comando está al inicio de cada uno).")
         return 1
     print("Archivos bloqueados al día con pyproject.toml")
     return 0

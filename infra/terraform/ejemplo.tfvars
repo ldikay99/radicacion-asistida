@@ -56,10 +56,10 @@ variables_p1 = {
 }
 
 variables_p2 = {
-  RAD_SGDEA_URL              = "https://sgdea.example.com/api"
-  RAD_SGDEA_TOKEN_URL        = "https://sso.example.com/realms/ejemplo/protocol/openid-connect/token"
-  RAD_SGDEA_CLIENT_ID        = "radicacion"
-  RAD_SGDEA_USUARIO_CREADOR  = "0"
+  RAD_SGDEA_URL             = "https://sgdea.example.com/api"
+  RAD_SGDEA_TOKEN_URL       = "https://sso.example.com/realms/ejemplo/protocol/openid-connect/token"
+  RAD_SGDEA_CLIENT_ID       = "radicacion"
+  RAD_SGDEA_USUARIO_CREADOR = "0"
 }
 
 red_p1 = {

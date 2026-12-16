@@ -33,6 +33,7 @@ from radicacion.puertos import CandadoNoInicializado, Embeddings, FiltroCaso, Pe
 
 log = logging.getLogger(__name__)
 
+# B608: las tablas se validan en `TablasBigQuery`, los fragmentos de SQL son constantes y los valores van como parámetros.
 _MAX_PALABRAS_INDEXADAS = 400
 MAX_REFERENCIAS = 5
 MAX_VISTAS = 8
@@ -105,7 +106,7 @@ class BaseConocimientoBigQuery:
             if solicitud_id in self._fechas:
                 return self._fechas[solicitud_id]
         filas = self._bq.consultar(
-            f"SELECT fecha_recepcion FROM {self._tabla('solicitudes')} "  # nosec B608 - tabla validada en __init__ y fragmentos SQL constantes; valores parametrizados
+            f"SELECT fecha_recepcion FROM {self._tabla('solicitudes')} "  # nosec B608
             f"WHERE {_PARTICION_VENTANA} AND solicitud_id = @solicitud_id LIMIT 1",
             [escalar("solicitud_id", "STRING", solicitud_id), self._param_desde()], "fecha_solicitud")
         if not filas:
@@ -162,7 +163,7 @@ class BaseConocimientoBigQuery:
             return vista
 
     def _sql_contenido(self, filtro: str, con_solicitud: bool) -> str:
-        solicitud = (f"(SELECT TO_JSON_STRING(datos) FROM {self._tabla('solicitudes')} WHERE {filtro} LIMIT 1)"  # nosec B608 - tabla validada en __init__ y fragmentos SQL constantes; valores parametrizados
+        solicitud = (f"(SELECT TO_JSON_STRING(datos) FROM {self._tabla('solicitudes')} WHERE {filtro} LIMIT 1)"  # nosec B608
                      if con_solicitud else "CAST(NULL AS STRING)")
         columnas = ", ".join((*_COLUMNAS_FRAGMENTO, *_COLUMNAS_INDICE))
         return f"""
@@ -175,7 +176,7 @@ SELECT {solicitud} AS solicitud,
               QUALIFY ROW_NUMBER() OVER (PARTITION BY campo, valor, fragmento_id ORDER BY insertado_en DESC) = 1)
         ORDER BY primero) AS datos,
   (SELECT COUNT(1) FROM {self._tabla('lecturas_completas')} WHERE {filtro}) AS lecturas
-"""  # nosec B608 - tabla validada en __init__ y fragmentos SQL constantes; valores parametrizados
+"""  # nosec B608
 
     def _al_escribir(self, solicitud_id: str) -> VistaSolicitud | None:
         """Vista cargada a la que se aplica una escritura del proceso; si no está cargada, se anota la escritura."""
@@ -190,7 +191,7 @@ SELECT {solicitud} AS solicitud,
         pendiente = any(a.relectura is not None and a.relectura.pendiente for a in solicitud.anexos)
         try:
             self._bq.modificar(
-                f"MERGE {self._tabla('solicitudes')} AS T "  # nosec B608 - tabla validada en __init__ y fragmentos SQL constantes; valores parametrizados
+                f"MERGE {self._tabla('solicitudes')} AS T "  # nosec B608
                 "USING (SELECT @solicitud_id AS solicitud_id, @fecha_recepcion AS fecha_recepcion, "
                 "PARSE_JSON(@datos) AS datos, @relectura_pendiente AS relectura_pendiente) AS S "
                 "ON T.fecha_recepcion = @fecha_recepcion AND T.solicitud_id = S.solicitud_id "
@@ -216,7 +217,7 @@ SELECT {solicitud} AS solicitud,
         if limite <= 0:
             return []
         filas = self._bq.consultar(
-            f"SELECT solicitud_id, fecha_recepcion FROM {self._tabla('solicitudes')} "  # nosec B608 - tabla validada en __init__ y fragmentos SQL constantes; valores parametrizados
+            f"SELECT solicitud_id, fecha_recepcion FROM {self._tabla('solicitudes')} "  # nosec B608
             f"WHERE {_PARTICION_VENTANA} AND relectura_pendiente "
             "ORDER BY fecha_recepcion, solicitud_id LIMIT @limite",
             [self._param_desde(), escalar("limite", "INT64", limite)], "por_releer")
@@ -231,7 +232,7 @@ SELECT {solicitud} AS solicitud,
         if not filtro:
             return None
         filas = self._bq.consultar(
-            f"SELECT TO_JSON_STRING(datos) AS datos FROM {self._tabla('solicitudes')} WHERE {filtro} LIMIT 1",  # nosec B608 - tabla validada en __init__ y fragmentos SQL constantes; valores parametrizados
+            f"SELECT TO_JSON_STRING(datos) AS datos FROM {self._tabla('solicitudes')} WHERE {filtro} LIMIT 1",  # nosec B608
             parametros, "solicitud")
         if not filas:
             return None
@@ -282,7 +283,7 @@ SELECT {solicitud} AS solicitud,
         if solicitud_id is not None:
             return self.por_ids(solicitud_id, [fragmento_id]).get(fragmento_id)
         filas = self._bq.consultar(
-            f"SELECT {', '.join(_COLUMNAS_FRAGMENTO)} FROM {self._tabla('fragmentos')} "  # nosec B608 - tabla validada en __init__ y fragmentos SQL constantes; valores parametrizados
+            f"SELECT {', '.join(_COLUMNAS_FRAGMENTO)} FROM {self._tabla('fragmentos')} "  # nosec B608
             f"WHERE {_PARTICION_VENTANA} AND fragmento_id = @fragmento_id "
             "ORDER BY insertado_en DESC LIMIT 1",
             [self._param_desde(), escalar("fragmento_id", "STRING", fragmento_id)], "fragmento_ventana")
@@ -352,7 +353,7 @@ SELECT {solicitud} AS solicitud,
         if not filtro:
             return None
         filas = self._bq.consultar(
-            f"SELECT TO_JSON_STRING(datos) AS datos FROM {self._tabla('casos')} WHERE {filtro} LIMIT 1",  # nosec B608 - tabla validada en __init__ y fragmentos SQL constantes; valores parametrizados
+            f"SELECT TO_JSON_STRING(datos) AS datos FROM {self._tabla('casos')} WHERE {filtro} LIMIT 1",  # nosec B608
             parametros, "caso")
         return Caso.model_validate_json(filas[0]["datos"]) if filas else None
 
@@ -371,7 +372,7 @@ SELECT {solicitud} AS solicitud,
         fuente = ", ".join("PARSE_JSON(@datos) AS datos" if c == "datos" else f"@{c} AS {c}" for c in _COLUMNAS_CASO)
         actualizar = ", ".join(f"{c} = S.{c}" for c in _COLUMNAS_CASO[2:])
         sql = (
-            f"MERGE {self._tabla('casos')} AS T USING (SELECT {fuente}) AS S "  # nosec B608 - tabla validada en __init__ y fragmentos SQL constantes; valores parametrizados
+            f"MERGE {self._tabla('casos')} AS T USING (SELECT {fuente}) AS S "  # nosec B608
             "ON T.fecha_recepcion = @fecha_recepcion AND T.solicitud_id = S.solicitud_id "
             f"WHEN MATCHED{condicion} THEN UPDATE SET {actualizar}, actualizado_en = CURRENT_TIMESTAMP() " + insertar
         )
@@ -421,7 +422,7 @@ SELECT {solicitud} AS solicitud,
 
     def recalcular_huellas(self) -> int:
         filas = self._bq.consultar(
-            f"SELECT solicitud_id, fecha_recepcion, TO_JSON_STRING(datos) AS datos FROM {self._tabla('casos')} "  # nosec B608 - tabla validada en __init__ y fragmentos SQL constantes; valores parametrizados
+            f"SELECT solicitud_id, fecha_recepcion, TO_JSON_STRING(datos) AS datos FROM {self._tabla('casos')} "  # nosec B608
             f"WHERE {_PARTICION_VENTANA} AND conciliacion = @pendiente",
             [self._param_desde(), escalar("pendiente", "STRING", EstadoConciliacion.PENDIENTE.value)],
             "huellas_pendientes")
@@ -432,7 +433,7 @@ SELECT {solicitud} AS solicitud,
         for inicio in range(0, len(huellas), _LOTE_HUELLAS):
             lote = huellas[inicio:inicio + _LOTE_HUELLAS]
             self._bq.modificar(
-                f"UPDATE {self._tabla('casos')} AS T SET huella_documento = S.huella "  # nosec B608 - tabla validada en __init__ y fragmentos SQL constantes; valores parametrizados
+                f"UPDATE {self._tabla('casos')} AS T SET huella_documento = S.huella "  # nosec B608
                 "FROM (SELECT id AS solicitud_id, @huellas[OFFSET(i)] AS huella "
                 "FROM UNNEST(@ids) AS id WITH OFFSET AS i) AS S "
                 "WHERE T.fecha_recepcion IN UNNEST(@fechas) AND T.solicitud_id = S.solicitud_id",
@@ -450,7 +451,7 @@ SELECT {solicitud} AS solicitud,
         adicional = _FILTROS[FiltroCaso(filtro)] if filtro else ""
         valores = [EstadoSolicitud(e).value for e in estados]
         listados = self._bq.consultar(
-            f"SELECT solicitud_id, fecha_recepcion FROM {self._tabla('casos')} "  # nosec B608 - tabla validada en __init__ y fragmentos SQL constantes; valores parametrizados
+            f"SELECT solicitud_id, fecha_recepcion FROM {self._tabla('casos')} "  # nosec B608
             f"WHERE {_PARTICION_VENTANA} AND estado IN UNNEST(@estados){adicional} "
             "ORDER BY actualizado_en, solicitud_id LIMIT @limite",
             [self._param_desde(), arreglo("estados", "STRING", valores), escalar("limite", "INT64", limite)],
@@ -461,7 +462,7 @@ SELECT {solicitud} AS solicitud,
         with self._mutex:
             fechas = sorted({self._fechas[i] for i in ids})
         filas = self._bq.consultar(
-            f"SELECT TO_JSON_STRING(datos) AS datos FROM {self._tabla('casos')} "  # nosec B608 - tabla validada en __init__ y fragmentos SQL constantes; valores parametrizados
+            f"SELECT TO_JSON_STRING(datos) AS datos FROM {self._tabla('casos')} "  # nosec B608
             "WHERE fecha_recepcion IN UNNEST(@fechas) AND solicitud_id IN UNNEST(@ids) "
             "AND estado IN UNNEST(@estados)",
             [arreglo("fechas", "DATE", fechas), arreglo("ids", "STRING", ids), arreglo("estados", "STRING", valores)],
@@ -474,7 +475,7 @@ SELECT {solicitud} AS solicitud,
         if limite <= 0:
             return []
         filas = self._bq.consultar(
-            f"SELECT solicitud_id, fecha_recepcion FROM {self._tabla('casos')} "  # nosec B608 - tabla validada en __init__ y fragmentos SQL constantes; valores parametrizados
+            f"SELECT solicitud_id, fecha_recepcion FROM {self._tabla('casos')} "  # nosec B608
             f"WHERE {_PARTICION_VENTANA} AND conciliacion = @pendiente AND proxima_conciliacion <= @hasta "
             "ORDER BY proxima_conciliacion, solicitud_id LIMIT @limite",
             [self._param_desde(), escalar("pendiente", "STRING", EstadoConciliacion.PENDIENTE.value),
@@ -486,7 +487,7 @@ SELECT {solicitud} AS solicitud,
         if not numeros:
             return {}
         filas = self._bq.consultar(
-            f"SELECT numero_radicado, solicitud_id FROM {self._tabla('casos')} "  # nosec B608 - tabla validada en __init__ y fragmentos SQL constantes; valores parametrizados
+            f"SELECT numero_radicado, solicitud_id FROM {self._tabla('casos')} "  # nosec B608
             f"WHERE {_PARTICION_VENTANA} AND numero_radicado IN UNNEST(@numeros) ORDER BY solicitud_id",
             [self._param_desde(), arreglo("numeros", "STRING", list(numeros))], "radicados_asociados")
         return {f["numero_radicado"]: f["solicitud_id"] for f in reversed(filas)}
@@ -497,7 +498,7 @@ SELECT {solicitud} AS solicitud,
         if huella is None:
             return []
         filas = self._bq.consultar(
-            f"SELECT solicitud_id, fecha_recepcion FROM {self._tabla('casos')} "  # nosec B608 - tabla validada en __init__ y fragmentos SQL constantes; valores parametrizados
+            f"SELECT solicitud_id, fecha_recepcion FROM {self._tabla('casos')} "  # nosec B608
             "WHERE fecha_recepcion BETWEEN @desde AND @hasta AND conciliacion = @pendiente "
             "AND huella_documento = @huella ORDER BY solicitud_id",
             [escalar("desde", "DATE", desde), escalar("hasta", "DATE", hasta),
@@ -507,7 +508,7 @@ SELECT {solicitud} AS solicitud,
 
     def adquirir_candado(self, job: str, corrida_id: str, ttl_s: float) -> bool:
         """Toma el candado si venció o ya es de la corrida (solo actualiza la fila del job)."""
-        sql = (f"UPDATE {self._tabla('candados_corrida')} SET corrida_id = @corrida_id, "  # nosec B608 - tabla validada en __init__ y fragmentos SQL constantes; valores parametrizados
+        sql = (f"UPDATE {self._tabla('candados_corrida')} SET corrida_id = @corrida_id, "  # nosec B608
                "vence_en = TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL @ttl_ms MILLISECOND), "
                "actualizado_en = CURRENT_TIMESTAMP() "
                "WHERE job = @job AND (vence_en <= CURRENT_TIMESTAMP() OR corrida_id = @corrida_id)")
@@ -515,7 +516,7 @@ SELECT {solicitud} AS solicitud,
         if afectadas is None or afectadas > 0:
             return bool(afectadas)
         filas = self._bq.consultar(
-            f"SELECT COUNT(1) AS n FROM {self._tabla('candados_corrida')} WHERE job = @job",  # nosec B608 - tabla validada en __init__ y fragmentos SQL constantes; valores parametrizados
+            f"SELECT COUNT(1) AS n FROM {self._tabla('candados_corrida')} WHERE job = @job",  # nosec B608
             [escalar("job", "STRING", job)], "candado")
         if not filas or int(filas[0]["n"]) == 0:
             raise CandadoNoInicializado(f"candados_corrida no tiene la fila del job {job}: ejecutar la carga inicial "
@@ -523,14 +524,14 @@ SELECT {solicitud} AS solicitud,
         return False
 
     def renovar_candado(self, job: str, corrida_id: str, ttl_s: float) -> bool:
-        sql = (f"UPDATE {self._tabla('candados_corrida')} SET "  # nosec B608 - tabla validada en __init__ y fragmentos SQL constantes; valores parametrizados
+        sql = (f"UPDATE {self._tabla('candados_corrida')} SET "  # nosec B608
                "vence_en = TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL @ttl_ms MILLISECOND), "
                "actualizado_en = CURRENT_TIMESTAMP() WHERE job = @job AND corrida_id = @corrida_id")
         return bool(self._dml_candado(sql, job, corrida_id, ttl_s))
 
     def liberar_candado(self, job: str, corrida_id: str) -> None:
         self._bq.modificar(
-            f"UPDATE {self._tabla('candados_corrida')} SET vence_en = CURRENT_TIMESTAMP(), "  # nosec B608 - tabla validada en __init__ y fragmentos SQL constantes; valores parametrizados
+            f"UPDATE {self._tabla('candados_corrida')} SET vence_en = CURRENT_TIMESTAMP(), "  # nosec B608
             "actualizado_en = CURRENT_TIMESTAMP() WHERE job = @job AND corrida_id = @corrida_id",
             [escalar("job", "STRING", job), escalar("corrida_id", "STRING", corrida_id)], "candado")
 
@@ -556,7 +557,7 @@ SELECT {solicitud} AS solicitud,
 
     def _marcar(self, solicitud_id: str) -> None:
         self._bq.modificar(
-            f"MERGE {self._tabla('cola_analisis')} AS T "  # nosec B608 - tabla validada en __init__ y fragmentos SQL constantes; valores parametrizados
+            f"MERGE {self._tabla('cola_analisis')} AS T "  # nosec B608
             "USING (SELECT @solicitud_id AS solicitud_id, @fecha_recepcion AS fecha_recepcion) AS S "
             "ON T.fecha_recepcion = @fecha_recepcion AND T.solicitud_id = S.solicitud_id "
             "WHEN MATCHED THEN UPDATE SET lectura_version = T.lectura_version + 1, "
@@ -570,7 +571,7 @@ SELECT {solicitud} AS solicitud,
         if limite <= 0:
             return []
         filas = self._bq.consultar(
-            f"SELECT q.solicitud_id, q.fecha_recepcion, q.lectura_version FROM {self._tabla('cola_analisis')} AS q "  # nosec B608 - tabla validada en __init__ y fragmentos SQL constantes; valores parametrizados
+            f"SELECT q.solicitud_id, q.fecha_recepcion, q.lectura_version FROM {self._tabla('cola_analisis')} AS q "  # nosec B608
             f"LEFT JOIN (SELECT solicitud_id, fecha_recepcion, lectura_evaluada FROM {self._tabla('casos')} "
             f"WHERE {_PARTICION_VENTANA}) AS c "
             "ON c.fecha_recepcion = q.fecha_recepcion AND c.solicitud_id = q.solicitud_id "
@@ -612,7 +613,7 @@ SELECT {solicitud} AS solicitud,
 
     def _solicitudes_por_huella(self, huellas: list[str]) -> dict[str, list[str]]:
         filas = self._bq.consultar(
-            f"SELECT huella, solicitud_id FROM {self._tabla('referencias_recepcion')} "  # nosec B608 - tabla validada en __init__ y fragmentos SQL constantes; valores parametrizados
+            f"SELECT huella, solicitud_id FROM {self._tabla('referencias_recepcion')} "  # nosec B608
             "WHERE fecha_registro >= @desde AND huella IN UNNEST(@huellas) "
             "QUALIFY ROW_NUMBER() OVER (PARTITION BY huella, solicitud_id ORDER BY registrado_en) = 1 "
             "ORDER BY huella, registrado_en, solicitud_id",
@@ -627,7 +628,7 @@ SELECT {solicitud} AS solicitud,
         if not huellas:
             return {}
         filas = self._bq.consultar(
-            f"SELECT huella, TO_JSON_STRING(datos) AS datos FROM {self._tabla('verificaciones_externas')} "  # nosec B608 - tabla validada en __init__ y fragmentos SQL constantes; valores parametrizados
+            f"SELECT huella, TO_JSON_STRING(datos) AS datos FROM {self._tabla('verificaciones_externas')} "  # nosec B608
             "WHERE fecha_consulta >= @fecha_desde AND consultado_en >= @desde AND huella IN UNNEST(@huellas) "
             "QUALIFY ROW_NUMBER() OVER (PARTITION BY huella ORDER BY consultado_en DESC) = 1",
             [escalar("fecha_desde", "DATE", desde.astimezone(timezone.utc).date()),

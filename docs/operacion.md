@@ -70,7 +70,7 @@ Los comandos de la línea de comandos local (`procesar`, `estado`, `bandeja`, `c
 
 ## Catálogo de eventos y alertas
 
-Definido en `radicacion/transversal/observabilidad.py` (`CATALOGO`), salvo `RAD-P1-ORIGINAL-ALTERADO`, que emite la lectura de P1 (`radicacion/p1_recepcion/lectura.py`). Los códigos son estables.
+Definido en `radicacion/transversal/observabilidad.py` (`CATALOGO`), salvo `RAD-P1-ORIGINAL-ALTERADO`, que emite la lectura de P1 (`radicacion/p1_recepcion/lectura.py`), y `RAD-SERVICIO-ENTREGA-AGOTADA`, que emite el servicio (`radicacion/servicio/entregas.py`). Los códigos son estables.
 
 | Código | Job | Severidad | Significado | Acción |
 |---|---|---|---|---|
@@ -81,7 +81,7 @@ Definido en `radicacion/transversal/observabilidad.py` (`CATALOGO`), salvo `RAD-
 | `RAD-P1-CIERRE` | P1 | ERROR | No se pudo escribir el desenlace de un mensaje | Ninguna inmediata: el reclamo vence (`RAD_CORREO_RECLAMO_VENCE_S`) y otra corrida lo retoma; si se repite, revisar permisos sobre el buzón |
 | `RAD-P1-PRESUPUESTO-EXCEDIDO` | P1 | WARNING | Un mensaje tardó más que el tiempo reservado | Si se repite, aumentar `RAD_PRESUPUESTO_SOLICITUD_S` o revisar el tamaño de los anexos |
 | `RAD-P1-DETENIDA` | P1 | ERROR | Fallas transitorias seguidas detuvieron la corrida | Revisar Microsoft Graph, BigQuery y Cloud Storage |
-| `RAD-P1-SIN-TIEMPO` | P1 | WARNING | Quedaron mensajes sin reclamar por tiempo | Si se repite, aumentar la frecuencia o `RAD_CONCURRENCIA_RECEPCION` |
+| `RAD-P1-SIN-TIEMPO` | P1 | WARNING | Quedaron mensajes sin reclamar, o solicitudes sin releer, por tiempo | Si se repite, aumentar la frecuencia o `RAD_CONCURRENCIA_RECEPCION` |
 | `RAD-P1-CANDADO-PERDIDO` | P1 | WARNING | La corrida perdió el candado de exclusión y dejó de tomar trabajo | Si se repite, aumentar `RAD_CANDADO_CORRIDA_S` |
 | `RAD-P1-OMITIDA` | P1 | INFO | Otra ejecución tenía el candado; esta terminó sin trabajar | Ninguna; si es frecuente, la programación es más corta que las corridas |
 | `RAD-P1-REVISION` | P1 | WARNING | Mensajes marcados para revisión humana | Atender la categoría de revisión en el buzón |
@@ -95,7 +95,7 @@ Definido en `radicacion/transversal/observabilidad.py` (`CATALOGO`), salvo `RAD-
 | `RAD-FORMULARIO-NO-CONFIGURADO` | P2 | WARNING | No hay ruta del formulario de validación: los casos para el formulario quedan con el envío pendiente (una alerta por corrida) | Configurar `rutas.formulario_validacion` en `radicacion/campos/catalogos/sgdea.yaml`; los pendientes se envían solos |
 | `RAD-SGDEA-CONFIGURACION` | P2 | ERROR | SGDEA rechaza la configuración: credenciales del token, rutas o permisos de los adjuntos, o canal, usuario creador o códigos de la radicación | Corregir las credenciales (`RAD_SGDEA_*`), `RAD_SGDEA_USUARIO_CREADOR` o `radicacion/campos/catalogos/sgdea.yaml` (rutas, canal por trámite y códigos) |
 | `RAD-RADICACION-AMBIGUA` | P2 | WARNING | Radicación sin confirmar enviada al formulario con advertencia de posible duplicado | El radicador verifica en SGDEA antes de radicar |
-| `RAD-ADJUNTOS-INCOMPLETOS` | P2 | ERROR | Adjuntos de un radicado sin confirmar tras `RAD_SGDEA_MAX_INTENTOS_ADJUNTOS` intentos. Con severidad WARNING: anexos retenidos de un radicado asociado por claves naturales en la conciliación | Cargar en SGDEA los anexos faltantes; con anexos retenidos, confirmar primero la asociación del radicado |
+| `RAD-ADJUNTOS-INCOMPLETOS` | P2 | ERROR | Adjuntos de un radicado sin confirmar tras `RAD_SGDEA_MAX_INTENTOS_ADJUNTOS` intentos. Con severidad WARNING: anexos retenidos de un radicado asociado por claves naturales, en la conciliación o al llegar un complemento | Cargar en SGDEA los anexos faltantes; con anexos retenidos, confirmar primero la asociación del radicado |
 | `RAD-CONCILIACION-CONSULTA` | P2 | WARNING | La consulta de radicados no respondió. Con severidad ERROR: el caso no se pudo atender en la conciliación | Ninguna inmediata: se reintenta con espera; si se repite, revisar las consultas de SGDEA |
 | `RAD-SIN-CONCILIAR` | P2 | ERROR | Venció el plazo de conciliación sin radicado final | Buscar el radicado en SGDEA; revisar `dias_maximos_conciliacion` |
 | `RAD-P2-DETENIDA` | P2 | ERROR | Fallas transitorias seguidas detuvieron una fase | Revisar la IA, SGDEA y BigQuery |
@@ -103,6 +103,7 @@ Definido en `radicacion/transversal/observabilidad.py` (`CATALOGO`), salvo `RAD-
 | `RAD-P2-CANDADO-PERDIDO` | P2 | WARNING | La corrida perdió el candado de exclusión y dejó de tomar trabajo | Si se repite, aumentar `RAD_CANDADO_CORRIDA_S` |
 | `RAD-P2-OMITIDA` | P2 | INFO | Otra ejecución tenía el candado; esta terminó sin trabajar | Ninguna; si es frecuente, la programación es más corta que las corridas |
 | `RAD-CONCILIACION-DESHABILITADA` | P2 | WARNING | No hay consultas de radicados configuradas | Configurar `rutas.consultar_radicado` y `rutas.buscar_radicados` en `radicacion/campos/catalogos/sgdea.yaml` |
+| `RAD-SERVICIO-ENTREGA-AGOTADA` | Servicio | ERROR | La entrega de un resultado falló 12 veces y no se reintenta | Revisar el destino; el resultado sigue disponible para consulta |
 
 
 ## Consultas en Cloud Logging
@@ -219,7 +220,7 @@ Reemplazar `PROYECTO`, `DATASET` y `REGION` (en minúsculas para `region-…`). 
 
 ### Costo por job, fase y consulta
 
-Cada consulta de los jobs lleva las etiquetas `job` (`p1`, `p2`), `fase` (`recepcion`, `analisis`, `pendientes`, `conciliacion`, `candado`, `general`) y `consulta` (operación: `contenido`, `caso`, `guardar_caso`, `cola`, `referencias`, …), y el tope `RAD_BIGQUERY_MAX_BYTES`:
+Cada consulta de los jobs lleva las etiquetas `job` (`p1`, `p2`, `carga`), `fase` (`recepcion`, `relectura`, `analisis`, `pendientes`, `conciliacion`, `candado`, `general`) y `consulta` (operación: `contenido`, `caso`, `guardar_caso`, `cola`, `referencias`, …), y el tope `RAD_BIGQUERY_MAX_BYTES`:
 
 ```sql
 SELECT
@@ -597,6 +598,8 @@ La verdad se decodifica con los mismos catálogos de la conciliación, y un camp
 | `--ia` | `simulada` o `real` (exige `RAD_PROVEEDOR_IA=gemini` y `RAD_PROYECTO_GCP`; con costo) | `simulada` |
 | `--fuente` | Archivo de la fuente institucional local (JSON o YAML) | la sintética de desarrollo |
 | `--incluir-propio` | No excluye de la fuente los registros que provienen solo del caso evaluado | — |
+| `--fuente-antes-del-caso` | Cada caso ve de la fuente solo lo radicado antes de su día (la fuente debe traer las fechas) | — |
+| `--corridas-p1` | Corridas de P1 por caso; las siguientes releen lo cortado por tiempo | `1` |
 | `--lista` · `--conjunto` | Casos a evaluar (un identificador por línea) · nombre del conjunto en el informe | todos · — |
 | `--umbral` | Umbral de la corrida | 0,90 |
 | `--trabajadores` | Casos en paralelo | `1` |

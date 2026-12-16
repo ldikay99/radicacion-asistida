@@ -1,12 +1,12 @@
 # Integración con SGDEA
 
-Especificación para el equipo de desarrollo de SGDEA: qué servicios llama el sistema de recepción y radicación, qué espera recibir y qué servicios necesita que existan. Los ejemplos usan solo datos sintéticos.
+Contrato con SGDEA: qué servicios llama el sistema de recepción y radicación, qué envía y qué espera recibir. Los ejemplos usan solo datos sintéticos.
 
 ## 1. Alcance y flujo
 
 - Solo el job P2 llama a SGDEA. P1 (recepción y lectura) no lo usa.
 - Si el caso no tiene ningún motivo de revisión ([motivos](arquitectura.md#motivos-de-revisión); entre ellos, una confianza menor que `umbral_confianza`), el sistema radica por API y registra la trazabilidad y los adjuntos.
-- Si tiene alguno, si SGDEA rechaza un dato o si no se puede confirmar que una radicación por API quedó creada, envía el caso prellenado al **formulario de validación de SGDEA**. Allí el radicador confirma o corrige los datos, y SGDEA radica. Comportamiento sin formulario configurado en la [sección 4](#4-servicios-requeridos-nuevos-o-por-confirmar).
+- Si tiene alguno, si SGDEA rechaza un dato o si no se puede confirmar que una radicación por API quedó creada, envía el caso prellenado al **formulario de validación de SGDEA**. Allí el radicador confirma o corrige los datos, y SGDEA radica. Comportamiento sin formulario configurado en la [sección 4](#4-servicios-configurables).
 - La decisión del radicador no vuelve al sistema. Después, el sistema **concilia**: consulta en SGDEA la radicación final y la asocia al caso.
 - La correlación usa la referencia `[RAD-IA:<solicitud_id>]`, que viaja en campos de texto existentes ([sección 5](#5-restricciones)).
 - Durante el análisis, el sistema consulta personas y empresas en SGDEA como fuente institucional (solo lectura).
@@ -74,7 +74,7 @@ flowchart LR
 
 **DTO de radicación: campos de datos (27)**
 
-Obligatorio = el sistema no radica por API sin ese valor: el caso va al formulario. Lo que valida el backend está por confirmar.
+Obligatorio = el sistema no radica por API sin ese valor: el caso va al formulario.
 
 | Campo DTO | Contenido | Formato | Obligatorio | Catálogo de origen |
 |---|---|---|---|---|
@@ -174,7 +174,7 @@ Cada valor pasa su validador (`radicacion/campos/`). El resultado es válido, re
 
 **3.1.1 Por verificar.** Cada vez que la fase de pendientes retoma el caso, se consulta el radicado por la referencia (4.3). Un resultado único se asocia al caso como radicado. Si no lo hay, la consulta cuenta como un intento; al llegar a `RAD_SGDEA_MAX_VERIFICACIONES` (3) intentos, el caso va al formulario con la advertencia `posible_duplicado` (alerta `RAD-RADICACION-AMBIGUA`). Sin la ruta `consultar_por_referencia`, el caso va al formulario en la primera verificación.
 
-**Formato de error propuesto** (por confirmar), compatible con lo que el sistema ya interpreta:
+**Formato de error reconocido.** El sistema busca en el cuerpo el nombre del campo y un código con la forma `LETRAS-LETRAS-NNN`:
 
 ```json
 { "codigo": "RAD-VAL-001", "campo": "telefonoAfectado", "mensaje": "El teléfono solo admite dígitos" }
@@ -208,7 +208,7 @@ Cada valor pasa su validador (`radicacion/campos/`). El resultado es válido, re
 
 | | |
 |---|---|
-| Método y ruta | `GET` `/medicina/documentos/{id}` (`rutas.documentos_radicado`), `{id}` = id interno del radicado (por confirmar) |
+| Método y ruta | `GET` `/medicina/documentos/{id}` (`rutas.documentos_radicado`), `{id}` = id interno del radicado |
 | Para qué | Confirmar que los adjuntos quedaron cargados y, en la conciliación, comparar los anexos |
 | Campos leídos | Por documento: `id` o `idDocumento`, y `nombre` o `nombreDocumento` |
 | Comparación | Por nombre, sin tildes, mayúsculas ni signos. Si SGDEA renombra los archivos, basta con que tenga tantos documentos propios como los enviados. Los que genera SGDEA al radicar se reconocen por el prefijo `ENT` |
@@ -244,24 +244,23 @@ Cada valor pasa su validador (`radicacion/campos/`). El resultado es válido, re
 | No encontrado y errores | Igual que en 3.5. La consulta por NIT no se guarda en caché |
 | Registro completo (opcional) | `GET` de la ruta `rutas.empresas_listado` (en null por defecto): lista de las mismas empresas, con los mismos campos. Con ella P2 identifica por su razón social citada a una entidad remitente que no escribió su NIT ([Resolución de campos](arquitectura.md#resolución-de-campos)); se guarda en la caché como las demás consultas. Sin ella, esa identificación no se hace |
 
-## 4. Servicios requeridos (nuevos o por confirmar)
+## 4. Servicios configurables
 
-Las rutas de esta sección son propuestas: las define SGDEA y se configuran sin cambiar el código.
+Las rutas las define SGDEA y se configuran en `sgdea.yaml` sin cambiar el código. Mientras una esté en null, el sistema se comporta como indica la tabla.
 
 | Servicio | Clave en `sgdea.yaml` (null por defecto) | Comportamiento mientras no esté configurado |
 |---|---|---|
 | 4.1 Envío al formulario de validación | `formulario_validacion` | P2 corre y radica por API los casos sin motivos de revisión; los demás quedan con el envío pendiente, sin consumir intentos, con alerta `RAD-FORMULARIO-NO-CONFIGURADO` una vez por corrida. Al configurar la ruta se envían en la siguiente corrida |
 | 4.2 Consulta de la radicación final | `consultar_radicado`, `buscar_radicados`, `trazabilidad_radicado` | Conciliación deshabilitada: los casos del formulario no se asocian a su radicado y no se mide el acierto por campo |
 | 4.3 Verificación por referencia | `consultar_por_referencia` | Una radicación sin respuesta confirmada (3.1.1) va al formulario con advertencia de posible duplicado en la primera verificación |
-| 4.4 Catálogos de referencia | — (lista oficial, por servicio o archivo) | Las equivalencias de códigos se mantienen en los catálogos locales; un valor sin código lleva el caso al formulario |
 
 ### 4.1 Envío al formulario de validación (pre-radicación)
 
 **Para qué.** Dejar en SGDEA el caso prellenado para que el radicador lo confirme o lo corrija y lo radique.
 
-**Contrato propuesto**
+**Contrato**
 
-- `PUT /formulario-validacion/{solicitud_id}` (`rutas.formulario_validacion` en `sgdea.yaml`; null por defecto): `multipart/form-data` con la parte `caso` (JSON, `application/json`) y la parte `files` repetida con el soporte de la solicitud y los anexos (mismo formato que 3.1). Recibir los anexos por referencia está por confirmar.
+- `PUT /formulario-validacion/{solicitud_id}` (`rutas.formulario_validacion` en `sgdea.yaml`; null por defecto): `multipart/form-data` con la parte `caso` (JSON, `application/json`) y la parte `files` repetida con el soporte de la solicitud y los anexos (mismo formato que 3.1).
 - Tiempo máximo: `RAD_SGDEA_TIMEOUT_RADICACION_S`.
 - Cuándo se envía: al decidir el envío, y de nuevo si llega lectura nueva (complemento o documento faltante), si SGDEA rechaza un dato o si una radicación no se pudo confirmar. Cada uno de estos reenvíos reinicia el conteo de intentos.
 - Los valores van en los códigos y formatos del DTO, con los mismos catálogos y conversiones que la radicación (3.1); `texto` lleva la forma legible (valor interno o nombre del tipo de documento, departamento o municipio). Un valor sin código va con `valor: null` y el motivo (`sin_codigo_sgdea`) en `advertencias`.
@@ -329,18 +328,14 @@ Las rutas de esta sección son propuestas: las define SGDEA y se configuran sin 
 | `estado` | `enviada_formulario`, o `esperando_documento` (falta un obligatorio por un anexo protegido, dañado, ilegible o ausente; `documentosEnEspera` lista los anexos) |
 | `anexos[].lectura` | `leido`, `protegido`, `danado`, `ilegible`, `no_soportado`, `incompleto`, `error_lectura`, `bloqueado` ([significado](arquitectura.md#formatos-que-se-leen)) |
 
-**Respuesta propuesta.** El sistema solo usa el código de estado (ver Errores); no lee el cuerpo.
-
-```json
-{ "referencia": "[RAD-IA:sol_3f9a1c0d2b7e4a56]", "idPreRadicacion": "PR-000001", "estado": "pendiente_validacion", "reemplazado": false }
-```
+**Respuesta.** El sistema solo usa el código de estado (ver Errores); no lee el cuerpo.
 
 **Comportamiento requerido**
 
 1. El formulario **guarda lo enviado** (valores, confianza, evidencia, motivos y anexos) como trazabilidad del caso, y el radicador lo puede consultar.
 2. Al radicar, SGDEA **conserva la referencia** `[RAD-IA:<solicitud_id>]` al inicio de `descripcion`, o en el comentario de la trazabilidad, aunque el radicador edite el texto.
 3. Un **reenvío de la misma solicitud reemplaza** el anterior (operación idempotente por `solicitud_id`). El sistema reenvía después de cualquier falla, incluido un timeout.
-4. Si la pre-radicación ya se radicó, proponemos responder `409` con el número de radicado (por confirmar). El sistema toma el `409` como envío confirmado: la conciliación (4.2) trae el radicado.
+4. Si la pre-radicación ya se radicó, la respuesta es `409`. El sistema la toma como envío confirmado: la conciliación (4.2) trae el radicado.
 5. La decisión del radicador no se notifica al sistema: se obtiene con 4.2.
 
 **Errores.** Un 2xx (o 409) confirma el envío. Cualquier otra respuesta, timeout o falla de red deja el envío pendiente, con alerta `RAD-FORMULARIO-NO-ENVIADO`: se reintenta en los pendientes con espera creciente (`RAD_FORMULARIO_ESPERA_INICIAL_S`, 120 s, que se duplica hasta `RAD_FORMULARIO_ESPERA_MAXIMA_S`, 6 h). Tras `RAD_FORMULARIO_MAX_INTENTOS` (10) fallas no se reintenta más (alerta `RAD-FORMULARIO-AGOTADO`) hasta que llegue lectura nueva. Tampoco se reintenta si el caso ya está radicado o conciliado.
@@ -349,7 +344,7 @@ Las rutas de esta sección son propuestas: las define SGDEA y se configuran sin 
 
 **Para qué.** Asociar cada caso a su radicado final y comparar, campo por campo, lo sugerido con lo radicado. Solo lectura. La lógica de correlación está en [`arquitectura.md`](arquitectura.md#conciliación).
 
-| Consulta | Clave en `sgdea.yaml` | Ruta propuesta (por confirmar) | Parámetros |
+| Consulta | Clave en `sgdea.yaml` | Ruta de ejemplo | Parámetros |
 |---|---|---|---|
 | Por número | `consultar_radicado` | `GET /medicina/radicados/{numero}` | `{numero}`: número de radicado |
 | Por documento y fechas | `buscar_radicados` | `GET /medicina/radicados?numeroDocumentoAfectado={documento}&desde={desde}&hasta={hasta}&page={pagina}` | `{documento}`: documento del afectado sin separadores y en mayúsculas; conserva las letras de los documentos alfanuméricos (CE, PA, PEP, PPT); el NIT va sin dígito de verificación. `{desde}` / `{hasta}`: `AAAA-MM-DD`, fecha de recepción ± `RAD_CONCILIACION_VENTANA_DIAS` (3); de lo encontrado, la [correlación](arquitectura.md#conciliación) solo acepta radicados entre la recepción y la recepción + 3 días. `{pagina}`: opcional |
@@ -397,7 +392,7 @@ La ruta puede incluir parámetros de consulta. **Paginación:** si la ruta de b�
 | Usuario | `usuarioRadicador`, `usuario`, `creadoPor` |
 | Textos donde se busca la referencia | `descripcion`, `comentario`, `observaciones`, `proceso`, `accion` (también en los registros de la trazabilidad) |
 | Valores finales | Los 27 campos del DTO por su nombre, con los mismos códigos de catálogo. Antes de comparar se traducen a los valores internos con los catálogos de la radicación (tipo de documento, género, tipo de remitente, tipo de evento, país, departamento, municipio, tipo de solicitud, trámite, constancia y fecha). Un código que no está en los catálogos no se compara (no cuenta como corrección). Los valores por omisión de un campo sin dato (`No aplica`, `null`, `false`) no se comparan |
-| Origen (`automatico` / `humano`) | `origen`, `origenRadicacion` (clave por confirmar). Si viene, reemplaza el origen registrado en la conciliación. Se aceptan `automatico`/`automatica`/`api` y `humano`/`humana`/`manual`/`radicador` |
+| Origen (`automatico` / `humano`) | `origen`, `origenRadicacion`. Si viene, reemplaza el origen registrado en la conciliación. Se aceptan `automatico`/`automatica`/`api` y `humano`/`humana`/`manual`/`radicador` |
 | Documentos | Opcional en el registro. Los nombres se leen con 3.3 |
 
 **Errores.** 200: candidatos. 404 o lista vacía: sin resultados. Otro código, timeout o falla: consulta no disponible (alerta `RAD-CONCILIACION-CONSULTA`). En todos los casos sin conciliar, la consulta se repite: la primera, 1 hora después del envío; luego cada espera se duplica, hasta 24 horas. Vencido `dias_maximos_conciliacion` (15 días por defecto), el caso queda sin conciliar con alerta `RAD-SIN-CONCILIAR`.
@@ -417,25 +412,18 @@ La ruta puede incluir parámetros de consulta. **Paginación:** si la ruta de b�
 | | |
 |---|---|
 | Clave en `sgdea.yaml` | `consultar_por_referencia` |
-| Ruta propuesta (por confirmar) | `GET /medicina/radicados?referencia={referencia}` |
+| Ruta de ejemplo | `GET /medicina/radicados?referencia={referencia}` |
 | Parámetro | `{referencia}`: id de la solicitud (`sol_3f9a1c0d2b7e4a56`). SGDEA debe encontrar los radicados cuya `descripcion` contenga `[RAD-IA:sol_3f9a1c0d2b7e4a56]`. Tras un timeout puede no existir trazabilidad: la referencia solo está en `descripcion` |
 | Respuesta | La misma forma de 4.2. Se usan el número y el `id`. Solo cuenta un resultado único |
 | Errores | 404 u otro código 4xx distinto de 401/403, un cuerpo ilegible o una respuesta sin un radicado único cuentan como "no encontrado": la consulta suma un intento de verificación (3.1.1). Un 5xx, un timeout o una falla de conexión no suman intento: se vuelve a consultar en la corrida siguiente. 401/403: error de configuración, que también cuenta como intento y emite la alerta `RAD-SGDEA-CONFIGURACION`. Con el corta-circuitos abierto no se consulta ni se cuenta intento |
 
-**Alternativa (por confirmar):** una llave de idempotencia en la radicación. El sistema la envía si se configura el nombre de la cabecera (`sistema.cabecera_idempotencia`, ver 3.1). Con ella, SGDEA podría devolver el radicado ya creado en lugar de crear otro. Aun así, el sistema no reenvía una radicación con respuesta incierta: la verifica por referencia.
-
-### 4.4 Catálogos de referencia
-
-El sistema no consulta catálogos por API: usa equivalencias locales. Para validarlas necesitamos la lista oficial, por servicio o como archivo, de:
-
-- tipos de documento, género, tipo de remitente, tipo de evento y tipo de solicitud del DTO de Medicina Laboral;
-- países e ids internos de departamentos y municipios (el catálogo local tiene 33 departamentos y 1.121 municipios con equivalencia DIVIPOLA, y Colombia como único país);
-- oficinas, canal de radicación, usuario creador y medio de respuesta para la integración.
+**Llave de idempotencia (opcional).** La radicación la envía si se configura el nombre de la cabecera (`sistema.cabecera_idempotencia`, ver 3.1). Aun así, el sistema no reenvía una radicación con respuesta incierta: la verifica por referencia.
 
 ## 5. Restricciones
 
 - **Sin cambios en el esquema de la base de SGDEA.** Lo único nuevo es el formulario de validación (4.1) y las consultas (4.2 y 4.3) sobre datos existentes.
 - **La referencia viaja en texto existente:** al inicio de `descripcion` (que viaja completa, sin recortes) y en el `comentario` de la trazabilidad. Formato configurable (`RAD_FORMATO_REFERENCIA`), por defecto `[RAD-IA:<solicitud_id>]`. El id tiene la forma `sol_` + 16 caracteres hexadecimales.
+- **Catálogos locales.** El sistema no consulta catálogos por API: usa equivalencias locales, con 33 departamentos y 1.121 municipios por código DIVIPOLA, y Colombia como único país. Un valor sin código lleva el caso al formulario.
 - **Volumen y frecuencia.** El job P2 corre cada 2 minutos, una ejecución a la vez y con llamadas secuenciales. Topes por corrida:
 
 | Paso | Tope por corrida | Llamadas por caso |
@@ -445,35 +433,3 @@ El sistema no consulta catálogos por API: usa equivalencias locales. Para valid
 | Conciliación | 100 casos (`RAD_LOTE_CONCILIACION`) | 1 consulta por número, o hasta 5 páginas de búsqueda. Si el candidato no trae la referencia: hasta 1 consulta de trazabilidad y 1 de documentos por candidato (20 candidatos como máximo). Cerca de 19 consultas por caso en los 15 días de plazo |
 
 - **Tiempos de espera y reintentos:** en [Convenciones comunes](#convenciones-comunes) y en cada servicio.
-
-## 6. Puntos por confirmar
-
-1. ¿Qué grant (`client_credentials` o `password`) y qué `scope` usa cada ambiente, y cuál es la vigencia del token?
-2. ¿Qué permisos tendrá el cliente de integración sobre cada servicio de las secciones 3 y 4?
-3. ¿Cuáles son las URLs base de la API, de personas, de empresas y de Keycloak en DEV, UAT y PRD?
-4. ¿Cuáles son la ruta y el DTO de radicación de los demás tipos de gestión (PQRD, tutela, entes de control, notificaciones judiciales, denuncias)?
-5. ¿Qué campos obligatorios valida el backend en cada tipo de gestión?
-6. Confirmar que `tipoTramite` es el texto `Medicina laboral` y que `tipoSolicitud` es el subtipo, con los códigos 1 a 8 de la sección 3.1.
-7. Confirmar los valores que envía el sistema: `medioRespuesta` = 1, `autorizacionDatos` = `false` y el `usuarioCreador` de cada ambiente. `canalRadicacion` es el del catálogo del trámite ("Mail - AI": 5 en Medicina Laboral, 7 en PQRD) para toda solicitud, incluidas las que llegan por el formulario web: confirmar si estas deben radicarse con otro canal y cuál es su código en cada trámite.
-8. ¿Son correctos los códigos de oficina que envían las reglas de asignación?
-9. ¿Cuáles son los códigos de PEP-TUTOR, salvoconducto, certificado de nacido vivo, adulto o menor sin identificación, sin identificación (RIPS) y documento extranjero?
-10. ¿Cuáles son los códigos de país distintos de Colombia (425)? ¿La lista de ids de departamentos y municipios es la vigente?
-11. ¿`fechaDictamen` se envía en `dd/MM/yyyy` o en `yyyy-MM-dd`? ¿Qué valor corresponde cuando no hay dato (el sistema envía el texto `null`)?
-12. ¿El backend acepta tildes y ñ en los campos de texto y en los nombres de archivo?
-13. ¿Los errores 400/422 traen el nombre del campo del DTO y un código estable?
-14. Confirmar que la respuesta de radicación trae el número de radicado en `idRadicado`, `numeroRadicado` o `radicado`, y el id interno en `id`.
-15. ¿El soporte de la solicitud puede ir como `solicitud.txt` o debe ser PDF?
-16. ¿El `{id}` de documentos y de adjuntos es el id interno del radicado? ¿Qué campos trae la lista de documentos?
-17. ¿Los documentos que genera SGDEA al radicar empiezan siempre por `ENT`?
-18. ¿SGDEA puede ofrecer la verificación por referencia (4.3) o una llave de idempotencia en la radicación?
-19. En `/personas`: ¿qué siglas son válidas? ¿Devuelve el tipo de evento del siniestro? ¿El género viene invertido (1 mujer, 2 hombre)?
-20. ¿Cuáles serán la ruta y el formato del envío al formulario (4.1)? ¿Los anexos se reciben como archivos o por referencia?
-21. ¿Un reenvío reemplaza la pre-radicación anterior? ¿Qué responde si esa pre-radicación ya se radicó?
-22. ¿El formulario muestra al radicador la evidencia (cita, anexo y página) y los motivos, o solo los valores?
-23. ¿El radicador puede adjuntar en SGDEA los documentos faltantes antes de radicar?
-24. ¿Qué rutas y parámetros tendrán la consulta por número, la búsqueda por documento y fechas, y la trazabilidad del radicado (4.2)? ¿Cómo pagina la búsqueda?
-25. ¿La búsqueda admite documentos alfanuméricos (CE, pasaporte) o solo dígitos?
-26. ¿Los valores finales vienen con los mismos códigos de catálogo del DTO?
-27. ¿En qué zona horaria vienen las fechas de la respuesta?
-28. ¿La respuesta incluye el origen de la radicación (automática o humana), el correo del remitente y los nombres de los documentos?
-29. ¿Cómo se identifican las solicitudes que entran por el formulario web de SGDEA y cómo se obtienen sus anexos sin volver a subirlos?

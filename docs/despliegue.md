@@ -17,7 +17,7 @@ Etapa `Calidad`, con tres trabajos en paralelo:
 
 | Trabajo | Pasos |
 |---|---|
-| `Pruebas` | Instalación de Tesseract y de las dependencias exactas por hash (`requirements/ci.txt`), verificación de que los archivos bloqueados cubren `pyproject.toml`, `ruff check --select F`, `pip-audit` (imagen y CI), `bandit`, `pytest` (incluido el banco de ataques) e inventario de componentes (SBOM CycloneDX, publicado como artefacto `sbom`) |
+| `Pruebas` | Instalación de Tesseract y de las dependencias exactas por hash (`requirements/ci.txt`), verificación de que los archivos bloqueados cubren `pyproject.toml`, `ruff check --select F`, `pip-audit` (imagen y CI), `bandit`, `pytest` (incluido el banco de ataques) con los emuladores de Firestore y Cloud Storage, e inventario de componentes (SBOM CycloneDX, publicado como artefacto `sbom`) |
 | `Seguridad` | `gitleaks` sobre todo el historial, Trivy `config` sobre el repositorio (`Dockerfile` e `infra/terraform/`) y Trivy `image` sobre una imagen construida localmente en el agente (`radicacion:ci`), que no se publica |
 | `Infraestructura` | OpenTofu fijado por versión y sha256: `tofu fmt -check`, `tofu init -backend=false -lockfile=readonly` (el proveedor debe coincidir con los hashes de `infra/terraform/.terraform.lock.hcl`) y `tofu validate` sobre `infra/terraform/`. No ejecuta `plan` ni usa credenciales de Google Cloud |
 
@@ -118,6 +118,7 @@ La misma imagen con `RAD_JOB=servicio`, como Cloud Run Service ([`servicio.md`](
 | Secret Manager | Los secretos de la tabla [Secretos](#secretos) |
 | Vertex AI | Modelo de IA y vectores de búsqueda por significado, en `RAD_REGION_GCP` |
 | Cloud Monitoring | Métrica basada en registros y alerta `RAD-AUDITORIA-MODIFICADA` |
+| Cloud Run Service y Firestore | Opcionales: el [servicio](#servicio-opcional), con su base y su bucket |
 
 ## Cuentas de servicio (permisos mínimos)
 
@@ -142,6 +143,7 @@ En BigQuery los permisos se conceden por tabla con roles personalizados; `roles/
 | `eventos_auditoria` | Escritura sin lectura (la aplicación solo inserta, por streaming) | Escritura (la aplicación inserta, por streaming, y lee los motivos de los anexos en cuarentena) |
 | `parametros_negocio` | — | Lectura |
 | `verificaciones_externas` | — | Escritura (la aplicación solo agrega, por streaming, y lee la caché) |
+| `ejemplos_clasificacion` | — | Lectura (con `RAD_EJEMPLOS_CLASIFICACION=true`). La carga usa la cuenta de quien la ejecuta |
 | `migraciones_aplicadas` | — | — |
 
 **Alcance de la escritura.** IAM de BigQuery no distingue la inserción de la modificación. `bigquery.tables.updateData` es el mismo permiso para la inserción por streaming, la Storage Write API, las cargas, las consultas con tabla de destino y el DML (`INSERT`, `UPDATE`, `DELETE`, `MERGE`, `TRUNCATE TABLE`); `bigquery.jobs.create` solo se concede por proyecto y los dos jobs lo necesitan para sus consultas. Con los dos, una cuenta puede modificar, borrar o reemplazar filas de cualquier tabla en la que escribe, incluida `eventos_auditoria`, aunque no tenga `bigquery.tables.getData`. "Solo agregar" y "solo inserción" describen lo que hace la aplicación, no una restricción de IAM. La auditoría lleva controles adicionales ([Protección de la auditoría](#protección-de-la-auditoría)).
@@ -248,13 +250,13 @@ Una llave de menos de 32 bytes impide arrancar el job. Detalle de cada variable 
 |---|---|
 | APIs | Cloud Run, Cloud Scheduler, BigQuery, BigQuery Data Transfer, Cloud Storage, Secret Manager, Vertex AI, IAM, Logging y Monitoring; Document AI y Cloud KMS si se usan. `habilitar_apis = false` no las toca |
 | Cuentas de servicio | `<prefijo>-<ambiente>-p1`, `-p2`, `-disparador` y `-resguardo`, con los permisos de [Cuentas de servicio](#cuentas-de-servicio-permisos-mínimos) |
-| Roles personalizados | Lectura, escritura y escritura sin lectura de tabla; invocación de modelos de Vertex AI (si `rol_vertex` está vacío); los de la instantánea de auditoría |
+| Roles personalizados | Lectura, escritura y escritura sin lectura de tabla; invocación de modelos de Vertex AI, que reciben los dos jobs salvo que `rol_vertex` indique otro rol; los de la instantánea de auditoría |
 | BigQuery | Dataset con time travel (`horas_time_travel`), tablas y filas iniciales de `infra/bigquery/esquema.sql` y permisos por tabla. CMEK opcional (`llave_kms_bigquery`) |
 | Auditoría | Dataset de resguardo, consulta programada de la instantánea diaria (`programacion_instantaneas`, vigencia `dias_vigencia_instantaneas`), métrica y alerta `RAD-AUDITORIA-MODIFICADA` (`canales_notificacion`) |
 | Cloud Storage | Bucket de documentos con acceso uniforme, prevención de acceso público y versionado. Opcionales: política de retención (`dias_retencion_documentos`; `bloquear_retencion_documentos` la bloquea de forma irreversible), borrado de versiones anteriores (`dias_versiones_anteriores`), CMEK (`llave_kms_documentos`) y configuración de los registros de auditoría de Cloud Storage del proyecto (`auditoria_storage`, desactivada por defecto; ver la advertencia más abajo) |
-| Secret Manager | Los secretos de [Secretos](#secretos) (`<prefijo>-<ambiente>-<variable>`), sin versiones, y el acceso de cada job solo a los suyos. El de SGDEA depende de `sgdea_grant` |
+| Secret Manager | Los secretos de [Secretos](#secretos) (por ejemplo, `<prefijo>-<ambiente>-llave-auditoria` para `RAD_LLAVE_AUDITORIA`), sin versiones, y el acceso de cada job solo a los suyos. El de SGDEA depende de `sgdea_grant` |
 | Cloud Scheduler | Un disparador por job (`<job>-disparador`, `programacion_p1` y `programacion_p2`), sin reintentos, y el permiso de su cuenta para ejecutar el job |
-| Cloud Run Jobs | Solo con `crear_jobs = true`: los dos jobs con los recursos de [Cloud Run Jobs](#cloud-run-jobs), `RAD_JOB`, las variables comunes, las de `variables_p1` y `variables_p2`, los secretos y la salida de red (`red_p1`, `red_p2`: sin VPC, conector o Direct VPC egress). La imagen la actualiza el release y Terraform no la revierte |
+| Cloud Run Jobs | Solo con `crear_jobs = true`: los dos jobs con los recursos de [Cloud Run Jobs](#cloud-run-jobs), `RAD_JOB`, las variables comunes, las de `variables_p1` y `variables_p2`, los secretos y la salida de red (`red_p1`, `red_p2`: sin VPC, conector o Direct VPC egress). Fija `RAD_HILOS_OCR=2` en P1, y en P2 `RAD_PROVEEDOR_IA=gemini`, `RAD_SGDEA_GRANT` y `RAD_VERIFICACION_EXTERNA`; prevalecen sobre `variables_p1` y `variables_p2`. La imagen la actualiza el release y Terraform no la revierte |
 
 Con `llave_kms_bigquery` o `llave_kms_documentos`, Terraform concede `roles/cloudkms.cryptoKeyEncrypterDecrypter` sobre la llave a la cuenta de servicio de BigQuery o de Cloud Storage del proyecto.
 
@@ -263,7 +265,12 @@ Otras variables (`infra/terraform/variables.tf`):
 | Variable | Uso | Por defecto |
 |---|---|---|
 | `etiquetas` | Etiquetas adicionales de todos los recursos que las admiten | `{}` |
-| `ruta_esquema` | Ruta de `esquema.sql` | `infra/bigquery/esquema.sql` |
+| `ruta_esquema` | Ruta de `esquema.sql` | Vacío: el de `infra/bigquery/` |
+| `horas_time_travel` | Time travel del dataset, de 48 a 168 y múltiplo de 24 | `168` |
+| `crear_jobs` | Crea los dos Cloud Run Jobs | `false` |
+| `crear_disparadores` | Crea los disparadores | `true` |
+| `disparadores_pausados` | Deja los disparadores en pausa | `false` |
+| `programacion_p1`, `programacion_p2` | Cron de los disparadores | `*/5 * * * *` y `*/2 * * * *` |
 | `editores_parametros` | Miembros (`user:`, `group:`) que agregan filas a `parametros_negocio` | `[]` |
 | `alerta_auditoria` | Crea la métrica y la alerta `RAD-AUDITORIA-MODIFICADA` | `true` |
 | `ubicacion_bucket` | Ubicación del bucket de documentos | La región del ambiente |
@@ -277,7 +284,7 @@ Otras variables (`infra/terraform/variables.tf`):
 | `cuentas_despliegue` | Miembros que despliegan los jobs (la identidad del release): reciben `roles/iam.serviceAccountUser` sobre las cuentas de P1 y P2 | `[]` |
 | `zona_horaria` | Zona horaria de los disparadores | `Etc/UTC` |
 
-**Qué no crea:** el registro de contenedores y la imagen; la red (VPC, subred, conector, Cloud NAT, acceso privado a Google, firewall y DNS hacia SGDEA y Keycloak); los valores de los secretos; las llaves de Cloud KMS; los canales de notificación; las policy tags de las columnas; el vencimiento de particiones (`infra/bigquery/retencion.sql`); las migraciones de un ambiente existente; la aplicación de Microsoft 365; el bucket del estado.
+**Qué no crea:** el registro de contenedores y la imagen; la red (VPC, subred, conector, Cloud NAT, acceso privado a Google, firewall y DNS hacia SGDEA y Keycloak); los valores de los secretos; las llaves de Cloud KMS; los canales de notificación; las policy tags de las columnas; el vencimiento de particiones (`infra/bigquery/retencion.sql`); las migraciones de un ambiente existente; la aplicación de Microsoft 365; el bucket del estado; el servicio, su base de Firestore, su bucket y sus secretos.
 
 **Esquema de BigQuery.** La definición de las tablas está solo en `infra/bigquery/esquema.sql`. Con `aplicar_esquema = true`, Terraform lo ejecuta como un trabajo de BigQuery una sola vez, al crear el ambiente, y no lo vuelve a ejecutar aunque el archivo cambie: los cambios de estructura de un ambiente existente se aplican con las migraciones ([Esquema de BigQuery](#esquema-de-bigquery)). Con `aplicar_esquema = false`, `esquema.sql` se ejecuta a mano antes del `apply` ([`modelo_datos.md`](modelo_datos.md#ambiente-nuevo)), porque los permisos por tabla requieren que las tablas existan. Una migración que reemplaza una tabla (`CREATE OR REPLACE TABLE`) le quita sus permisos: un `apply` posterior los vuelve a conceder.
 
@@ -305,7 +312,7 @@ Otras variables (`infra/terraform/variables.tf`):
 | Situación | Orden |
 |---|---|
 | `crear_jobs = true` | Un solo `apply` crea los jobs con `imagen` y sus disparadores. Después, el release actualiza la imagen |
-| `crear_jobs = false` | Los disparadores dan permiso sobre jobs existentes: primer `apply` con `crear_disparadores = false`, creación de los jobs con la plantilla del pipeline (con las cuentas `-p1` y `-p2` y los secretos ya creados) y segundo `apply` con `crear_disparadores = true` |
+| `crear_jobs = false` | Los disparadores dan permiso sobre jobs existentes: primer `apply` con `crear_disparadores = false`, creación de los jobs con la plantilla del release (con las cuentas `-p1` y `-p2` y los secretos ya creados) y segundo `apply` con `crear_disparadores = true` |
 | Migraciones | `disparadores_pausados = true` y `apply` para detenerlos; al terminar, `false` y `apply` |
 
 **Registros de auditoría de Cloud Storage (`auditoria_storage`).** Por defecto (`null`) Terraform no los toca. Con un valor, por ejemplo `{ DATA_WRITE = [] }` (quién crea o borra objetos), administra la configuración de auditoría de `storage.googleapis.com` del proyecto **de forma autoritativa**: el `apply` reemplaza la que ya exista para ese servicio, y los tipos de registro y miembros exentos que no estén en la variable se pierden. Antes de activarla se copia en la variable la configuración actual (`auditConfigs` de `gcloud projects get-iam-policy PROYECTO --format=json`, servicio `storage.googleapis.com`). La configuración de `allServices` no se toca y se suma a esta. El recurso lleva `prevent_destroy`, así que ni `destroy` ni volver a `null` la borran (el `plan` falla); para dejar de administrarla sin borrarla: `tofu state rm 'google_project_iam_audit_config.storage[0]'` y después `auditoria_storage = null`.

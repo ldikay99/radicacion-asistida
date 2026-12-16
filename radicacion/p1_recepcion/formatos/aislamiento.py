@@ -1,4 +1,4 @@
-"""Ejecución aislada del análisis de documentos no confiables (investigación de OCR, §6.3)."""
+"""Ejecución aislada del análisis de documentos no confiables."""
 from __future__ import annotations
 
 import atexit

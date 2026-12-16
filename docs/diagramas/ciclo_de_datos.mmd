@@ -9,12 +9,13 @@ flowchart TD
         A4["4. Lectura prioritaria y lectura completa<br/>lee: contenido registrado (una consulta) y originales en Cloud Storage<br/>escribe: fragmentos y datos_extraidos (solo inserción)<br/>escribe: estado de lectura de cada anexo en solicitudes (MERGE)"]
         A5["5. Lectura completa<br/>escribe: lecturas_completas (solo inserción)"]
         A6["6. Cola de análisis<br/>escribe: cola_analisis (MERGE: versión 1 al entrar,<br/>lectura_version + 1 con cada lectura nueva)"]
+        A7["6b. Relectura<br/>lee: solicitudes con relectura_pendiente<br/>escribe: lo que quedó sin leer por tiempo"]
     end
 
     subgraph P2["Job P2 · Análisis y radicación"]
         B1["7. Solicitudes por analizar<br/>lee: cola_analisis y casos.lectura_evaluada"]
         B2["8. Reclamo del caso<br/>escribe: casos (MERGE condicionado por versión)"]
-        B3["9. Contexto, sugerencia de la IA y validación<br/>lee en una consulta: solicitudes, fragmentos, datos_extraidos, lecturas_completas<br/>búsqueda y citas en memoria<br/>lee: parametros_negocio · consulta SGDEA (personas y empresas)"]
+        B3["9. Contexto, sugerencia de la IA y validación<br/>lee en una consulta: solicitudes, fragmentos, datos_extraidos, lecturas_completas<br/>búsqueda y citas en memoria<br/>lee: parametros_negocio · consulta SGDEA (personas y empresas)<br/>opcional: ejemplos_clasificacion y verificaciones_externas"]
         B4["10. Radicación por API o envío al formulario de SGDEA<br/>lee: originales en Cloud Storage<br/>escribe: casos (MERGE condicionado por versión)"]
         B5["11. Pendientes sin IA<br/>lee: casos por estado · escribe: casos"]
         B6["12. Conciliación con el radicado final<br/>lee: casos por conciliar · consulta SGDEA (radicados)<br/>escribe: casos (conciliación y comparación por campo)"]
@@ -29,6 +30,7 @@ flowchart TD
     B1 --> B2 --> B3 --> B4
     B4 --> B5
     B4 --> B6
+    A7 -. "lectura nueva" .-> A6
     A3 -. "complemento del mismo hilo:<br/>se leen los anexos nuevos" .-> A4
     A4 -. "complemento: lectura nueva<br/>(sin el paso 5)" .-> A6
 

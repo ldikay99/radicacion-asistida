@@ -10,7 +10,7 @@ El sistema se configura en tres niveles:
 
 ## Variables de entorno
 
-Fuente: `radicacion/config.py` (clase `Config`) y `radicacion/app/ejecutar.py` (`RAD_JOB`).
+Fuente: `radicacion/config.py` (clase `Config`), `radicacion/app/ejecutar.py` (`RAD_JOB`) y `radicacion/servicio/__main__.py` (`PORT`).
 
 - Todas llevan el prefijo `RAD_`. También se leen de un archivo `.env` en el directorio de trabajo, si existe; `.env` está excluido del control de versiones y de la imagen.
 - Booleanos: `true` o `false`. Listas y diccionarios: JSON, por ejemplo `RAD_DOMINIOS_URL_PERMITIDOS='["dominio.gov.co"]'`.
@@ -32,7 +32,9 @@ Con `RAD_AMBIENTE` distinto de `local`, cada job termina al arrancar con `Config
 | `RAD_SGDEA_URL`, `RAD_SGDEA_TOKEN_URL`, `RAD_SGDEA_CLIENT_ID`, `RAD_SGDEA_USUARIO_CREADOR` | — | Sí |
 | `RAD_SGDEA_CLIENT_SECRET` (secreto), o `RAD_SGDEA_USUARIO` y `RAD_SGDEA_CONTRASENA` (secreto) | — | Según `RAD_SGDEA_GRANT` |
 | `RAD_PROVEEDOR_IA=gemini` | — | Sí (con `simulado`, el valor por defecto, P2 no arranca fuera de local) |
-| `RAD_VERIFICACION_FUENTES_PERSONAS`, `RAD_VERIFICACION_FUENTES_EMPRESAS` y, si un registro exige captcha (hoy ninguno de los disponibles), `TWOCAPTCHA_API_KEY` (secreto) | — | Solo con `RAD_VERIFICACION_EXTERNA=true` |
+| `RAD_VERIFICACION_FUENTES_PERSONAS`, `RAD_VERIFICACION_FUENTES_EMPRESAS` y, si un registro configurado exige captcha, `TWOCAPTCHA_API_KEY` (secreto) | — | Solo con `RAD_VERIFICACION_EXTERNA=true` |
+
+**Servicio** (`RAD_JOB=servicio`) fuera de `local`: `RAD_SERVICIO_CLAVES`, `RAD_PROVEEDOR_IA=gemini` y las variables de SGDEA de P2, que usa solo para consultar personas y empresas. Con destinos, `RAD_SERVICIO_LLAVE_FIRMA`; con `RAD_SERVICIO_REGISTRO=firestore`, `RAD_PROYECTO_GCP` y `RAD_SERVICIO_BUCKET`. No usa BigQuery ni el bucket de documentos. La falta de las de IA o SGDEA aparece al atender el primer trabajo, que queda `fallido`.
 
 Las URL de SGDEA y Keycloak deben ser `https` y sin credenciales; si no lo son, P2 no arranca.
 
@@ -64,14 +66,15 @@ Solo con `RAD_JOB=servicio` ([`servicio.md`](servicio.md)). La lectura, la IA y 
 
 | Variable | Descripción | Por defecto |
 |---|---|---|
-| `RAD_SERVICIO_CLAVES` | Diccionario JSON: nombre del sistema que llama → sha256 (hexadecimal) de su clave. Obligatoria fuera de `local` | `{}` |
-| `RAD_SERVICIO_DESTINOS` | Diccionario JSON: nombre del destino → dirección `https` que recibe los resultados | `{}` |
-| `RAD_SERVICIO_LLAVE_FIRMA` | **Secreto.** Llave con que se firman los envíos, de 32 caracteres o más. Obligatoria con destinos | — |
+| `RAD_SERVICIO_CLAVES` | Diccionario JSON: nombre del sistema que llama → sha256 de su clave, 64 caracteres hexadecimales en minúscula. Obligatoria fuera de `local` | `{}` |
+| `RAD_SERVICIO_DESTINOS` | Diccionario JSON: nombre del destino → dirección `https`, sin credenciales, que recibe los resultados | `{}` |
+| `RAD_SERVICIO_LLAVE_FIRMA` | **Secreto.** Llave con que se firman los envíos, de 32 bytes o más. Obligatoria con destinos | — |
 | `RAD_SERVICIO_REGISTRO` | `sqlite` (una instancia) o `firestore` (varias) | `sqlite` |
 | `RAD_SERVICIO_BASE_FIRESTORE` | Base de Firestore, en modo nativo | `(default)` |
 | `RAD_SERVICIO_BUCKET` | Bucket del contenido y los resultados. Obligatorio con `firestore` fuera de `local`, junto con `RAD_PROYECTO_GCP` | — |
-| `RAD_SERVICIO_TRABAJOS_A_LA_VEZ` | Solicitudes de personas que se procesan a la vez; las de fondo usan un turno aparte | `3` |
-| `RAD_SERVICIO_RETENCION_DIAS` | Días que se conservan la solicitud, su avance y su resultado | `7` |
+| `RAD_SERVICIO_TRABAJOS_A_LA_VEZ` | Solicitudes de personas que se procesan a la vez, de 1 a 32; las de fondo usan un turno aparte | `3` |
+| `RAD_SERVICIO_RETENCION_DIAS` | Días que se conservan la solicitud, su avance y su resultado, mínimo 1 | `7` |
+| `PORT` | Puerto en el que escucha | `8080` |
 
 ### Corrida, exclusión y resiliencia
 
@@ -117,8 +120,8 @@ Contexto de cada límite en [`seguridad.md`](seguridad.md#6-aislamiento-y-límit
 | `RAD_MAX_PROFUNDIDAD_ZIP` | Niveles de comprimido; `1` no permite un comprimido dentro de otro | `5` |
 | `RAD_MAX_PAGINAS_PDF` | Páginas por PDF, imagen o presentación que se leen (contra bombas de páginas; el límite real es el tiempo de lectura); por encima, advertencia y lectura incompleta | `3000` |
 | `RAD_MAX_INSPECCIONES_ANEXO` | Inspecciones aisladas (PDF, 7z, RAR, TAR, GZ/BZ2/XZ, cabeceras de imagen) por anexo raíz | `100` |
-| `RAD_TIPOS_PERMITIDOS` | Lista JSON de tipos MIME permitidos ([`seguridad.md`](seguridad.md#4-formatos)) | Ver `radicacion/config.py` |
-| `RAD_DOMINIOS_URL_PERMITIDOS` | Lista JSON de dominios cuyos enlaces no generan advertencia | Dominios institucionales definidos en `radicacion/config.py` |
+| `RAD_TIPOS_PERMITIDOS` | Lista JSON de tipos MIME permitidos ([`seguridad.md`](seguridad.md#4-formatos)) | Los de [formatos](seguridad.md#4-formatos) |
+| `RAD_DOMINIOS_URL_PERMITIDOS` | Lista JSON de dominios cuyos enlaces no generan advertencia | `["positiva.gov.co", "sealmail.juntanacional.co"]` |
 
 ### P1 · Lectura
 
@@ -179,7 +182,7 @@ La visión usa `RAD_MODELO_IA`, `RAD_REGION_GCP` y `RAD_TIMEOUT_IA_S`.
 |---|---|---|
 | `RAD_PROVEEDOR_IA` | `simulado` (solo con `RAD_AMBIENTE=local`) o `gemini`. El comando `evaluar` no la usa: la IA real se pide con `--ia gemini` | `simulado` |
 | `RAD_MODELO_IA` | Modelo de Vertex AI | `gemini-2.5-flash` |
-| `GEMINI_API_KEY` | Clave de la API de Gemini. Si está definida, la IA, la visión y los vectores usan la API de Gemini en vez de Vertex AI y no hace falta `RAD_PROYECTO_GCP`. Con clave, usar `RAD_MODELO_IA=gemini-3.5-flash` | — |
+| `GEMINI_API_KEY` (o `RAD_GEMINI_API_KEY`) | Clave de la API de Gemini. Si está definida, la IA, la visión y los vectores usan la API de Gemini en vez de Vertex AI y no hace falta `RAD_PROYECTO_GCP`. Con clave, usar `RAD_MODELO_IA=gemini-3.5-flash` | — |
 | `RAD_TIMEOUT_IA_S` | Tiempo máximo por llamada | `30` |
 | `RAD_INTENTOS_IA` | Intentos de cada llamada a la IA ante una falla pasajera (conexión cortada, tiempo agotado, cuota) | `4` |
 | `RAD_VOTOS_IA` | Respuestas independientes de la IA por solicitud (semillas distintas, en paralelo): cada campo toma el valor de la mayoría; sin mayoría queda sin valor y en revisión (`ia_sin_mayoria`). `1` desactiva la votación | `3` |
@@ -238,9 +241,9 @@ Contraste de la identidad con registros públicos de personas y empresas ([`arqu
 | `RAD_VERIFICACION_FUENTES_PERSONAS` | Registros de personas en orden de consulta: si uno no responde, se pasa al siguiente. `adres` (tipo de documento, nombres y apellidos) y `registraduria` (solo existencia y vigencia de la cédula), por ejemplo `["adres","registraduria"]`. Obligatoria fuera de local con la verificación activa; `simulado` (datos sintéticos) solo se permite en local, y es el valor en local si se deja vacía | — |
 | `RAD_VERIFICACION_FUENTES_EMPRESAS` | Registros de empresas, con las mismas reglas: `datos_abiertos` | — |
 | `RAD_VERIFICACION_TIPOS_ALTERNATIVOS` | Tipos de documento que se prueban, en este orden, si el número no está registrado con el tipo pedido; solo los que admite la forma del número | `["CC","TI","CE","PT","PE","PA"]` |
-| `RAD_VERIFICACION_CONCURRENCIA` | Consultas simultáneas del proceso. Es el ritmo, no un tope: todos los documentos que lo necesitan se consultan, sin límite de consultas por caso ni por corrida. Cada registro tiene además su propio límite de consultas a la vez (ADRES: 2) | `4` |
+| `RAD_VERIFICACION_CONCURRENCIA` | Consultas simultáneas del proceso, mínimo 1. Es el ritmo, no un tope: todos los documentos que lo necesitan se consultan, sin límite de consultas por caso ni por corrida. Cada registro tiene además su propio límite de consultas a la vez (ADRES: 2) | `4` |
 | `RAD_VERIFICACION_TIMEOUT_S` | Tiempo máximo por solicitud HTTP a un registro, y por solicitud al servicio de captcha | `15` |
-| `RAD_VERIFICACION_VIGENCIA_DIAS` | Vigencia de una respuesta en caché | `30` |
+| `RAD_VERIFICACION_VIGENCIA_DIAS` | Vigencia de una respuesta en caché, mínimo 1 | `30` |
 | `RAD_CAPTCHA_VARIABLE_CLAVE` | Nombre de la variable de entorno que trae la clave del servicio de captcha (nunca el valor) | `TWOCAPTCHA_API_KEY` |
 | `TWOCAPTCHA_API_KEY` | **Secreto.** Clave del servicio de captcha. Obligatoria fuera de local solo si un registro configurado exige captcha; ninguno de los disponibles lo exige | — |
 | `RAD_CAPTCHA_ESPERA_MAXIMA_S` | Tiempo máximo para resolver un reto | `50` |
@@ -279,7 +282,7 @@ Fuente: `radicacion/parametros.py`. Se ajustan sin desplegar: P2 los relee cada 
 | Ambiente | Fuente |
 |---|---|
 | Google Cloud | Tabla `parametros_negocio`: cada cambio es una fila nueva con usuario y motivo; rige la fila más reciente con `vigente_desde` menor o igual al momento actual. Procedimiento en [`operacion.md`](operacion.md#parámetros-de-negocio) |
-| Local | `.datos/parametros.json`, por ejemplo `{"umbral_confianza": 0.85}` |
+| Local | `parametros.json` en `RAD_DIR_DATOS`, por ejemplo `{"umbral_confianza": 0.85}` |
 
 ## Catálogos
 

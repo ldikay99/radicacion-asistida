@@ -21,7 +21,7 @@ from radicacion.dominio.modelos import (
 
 class TipoIngreso(str, Enum):
     """Cómo entra un mensaje al proceso. El valor es el código estable."""
-    NUEVA = "nueva"                                        # solicitud nueva
+    NUEVA = "nueva"
     COMPLEMENTO = "complemento"                            # anexos agregados a una solicitud abierta del mismo hilo
     DUPLICADO = "duplicado"                                # mismo contenido, o hilo radicado sin anexos nuevos
     COMPLEMENTO_DE_RADICADO = "complemento_de_radicado"    # anexos nuevos en un hilo ya radicado
@@ -100,7 +100,7 @@ Caja = tuple[float, float, float, float]          # x0, y0, x1, y1 normalizados 
 @dataclass(frozen=True)
 class PalabraOCR:
     texto: str
-    confianza: float                                  # 0 a 1
+    confianza: float
     caja: Caja | None = None
 
 
@@ -232,7 +232,7 @@ class ConsultaConciliacion:
     solicitud_id: str
     referencia: str                                   # marca en los textos del radicado
     recibido_en: datetime
-    numero_radicado: str | None = None                # conocido si se radicó por API
+    numero_radicado: str | None = None
     documento: str | None = None                      # documento del afectado, normalizado según su tipo
     remitente: str | None = None
     anexos: tuple[str, ...] = ()                      # nombres de los anexos enviados

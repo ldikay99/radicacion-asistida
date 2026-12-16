@@ -247,7 +247,7 @@ variable "ocr_documentai" {
 # ----------------------------------------------------------------------------- Cloud Run Jobs
 
 variable "crear_jobs" {
-  description = "Crea los dos Cloud Run Jobs. Con false, los jobs los crea la plantilla del pipeline con los mismos nombres."
+  description = "Crea los dos Cloud Run Jobs. Con false, los jobs los crea la plantilla del release con los mismos nombres."
   type        = bool
   default     = false
 }

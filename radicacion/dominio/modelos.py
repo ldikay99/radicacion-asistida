@@ -48,7 +48,7 @@ class TipoGestion(str, Enum):
 
 
 class TipoDocumento(str, Enum):
-    CUERPO = "cuerpo"              # cuerpo del correo o texto del formulario
+    CUERPO = "cuerpo"
     CAMPOS_FORMULARIO = "campos_formulario"
     ANEXO = "anexo"
 
@@ -57,7 +57,7 @@ class TipoFragmento(str, Enum):
     TITULO = "titulo"
     PARRAFO = "parrafo"
     TABLA = "tabla"
-    CAMPO = "campo"                # campo estructurado (formulario)
+    CAMPO = "campo"
 
 
 class EstadoSolicitud(str, Enum):
@@ -72,8 +72,8 @@ class EstadoSolicitud(str, Enum):
 
 
 class OrigenDecision(str, Enum):
-    AUTOMATICA = "automatica"      # cumplió el nivel de confianza
-    RADICADOR = "radicador"        # la decide una persona en el formulario de SGDEA
+    AUTOMATICA = "automatica"
+    RADICADOR = "radicador"
 
 
 class EstadoLecturaAnexo(str, Enum):
@@ -223,7 +223,7 @@ class DatoExtraido(Modelo):
 class SugerenciaIA(Modelo):
     """Respuesta de la IA en formato fijo. Si no valida contra este esquema, se descarta."""
     tipo_gestion: TipoGestion
-    subtipo: str | None = None             # p. ej. tipo de trámite de Medicina Laboral
+    subtipo: str | None = None
     datos: list[DatoExtraido] = Field(default_factory=list)
     confianza: float = Field(ge=0.0, le=1.0)
     justificacion: str = Field(max_length=600)
@@ -249,7 +249,7 @@ class EstadoCampo(Modelo):
     confianza: float = 0.0
     advertencias: list[str] = Field(default_factory=list)
     derivado_de: list[str] = Field(default_factory=list)   # campos de los que se deduce (fuente "derivado")
-    regla: str | None = None               # regla que lo deduce (código)
+    regla: str | None = None
     opciones: list[str] = Field(default_factory=list)       # en revisión: valores para elegir, el sugerido primero
 
 
@@ -265,7 +265,7 @@ class ResultadoValidacion(Modelo):
 class Asignacion(Modelo):
     area: str
     codigo_oficina: str | None = None
-    regla_aplicada: str                    # id de la regla del catálogo: trazable y auditable
+    regla_aplicada: str
     detalle: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -295,7 +295,7 @@ class ResultadoRadicacion(Modelo):
     numero_radicado: str | None = None
     error: str | None = None
     desenlace: Desenlace | None = None     # sin valor (registros anteriores): se deduce de exitoso/numero
-    motivo: str | None = None              # código estable del desenlace
+    motivo: str | None = None
     rechazos: list[CampoRechazado] = Field(default_factory=list)
     id_sgdea: str | None = None            # identificador interno del radicado en SGDEA
     adjuntos_pendientes: list[str] = Field(default_factory=list)   # ids de anexo (o "soporte") sin confirmar
@@ -347,11 +347,11 @@ class Caso(Modelo):
     asignacion: Asignacion | None = None
     radicacion: ResultadoRadicacion | None = None
     version: int = 0                       # aumenta en cada escritura (bloqueo optimista)
-    estado_desde: datetime | None = None   # entrada al estado actual
+    estado_desde: datetime | None = None
     motivos_revision: list[str] = Field(default_factory=list)      # códigos de MotivoRevision
     huella_entrada: str | None = None      # información evaluada (fragmentos, datos, anexos): sin cambios no se reevalúa
-    lectura_evaluada: int = 0              # versión de lectura de P1 ya atendida
-    reclamado_por: str | None = None       # corrida de P2 que trabaja el caso
+    lectura_evaluada: int = 0
+    reclamado_por: str | None = None
     reclamado_hasta: datetime | None = None
     formulario_enviado_en: datetime | None = None
     intentos_formulario: int = 0                   # envíos fallidos al formulario desde que el caso entró en él

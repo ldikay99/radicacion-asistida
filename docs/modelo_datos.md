@@ -2,20 +2,34 @@
 
 Describe dónde vive cada dato del sistema de recepción y radicación, qué tabla escribe cada paso, cómo se escribe sin conflictos, qué datos personales contiene cada tabla y el orden de magnitud de su volumen, del número de consultas y de los bytes que se consultan.
 
-Fuente de verdad: `infra/bigquery/esquema.sql`, `infra/bigquery/migraciones/`, `infra/bigquery/retencion.sql`, `radicacion/base_conocimiento/bigquery.py`, `radicacion/base_conocimiento/vista.py` y `radicacion/base_conocimiento/sqlite_local.py`, `radicacion/dominio/modelos.py` y los adaptadores de `radicacion/adaptadores/`.
+Fuente de verdad: `infra/bigquery/esquema.sql`, `infra/bigquery/migraciones/`, `infra/bigquery/retencion.sql`, los módulos de `radicacion/base_conocimiento/`, `radicacion/dominio/modelos.py` y los adaptadores de `radicacion/adaptadores/`.
+
+## Motores
+
+| Motor | Tipo | Dónde | Por qué |
+|---|---|---|---|
+| **BigQuery** (GoogleSQL) | Relacional analítico, administrado por Google y sin versión que mantener | Jobs en Google Cloud | Los jobs trabajan por lotes; guarda historial y auditoría sin servidor que operar, y sirve para reportes |
+| **SQLite 3**, con FTS5; la versión que trae Python | Relacional, en un archivo | Ambiente local, pruebas, interfaz web y servicio de una sola instancia | No requiere instalación ni nube |
+| **Firestore**, modo nativo | Documentos, no relacional | Servicio con varias instancias | Muchos pedidos a la vez sobre una misma solicitud: cada cambio se escribe solo si el documento sigue como se leyó |
+
+El esquema combina columnas, para filtrar y ordenar, con el modelo completo en una columna JSON (`datos`), y vectores en `fragmentos` y `ejemplos_clasificacion`. Las relaciones son lógicas: ningún motor declara llaves foráneas. La unicidad la garantizan las huellas, los candados y las escrituras condicionadas.
 
 ## Visión general
 
 | Almacén | Qué guarda | Escribe | Lee |
 |---|---|---|---|
-| **BigQuery** (un dataset por ambiente) | Base de conocimiento: `solicitudes`, `fragmentos`, `datos_extraidos`, `lecturas_completas`, `referencias_recepcion` | P1 | P1 y P2 |
+| **BigQuery** (un dataset por ambiente) | Base de conocimiento: `solicitudes`, `fragmentos`, `datos_extraidos`, `lecturas_completas` | P1 | P1 y P2 |
+| | Referencias para deduplicar: `referencias_recepcion` | P1 | P1 |
 | | Cola de análisis: `cola_analisis` | P1 | P2 |
 | | Casos: `casos` | P2 | P2 y P1 (número de radicado de un hilo) |
 | | Auditoría: `eventos_auditoria` | P1 y P2 | P2 (motivos de los anexos en cuarentena) |
 | | Exclusión de corridas: `candados_corrida` | P1 y P2 (su fila) | P1 y P2 |
 | | Parámetros de negocio: `parametros_negocio` | El negocio (inserción manual) | P2 |
 | | Caché de la verificación externa: `verificaciones_externas` | P2 | P2 |
+| | Ejemplos de clasificación: `ejemplos_clasificacion` (opcional) | La carga (`cli cargar-ejemplos`) | P2 |
 | | Migraciones aplicadas: `migraciones_aplicadas` | Los scripts de `infra/bigquery/` | Operación |
+| **BigQuery** (dataset de resguardo) | Instantáneas diarias de `eventos_auditoria` | La consulta programada del resguardo | Operación |
+| **SQLite o Firestore** (servicio, opcional) | Trabajos, avance, solicitudes y entregas ([`servicio.md`](servicio.md#datos-y-retención)) | El servicio | El servicio |
 | **Cloud Storage** (bucket `RAD_BUCKET_DOCUMENTOS`) | Documentos originales de cada anexo, sin modificar | P1 | P1 (lectura) y P2 (radicación, adjuntos y formulario) |
 | **Fuente institucional** (SGDEA, solo lectura) | Personas (con sus siniestros) y empresas por NIT; radicados existentes para la conciliación | — | P2 |
 | **Registros públicos** (solo lectura, opcional) | Nombres y tipo de documento de personas; razón social y estado de empresas | — | P2 |
@@ -54,10 +68,12 @@ SQLite usa los mismos nombres de tabla y la misma semántica que BigQuery. Las d
 
 | Tabla | SQLite |
 |---|---|
-| `solicitudes` | `id`, `datos` |
+| `solicitudes` | `id`, `datos`. Sin `relectura_pendiente`: se busca en el JSON (`json_each`) |
 | `fragmentos` | Columnas de búsqueda (`id`, `solicitud_id`, `orden`, `padre_id`, `texto_compacto`) y el fragmento completo en `datos` (JSON). Palabras en la tabla virtual `fragmentos_fts` (puntaje bm25); vectores en `vectores`. Se actualiza en el lugar (upsert) |
 | `datos_extraidos` | Único por `solicitud_id, campo, valor, fragmento_id`; el dato completo en `datos` (JSON) |
 | `casos` | `solicitud_id`, `datos`, `actualizado_en`; los filtros leen el JSON (`json_extract`) |
+| `lecturas_completas`, `cola_analisis` | Sin `fecha_recepcion` |
+| `ejemplos_clasificacion` | Archivo aparte (`RAD_RUTA_EJEMPLOS`), con tablas `ejemplos`, `ejemplos_fts`, `vectores` y `meta` |
 | `referencias_recepcion` | Sin `fecha_registro`; único por `huella, solicitud_id`; orden por `secuencia` |
 | `verificaciones_externas` | Sin `fecha_consulta`; `datos` como texto JSON; orden por `secuencia`. Sin `RAD_LLAVE_SEUDONIMO`, la huella usa una llave fija de desarrollo |
 | `candados_corrida` | Igual que en BigQuery: filas `p1` y `p2` creadas con el esquema, `vence_en` y `actualizado_en` como momento UTC (texto ISO 8601 de formato fijo), toma y renovación por actualización condicionada, liberar es vencer (la fila queda) y sin la fila del job la toma falla con `CandadoNoInicializado` |
@@ -90,15 +106,16 @@ Fuente: [`diagramas/ciclo_de_datos.mmd`](diagramas/ciclo_de_datos.mmd).
 | 4. Lectura prioritaria y completa | P1 | Cloud Storage · `fragmentos` · `datos_extraidos` · `solicitudes` | Lee el contenido ya registrado (una consulta) y los originales · inserta fragmentos y datos · `MERGE` con el estado de lectura de cada anexo |
 | 5. Lectura completa | P1 | `lecturas_completas` | Inserta la marca |
 | 6. Cola de análisis | P1 | `cola_analisis` | `MERGE`: inserta la solicitud o sube `lectura_version` (lectura nueva de un complemento) |
+| 6b. Relectura | P1 | `solicitudes` · Cloud Storage · `fragmentos` · `datos_extraidos` · `cola_analisis` | Lista las que tienen `relectura_pendiente`, lee solo lo que quedó sin leer por tiempo y marca la cola si hay lectura nueva |
 | 7. Solicitudes por analizar | P2 | `cola_analisis` · `casos` | Sin caso o con `lectura_version` mayor que `casos.lectura_evaluada` |
 | 8. Reclamo del caso | P2 | `casos` | `MERGE` condicionado por versión (`reclamado_por`, `reclamado_hasta`) |
-| 9. Análisis | P2 | `solicitudes` · `fragmentos` · `datos_extraidos` · `lecturas_completas` · `parametros_negocio` · SGDEA | Una consulta trae la solicitud y su contenido; búsqueda, citas y validación en memoria |
+| 9. Análisis | P2 | `solicitudes` · `fragmentos` · `datos_extraidos` · `lecturas_completas` · `parametros_negocio` · `ejemplos_clasificacion` (opcional) · SGDEA | Una consulta trae la solicitud y su contenido; búsqueda, citas y validación en memoria |
+| 9b. Verificación externa (opcional) | P2 | `verificaciones_externas` · registros públicos | Una consulta por caso con las huellas que necesita; consulta los registros de lo que no está vigente; inserta las respuestas definitivas |
 | 10. Radicación o formulario | P2 | Cloud Storage · `casos` · SGDEA | Lee los originales · `MERGE` condicionado por versión |
 | 11. Pendientes | P2 | `casos` | Lista por estado y escribe con `MERGE` condicionado por versión |
 | 12. Conciliación | P2 | `casos` · SGDEA | Lista los vencidos; consulta SGDEA; `MERGE` condicionado por versión |
 | Transversal | P1 y P2 | `eventos_auditoria` | Inserta un evento por decisión |
 | Transversal | P1 y P2 | `candados_corrida` | `UPDATE` de la fila del job al iniciar, cada tercio de la vigencia y al terminar |
-| 9b. Verificación externa (opcional) | P2 | `verificaciones_externas` · registros públicos | Una consulta por caso con las huellas que necesita; consulta los registros de lo que no está vigente; inserta las respuestas definitivas |
 | Transversal | Negocio · P2 | `parametros_negocio` | El negocio inserta; P2 lee los valores vigentes al usarlos y los conserva 300 s en el proceso |
 
 ## Convenciones comunes
@@ -108,11 +125,11 @@ Fuente: [`diagramas/ciclo_de_datos.mmd`](diagramas/ciclo_de_datos.mmd).
 - **Lectura del contenido de una solicitud.** Una sola consulta acotada a `fecha_recepcion = @fecha_recepcion AND solicitud_id = @solicitud_id` trae, en una fila, la solicitud (si no está en memoria), sus fragmentos con texto compactado, palabras y vector (última versión de cada uno), sus datos extraídos y la marca de lectura completa. Queda en una vista en memoria del proceso (`vista.py`, hasta 8 solicitudes; las menos usadas se descartan) sobre la que se resuelven las lecturas, los fragmentos citados, los padres y la búsqueda híbrida (canal exacto por subcadena del texto compactado, canal de palabras por prefijo de raíz y canal de significado por similitud coseno). Las escrituras del proceso actualizan la vista; una escritura sobre una solicitud cuya vista no estaba cargada obliga a leerla de nuevo. La fecha de cada solicitud se busca una vez (en `solicitudes`, dentro de la ventana de 730 días) o se toma de la lista de cola, y queda en memoria.
 - **Casos escritos.** Un caso que el proceso escribió con éxito queda en memoria (hasta 256) y se relee de ahí: P2 es el único que escribe casos y corre en exclusión. Una escritura rechazada por versión o fallida lo descarta y la siguiente lectura va a la tabla. P1 nunca guarda casos en memoria.
 - **Vector de cada consulta.** Las consultas de búsqueda del catálogo se repiten en cada caso: su vector se calcula una vez por proceso (`RecuperadorHibrido`, hasta 512 consultas).
-- **Consultas de cola y listados.** Recorren la ventana `fecha_recepcion >= hoy − 730 días` leyendo solo columnas de estado.
-- **Escritura de contenido.** `insert_rows_json` (streaming), solo agregar; cada fila lleva un `row_id` (sha256) para la deduplicación de BigQuery, que es de mejor esfuerzo. La lectura toma la última versión con `QUALIFY ROW_NUMBER()`. No hay `UPDATE` ni `DELETE` sobre esas tablas en la operación normal.
+- **Consultas de cola y listados.** Recorren la ventana `fecha_recepcion >= hoy − 730 días` leyendo solo columnas de estado: solicitudes por analizar y por releer, casos por estado y por conciliar, y radicados asociados.
+- **Escritura de contenido.** `insert_rows_json` (streaming), solo agregar; cada fila lleva un `row_id` (sha256) para la deduplicación de BigQuery, que es de mejor esfuerzo. La lectura toma la última versión con `QUALIFY ROW_NUMBER()`. No hay `UPDATE` ni `DELETE` sobre esas tablas en la operación normal. El streaming se cobra: con más volumen, la alternativa es la Storage Write API o las cargas por lotes.
 - **Escritura de estado.** `MERGE` parametrizado sobre una partición (`solicitudes`, `cola_analisis`, `casos`); `UPDATE` condicionado en `candados_corrida`.
 - **Seguridad del SQL.** Solo consultas parametrizadas; los nombres de proyecto, dataset y tabla se validan antes de llegar al SQL (`identificadores.py`).
-- **Tope y etiquetas de costo.** Toda consulta de los jobs (base de conocimiento, auditoría y parámetros) pasa por `EjecutorBigQuery` (`consultas_bigquery.py`): lleva `maximum_bytes_billed` (`RAD_BIGQUERY_MAX_BYTES`, 1 GiB por omisión) y las etiquetas `job` (`p1` o `p2`), `fase` (`recepcion`, `analisis`, `pendientes`, `conciliacion`, `candado` o `general`) y `consulta` (operación del adaptador: `contenido`, `caso`, `guardar_caso`, `cola`, `referencias`, …). La consulta de costo por etiqueta está en [`operacion.md`](operacion.md#costo-por-job-fase-y-consulta).
+- **Tope y etiquetas de costo.** Toda consulta de los jobs (base de conocimiento, auditoría y parámetros) pasa por `EjecutorBigQuery` (`consultas_bigquery.py`): lleva `maximum_bytes_billed` (`RAD_BIGQUERY_MAX_BYTES`, 1 GiB por omisión) y las etiquetas `job` (`p1`, `p2` o `carga`), `fase` (`recepcion`, `relectura`, `analisis`, `pendientes`, `conciliacion`, `candado` o `general`) y `consulta` (operación del adaptador: `contenido`, `caso`, `guardar_caso`, `cola`, `referencias`, …). La consulta de costo por etiqueta está en [`operacion.md`](operacion.md#costo-por-job-fase-y-consulta).
 - **Exclusión.** Cada job corre con un candado ([`candados_corrida`](#candados_corrida)), así cada tabla recibe las escrituras de una sola ejecución por job. Dentro de P1 el paralelismo es interno (`RAD_CONCURRENCIA_RECEPCION`, 1 por omisión) y los mensajes de un mismo hilo nunca se atienden a la vez. Un conflicto de escritura concurrente de BigQuery (`could not serialize access`, `concurrent update`) se trata como falla transitoria: el mensaje o el caso queda para la siguiente corrida.
 
 ## Tablas
@@ -121,9 +138,9 @@ Las columnas con datos personales llevan policy tags (column-level security) con
 
 | Nivel | Columnas |
 |---|---|
-| `dato_personal_sensible` | `solicitudes.datos`; `fragmentos.texto`, `fragmentos.texto_compacto`, `fragmentos.palabras`, `fragmentos.embedding`; `datos_extraidos.valor`, `datos_extraidos.cita`; `casos.datos`; `ejemplos_clasificacion.texto`, `ejemplos_clasificacion.embedding` (seudonimizados, pero con contenido de salud) |
-| `dato_personal` | `fragmentos.documento_nombre`, `datos_extraidos.documento_nombre`, `eventos_auditoria.actor`, `parametros_negocio.usuario`, `verificaciones_externas.datos` |
-| `seudonimo` | `casos.huella_documento` (HMAC con llave), `referencias_recepcion.huella`, `verificaciones_externas.huella` (HMAC con llave) |
+| `dato_personal_sensible`: contenido de la solicitud, incluida la salud | `solicitudes.datos`; `fragmentos.texto`, `fragmentos.texto_compacto`, `fragmentos.palabras`, `fragmentos.embedding`; `datos_extraidos.valor`, `datos_extraidos.cita`; `casos.datos`; `ejemplos_clasificacion.texto`, `ejemplos_clasificacion.embedding` (seudonimizados, pero con contenido de salud) |
+| `dato_personal`: nombres de documentos, de funcionarios o de un registro público | `fragmentos.documento_nombre`, `datos_extraidos.documento_nombre`, `eventos_auditoria.actor`, `parametros_negocio.usuario`, `verificaciones_externas.datos` |
+| `seudonimo`: huellas sin el valor en claro | `casos.huella_documento` (HMAC con llave), `referencias_recepcion.huella`, `verificaciones_externas.huella` (HMAC con llave) |
 
 ### `solicitudes`
 
@@ -652,9 +669,7 @@ Reglas de coherencia al fijar los plazos:
 | `001_casos_columnas_cola.sql` | Agrega a `casos` las columnas de cola y el agrupamiento por estado | 1. `ALTER TABLE … ADD COLUMN IF NOT EXISTS` de las ocho columnas de cola. 2. `UPDATE` que las llena desde `datos` solo donde están vacías y deja `huella_documento` vacía (la calcula la aplicación). 3. Si `casos` aún no está agrupada por estado, la reemplaza con su propio contenido y el agrupamiento `estado, conciliacion, solicitud_id` en una sola sentencia (`CREATE OR REPLACE TABLE … AS SELECT`). 4. Registro |
 | `002_modelo_datos.sql` | Lleva el dataset al modelo de este documento | 1. Elimina el índice vectorial `ix_fragmentos_embedding` si existe. 2. Elimina las columnas que el modelo no usa (`DROP COLUMN IF EXISTS`): `solicitudes.canal`, `solicitudes.estado`, `solicitudes.actualizado_en`, `cola_analisis.estado`, `lecturas_completas.marcado_en`, `referencias_recepcion.capa`, `datos_extraidos.metodo` y `datos_extraidos.verificado` (su dato, cuando aplica, sigue en el JSON). 3. Vacía `casos.huella_documento`, que la aplicación recalcula con la llave (paso 6 del procedimiento). 4. Registro |
 | `003_verificaciones_externas.sql` | Crea la caché de la verificación externa | 1. `CREATE TABLE IF NOT EXISTS verificaciones_externas` con su partición, agrupamiento y filtro de partición obligatorio. 2. Registra la migración. Sin la verificación activa la tabla no se lee ni se escribe |
-
 | `004_ejemplos_clasificacion.sql` | Crea la tabla `ejemplos_clasificacion` | 1. `CREATE TABLE IF NOT EXISTS`. 2. Registro. Se puede aplicar con los jobs en marcha: la versión que lee la tabla trabaja sin ejemplos mientras esté vacía |
-
 | `005_solicitudes_relectura.sql` | Agrega a `solicitudes` la columna de cola de las relecturas | 1. `ALTER TABLE … ADD COLUMN IF NOT EXISTS relectura_pendiente BOOL` (las filas existentes quedan vacías: ninguna tiene partes sin leer por tiempo registradas). 2. Registro |
 
 Cada migración empieza creando `migraciones_aplicadas` si no existe y termina sin cambios (`RETURN`) si su id ya está registrado; cada paso deja la tabla igual si se repite. La 002 se niega a correr sin la 001, la 003 sin la 002, la 004 sin la 003 y la 005 sin la 004. Si P1 escribe una solicitud sobre una tabla sin `relectura_pendiente`, la escritura falla con `EsquemaDesactualizado`, que indica la migración que falta.

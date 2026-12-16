@@ -70,7 +70,7 @@ Las rutas de código son relativas a la raíz del repositorio. Las pruebas se id
 
 ## 3. Validación de anexos: paso 1
 
-Ningún anexo se abre con un lector antes de pasar esta validación. El original se guarda sin modificar en el almacén de documentos y se valida en memoria; las inspecciones costosas (estructura de PDF, comprimidos 7z y cabeceras de las imágenes que no son PNG, JPEG ni GIF) corren en el proceso aislado de la sección 6; las cabeceras de PNG, JPEG y GIF se leen como bytes en el proceso principal, sin decodificar la imagen.
+Ningún anexo se abre con un lector antes de pasar esta validación. El original se guarda sin modificar en el almacén de documentos y se valida en memoria; las inspecciones costosas (estructura de PDF, comprimidos 7z, RAR, TAR, GZ, BZ2 y XZ, y cabeceras de las imágenes que no son PNG, JPEG ni GIF) corren en el proceso aislado de la sección 6; las cabeceras de PNG, JPEG y GIF se leen como bytes en el proceso principal, sin decodificar la imagen.
 
 ![Validación de anexos](diagramas/validacion_de_anexos.svg)
 
@@ -79,7 +79,7 @@ Orden de la validación (`radicacion/seguridad/solicitud.py` y `radicacion/segur
 1. **Protecciones de memoria de la solicitud:** más de 200 anexos o más de 1 GB en total. Si se alcanzan, los sobrantes quedan sin abrir y marcados para el radicador.
 2. **Protección de memoria del anexo:** más de 200 MB. Si se alcanza, el anexo queda sin inspeccionar y marcado.
 3. **Tipo real** por la firma de bytes. La extensión no decide el tipo; solo desempata texto frente a marcado (HTML).
-4. **Nombre y extensión:** caracteres invisibles o de control de dirección, extensiones ejecutables o con macros y extensiones que no corresponden al contenido.
+4. **Nombre y extensión:** caracteres invisibles, de control o de control de dirección, extensiones ejecutables o con macros y extensiones que no corresponden al contenido.
 5. **Lista de tipos permitidos** (sección 4).
 6. **Inspección según el tipo:** contenido activo, comprimidos, imágenes, documentos cifrados.
 7. **Documentos internos:** archivos embebidos en PDF, correos adjuntos, entradas de comprimidos y contenido firmado repiten la validación completa, con profundidad máxima y presupuesto de inspecciones compartido por el anexo raíz.
@@ -134,6 +134,8 @@ La lista de tipos permitidos es configurable (`tipos_permitidos` en `radicacion/
 | Imagen (o cuadro de un GIF) de más de 1.000 megapíxeles (dimensiones de bomba; una imagen grande legítima se lee reducida) o cabecera no inspeccionable a tiempo | `imagen_demasiado_grande`, `imagen_inspeccion_excedida` |
 | PDF con un flujo bomba o con más objetos de los que se pueden revisar | `pdf_bomba`, `pdf_inspeccion_incompleta`, `pdf_inspeccion_excedida` |
 | Extensión que no corresponde al contenido cuando el tipo real es un programa, un binario no reconocido o un tipo no permitido, o el texto trae instrucciones de script | `extension_no_coincide` |
+| Límites excedidos: tamaño, cantidad, contenedores demasiado anidados, presupuesto de inspección, inspección de PDF fuera de tiempo, contenedor firmado ilegible | `tamano_excedido`, `tamano_total_excedido`, `demasiados_anexos`, `presupuesto_inspeccion_excedido`, `pdf_inspeccion_excedida`, `firmado_ilegible`, `profundidad_de_contenedores`, `correo_demasiados_adjuntos` |
+| Correo adjunto que no se puede analizar (MIME demasiado anidado, MSG dañado) o MSG con un objeto OLE incrustado, que viajaría sin validar | `correo_no_inspeccionable` |
 
 **En cuarentena** (se leen sin lo activo; el original no se sube; el caso va a revisión humana):
 
@@ -153,8 +155,6 @@ La lista de tipos permitidos es configurable (`tipos_permitidos` en `radicacion/
 | Comprimidos con entradas cifradas, rutas absolutas o con `..`, o enlaces simbólicos (esas entradas no se leen; las demás sí) | `zip_cifrado`, `zip_ruta_insegura`, `zip_enlace_simbolico` |
 | Extensión que no corresponde a un documento que se abre con contenido activo (HTML, SVG, RTF, Office) o a un paquete; dentro de un comprimido o paquete, cualquier extensión que no corresponde (el nombre interno no se puede corregir) | `extension_no_coincide` |
 | Nombre con caracteres invisibles o de control de dirección (un ejecutable con ese nombre se bloquea por su tipo) | `nombre_enganoso` |
-| Límites excedidos: tamaño, cantidad, presupuesto de inspección, inspección de PDF fuera de tiempo, contenedor firmado ilegible | `tamano_excedido`, `tamano_total_excedido`, `demasiados_anexos`, `presupuesto_inspeccion_excedido`, `pdf_inspeccion_excedida`, `firmado_ilegible`, `profundidad_de_contenedores`, `correo_demasiados_adjuntos` |
-| Correo adjunto que no se puede analizar (MIME demasiado anidado, MSG dañado) o MSG con un objeto OLE incrustado, que viajaría sin validar | `correo_no_inspeccionable` |
 
 **Se reciben con advertencia** (se leen cuando es posible; el hallazgo queda en la auditoría):
 
@@ -245,7 +245,7 @@ La defensa es estructural; la detección es una capa adicional.
 
 ## 6. Aislamiento y límites
 
-Cada tarea de análisis de un documento no confiable (extraer un tramo de páginas, inspeccionar un PDF o un 7z, leer cabeceras de imágenes que no son PNG, JPEG ni GIF, preprocesar o recortar una imagen) corre en un proceso trabajador separado (`radicacion/p1_recepcion/formatos/aislamiento.py`):
+Cada tarea de análisis de un documento no confiable (extraer un tramo de páginas, inspeccionar un PDF, listar o descomprimir un 7z, RAR, TAR, GZ, BZ2 o XZ, leer cabeceras de imágenes que no son PNG, JPEG ni GIF, preprocesar o recortar una imagen) corre en un proceso trabajador separado (`radicacion/p1_recepcion/formatos/aislamiento.py`):
 
 - Procesos iniciados con `spawn`; cada trabajador atiende una tarea a la vez y se recicla tras un número fijo de tareas.
 - Tiempo máximo por tarea: si se vence, el trabajador se termina y el documento queda con el motivo `limite_tiempo`; la solicitud sigue con los demás documentos.
@@ -268,7 +268,7 @@ Cada tarea de análisis de un documento no confiable (extraer un tramo de págin
 | Repetición de una celda combinada (hojas de cálculo) | 1.024 columnas; en vertical, solo filas con datos | Fijo (`MAX_COLUMNAS_COMBINADA`) | No: una tabla real no combina más columnas | El valor no se repite más allá |
 | Copias de una fila repetida en ODS | 65.536 | Fijo (`MAX_REPETICION_FILAS`) | No | Aviso `filas_repetidas_cortadas` |
 | Proporción de compresión | 1000:1 y además 64 MB descomprimidos | Fijo | No: la proporción sola no bloquea | `zip_bomba` |
-| Entradas por comprimido o adjuntos por correo adjunto | 10.000 | Fijo | No | `zip_demasiadas_entradas`, al radicador |
+| Entradas por comprimido o adjuntos por correo adjunto | 10.000 | Fijo | No | `zip_demasiadas_entradas` o `correo_demasiados_adjuntos`, al radicador |
 | Niveles de partes MIME por correo | 50 | Fijo | No: un cliente de correo no genera tantos | Correo a revisión |
 | Megapíxeles por imagen | 1.000 | Fijo | No: una imagen grande se lee reducida; solo las dimensiones de una bomba se detienen | `imagen_demasiado_grande`, al radicador |
 | Páginas por PDF, imagen o presentación | 3.000 | `RAD_MAX_PAGINAS_PDF` | No en la práctica; el tiempo de lectura es el límite real | Advertencia, lectura `incompleto` con lo leído |
@@ -289,7 +289,8 @@ Cada tarea de análisis de un documento no confiable (extraer un tramo de págin
 | Tiempo por documento | 240 s | `RAD_TIEMPO_MAXIMO_DOCUMENTO_S` | Solo un documento anómalo | `limite_tiempo`, lo leído se usa |
 | Tiempo de lectura por solicitud (OCR incluido) | 420 s | `RAD_TIEMPO_MAXIMO_SOLICITUD_S` | Solo un caso anómalo | Páginas pendientes `incompleto`, al radicador |
 | Páginas (o regiones) a OCR por anexo | 3.000 | `RAD_MAX_PAGINAS_OCR_ANEXO` | No en la práctica | `max_paginas_ocr_anexo`, lectura `incompleto` |
-| Tiempo de OCR por página | 40 s | `RAD_TIMEOUT_OCR_S` | Solo una página anómala | Página sin OCR, marcada |
+| Tiempo de cada llamada al OCR o preparación de la imagen | 40 s | `RAD_TIMEOUT_OCR_S` | Solo una página anómala | Esa tarea se corta |
+| Tiempo de lectura de una página, con sus reintentos | 90 s | `RAD_PRESUPUESTO_OCR_PAGINA_S` | Solo una página anómala | Página sin OCR, marcada |
 | Memoria por proceso de lectura (Linux) | 1.536 MB | `RAD_MEMORIA_MAXIMA_LECTURA_MB` | Solo un documento anómalo | `limite_memoria`, marcado |
 | Regiones a visión de IA (si se activa) | 50 por página, 500 por solicitud | `RAD_MAX_REGIONES_VISION`, `RAD_MAX_IMAGENES_VISION_SOLICITUD` | No: solo van las regiones dudosas; el tope controla el gasto | Región sin visión, queda con su OCR |
 | Búsqueda de la IA en la solicitud | 12 resultados por página, 24.000 caracteres por respuesta | Fijo | No: `buscar` pagina y `leer` parte una página larga; ningún fragmento queda inalcanzable | — |
@@ -302,10 +303,10 @@ Reducen sin bloquear: `MAX_PIXELES_OCR` y `MAX_BYTES_IMAGEN_OCR` (la imagen se r
 | Aspecto | Control |
 |---|---|
 | Registros (logs) | Una línea JSON por registro. Un filtro en el manejador enmascara mensaje, argumentos, campos adicionales y trazas antes de cualquier salida: correos, documentos, NIT, celulares, teléfonos, direcciones, nombres y números largos se reemplazan por marcadores (`[correo]`, `[documento]`, `[nombre]`, …; lista en [`operacion.md`](operacion.md#registros)). El enmascarado es por patrones y, ante la duda, enmascara. Los identificadores internos se conservan para la trazabilidad (`radicacion/transversal/registro_logs.py`, `radicacion/seguridad/pii.py`) |
-| Campos sensibles | En diccionarios, el valor de las claves sensibles (nombres y apellidos, `cedula`, `documento_identidad`, `numero_documento`, `identificacion`, correos, teléfonos, celular, móvil, direcciones, remitente, destinatario, diagnósticos, historia clínica, cuerpo, asunto, texto) se reemplaza por `[oculto]`, y el de las claves de secretos (contraseña, token, clave, secreto, credencial, llave privada, autorización) por `[secreto]`. El resto de los valores de texto pasa por el enmascarado de patrones, y los enteros de 100.000 o más, salvo los de tamaños y conteos, se reemplazan por `[numero]`. Más de 20 niveles de anidamiento se reemplazan por `[profundidad_maxima]` |
+| Campos sensibles | En diccionarios, el valor de las claves sensibles (nombres y apellidos, `cedula`, `documento_identidad`, `numero_documento`, `identificacion`, NIT, fecha de nacimiento, género, siniestro, correos, teléfonos, celular, móvil, direcciones, remitente, destinatario, diagnósticos, historia clínica, cuerpo, asunto, texto) se reemplaza por `[oculto]`, y el de las claves de secretos (contraseña, token, clave, secreto, credencial, llave privada, autorización) por `[secreto]`. El resto de los valores de texto pasa por el enmascarado de patrones, y los enteros de 100.000 o más, salvo los de tamaños y conteos, se reemplazan por `[numero]`. Más de 20 niveles de anidamiento se reemplazan por `[profundidad_maxima]` |
 | Auditoría | Los detalles de cada evento se enmascaran antes de registrarse; los hallazgos de seguridad no llevan datos personales |
 | IA | El contenido de la solicitud se envía al modelo de Vertex AI en la región configurada (`RAD_REGION_GCP`). Cada dato vuelve con la frase de donde sale, y la justificación se limita a 600 caracteres sin datos personales |
-| Almacenamiento | Los documentos originales están en Cloud Storage y los datos del caso en BigQuery, con acceso por cuentas de servicio con permisos mínimos por tabla ([`despliegue.md`](despliegue.md#cuentas-de-servicio-permisos-mínimos)). Las tablas están particionadas por fecha y exigen filtro de partición en las consultas. Las columnas con datos personales llevan policy tags en tres niveles (`dato_personal_sensible`, `dato_personal`, `seudonimo`; lista completa en [`modelo_datos.md`](modelo_datos.md#tablas)) |
+| Almacenamiento | Los documentos originales están en Cloud Storage y los datos del caso en BigQuery, con acceso por cuentas de servicio con permisos mínimos por tabla ([`despliegue.md`](despliegue.md#cuentas-de-servicio-permisos-mínimos)). Las tablas de solicitudes, lecturas, casos, referencias, verificaciones y auditoría están particionadas por fecha y exigen filtro de partición. Las columnas con datos personales llevan policy tags en tres niveles (`dato_personal_sensible`, `dato_personal`, `seudonimo`; lista completa en [`modelo_datos.md`](modelo_datos.md#tablas)) |
 | Rutas de objetos | La ruta de cada original solo lleva identificadores (`documentos/<solicitud>/<sha256>_<anexo>`): el nombre del anexo, que puede nombrar a una persona, queda en los datos de la solicitud con su protección |
 | HTML del cuerpo | Solo se usa en la validación de seguridad de P1 y no se guarda |
 | Huella del documento | `casos.huella_documento` es un HMAC-SHA256 con la llave `RAD_LLAVE_SEUDONIMO` (Secret Manager, 32 bytes o más, solo P2): no se puede recalcular a partir de un número de documento sin la llave (`radicacion/base_conocimiento/bigquery.py`, `tests/unit/test_kb_bigquery.py::test_huella_del_documento_es_hmac_con_llave`) |

@@ -2,7 +2,7 @@
 flowchart TD
     P(["Página del documento"]) --> Q1{"¿Texto nativo<br/>de buena calidad?"}
 
-    Q1 -- "No: sin texto, escaneo<br/>o texto de mala calidad" --> DX["Imagen de la página puesta derecha (giros de 90°;<br/>PDF a 300 ppp) y diagnóstico sin OCR"]
+    Q1 -- "No: sin texto, escaneo<br/>o texto de mala calidad" --> DX["Imagen de la página puesta derecha (giros de 90°, 180° o 270°;<br/>PDF a 300 ppp) y diagnóstico sin OCR"]
     Q1 -- Sí --> Q2{"Imágenes sin texto<br/>encima: ¿qué parte<br/>de la página cubren?"}
 
     Q2 -- "Más del 60 %" --> DX
@@ -10,7 +10,7 @@ flowchart TD
     Q2 -- "Menos del 10 %" --> NAT(["Texto nativo aceptado, sin OCR"])
     REGION -- "cada recorte" --> DX
 
-    DX -- "En blanco" --> VACIA(["Página vacía, no va al OCR"])
+    DX -- "En blanco" --> VACIA(["Página en blanco: sin OCR<br/>y con aviso en el anexo"])
     DX --> OCR["OCR* con los filtros del diagnóstico<br/>(perspectiva, inclinación, iluminación,<br/>ruido, tamaño de letra)"]
 
     OCR --> EV1{"¿Confianza ≥ 0,80<br/>y texto bien<br/>formado?"}

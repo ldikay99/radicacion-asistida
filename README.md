@@ -40,12 +40,12 @@ Pantallas de la [demostración](#demostración), con datos ficticios.
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/imagenes/pantalla_bandeja.png" alt="Bandeja de entrada"><br><sub><b>Bandeja de entrada:</b> solicitudes por correo y formulario web, con sus anexos.</sub></td>
-    <td width="50%"><img src="docs/imagenes/pantalla_analisis_cita.png" alt="Análisis con la cita resaltada"><br><sub><b>Análisis:</b> cada dato con su origen y su confianza; la cita se resalta sobre la página, aun en un escaneo inclinado.</sub></td>
+    <td width="50%"><img src="docs/imagenes/pantalla_bandeja.png" alt="Bandeja de entrada"><br><sub><b>Bandeja de entrada:</b> cada solicitud con sus anexos, su estado y lo que le falta.</sub></td>
+    <td width="50%"><img src="docs/imagenes/pantalla_lectura.png" alt="Lectura y análisis"><br><sub><b>Lectura y análisis:</b> el correo, cada página con el texto leído, la revisión de seguridad y los porcentajes.</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/imagenes/pantalla_decision_automatica.png" alt="Radicación automática"><br><sub><b>Radicación automática:</b> confianza contra el umbral, área asignada por reglas y la solicitud exacta que recibe SGDEA.</sub></td>
-    <td><img src="docs/imagenes/pantalla_formulario_radicador.png" alt="Formulario del radicador"><br><sub><b>Revisión humana:</b> el caso llega prellenado al radicador con los motivos de revisión y lo que falta.</sub></td>
+    <td><img src="docs/imagenes/pantalla_datos.png" alt="Datos con su origen"><br><sub><b>Datos:</b> cada dato con su origen y su confianza; al pulsarlo se resalta en el documento, aun en un escaneo inclinado.</sub></td>
+    <td><img src="docs/imagenes/pantalla_recomendacion.png" alt="Recomendación"><br><sub><b>Recomendación:</b> si se puede radicar sin revisión o va a una persona, y exactamente lo que se enviaría.</sub></td>
   </tr>
 </table>
 
@@ -107,7 +107,7 @@ Cómo leer cada informe: [`docs/operacion.md`](docs/operacion.md#evaluación-de-
 
 ## Demostración
 
-Una demostración local recorre el flujo real (recepción, lectura, análisis y decisión) sobre una bandeja de solicitudes ficticias y **se detiene justo antes de radicar**: nunca envía nada a SGDEA.
+Una demostración local recorre el flujo real (recepción, lectura, análisis y decisión) sobre una bandeja de solicitudes ficticias y **se detiene justo antes de radicar**.
 
 ```bash
 RAD_AMBIENTE=local python -m demo        # abre http://localhost:8080
@@ -124,7 +124,7 @@ uv venv --python 3.12 .venv
 uv pip install --python .venv -e ".[dev]"
 ```
 
-Las versiones exactas, verificadas por hash, están en `requirements/imagen.txt` (imagen) y `requirements/ci.txt` (pipeline). Se regeneran desde `pyproject.toml` con los comandos del encabezado de `infra/verificar_dependencias.py`.
+Las versiones exactas, verificadas por hash, están en `requirements/imagen.txt` (imagen) y `requirements/ci.txt` (pipeline). Se regeneran desde `pyproject.toml` con el comando `uv pip compile` que figura al inicio de cada archivo.
 
 Activar el entorno:
 
@@ -145,6 +145,8 @@ python -m radicacion.app.cli auditoria              # integridad del historial (
 python -m radicacion.app.cli evaluar                # clasificación, acierto por campo y curva de umbral
 python -m radicacion.app.cli evaluar-ocr            # banco de lectura (perfil rápido; --perfil completo)
 python -m radicacion.app.cli evaluar-campos         # banco de campos de punta a punta
+python -m radicacion.app.cli evaluar-reales --casos CARPETA  # casos reales contra su verdad
+python -m radicacion.app.cli cargar-ejemplos --help # índice de ejemplos de clasificación
 python -m radicacion.app.job_p1                     # una corrida del job P1
 python -m radicacion.app.job_p2                     # una corrida del job P2
 ```
@@ -164,43 +166,35 @@ El banco de ataques escribe un informe con una línea por ataque si `BANCO_ATAQU
 
 ## Documentación
 
+Índice completo, orden de lectura y diagramas en [`docs/README.md`](docs/README.md).
+
 | Documento | Contenido |
 |---|---|
-| [`docs/arquitectura.md`](docs/arquitectura.md) | Componentes, flujo, cola de análisis, estados del caso, radicación sin duplicados, conciliación y formatos de anexos |
-| [`docs/seguridad.md`](docs/seguridad.md) | Modelo de amenazas, validación de anexos, firmas digitales, defensa contra la manipulación de la IA, datos personales, auditoría y cadena de suministro |
-| [`docs/integracion_sgdea.md`](docs/integracion_sgdea.md) | Servicios de SGDEA que consume el sistema, contrato del formulario de validación, códigos por trámite y validación antes de radicar |
-| [`docs/modelo_datos.md`](docs/modelo_datos.md) | Tablas de BigQuery, objetos de Cloud Storage, datos personales, volumen, costo, retención y migraciones |
-| [`docs/despliegue.md`](docs/despliegue.md) | Integración continua, release, Cloud Run Jobs, recursos de Google Cloud, permisos, secretos, red e infraestructura como código |
-| [`docs/operacion.md`](docs/operacion.md) | Registros, catálogo de alertas, métricas, consultas de BigQuery, supresión de datos y bancos de calidad |
-| [`docs/configuracion.md`](docs/configuracion.md) | Variables de entorno, parámetros de negocio y catálogos |
-| [`demo/README.md`](demo/README.md) | Demostración: arranque, pantallas y qué es real y qué simulado |
+| [Estructura](docs/estructura.md) | Carpetas, capas, módulos y dónde va un cambio |
+| [Arquitectura](docs/arquitectura.md) | Componentes, flujo, estados del caso, resolución de campos y conciliación |
+| [Modelo de datos](docs/modelo_datos.md) | Motores, tablas, datos personales, volumen, costo, retención y migraciones |
+| [Servicio](docs/servicio.md) | API HTTP para otros sistemas: recepción, avance en vivo y propuesta |
+| [Integración con SGDEA](docs/integracion_sgdea.md) | Servicios que se consumen, contratos y restricciones |
+| [Seguridad](docs/seguridad.md) | Amenazas, validación de anexos, firmas, defensa de la IA y auditoría |
+| [Configuración](docs/configuracion.md) | Variables de entorno, parámetros de negocio y catálogos |
+| [Despliegue](docs/despliegue.md) | Integración continua, recursos de Google Cloud, permisos, secretos y red |
+| [Operación](docs/operacion.md) | Registros, alertas, métricas, consultas y evaluación de calidad |
+| [Interfaz web](demo/README.md) | Arranque, pantallas, buzones e interruptores |
+| [Volumetría y costos](docs/presentacion/analisis_rag_costos.html) | Presentación |
 
 ## Estructura del repositorio
 
 ```text
-radicacion/
-  dominio/            modelos del dominio
-  puertos.py          contratos de integración
-  config.py           configuración por ambiente
-  parametros.py       parámetros de negocio
-  p1_recepcion/       recepción, lectura, OCR, firmas y fragmentación
-  p2_analisis/        sugerencia, validación, confianza, radicación y conciliación
-  base_conocimiento/  SQLite (local) y BigQuery
-  campos/             esquema de campos, validadores y catálogos de SGDEA
-  reglas/             motor de reglas y catálogos de asignación
-  seguridad/          validación de anexos, instrucciones ocultas, URL y datos personales
-  transversal/        auditoría, registros, observabilidad y resiliencia
-  evaluacion/         corpus etiquetado, bancos de lectura y de campos, métricas y curva de umbral
-  adaptadores/        implementaciones locales y de Google Cloud, SGDEA y Microsoft Graph
-  servicio/           servicio HTTP: recepción, trabajos, avance en vivo y entregas
-  app/                jobs P1 y P2, punto de entrada único y CLI
-demo/                 demostración local (fuera de la imagen y del paquete)
-docs/                 documentación, diagramas e imágenes
-infra/bigquery/       esquema, migraciones y retención
-infra/terraform/      infraestructura como código opcional (OpenTofu o Terraform)
-muestras/             generador de solicitudes sintéticas
-tests/                pruebas unitarias, de integración y de seguridad
+radicacion/        código del producto: jobs P1 y P2, servicio y CLI
+demo/              interfaz web local (fuera de la imagen)
+docs/              documentación, diagramas e imágenes
+infra/             esquema y migraciones de BigQuery, Terraform y emuladores
+muestras/          generador de solicitudes sintéticas
+requirements/      dependencias exactas por hash (imagen y pipeline)
+tests/             pruebas unitarias, de integración y de seguridad
 ```
+
+Módulos y capas en [`docs/estructura.md`](docs/estructura.md).
 
 ## Datos de terceros
 
@@ -217,6 +211,4 @@ RAD_MODELO_IA=gemini-3.5-flash
 ```
 
 Con la clave, el análisis, la visión y los vectores usan la API de Gemini (vectores con `gemini-embedding-001`, 768 dimensiones). Sin clave, se usa Vertex AI con `RAD_PROYECTO_GCP`.
-
-La presentación de volumetría y costos está en `docs/presentacion/analisis_rag_costos.html`; la demostración, en `demo/`.
 

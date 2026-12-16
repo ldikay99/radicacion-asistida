@@ -8,13 +8,7 @@ version: 1
 #   clasificacion  tipo y subtipo de gestión confirmados
 #   derivado       regla determinista sobre otros campos ya resueltos
 #   registro_publico  registro público de personas o empresas (verificación externa): tipo de documento y nombre
-# El teléfono y el correo se toman de la solicitud cuando el texto dice de quién son, con cita. El teléfono registrado
-# va primero y el de la solicitud lo completa; el correo, al revés. Si los dos difieren, una persona elige. La
-# dirección, la ubicación y el género registrados van primero y los escritos, también con cita, los completan. La fuente institucional
-# completa los que la solicitud no trae, y solo de una persona o empresa identificada (nombre completo
-# coincidente, siniestro que le corresponde o fecha de nacimiento). El nombre lo contrasta; lo da solo cuando la
-# identidad está confirmada por el siniestro propio y el nombre leído falta, difiere en una letra o está
-# incompleto (docs/arquitectura.md, "Resolución de campos").
+# Reglas de cada fuente: docs/arquitectura.md, «Resolución de campos».
 
 campos:
   # ------------------------------------------------------------ remitente

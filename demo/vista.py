@@ -202,7 +202,7 @@ def datos_caso(caso) -> dict:
             "canal": CANALES.get(caso.canal, caso.canal), "con_verdad": caso.verdad is not None}
 
 
-def armar(e, solicitud_id: str | None, eventos: list[dict], caso: dict, dir_corrida: Path,
+def armar(e, solicitud_id: str | None, eventos: list[dict], caso: dict,
           ia_real: bool, correo: dict | None = None, *, verificacion: dict | None = None,
           tiempos: list[float] | tuple = ()) -> dict:
     if not solicitud_id:
@@ -212,7 +212,7 @@ def armar(e, solicitud_id: str | None, eventos: list[dict], caso: dict, dir_corr
     caso = e.kb.obtener_caso(solicitud_id)
     fragmentos = e.kb.fragmentos(solicitud_id)
     por_id = {f.id: f for f in fragmentos}
-    documentos = _documentos(e, solicitud, fragmentos, eventos, dir_corrida)
+    documentos = _documentos(e, solicitud, fragmentos, eventos)
     return {
         "caso": datos_del_caso,
         "ia": {"real": ia_real, "rotulo": "IA activa" if ia_real else "IA apagada: respuestas de prueba"},
@@ -349,7 +349,7 @@ def _hallazgos(eventos: list[dict]) -> list[dict]:
 MAXIMO_INTERNO = 100 * 1024 * 1024
 
 
-def _documentos(e, solicitud, fragmentos, eventos, dir_corrida: Path) -> dict:
+def _documentos(e, solicitud, fragmentos, eventos) -> dict:
     """Cuerpo, campos del formulario y cada anexo con sus páginas (imagen, método de lectura, calidad y texto)."""
     avisos = _avisos_por_anexo(eventos)
     por_doc: dict[str, list] = defaultdict(list)
@@ -373,7 +373,7 @@ def _documentos(e, solicitud, fragmentos, eventos, dir_corrida: Path) -> dict:
             "lectura": _lectura(anexo.lectura.value if anexo.lectura else None, anexo.bloqueado),
             "bloqueado": anexo.bloqueado, "avisos": avisos.get(anexo.id, []),
             "firma": next((a for a in avisos.get(anexo.id, []) if str(a["codigo"]).startswith("firma_")), None),
-            "paginas": _paginas(anexo.id, por_doc.get(anexo.id, []), contenido, mime, dir_corrida / "vista"), "mime": mime,
+            "paginas": _paginas(anexo.id, por_doc.get(anexo.id, []), contenido, mime), "mime": mime,
         }
         for interno in sorted((d for d in por_doc if d.startswith(f"{anexo.id}:")), key=_orden_interno):
             contenido, tipo = paginas.por_mostrar(original, mime, interno.split(":", 1)[1], claves, MAXIMO_INTERNO)
@@ -381,7 +381,7 @@ def _documentos(e, solicitud, fragmentos, eventos, dir_corrida: Path) -> dict:
                 "id": interno, "nombre": por_doc[interno][0].documento_nombre.split(" > ", 1)[-1], "dentro_de": anexo.nombre,
                 "tipo": _tipo_archivo(tipo), "tamano_kb": round(len(contenido) / 1024), "lectura": _lectura("leido", False),
                 "bloqueado": False, "avisos": [], "firma": None, "mime": tipo,
-                "paginas": _paginas(interno, por_doc[interno], contenido, tipo, dir_corrida / "vista"),
+                "paginas": _paginas(interno, por_doc[interno], contenido, tipo),
             }
     return salida
 
@@ -405,11 +405,9 @@ def dibujar_pagina(contenido: bytes, mime: str | None, carpeta: Path, archivo: s
         paginas.guardar(imagen, carpeta / f"{archivo}-{numero}-mini.png", paginas.ANCHO_MINIATURA)
 
 
-def _paginas(documento_id: str, frags: list, contenido: bytes, mime: str | None, carpeta: Path) -> list[dict]:
+def _paginas(documento_id: str, frags: list, contenido: bytes, mime: str | None) -> list[dict]:
     archivo = documento_id.replace(":", "_")
     total = paginas.total(contenido, mime) if contenido else 0
-    for n in range(1, min(total, paginas.PAGINAS_DE_ENTRADA) + 1):
-        dibujar_pagina(contenido, mime, carpeta, archivo, n)
     return [_pagina(n, [f for f in frags if (f.pagina or 1) == n], n <= total, archivo)
             for n in sorted({f.pagina or 1 for f in frags} | set(range(1, total + 1)))]
 

@@ -8,6 +8,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import quote, urlsplit
@@ -244,6 +245,13 @@ class BuzonLectura:
                         "&$orderby=receivedDateTime desc")
         for pagina in self._paginas(url):
             yield pagina["value"], pagina.get("@odata.deltaLink")
+
+    def recibidos(self, carpeta: str, desde: datetime) -> list[dict[str, Any]]:
+        """Los mensajes que llegaron a la carpeta a partir de ese momento, el más antiguo primero."""
+        momento = desde.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        url = (f"{self._raiz}/mailFolders/{quote(carpeta, safe='')}/messages?$select={_CAMPOS}"
+               f"&$filter=receivedDateTime ge {momento}&$orderby=receivedDateTime asc")
+        return [m for pagina in self._paginas(url) for m in pagina["value"]]
 
     def adjuntos(self, mensaje_id: str) -> list[dict[str, Any]]:
         url = f"{self._raiz}/messages/{quote(mensaje_id, safe='')}/attachments?$select=name,contentType,size,isInline"

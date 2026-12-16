@@ -148,6 +148,17 @@ def test_sin_evidencia_no_hay_reintentos_inutiles():
     assert len(ocr.llamadas) == 1 and pagina.motivo == "confianza_baja"
 
 
+@pytest.mark.parametrize(("renglones", "lecturas"), [(0, 1), (1, 2)])
+def test_sin_renglones_a_la_vista_ni_texto_no_se_relee(renglones, lecturas):
+    class ConRenglones(Preparador):
+        def __call__(self, contenido, filtros=None):
+            return Preparada(None if filtros is None else b"PREPROCESADA", self.d, tuple(filtros or ()), renglones)
+
+    ocr = OCRGuion(resultado_sintetico("Logo", 0.85), resultado_sintetico("Logo.", 0.85))
+    pagina = leer_pagina("", b"IMAGEN", "image/png", motores(ocr, preparador=ConRenglones()))
+    assert len(ocr.llamadas) == lecturas and pagina.texto.startswith("Logo")
+
+
 def test_reintentos_limitados_por_numero_y_por_presupuesto():
     sucia = diagnostico(ruido=20, color=0.02, reglas=6, altura_x=10)
     ocr = OCRGuion(*[resultado_sintetico(LEIDO + " " * i, 0.6) for i in range(5)])

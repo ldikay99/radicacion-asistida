@@ -10,6 +10,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -68,6 +69,8 @@ class Buzon:
         self._por_caso: dict[str, threading.Lock] = {}
         self._detalles = ThreadPoolExecutor(4, thread_name_prefix="adjuntos")
         self._pedidos: set[str] = set()
+        self._llegados: dict[str, dict[str, Any]] = {}
+        self._entrada: str | None = None
         self.pausado = pausado
         self.error: str | None = None
         self.carpetas: list[dict[str, Any]] = []
@@ -103,7 +106,7 @@ class Buzon:
             self.pausado, self.error = True, None
             if isinstance(self.sesion, SesionMicrosoft):
                 self.sesion.cerrar()
-            self.carpetas, self._elegida = [], None
+            self.carpetas, self._elegida, self._entrada = [], None, None
             self._vaciar()
 
     def elegir(self, carpeta: str) -> None:
@@ -181,6 +184,18 @@ class Buzon:
         with self._candado:
             return sorted(({"id": k, **m} for k, m in self.mensajes.items()), key=lambda m: m["fecha"] or "", reverse=True)
 
+    def llegados(self, desde: datetime) -> list[str]:
+        """Lo que ha llegado a la bandeja de entrada desde ese momento, sin importar qué carpeta se esté viendo."""
+        if self._entrada is None:
+            self._entrada = self._lectura.entrada()
+        nuevos = {_identificador(m["id"]): _resumen(m) for m in self._lectura.recibidos(self._entrada, desde)}
+        with self._candado:
+            self._llegados = nuevos
+        return list(nuevos)
+
+    def mensaje(self, caso: str) -> dict[str, Any] | None:
+        return self.mensajes.get(caso) or self._llegados.get(caso)
+
     def detallar(self, casos: list[str]) -> None:
         """Busca los nombres de los adjuntos de los mensajes que se están viendo."""
         with self._candado:
@@ -204,21 +219,21 @@ class Buzon:
             with self._candado:
                 self._pedidos.discard(caso)
 
-    def traer(self, caso: str, guardado: Callable[[str], bool]) -> bandeja.CasoBandeja | None:
-        """Descarga el correo original una sola vez. None si ya estaba o si no es de esta bandeja."""
+    def traer(self, caso: str, guardado: Callable[[str], bool], guardar: Callable[[bandeja.CasoBandeja], None]) -> None:
+        """Descarga y guarda el correo original una sola vez. No hace nada si ya estaba o si no es de esta bandeja."""
         with self._candado:
-            mensaje = self.mensajes.get(caso)
+            mensaje = self.mensaje(caso)
             candado = self._por_caso.setdefault(caso, threading.Lock())
         with candado:
             if mensaje is None or guardado(caso):
-                return None
+                return
             carpeta = self._dir / caso
             carpeta.mkdir(parents=True, exist_ok=True)
             (carpeta / PROCEDENCIA).write_text(json.dumps({"buzon": self.id, "graph": mensaje["graph"]}), encoding="utf-8")
             temporal = carpeta / ".parcial"
             temporal.write_bytes(self._lectura.mensaje(mensaje["graph"]))
             temporal.replace(carpeta / bandeja.MENSAJE)
-            return bandeja.uno(carpeta, caso, ORIGEN)
+            guardar(bandeja.uno(carpeta, caso, ORIGEN))
 
 
 class Buzones:
@@ -346,9 +361,16 @@ class Buzones:
         if self.activo:
             self.activo.detallar(casos)
 
-    def traer(self, caso: str, guardado: Callable[[str], bool]) -> bandeja.CasoBandeja | None:
-        duenos = (b for b in self._por_turno() if caso in b.mensajes)
-        return next((b.traer(caso, guardado) for b in duenos), None)
+    def traer(self, caso: str, guardado: Callable[[str], bool], guardar: Callable[[bandeja.CasoBandeja], None]) -> None:
+        if dueno := next((b for b in self._por_turno() if b.mensaje(caso)), None):
+            dueno.traer(caso, guardado, guardar)
+
+    def llegados(self, desde: datetime) -> list[str]:
+        """Lo recibido desde ese momento en el buzón de la operación; si no hay, en el que se está viendo."""
+        vigilado = self.buzones.get(PRINCIPAL) or self.activo
+        if vigilado is None or not vigilado.conectado:
+            raise BuzonNoDisponible("El buzón está desconectado: el proceso automático sigue cuando vuelva.")
+        return vigilado.llegados(desde)
 
     def guardados(self) -> list[bandeja.CasoBandeja]:
         return list(bandeja.externa(self._casos, ORIGEN).values()) if self._casos.is_dir() else []

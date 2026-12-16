@@ -1,4 +1,4 @@
-"""Interruptores de lo que sale del sistema. Arrancan apagados y se consultan en el momento exacto de cada envío."""
+"""Interruptores de lo que gasta IA o sale del sistema. Arrancan apagados y se consultan en el momento de cada acción."""
 from __future__ import annotations
 
 import json
@@ -6,8 +6,8 @@ import threading
 from datetime import UTC, datetime
 from pathlib import Path
 
-RADICAR, MOVER = "radicar", "mover"
-NOMBRES = {RADICAR: "Radicar", MOVER: "Mover correos"}
+AUTOMATICO, RADICAR, MOVER = "automatico", "radicar", "mover"
+NOMBRES = {AUTOMATICO: "Proceso automático", RADICAR: "Radicar", MOVER: "Mover correos"}
 
 
 class LlaveApagada(RuntimeError):

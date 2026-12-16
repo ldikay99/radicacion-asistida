@@ -145,6 +145,7 @@ async function iniciar() {
 }
 
 const LLAVES = {
+  automatico: ["Encender «Proceso automático»", "Cada correo que llegue a la bandeja de entrada se lee y se analiza con la IA sin que nadie lo pida, de a uno. Queda listo para revisar: nada se radica ni se mueve solo. Al apagarlo, el que se esté leyendo se detiene antes de pasar a la IA."],
   radicar: ["Encender «Radicar»", "Desde este momento, el botón «Radicar» de cada correo crea un radicado real en el gestor documental. Nada se radica solo: cada caso lo confirma una persona."],
   mover: ["Encender «Mover correos»", () => `Desde este momento, al radicar un correo se mueve a «${((estado.general.buzon || {}).destino || {}).nombre || ""}» en el buzón real. También se puede mover desde cada caso y devolver a su carpeta.`],
 };
@@ -166,22 +167,25 @@ function tocarLlave(k) {
   if (l.activa) return ponerLlave(k, false);
   if (l.impedimento) return avisar("No se puede encender todavía", l.impedimento);
   const [titulo, texto] = LLAVES[k];
+  if (k === "automatico") return preguntar(titulo, texto, "Desde ahora", () => ponerLlave(k, true), ["Incluir los de hoy", () => ponerLlave(k, true, "hoy")]);
   preguntar(titulo, typeof texto === "function" ? texto() : texto, "Encender", () => ponerLlave(k, true));
 }
-async function ponerLlave(k, activa) {
-  try { pintarLlaves(await api(`/api/llaves/${k}?activa=${activa ? "si" : "no"}`, { method: "POST" })); } catch (e) { avisar("No se pudo cambiar", e.message); }
+async function ponerLlave(k, activa, desde = "") {
+  try { pintarLlaves(await api(`/api/llaves/${k}?activa=${activa ? "si" : "no"}&desde=${desde}`, { method: "POST" })); refrescarBandeja(); } catch (e) { avisar("No se pudo cambiar", e.message); }
 }
 function avisar(titulo, texto) { preguntar(titulo, texto); }
-function preguntar(titulo, texto, si = "", hacer = null) {
+function preguntar(titulo, texto, si = "", hacer = null, otra = null) {
   const modal = document.getElementById("modal");
   modal.innerHTML = `<div class="aviso-modal__caja" role="dialog" aria-modal="true" aria-label="${esc(titulo)}"><h2>${esc(titulo)}</h2><p>${esc(texto)}</p>
     <div class="aviso-modal__botones"><button class="boton boton--secundario" onclick="cerrarModal()">${hacer ? "Cancelar" : "Cerrar"}</button>
+    ${otra ? `<button class="boton boton--secundario" id="modal-otra">${esc(otra[0])}</button>` : ""}
     ${hacer ? `<button class="boton boton--primario" id="modal-si">${esc(si)}</button>` : ""}</div></div>`;
   modal.hidden = false;
   modal.onclick = e => { if (e.target === modal) cerrarModal(); };
   const boton = document.getElementById("modal-si") || modal.querySelector("button");
   boton.focus();
   if (hacer) boton.onclick = () => { cerrarModal(); hacer(); };
+  if (otra) document.getElementById("modal-otra").onclick = () => { cerrarModal(); otra[1](); };
 }
 
 const buzon = { cantidad: 50, buscar: "", guardados: false, espera: 0 };
@@ -240,13 +244,21 @@ function barraBuzon(g) {
       <span class="nota buzon__estado">${b.completa ? "Al día con el buzón" : `<span class="cargando">Trayendo correos…</span>`}</span></div>`;
 }
 
+function avisoAutomatico(a) {
+  if (!a || !a.activo) return "";
+  const d = new Date(a.desde), hoy = d.toDateString() === new Date().toDateString();
+  const desde = `${hoy ? "" : d.toLocaleDateString("es-CO", { day: "numeric", month: "short" }) + ", "}${d.toLocaleTimeString("es-CO", { hour: "numeric", minute: "2-digit" })}`;
+  const partes = [plural(a.hechos, "correo listo", "correos listos"), a.caso ? "1 en proceso" : "", a.en_espera ? `${a.en_espera} en espera` : "", a.sin_terminar ? `${a.sin_terminar} sin terminar: ábralo${a.sin_terminar > 1 ? "s" : ""} para reintentar` : ""];
+  return `<div class="aviso aviso--${a.error ? "alerta" : "info"}" role="status">${icono(a.error ? "alerta" : "chispa")}<span><b>Proceso automático encendido.</b> ${a.error ? esc(a.error) : `Correos recibidos desde las ${desde}: ${partes.filter(Boolean).join(" · ")}.`}</span></div>`;
+}
+
 async function refrescarBandeja(siempre = false) {
   const g = estado.general;
   if (!g || !siempre && location.hash.replace(/^#\/?/, "") !== "") return;
   try {
     const ruta = rutaEstado(), nuevo = await api(ruta);
     if (ruta !== rutaEstado()) return;
-    const firma = x => JSON.stringify([x.buzon, x.coinciden, x.resumen, x.bandeja.map(m => [m.id, !!m.escaneados, m.radicado, m.adjuntos.length, m.en_curso, m.vista])]);
+    const firma = x => JSON.stringify([x.buzon, x.automatico, x.coinciden, x.resumen, x.bandeja.map(m => [m.id, !!m.escaneados, m.radicado, m.adjuntos.length, m.en_curso, m.vista])]);
     const cambio = firma(nuevo) !== firma(estado.general);
     estado.general = nuevo;
     if (cambio && (document.activeElement || {}).tagName !== "SELECT" && location.hash.replace(/^#\/?/, "") === "") vistaBandeja();
@@ -352,7 +364,7 @@ function vistaBandeja() {
     ${g.aviso ? `<div class="aviso aviso--aviso aviso--grande">${esc(g.aviso)}</div>` : ""}
     <div class="encabezado"><div><h1>Bandeja de entrada</h1>
       <p>${!real && !guardados ? "Conecte un buzón para ver los correos que llegan." : b && guardados ? "Casos guardados, ya radicados." : reales ? "Correos recibidos en el buzón de radicación." : "Correos de ejemplo, con datos ficticios."}</p></div></div>
-    ${b ? panelBuzones(b) : ""}${real ? barraBuzon(g) : ""}
+    ${avisoAutomatico(g.automatico)}${b ? panelBuzones(b) : ""}${real ? barraBuzon(g) : ""}
     ${!real && !guardados ? "" : `<div class="cifras">
       ${cifra("bandeja", real ? "Correos en la carpeta" : "Correos recibidos", total)}
       ${cifra("clip", "Con anexos", conAnexos, total ? `${Math.round(100 * conAnexos / total)} % de los correos` : "")}

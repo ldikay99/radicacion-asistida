@@ -74,10 +74,17 @@ class Registro:
     def de(self, caso_id: str) -> dict[str, Any] | None:
         return self._datos.get(caso_id)
 
-    def apartar(self, caso_id: str) -> dict[str, Any] | None:
-        """Toma el caso para enviarlo. Devuelve lo que había; falla si ya se está enviando o puede estar radicado."""
+    def apartar(self, caso_id: str, huella: str | None = None) -> dict[str, Any] | None:
+        """Toma el caso para enviarlo. Devuelve lo que había; falla si ya se está enviando o puede estar radicado, con
+        este caso o con otra copia del mismo correo (`huella`)."""
         with self._candado:
             previo = self._datos.get(caso_id)
+            copia = next((r for c, r in self._datos.items() if huella and c != caso_id and r.get("huella") == huella
+                          and r["estado"] != SIN_RADICAR), None)
+            if copia:
+                raise NoSeRadica(f"Este mismo correo ya se radicó con el número {copia['numero']}, desde otra copia."
+                                 if copia["estado"] == RADICADO else
+                                 "Otra copia de este mismo correo se está radicando o está por verificar.")
             if previo and previo["estado"] == ENVIANDO:
                 raise NoSeRadica("Este correo ya se está radicando.")
             if previo and previo["estado"] == POR_VERIFICAR:
@@ -85,7 +92,7 @@ class Registro:
                                  "gestor documental antes de radicarlo de nuevo.")
             if previo and previo["estado"] == RADICADO and not previo["resultado"].get("adjuntos_pendientes"):
                 raise NoSeRadica(f"Este correo ya se radicó con el número {previo['numero']}.")
-            self._guardar(caso_id, {**(previo or {}), "estado": ENVIANDO, "momento": _ahora()})
+            self._guardar(caso_id, {**(previo or {}), "estado": ENVIANDO, "momento": _ahora(), "huella": huella})
             return previo
 
     def liberar(self, caso_id: str) -> None:
@@ -97,7 +104,8 @@ class Registro:
 
     def anotar(self, caso_id: str, datos: dict[str, Any]) -> dict[str, Any]:
         with self._candado:
-            self._guardar(caso_id, {"momento": _ahora(), **datos})
+            huella = (self._datos.get(caso_id) or {}).get("huella")
+            self._guardar(caso_id, {"momento": _ahora(), "huella": huella, **datos})
             return self._datos[caso_id]
 
     def _guardar(self, caso_id: str, datos: dict[str, Any]) -> None:
@@ -138,7 +146,8 @@ class RadicacionReal:
         self._cliente = ClienteSGDEA(config, catalogo=self._catalogo, http=httpx.Client(
             transport=self._salida, timeout=config.timeout_s, follow_redirects=False))
 
-    def radicar(self, caso_id: str, ensamblado, solicitud_id: str, asignar: Callable[..., Any]) -> dict[str, Any]:
+    def radicar(self, caso_id: str, ensamblado, solicitud_id: str, asignar: Callable[..., Any],
+                huella: str | None = None) -> dict[str, Any]:
         e = ensamblado
         caso, solicitud = e.kb.obtener_caso(solicitud_id), e.kb.obtener_solicitud(solicitud_id)
         if caso is None or solicitud is None:
@@ -151,7 +160,7 @@ class RadicacionReal:
         conector = RadicacionSGDEA(self._cliente, e.almacen, e.catalogo, ParametrosRadicacion(self._usuario),
                                    motivos_bloqueo=motivos_bloqueo_desde_auditoria(e.auditoria))
         self._salida.empezar()
-        previo = self.registro.apartar(caso_id)
+        previo = self.registro.apartar(caso_id, huella)
         caso.radicacion = ResultadoRadicacion.model_validate(previo["resultado"]) \
             if previo and previo["estado"] == RADICADO else None
         try:

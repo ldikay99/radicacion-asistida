@@ -24,6 +24,22 @@ def _abrir(url: str) -> None:
     webbrowser.open(url)
 
 
+def _reservar(carpeta: Path) -> object | None:
+    """Reserva la carpeta de trabajo: dos servidores sobre la misma se borrarían los turnos. None si ya está en uso."""
+    try:
+        import fcntl
+    except ImportError:
+        return carpeta
+    carpeta.mkdir(parents=True, exist_ok=True)
+    archivo = (carpeta / ".en_uso").open("w")
+    try:
+        fcntl.flock(archivo, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        archivo.close()
+        return None
+    return archivo
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="python -m demo", description="Demostración de recepción y radicación")
     p.add_argument("--puerto", type=int, default=int(os.environ.get("RAD_DEMO_PUERTO", "8080")))
@@ -66,6 +82,10 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         externos, aviso = None, "No hay casos reales cargados: se muestran casos ficticios."
     trabajo = Path(a.trabajo).expanduser() if a.trabajo else None
+    reserva = _reservar(trabajo or (externos / "_demo_trabajo" if externos else entorno.dir_trabajo()))
+    if reserva is None:
+        sys.stderr.write("No se inicia la demostración: ya hay otra abierta con esta carpeta de trabajo\n")
+        return 2
     correo_real = real = llaves = None
     if externos is not None:
         propio = trabajo or externos / "_demo_trabajo"

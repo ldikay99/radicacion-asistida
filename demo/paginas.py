@@ -103,7 +103,9 @@ def guardar(imagen: Image.Image, ruta: Path, ancho: int) -> None:
     copia = imagen.copy()
     copia.thumbnail((ancho, ancho * 3))
     ruta.parent.mkdir(parents=True, exist_ok=True)
-    copia.save(ruta, "PNG", optimize=True)
+    parcial = ruta.with_name(f".{ruta.name}.{threading.get_ident()}")
+    copia.save(parcial, "PNG")
+    parcial.replace(ruta)
 
 
 def _girar(u: float, v: float, grados: int) -> tuple[float, float]:

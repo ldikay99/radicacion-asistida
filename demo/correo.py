@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import html
 import json
 import re
@@ -98,6 +99,15 @@ def leer(ruta: Path) -> dict:
             "cc": [{"nombre": n or c, "correo": c} for n, c in getaddresses([str(mensaje["Cc"] or "")]) if c],
             "fecha": fecha, "asunto": reparar_codificacion(str(mensaje["Subject"] or "")), "cuerpo": cuerpo, "tiene_html": tiene_html,
             "adjuntos": adjuntos}
+
+
+def huella(ruta: Path) -> str:
+    """Identifica el mensaje: el mismo correo en dos buzones, o entregado dos veces, da la misma huella."""
+    contenido = ruta.read_bytes()
+    cabeceras = BytesParser(policy=policy.compat32).parsebytes(contenido, headersonly=True)
+    propia = "".join(str(cabeceras["Message-ID"] or "").split())
+    datos = "\n".join((propia, parseaddr(str(cabeceras["From"] or ""))[1].lower(), str(cabeceras["Date"] or "").strip()))
+    return hashlib.sha256(datos.encode("utf-8", "replace") if propia else contenido).hexdigest()
 
 
 def extracto(texto: str, largo: int = EXTRACTO) -> str:

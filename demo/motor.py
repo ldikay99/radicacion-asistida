@@ -11,6 +11,7 @@ import re
 import shutil
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import lru_cache
@@ -18,21 +19,23 @@ from itertools import chain
 from pathlib import Path
 
 from demo import bandeja, casos, correo, entorno, paginas
+from demo.automatico import Automatico
 from demo.buzon import ORIGEN, Buzones
-from demo.llaves import MOVER, RADICAR, LlaveNoDisponible, Llaves
+from demo.llaves import AUTOMATICO, MOVER, RADICAR, LlaveNoDisponible, Llaves
 from demo.radicacion_demo import RadicacionDemostracion
 from demo.radicacion_real import RADICADO, NoSeRadica, RadicacionReal, Registro
 from radicacion.adaptadores.buzon_lectura import BuzonNoDisponible
 from radicacion.adaptadores.registro_sqlite import TrabajosSQLite
 from radicacion.servicio.gestor import Gestor
 from radicacion.servicio.trabajos import Prioridad, Trabajo
+from radicacion.transversal import avance
 
 log = logging.getLogger(__name__)
 
 _RAIZ = Path(__file__).resolve().parent.parent
 _CODIGO = (("radicacion", ("*.py", "*.yaml", "*.yml", "*.json")), ("demo", ("*.py",)))
 _SOLO_AL_SERVIR = frozenset({"presentacion.py", "servidor.py", "__main__.py", "buzon.py", "llaves.py",
-                              "radicacion_real.py"})
+                              "radicacion_real.py", "automatico.py"})
 
 
 @lru_cache(maxsize=1)
@@ -75,6 +78,8 @@ class Corrida:
     terminada_en: str | None = None
     resultado: dict | None = None
     contexto: dict = field(default_factory=dict, repr=False)
+    automatica: bool = False
+    detenida: bool = False
 
     @property
     def ruta_auditoria(self) -> Path:
@@ -130,11 +135,14 @@ class Motor:
         if radicacion_real is None:
             self.llaves.impedimentos[RADICAR] = "Falta conectar el gestor documental."
         if buzon is None:
-            self.llaves.impedimentos[MOVER] = "Falta conectar el buzón."
+            self.llaves.impedimentos[MOVER] = self.llaves.impedimentos[AUTOMATICO] = "Falta conectar el buzón."
+        self.automatico = Automatico(self)
         self.ultimas: dict[str, Corrida] = {}
         self.corridas: dict[str, Corrida] = {}
         self._vigentes: dict[str, Corrida] = {}
         self._por_trabajo: dict[str, Corrida] = {}
+        self._ultimo_trabajo: dict[str, str] = {}
+        self._huellas: dict[str, str] = {}
         self._candado = threading.RLock()
         self.ubicador = paginas.Ubicador()
         self._abiertos: dict[tuple[str, str, str], tuple[bytes, str | None]] = {}
@@ -143,8 +151,10 @@ class Motor:
         self.fuentes_verificacion = entorno.fuentes_verificacion(casos_externos=self.externos)
         self._verificacion = None
         if self.externos:
-            self.casos.update((c.id, c) for c in (buzon.guardados() if buzon else ()))
+            for caso in buzon.guardados() if buzon else ():
+                self._sumar(caso)
             self._cargar_cache(list(self.casos))
+        self._dibujos = ThreadPoolExecutor(1, thread_name_prefix="paginas", initializer=_bajar_prioridad)
         for archivo in self.dir.glob("trabajos.db*"):
             archivo.unlink()
         self.gestor = Gestor(TrabajosSQLite(self.dir / "trabajos.db"), self._atender, personas=PERSONAS_A_LA_VEZ,
@@ -204,7 +214,7 @@ class Motor:
             propios = [c.id for c in self.casos.values() if c.origen == "externo"]
             for caso_id in chain(propios, propios):
                 previa = self._vigentes.get(caso_id)
-                if previa is not None and previa.estado == "terminada" and not self._sin_ia(previa):
+                if previa is not None and previa.estado == "terminada" and not self.sin_ia(previa):
                     continue
                 _esperar_memoria(memoria_minima_mb or MEMORIA_MINIMA_PRECALCULO_MB)
                 try:
@@ -234,27 +244,70 @@ class Motor:
 
     def procesar(self, caso_id: str, *, despues_de: str | None = None, esperar: bool = False,
                  prioridad: Prioridad = Prioridad.PERSONA) -> Corrida:
-        """La corrida vigente del caso. Solo empieza otra si no hay ninguna o si `despues_de` es la última que hubo."""
-        if self.buzon is not None and (caso := self.buzon.traer(caso_id, self.casos.__contains__)):
-            self.casos[caso.id] = caso
+        """La corrida vigente del caso. Solo empieza otra si no hay ninguna o si `despues_de` es la última que hubo.
+        Las copias de un mismo correo comparten la corrida."""
+        if self.buzon is not None:
+            self.buzon.traer(caso_id, self.casos.__contains__, self._sumar)
         if caso_id not in self.casos:
             raise KeyError(caso_id)
         with self._candado:
+            caso_id = self.original(caso_id)
             vigente = self._vigentes.get(caso_id)
             if vigente is not None and vigente.estado != "en_curso" and vigente.id != despues_de:
                 return vigente
             trabajo, nuevo = self.gestor.solicitar(caso_id, self._llave(caso_id), prioridad,
-                                                   despues_de=vigente.trabajo_id if vigente else None)
+                                                   despues_de=self._ultimo_trabajo.get(caso_id))
             if nuevo:
                 marca = datetime.now(UTC).strftime("%Y%m%d-%H%M%S%f")
                 corrida = Corrida(f"{caso_id}-{marca}", caso_id, self.dir / "corridas" / f"{caso_id}-{marca}",
-                                  trabajo_id=trabajo.id)
+                                  trabajo_id=trabajo.id, automatica=prioridad == Prioridad.FONDO and
+                                  self.casos[caso_id].origen == ORIGEN)
+                self._ultimo_trabajo[caso_id] = trabajo.id
                 self.corridas[corrida.id] = self._vigentes[caso_id] = self._por_trabajo[trabajo.id] = corrida
             else:
                 corrida = self._por_trabajo[trabajo.id]
+                corrida.automatica = corrida.automatica and prioridad == Prioridad.FONDO
         if esperar and corrida.trabajo_id:
             self.gestor.esperar(corrida.trabajo_id)
         return corrida
+
+    def _sumar(self, caso: bandeja.CasoBandeja) -> None:
+        huella = correo.huella(caso.ruta_mensaje)
+        with self._candado:
+            self._huellas[caso.id] = huella
+            self.casos[caso.id] = caso
+
+    def original(self, caso_id: str) -> str:
+        """El caso con el que se trabaja un correo del que hay varias copias: el ya radicado, el ya procesado o el primero."""
+        with self._candado:
+            huella = self._huellas.get(caso_id)
+            copias = [c for c, h in self._huellas.items() if h == huella] if huella else [caso_id]
+            return next((c for c in copias if self.radicaciones.de(c)), None) or \
+                next((c for c in copias if c in self._vigentes), copias[0])
+
+    def soltar_automatica(self, corrida_id: str) -> None:
+        """Detiene una corrida automática que aún no llega a la IA y que nadie ha pedido."""
+        with self._candado:
+            corrida = self.corridas.get(corrida_id)
+            if corrida and corrida.automatica and corrida.estado == "en_curso" and corrida.etapa != "analisis":
+                self._retirar(corrida)
+                self.gestor.cancelar(corrida.trabajo_id)
+
+    def _retirar(self, corrida: Corrida) -> None:
+        corrida.detenida, corrida.estado, corrida.etapa, corrida.error = True, "error", "listo", "detenido"
+        if self._vigentes.get(corrida.caso_id) is corrida:
+            del self._vigentes[corrida.caso_id]
+            if anterior := self.ultimas.get(corrida.caso_id):
+                self._vigentes[corrida.caso_id] = anterior
+
+    def _pasar_a_la_ia(self, corrida: Corrida) -> None:
+        """Última puerta antes de gastar: lo automático solo sigue con el interruptor encendido."""
+        with self._candado:
+            if corrida.automatica and not self.llaves.activa(AUTOMATICO):
+                self._retirar(corrida)
+            if corrida.detenida:
+                raise avance.Interrumpido(corrida.trabajo_id)
+            corrida.etapa = "analisis"
 
     def radicar(self, corrida_id: str) -> dict:
         """Radica de verdad el correo que la persona está viendo. Si «Mover correos» está encendido, además lo mueve."""
@@ -269,7 +322,8 @@ class Motor:
 
         contexto = self._contexto(corrida)
         e = contexto["ensamblado"]
-        hecho = self.real.radicar(corrida.caso_id, e, contexto["solicitud_id"], MotorReglas(e.cfg.dir_catalogos).asignar)
+        hecho = self.real.radicar(corrida.caso_id, e, contexto["solicitud_id"], MotorReglas(e.cfg.dir_catalogos).asignar,
+                                  self._huellas.get(corrida.caso_id))
         if hecho["estado"] == RADICADO and self.llaves.activa(MOVER) and self.buzon.movimiento(corrida.caso_id)["se_puede"]:
             try:
                 self.buzon.mover(corrida.caso_id)
@@ -339,7 +393,10 @@ class Motor:
             corrida.carpeta = corrida.carpeta.with_name(f"{corrida.id}-{trabajo.intentos}")
         corrida.inicio = time.monotonic()
         try:
-            corrida.etapa = "recepcion"
+            with self._candado:
+                if corrida.detenida:
+                    raise avance.Interrumpido(trabajo.id)
+                corrida.etapa = "recepcion"
             self._preparar_entrada(corrida)
             self._recibir_y_analizar(corrida, de_fondo=trabajo.prioridad == Prioridad.FONDO)
         except Exception as error:
@@ -373,10 +430,10 @@ class Motor:
         corrida.contexto = {"ensamblado": ensamblado, "solicitud_id": None}
         solicitud_id = self._recepcion(cfg)
         corrida.contexto = {"ensamblado": ensamblado, "solicitud_id": solicitud_id}
-        corrida.etapa = "analisis"
+        self._pasar_a_la_ia(corrida)
         CorridaP2(ensamblado.p2, ensamblado.kb, ensamblado.conciliador, cfg).analizar()
         corrida.resultado = vista.armar(ensamblado, solicitud_id, self.eventos(corrida), vista.datos_caso(caso),
-                                        corrida.carpeta, entorno.ia_real(cfg, casos_externos=self.externos),
+                                        entorno.ia_real(cfg, casos_externos=self.externos),
                                         correo.leer(corrida.carpeta / "entrada" / caso.archivo),
                                         verificacion=self.fuentes_verificacion,
                                         tiempos=self.tiempos_verificacion(corrida))
@@ -386,10 +443,18 @@ class Motor:
         corrida.terminada_en = datetime.now(UTC).isoformat(timespec="seconds")
         self.ultimas[corrida.caso_id] = corrida
         corrida.etapa, corrida.estado = "listo", "terminada"
-        if self.externos and not self._sin_ia(corrida):
+        if self.externos and not self.sin_ia(corrida):
             self._guardar_cache(corrida)
+        self._dibujos.submit(self._adelantar_paginas, corrida)
 
-    def _sin_ia(self, corrida: Corrida) -> bool:
+    def _adelantar_paginas(self, corrida: Corrida) -> None:
+        """Dibuja las primeras páginas de cada documento cuando el caso ya está a la vista; las demás, al abrirlas."""
+        for documento in ((corrida.resultado or {}).get("documentos") or {}).values():
+            for pagina in documento["paginas"][:paginas.PAGINAS_DE_ENTRADA]:
+                if pagina["imagen"]:
+                    self.pagina(corrida.id, documento["id"], pagina["numero"])
+
+    def sin_ia(self, corrida: Corrida) -> bool:
         """La IA no respondió en esta corrida: el resultado se ve, pero no se guarda como definitivo."""
         return any(e.get("accion") == "falla_ia" for e in self.eventos(corrida))
 

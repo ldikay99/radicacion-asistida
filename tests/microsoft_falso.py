@@ -91,6 +91,11 @@ class MicrosoftFalso:
             return httpx.Response(200, json={"id": "c-entrada"})
         if partes[-1] == "delta":
             return self._delta(f"{GRAPH}{ruta.removeprefix('/v1.0')}", partes[1], consulta)
+        if partes[0] == "mailFolders" and partes[-1] == "messages":
+            desde = consulta["$filter"].removeprefix("receivedDateTime ge ")
+            return httpx.Response(200, json={"value": sorted(
+                ({k: v for k, v in m.items() if not k.startswith("_")} for m in self.mensajes[partes[1]]
+                 if m["receivedDateTime"] >= desde), key=lambda m: m["receivedDateTime"])})
         carpeta, mensaje = self._ubicar(partes[1])
         if mensaje is None:
             return httpx.Response(404)

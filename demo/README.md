@@ -25,7 +25,7 @@ Los conteos de datos que faltan o están por confirmar salen de un solo lugar (`
 
 ## Procesar y reprocesar
 
-Nada se procesa hasta que se pide. El resultado se guarda y se reutiliza al volver a abrir la solicitud, también después de reiniciar, mientras no cambien el código ni el correo. **Reprocesar** lee y analiza todo otra vez, incluida la IA; el resultado anterior se conserva hasta que el nuevo termina bien. `--precalcular` procesa toda la bandeja en segundo plano al arrancar.
+Nada se procesa hasta que se pide, salvo con el interruptor **Proceso automático** encendido. El resultado se guarda y se reutiliza al volver a abrir la solicitud, también después de reiniciar, mientras no cambien el código ni el correo. **Reprocesar** lee y analiza todo otra vez, incluida la IA; el resultado anterior se conserva hasta que el nuevo termina bien. `--precalcular` procesa toda la bandeja en segundo plano al arrancar.
 
 **En vivo.** Mientras se procesa, la pantalla muestra lo que ocurre en ese momento, con su porcentaje: el mensaje, qué anexo se abre, la página que se está leyendo y su texto, qué busca y qué abre la IA, sus respuestas y los datos propuestos. No hay nada grabado ni simulado: son los mismos eventos del servicio (`radicacion/servicio`). Se puede salir y volver sin perder nada, y abrir otra página sin que la lectura la cambie.
 
@@ -42,7 +42,7 @@ Nada se procesa hasta que se pide. El resultado se guarda y se reutiliza al volv
 
 Cada dato lleva además el suyo. El avance del proceso reparte 70 % a la lectura, 25 % a la IA y 5 % a la comprobación, y nunca retrocede.
 
-**Un proceso por caso.** Pulsar varias veces, o desde varias pestañas, lleva siempre al mismo proceso. Se atienden hasta tres casos a la vez, y reprocesar uno no afecta a los demás.
+**Un proceso por correo.** Pulsar varias veces, o desde varias pestañas, lleva siempre al mismo proceso, también si lo empezó el automático. El mismo correo en dos buzones, o entregado dos veces, se reconoce por su huella (identificador, remitente y fecha): comparte el proceso y se radica una sola vez. Dos servidores no pueden abrir la misma carpeta de trabajo. Se atienden hasta tres casos a la vez, y reprocesar uno no afecta a los demás.
 
 ## Buzones reales
 
@@ -51,18 +51,20 @@ Con un buzón de Microsoft 365 configurado, la bandeja muestra sus correos en lu
 - **El de la operación** entra con la clave de la aplicación: no pide código ni vence por falta de uso.
 - **Agregar buzón** da un código; la persona entra con esa cuenta en la página de Microsoft, y la demostración nunca ve la contraseña. Solo se pide leer (`Mail.Read`). **Renovar permiso** y **Conectar** piden un código nuevo para la misma cuenta; **Desconectar** borra el permiso y conserva el buzón en la lista; **Quitar** borra todo.
 - **Completo:** se trae toda la carpeta elegida, sin tope, y cada 10 segundos lo nuevo, lo que cambió y lo que salió. La pantalla muestra de a 50, con el total a la vista, y la búsqueda es sobre todos.
-- **Nada se procesa solo:** el correo se descarga al pulsar **Procesar** y queda en la carpeta de trabajo.
+- El correo se descarga al procesarlo y queda en la carpeta de trabajo.
 
 ## Interruptores
 
-Arriba, en todas las pantallas. Los dos arrancan apagados cada vez que se inicia la demostración, y cada cambio queda anotado en `interruptores.jsonl`.
+Arriba, en todas las pantallas. Los tres arrancan apagados cada vez que se inicia la demostración, y cada cambio queda anotado en `interruptores.jsonl`.
 
 | Interruptor | Apagado | Encendido |
 |---|---|---|
+| **Proceso automático** | Cada correo espera a que una persona pulse **Procesar** | Cada correo que llega a la bandeja de entrada del buzón de la operación se lee y pasa a la IA, de a uno y sin importar qué carpeta se esté viendo. Al encenderlo se elige si empieza desde ese momento o incluye los de hoy sin procesar |
 | **Radicar** | Se arma la radicación y no sale nada | El botón **Radicar** de cada correo crea un radicado real, previa confirmación |
 | **Mover correos** | El buzón no se toca | Al radicar, el correo pasa a la carpeta elegida; también se puede mover desde cada caso y devolver a su carpeta |
 
 - El bloqueo está en la salida, no en el botón: se consulta en el instante de cada envío. Apagarlo frena lo que no haya salido; un radicado ya creado sí termina de recibir sus anexos, para no quedar a medias.
+- **Proceso automático** deja el caso listo para revisar; no radica ni mueve. La lectura no gasta IA: al apagarlo, el correo que se esté leyendo se detiene antes de llegar a ella. El que una persona haya pedido sigue. Si la IA no responde, hace una pausa y reintenta; después de tres intentos el correo queda señalado para que una persona lo reintente.
 - Cada caso lo radica una persona. Encender el interruptor no radica nada por sí solo.
 - Un correo se radica una sola vez, aunque se pulse varias veces, se reprocese o se reinicie. Si el envío queda sin respuesta, el caso pasa a **por verificar** y no se repite hasta que la persona confirme que no quedó radicado.
 - Los casos guardados son del histórico: nunca se radican. Solo se mueven correos del buzón de la operación.

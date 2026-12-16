@@ -7,6 +7,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from datetime import UTC, datetime, timedelta
 from email.message import EmailMessage
 from email.policy import SMTP
 
@@ -16,7 +17,7 @@ import pytest
 from demo.buzon import PRINCIPAL, Buzones
 from demo.llaves import Llaves
 from demo.motor import Motor
-from demo.radicacion_real import RadicacionReal, Registro
+from demo.radicacion_real import NoSeRadica, RadicacionReal, Registro
 from demo.servidor import crear_servidor
 from tests.microsoft_falso import MicrosoftFalso
 from tests.unit import sgdea_apoyo as apoyo
@@ -24,9 +25,11 @@ from tests.unit import sgdea_apoyo as apoyo
 pytestmark = pytest.mark.skipif(shutil.which("tesseract") is None, reason="requiere Tesseract (OCR real)")
 
 
-def _correo(asunto: str) -> bytes:
+def _correo(asunto: str, mensaje_id: str | None = None) -> bytes:
     m = EmailMessage(policy=SMTP)
     m["From"], m["To"], m["Subject"] = "Ana Ficticia <ana@ficticio.example>", "radicacion@ficticio.example", asunto
+    if mensaje_id:
+        m["Message-ID"] = mensaje_id
     m["Date"] = "Tue, 01 Dec 2026 10:00:00 -0500"
     m.set_content("Solicito la calificación de Luisa Rincón, C.C. 1000456123, siniestro 601248753.")
     m.add_attachment(b"Siniestro 601248753", maintype="text", subtype="plain", filename="soporte.txt")
@@ -229,7 +232,8 @@ def test_con_los_interruptores_apagados_no_sale_nada(operacion):
     falso, motor, pedir, _ = operacion
     caso, corrida = _procesado(falso, motor, pedir)
     _completar(motor, corrida)
-    assert {k: v["activa"] for k, v in pedir("/api/llaves").items()} == {"radicar": False, "mover": False}
+    assert {k: v["activa"] for k, v in pedir("/api/llaves").items()} == {"automatico": False, "radicar": False,
+                                                                              "mover": False}
     _rechaza(pedir, f"/api/corridas/{corrida}/radicar", "está apagado")
     _rechaza(pedir, "/api/llaves/mover?activa=si", "Elija primero la carpeta")
     pedir("/api/buzon/destino?id=c-ml", "POST")
@@ -329,3 +333,170 @@ def test_un_caso_del_historico_no_se_radica(operacion):
     pedir("/api/llaves/radicar?activa=si", "POST")
     _rechaza(pedir, f"/api/corridas/{corrida.id}/radicar", "histórico")
     assert motor.gestor_falso.llamadas == []
+
+
+def _ahora(mas_s: int = 1) -> str:
+    return (datetime.now(UTC) + timedelta(seconds=mas_s)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _asuntos_hechos(motor) -> list[str]:
+    return sorted(motor.casos[c.caso_id].resumen["asunto"] for c in motor.corridas.values()
+                  if c.estado == "terminada" and motor.casos[c.caso_id].origen == "buzon")
+
+
+def _rapido(motor) -> None:
+    motor.automatico._revisar_s = motor.automatico._pausa_s = 0.05
+
+
+def _con_freno(motor, monkeypatch) -> tuple[threading.Event, threading.Event]:
+    """Cada lectura avisa que terminó y espera a que se suelte el freno antes de pasar a la IA."""
+    leida, libre, recepcion = threading.Event(), threading.Event(), Motor._recepcion
+
+    def leer(cfg):
+        solicitud = recepcion(cfg)
+        leida.set()
+        libre.wait(60)
+        return solicitud
+    monkeypatch.setattr(motor, "_recepcion", leer)
+    return leida, libre
+
+
+def test_el_proceso_automatico_toma_solo_lo_que_llega_y_no_radica_ni_mueve(operacion):
+    falso, motor, pedir, _ = operacion
+    _rapido(motor)
+    _hasta(lambda: motor.buzon.activo.completa)
+    pedir("/api/buzon/carpeta?id=c-ml", "POST")
+    falso.llega("antes", _correo("Antes de encender"), asunto="Antes de encender", fecha=_ahora(-5))
+    time.sleep(0.3)
+    assert len(motor.corridas) == 0 and not pedir("/api/estado")["automatico"]["activo"]
+
+    pedir("/api/llaves/automatico?activa=si", "POST")
+    for k in range(3):
+        falso.llega(f"nuevo{k}", _correo(f"Nuevo {k}"), asunto=f"Nuevo {k}", fecha=_ahora(k + 1))
+    _hasta(lambda: pedir("/api/estado")["automatico"]["hechos"] == 3, 120)
+    time.sleep(0.5)
+    estado = pedir("/api/estado")["automatico"]
+    assert _asuntos_hechos(motor) == ["Nuevo 0", "Nuevo 1", "Nuevo 2"] and len(motor.corridas) == 3
+    assert (estado["en_espera"], estado["sin_terminar"], estado["error"]) == (0, 0, None)
+    assert motor.gestor_falso.llamadas == [] and _escrituras(falso) == []
+
+    pedir("/api/llaves/automatico?activa=no", "POST")
+    falso.llega("tarde", _correo("Ya apagado"), asunto="Ya apagado", fecha=_ahora(4))
+    time.sleep(0.4)
+    assert len(motor.corridas) == 3
+
+
+def test_incluir_los_de_hoy_toma_lo_pendiente_del_dia(operacion):
+    from demo.automatico import inicio_del_dia
+
+    falso, motor, pedir, _ = operacion
+    _rapido(motor)
+    manana = inicio_del_dia(datetime.now(UTC)).astimezone(UTC)
+    falso.llega("ayer", _correo("De ayer"), asunto="De ayer",
+                fecha=(manana - timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%M:%SZ"))
+    falso.llega("hoy", _correo("De hoy"), asunto="De hoy", fecha=manana.strftime("%Y-%m-%dT%H:%M:%SZ"))
+    pedir("/api/llaves/automatico?activa=si&desde=hoy", "POST")
+    _hasta(lambda: pedir("/api/estado")["automatico"]["hechos"] == 1, 120)
+    assert _asuntos_hechos(motor) == ["De hoy"]
+    pedir("/api/llaves/automatico?activa=no", "POST")
+
+
+def test_apagar_el_automatico_mientras_lee_no_gasta_ia_y_despues_se_puede_procesar(operacion, monkeypatch):
+    falso, motor, pedir, _ = operacion
+    _rapido(motor)
+    leida, libre = _con_freno(motor, monkeypatch)
+    pedir("/api/llaves/automatico?activa=si", "POST")
+    falso.llega("uno", _correo("Uno"), asunto="Uno", fecha=_ahora())
+    assert leida.wait(60)
+    detenida = next(iter(motor.corridas.values()))
+    pedir("/api/llaves/automatico?activa=no", "POST")
+    libre.set()
+    _hasta(lambda: motor.gestor.registro.trabajo(detenida.trabajo_id).estado.value == "cancelado")
+    assert motor.vigente(detenida.caso_id) is None and detenida.detenida and detenida.resultado is None
+
+    def preguntas(c) -> int:
+        return sum(e.tipo.startswith("ia") for e in motor.gestor.registro.eventos(c.trabajo_id, limite=5000))
+    assert preguntas(detenida) == 0
+
+    corrida = pedir(f"/api/procesar/{detenida.caso_id}", "POST")["corrida"]
+    assert corrida != detenida.id
+    motor.gestor.esperar(motor.corridas[corrida].trabajo_id, 120)
+    assert motor.corridas[corrida].estado == "terminada" and preguntas(motor.corridas[corrida]) > 0
+
+
+def test_si_una_persona_pide_el_que_va_en_automatico_se_comparte_y_apagar_no_se_lo_quita(operacion, monkeypatch):
+    falso, motor, pedir, _ = operacion
+    _rapido(motor)
+    leida, libre = _con_freno(motor, monkeypatch)
+    pedir("/api/llaves/automatico?activa=si", "POST")
+    falso.llega("uno", _correo("Uno"), asunto="Uno", fecha=_ahora())
+    assert leida.wait(60)
+    automatica = next(iter(motor.corridas.values()))
+    assert {pedir(f"/api/procesar/{automatica.caso_id}", "POST")["corrida"] for _ in range(5)} == {automatica.id}
+    pedir("/api/llaves/automatico?activa=no", "POST")
+    libre.set()
+    motor.gestor.esperar(automatica.trabajo_id, 120)
+    assert automatica.estado == "terminada" and len(motor.corridas) == 1
+
+
+def test_sin_ia_el_automatico_reintenta_con_pausa_y_no_se_queda_en_un_correo(operacion, monkeypatch):
+    falso, motor, pedir, _ = operacion
+    _rapido(motor)
+    sin_ia = motor.sin_ia
+    monkeypatch.setattr(motor, "sin_ia", lambda c: motor.casos[c.caso_id].resumen["asunto"] == "Malo" or sin_ia(c))
+    pedir("/api/llaves/automatico?activa=si", "POST")
+    falso.llega("malo", _correo("Malo"), asunto="Malo", fecha=_ahora(1))
+    falso.llega("bueno", _correo("Bueno"), asunto="Bueno", fecha=_ahora(2))
+    _hasta(lambda: pedir("/api/estado")["automatico"]["sin_terminar"] == 1, 180)
+    time.sleep(0.4)
+    assert _asuntos_hechos(motor) == ["Bueno", "Malo", "Malo", "Malo"]
+    assert pedir("/api/estado")["automatico"]["hechos"] == 1
+    pedir("/api/llaves/automatico?activa=no", "POST")
+
+
+def test_las_copias_de_un_correo_se_procesan_y_se_radican_una_sola_vez(operacion):
+    falso, motor, pedir, _ = operacion
+    falso.llega("a", _correo("Repetido", "<uno@ficticio.example>"), asunto="Repetido", fecha="2026-12-03T10:00:00Z")
+    falso.llega("b", _correo("Repetido", "<uno@ficticio.example>"), asunto="Repetido", fecha="2026-12-03T10:00:01Z")
+    falso.llega("c", _correo("Repetido", "<dos@ficticio.example>"), asunto="Repetido", fecha="2026-12-03T10:00:02Z")
+    _hasta(lambda: pedir("/api/estado")["bandeja"][0]["recibido"] == "2026-12-03T10:00:02Z")
+    c, b, a = [m["id"] for m in pedir("/api/estado")["bandeja"][:3]]
+    salidas: list[str] = []
+    hilos = [threading.Thread(target=lambda x=x: salidas.append(pedir(f"/api/procesar/{x}", "POST")["corrida"]))
+             for x in (a, b) * 4]
+    [h.start() for h in hilos]
+    [h.join() for h in hilos]
+    assert len(set(salidas)) == 1 and len(motor.corridas) == 1
+    motor.gestor.esperar(motor.corridas[salidas[0]].trabajo_id, 120)
+    assert pedir(f"/api/procesar/{c}", "POST")["corrida"] not in salidas
+    assert [m["corrida"] for m in pedir("/api/estado")["bandeja"][1:3]] == [salidas[0]] * 2
+
+    registro = motor.radicaciones
+    registro.apartar("x", "huella")
+    with pytest.raises(NoSeRadica, match="Otra copia"):
+        registro.apartar("y", "huella")
+    registro.anotar("x", {"estado": "radicado", "numero": "ENT1", "resultado": {}})
+    with pytest.raises(NoSeRadica, match="ENT1"):
+        registro.apartar("y", "huella")
+    registro.apartar("z", "otra")
+
+
+def test_dos_clics_a_la_vez_descargan_el_correo_una_sola_vez(operacion, monkeypatch):
+    falso, motor, pedir, _ = operacion
+    _hasta(lambda: motor.buzon.activo.completa)
+    caso, sumar = pedir("/api/estado")["bandeja"][0]["id"], motor._sumar
+    monkeypatch.setattr(motor, "_sumar", lambda c: (time.sleep(0.3), sumar(c)))
+    hilos = [threading.Thread(target=lambda: motor.procesar(caso)) for _ in range(10)]
+    [h.start() for h in hilos]
+    [h.join() for h in hilos]
+    assert sum(u.endswith("/$value") for _, u in falso.peticiones) == 1 and len(motor.corridas) == 1
+
+
+def test_dos_servidores_no_comparten_la_carpeta_de_trabajo(tmp_path):
+    pytest.importorskip("fcntl")
+    from demo.__main__ import _reservar
+
+    primera = _reservar(tmp_path / "t")
+    assert primera is not None and _reservar(tmp_path / "t") is None
+    primera.close()
+    assert _reservar(tmp_path / "t") is not None

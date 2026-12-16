@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from demo import entorno, presentacion, vista
 from demo.buzon import ORIGEN
-from demo.llaves import LlaveApagada, LlaveNoDisponible
+from demo.llaves import AUTOMATICO, LlaveApagada, LlaveNoDisponible
 from demo.motor import Motor
 from demo.radicacion_real import NoSeRadica
 from radicacion.adaptadores.buzon_lectura import BuzonNoDisponible
@@ -73,7 +73,7 @@ def _en_curso(motor: Motor) -> set[str]:
 
 def _del_buzon(motor: Motor, m: dict, en_curso: set[str]) -> dict:
     if m["id"] in motor.casos:
-        return {**_item(motor, motor.casos[m["id"]], en_curso), "recibido": m["fecha"]}
+        return {**_item(motor, motor.casos[motor.original(m["id"])], en_curso), "recibido": m["fecha"]}
     return {"id": m["id"], "origen": "buzon", "titulo": "", "que_muestra": "", "canal": vista.CANALES["correo"],
             "canal_codigo": "correo", "de": m["de"], "asunto": m["asunto"], "extracto": m["extracto"],
             "recibido": m["fecha"], "adjuntos": m.get("adjuntos", []), "con_adjuntos": m["con_adjuntos"],
@@ -181,6 +181,7 @@ def crear_manejador(motor: Motor, umbral: float, ia_real: bool, aviso: str | Non
                                 "umbral": umbral, "origen": "externo" if motor.externos else "ficticio",
                                 "aviso": aviso, "bandeja": visibles, "coinciden": coinciden,
                                 "buzon": motor.buzon.estado() if motor.buzon else None, "llaves": motor.llaves.estado(),
+                                "automatico": motor.automatico.estado(),
                                 "resumen": presentacion.resumen_bandeja(items)})
                 elif partes == ["api", "llaves"]:
                     self._json(motor.llaves.estado())
@@ -230,7 +231,14 @@ def crear_manejador(motor: Motor, umbral: float, ia_real: bool, aviso: str | Non
                     ACCIONES_BUZON[partes[2]](motor.buzon, parse_qs(url.query).get("id", [""])[0])
                     self._json(motor.buzon.estado())
                 elif len(partes) == 3 and partes[:2] == ["api", "llaves"]:
-                    motor.llaves.poner(partes[2], parse_qs(url.query).get("activa", [""])[0] == "si")
+                    consulta = parse_qs(url.query)
+                    encender = consulta.get("activa", [""])[0] == "si"
+                    if partes[2] != AUTOMATICO:
+                        motor.llaves.poner(partes[2], encender)
+                    elif encender:
+                        motor.automatico.encender(desde_hoy=consulta.get("desde", [""])[0] == "hoy")
+                    else:
+                        motor.automatico.apagar()
                     self._json(motor.llaves.estado())
                 elif len(partes) == 4 and partes[:2] == ["api", "corridas"] and partes[3] in ACCIONES_CASO and motor.buzon \
                         and (corrida := self._corrida(partes[2])):

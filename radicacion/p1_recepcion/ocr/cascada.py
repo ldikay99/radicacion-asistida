@@ -252,7 +252,8 @@ def leer_pagina(texto_nativo: str, imagen: bytes | None, mime: str | None, motor
                 raise e from None
         if c.mejor is None:
             raise
-    if lectura is not None and _vale_reintentar(lectura, motores.umbrales):
+    nada_que_leer = preparada is not None and not renglones and c.mejor.rechazo == "texto_insuficiente"
+    if lectura is not None and not nada_que_leer and _vale_reintentar(lectura, motores.umbrales):
         _reintentar(c, c.mejor.filtros)
     pagina, mejor = _final(c, nativo)
     if motores.releer_campos and mejor.resultado.palabras:

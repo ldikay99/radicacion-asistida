@@ -349,10 +349,10 @@ def test_un_resultado_sin_ia_no_se_guarda_y_se_repite(carpeta_casos, tmp_path, m
     caso = next(iter(motor.casos))
     with monkeypatch.context() as m:
         m.setattr(IASimulada, "generar", lambda *a, **k: (_ for _ in ()).throw(ConnectionError("cortada")))
-        assert motor._sin_ia(motor.procesar(caso, esperar=True))
+        assert motor.sin_ia(motor.procesar(caso, esperar=True))
     assert not list(motor.dir_cache.glob("*.json"))
     motor.precalentar().join(timeout=900)
-    assert not motor._sin_ia(motor.ultimas[caso]) and len(list(motor.dir_cache.glob("*.json"))) == len(motor.casos)
+    assert not motor.sin_ia(motor.ultimas[caso]) and len(list(motor.dir_cache.glob("*.json"))) == len(motor.casos)
 
 
 def test_correo_adjunto_con_un_pdf_con_clave_se_ve_abierto(tmp_path, monkeypatch):
@@ -390,7 +390,7 @@ def test_correo_adjunto_con_un_pdf_con_clave_se_ve_abierto(tmp_path, monkeypatch
     texto = anexo["paginas"][0]["fragmentos"][0]["texto"]
     assert texto.startswith("De: Junta Ficticia <junta@junta-ficticia.example>") and "ARC-Seal" not in texto
     imagen = dentro["paginas"][0]["imagen"]
-    assert ":" not in imagen and (corrida.carpeta / "vista" / imagen).is_file()
+    assert ":" not in imagen and motor.imagen(corrida.id, imagen).is_file()
     assert motor.ubicar(corrida.id, dentro["id"], 1, frase, None)["estado"] != "no_ubicada"
     assert "1000456123" not in json.dumps(motor.eventos(corrida), ensure_ascii=False, default=str)
 
@@ -421,3 +421,22 @@ def test_todas_las_paginas_se_pueden_ver(tmp_path, monkeypatch):
     assert not (corrida.carpeta / "vista" / ultima["imagen"]).is_file()
     assert motor.imagen(corrida.id, ultima["miniatura"]).is_file() and motor.imagen(corrida.id, ultima["imagen"]).is_file()
     assert not motor.imagen(corrida.id, "otro-99.png").is_file()
+
+
+def test_el_resultado_no_espera_los_dibujos_y_cualquier_pagina_se_abre(tmp_path, monkeypatch):
+    motor = Motor(tmp_path / "t")
+    caso = next(c.id for c in motor.casos.values() if c.resumen.get("adjuntos"))
+    libre, adelantar = threading.Event(), motor._adelantar_paginas
+    monkeypatch.setattr(motor, "_adelantar_paginas", lambda c: (libre.wait(60), adelantar(c)))
+    corrida = motor.procesar(caso, esperar=True)
+    imagenes = [(p["imagen"], p["miniatura"]) for d in corrida.resultado["documentos"].values() for p in d["paginas"] if p["imagen"]]
+    assert corrida.estado == "terminada" and imagenes
+    carpeta = corrida.carpeta / "vista"
+    assert not any((carpeta / i).is_file() for i, _ in imagenes[1:])
+    assert motor.imagen(corrida.id, imagenes[-1][0]).is_file()
+    libre.set()
+    limite = time.monotonic() + 60
+    while not all((carpeta / a).is_file() for par in imagenes for a in par):
+        assert time.monotonic() < limite
+        time.sleep(0.05)
+    assert not list(carpeta.glob(".*"))

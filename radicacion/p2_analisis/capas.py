@@ -383,6 +383,7 @@ class Resolutor:
         for rol in reversed(_ROLES):
             self._ubicacion(rol)
         self._ubicacion_de_quien_envia()
+        self._telefono_de_quien_envia()
         for campo in self._esquema.campos:
             if self._esquema.campos[campo].aplica_a(tipo) or self._ops.get(campo):
                 self._elegir(campo)
@@ -1250,6 +1251,18 @@ class Resolutor:
             if propuesta:
                 self._advertir(campo, "ubicacion_de_quien_envia")
         self._pais("afectado")
+
+    def _telefono_de_quien_envia(self) -> None:
+        if DERIVADO not in self._esquema.campos["telefono_afectado"].fuentes or self._elegir("telefono_afectado"):
+            return
+        telefono = self._elegir("telefono_remitente")
+        if telefono is None:
+            return
+        tipo = self._elegir("tipo_remitente")
+        self._derivar("telefono_afectado", telefono.resultado.normalizado or telefono.opcion.valor,
+                      ("telefono_remitente",), "contacto_de_quien_envia")
+        if not (tipo and tipo.resultado.normalizado == "afectado"):
+            self._advertir("telefono_afectado", "contacto_de_quien_envia")
 
     def _pais(self, rol: str) -> None:
         campo = f"pais_{rol}"

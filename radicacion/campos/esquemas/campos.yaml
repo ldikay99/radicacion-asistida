@@ -231,7 +231,7 @@ campos:
     longitud_sgdea: 10
     grupo: afectado
     validador: telefono
-    fuentes: [formulario, institucional, documento]
+    fuentes: [formulario, institucional, documento, derivado]
     obligatorio: [medicina_laboral]
     descripcion: Teléfono del afectado (solo dígitos)
     consulta: teléfono celular del afectado trabajador

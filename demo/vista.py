@@ -148,6 +148,7 @@ ADVERTENCIAS = {
     "nombre_no_coincide_formulario": "El nombre no coincide con el del formulario",
     "nombre_no_coincide_canal": "El nombre no coincide con el del remitente del correo",
     "ubicacion_de_quien_envia": "Tomado de quien envía: confirme dónde vive la persona",
+    "contacto_de_quien_envia": "Tomado de quien envía: confirme el teléfono de la persona",
 }
 REGLAS = {
     "correo_de_quien_envia": "Quien envía es la misma persona afectada: su correo es el buzón desde el que escribió.",
@@ -170,6 +171,7 @@ REGLAS = {
     "pais_del_remitente": "La persona vive en Colombia: quien envía está en Colombia.",
     "pais_por_el_documento": "El documento de la persona es colombiano.",
     "ubicacion_de_quien_envia": "Tomado de quien envía: confirme dónde vive la persona.",
+    "contacto_de_quien_envia": "Tomado de quien envía: confirme el teléfono de la persona.",
     "municipio_unico_del_departamento": "Es el único municipio del departamento.",
 }
 FUENTES_OBS = {

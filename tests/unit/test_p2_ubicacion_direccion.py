@@ -99,3 +99,16 @@ def test_la_direccion_de_quien_envia_tambien_se_propone():
         ("direccion_remitente", "Calle 10 No. 20-30", "Calle 10 No. 20-30")])
     assert c["direccion_afectado"].valor and c["direccion_afectado"].regla == "ubicacion_de_quien_envia"
     assert "ubicacion_de_quien_envia" in c["direccion_afectado"].advertencias
+
+
+def test_el_telefono_de_quien_envia_se_propone_para_la_persona():
+    c = _caso("Escribe la entidad. Teléfono: 6012170100", [("telefono_remitente", "6012170100", "6012170100")])
+    t = c["telefono_afectado"]
+    assert t.valor == "6012170100" and t.regla == "contacto_de_quien_envia"
+    assert "contacto_de_quien_envia" in t.advertencias
+
+
+def test_el_telefono_propio_de_la_persona_no_se_reemplaza():
+    c = _caso("Teléfono: 6012170100. Celular de la afectada: 3112223344",
+              [("telefono_remitente", "6012170100", "6012170100"), ("telefono_afectado", "3112223344", "3112223344")])
+    assert c["telefono_afectado"].valor == "3112223344" and c["telefono_afectado"].regla is None

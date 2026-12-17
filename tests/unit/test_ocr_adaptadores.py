@@ -198,3 +198,20 @@ def test_fabrica_por_configuracion():
     assert isinstance(construir_vision(Config(vision_regiones=True, proyecto_gcp="p")), LectorRegiones)
     for adaptador in (OCRTesseract(), OCRSimulado(), OCRDocumentAI("p", "x", cliente=object())):
         assert isinstance(adaptador, OCR)
+
+
+def test_tesseract_sin_orientacion_fiable_prueba_los_giros_y_se_queda_con_el_que_se_lee():
+    lecturas = iter([_datos_tesseract([("SOLNIINIOIDOYA", 34, 1)]), _datos_tesseract([("Clínica", 79, 1)]),
+                     _datos_tesseract([("Paciente", 70, 1)]), _datos_tesseract([("xxyy", 30, 1)])])
+    ocr = OCRTesseract(ejecutor=lambda *a: next(lecturas), osd=lambda r, t: {"rotate": 270, "orientation_conf": 0.0},
+                       version="5")
+    r = ocr.leer_imagen(IMAGEN, "image/png")
+    assert (r.texto, r.giro) == ("Clínica", 180)
+
+
+def test_tesseract_un_giro_que_apenas_mejora_no_cambia_la_lectura():
+    lecturas = iter([_datos_tesseract([("Radicado", 50, 1)]), _datos_tesseract([("xxyy", 55, 1)]),
+                     _datos_tesseract([("xxyy", 40, 1)]), _datos_tesseract([("xxyy", 40, 1)])])
+    ocr = OCRTesseract(ejecutor=lambda *a: next(lecturas), osd=lambda r, t: {"rotate": 0, "orientation_conf": 0.0},
+                       version="5")
+    assert ocr.leer_imagen(IMAGEN, "image/png").giro == 0

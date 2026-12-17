@@ -18,6 +18,7 @@ _EXTENSIONES = {"image/png": ".png", "image/jpeg": ".jpg", "image/tiff": ".tif",
 
 CONFIANZA_PARA_OSD = 0.60
 MIN_CONFIANZA_ORIENTACION = 2.0
+MEJORA_POR_GIRO = 0.15
 MIN_TIEMPO_S = 1.0
 PPP_DECLARADO = 200
 PSM = {"pagina": 3, "bloque": 6, "linea": 7, "palabra": 8}
@@ -85,6 +86,9 @@ class OCRTesseract:
                 rotado = self._leer_orientado(ruta, configuracion, limite)
                 if rotado is not None and (rotado.confianza_media or 0) > (resultado.confianza_media or 0):
                     resultado = rotado
+                if (resultado.confianza_media or 0) < CONFIANZA_PARA_OSD:
+                    resultado = self._mejor_giro(ruta, configuracion, limite, resultado,
+                                                 {0, rotado.giro if rotado is not None else 0})
         finally:
             os.unlink(ruta)
         return resultado
@@ -100,18 +104,20 @@ class OCRTesseract:
         ancho, alto = _dimensiones(ruta)
         return convertir(datos, ancho, alto, self.version, self._idioma)
 
-    def _leer_orientado(self, ruta: str, configuracion: str, limite: float) -> ResultadoOCR | None:
-        """Lectura de la imagen rotada según OSD (con el giro aplicado en `giro`)."""
+    def _mejor_giro(self, ruta: str, configuracion: str, limite: float, actual: ResultadoOCR,
+                    probados: set[int]) -> ResultadoOCR:
+        """Sin una orientación fiable (páginas con recortes en distintas direcciones), gana el giro que mejor se lee."""
+        for rotacion in (180, 90, 270):
+            if rotacion in probados or limite - time.monotonic() < MIN_TIEMPO_S:
+                continue
+            girado = self._leer_girado(ruta, configuracion, limite, rotacion)
+            if girado is not None and (girado.confianza_media or 0) >= (actual.confianza_media or 0) + MEJORA_POR_GIRO:
+                actual = girado
+        return actual
+
+    def _leer_girado(self, ruta: str, configuracion: str, limite: float, rotacion: int) -> ResultadoOCR | None:
         from PIL import Image
 
-        try:
-            osd = self._osd(ruta, _restante(limite))
-        except Exception as e:  # noqa: BLE001 - OSD falla con poco texto: se conserva la primera lectura
-            log.info("OSD sin resultado (%s)", type(e).__name__)
-            return None
-        rotacion = int(osd.get("rotate", 0)) % 360
-        if not rotacion or float(osd.get("orientation_conf", 0)) < MIN_CONFIANZA_ORIENTACION:
-            return None
         descriptor, rotada = tempfile.mkstemp(suffix=".png")
         os.close(descriptor)
         try:
@@ -122,6 +128,18 @@ class OCRTesseract:
             return replace(self._leer(rotada, configuracion, _restante(limite)), giro=rotacion)
         finally:
             os.unlink(rotada)
+
+    def _leer_orientado(self, ruta: str, configuracion: str, limite: float) -> ResultadoOCR | None:
+        """Lectura de la imagen rotada según OSD (con el giro aplicado en `giro`)."""
+        try:
+            osd = self._osd(ruta, _restante(limite))
+        except Exception as e:  # noqa: BLE001 - OSD falla con poco texto: se conserva la primera lectura
+            log.info("OSD sin resultado (%s)", type(e).__name__)
+            return None
+        rotacion = int(osd.get("rotate", 0)) % 360
+        if not rotacion or float(osd.get("orientation_conf", 0)) < MIN_CONFIANZA_ORIENTACION:
+            return None
+        return self._leer_girado(ruta, configuracion, limite, rotacion)
 
 
 def _restante(limite: float) -> float:

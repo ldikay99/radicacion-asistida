@@ -97,6 +97,8 @@ class MotivoRevision(str, Enum):
     SIN_SUGERENCIA = "sin_sugerencia"
     TIPO_NO_DETERMINADO = "tipo_no_determinado"
     CONFIANZA_BAJO_UMBRAL = "confianza_bajo_umbral"
+    HALLAZGOS_POR_REVISAR = "hallazgos_por_revisar"
+    DATO_BAJO_EL_MINIMO = "dato_bajo_el_minimo"
     DATOS_PENDIENTES = "datos_pendientes"
     OBLIGATORIO_SIN_EVIDENCIA = "obligatorio_sin_evidencia"
     CITA_SOSPECHOSA = "cita_fragmento_sospechoso"
@@ -259,7 +261,9 @@ class ResultadoValidacion(Modelo):
     datos_verificados: list[DatoExtraido] = Field(default_factory=list)
     datos_pendientes: list[str] = Field(default_factory=list)      # campos sin evidencia o con cita inexistente
     observaciones: list[str] = Field(default_factory=list)
-    confianza_ajustada: float = 0.0
+    confianza_ajustada: float = 0.0                              # promedio de la confianza de los datos que se radican
+    frenos: list[str] = Field(default_factory=list)               # hallazgos que impiden radicar sin una persona
+    minima: float | None = None                                   # la del dato más débil que se radica
     campos: list[EstadoCampo] = Field(default_factory=list)
 
 

@@ -38,7 +38,7 @@ _TEXTO_OBS = {
     "ia_sin_mayoria": "La IA leyó varias veces y no siempre respondió lo mismo",
 }
 _MOTIVOS_SEGURIDAD = {"hallazgo_seguridad", "cita_fragmento_sospechoso", "documentos_solo_por_enlace"}
-_MOTIVOS_DE_DATOS = {"datos_pendientes", "obligatorio_sin_evidencia"}
+_MOTIVOS_DE_DATOS = {"datos_pendientes", "obligatorio_sin_evidencia", "hallazgos_por_revisar"}
 _PRIORIDAD = {"hallazgo_seguridad": 0, "cita_fragmento_sospechoso": 0, "documento_protegido": 1, "documento_danado": 1,
               "documento_ilegible": 1, "documento_faltante": 1, "documentos_solo_por_enlace": 1,
               "ia_no_disponible": 1, "sin_sugerencia": 1, "tipo_no_determinado": 1,

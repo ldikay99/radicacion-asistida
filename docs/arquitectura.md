@@ -224,7 +224,9 @@ Cada caso guarda sus motivos con un código estable (`MotivoRevision`); el formu
 | `ia_no_disponible` | Ningún proveedor de IA respondió; la causa queda en el evento de auditoría `falla_ia` |
 | `sin_sugerencia` | No hay sugerencia válida de la IA: no respondió, su respuesta no traía un JSON utilizable o la solicitud es un duplicado (no se consulta) |
 | `tipo_no_determinado` | No se pudo determinar el tipo de gestión |
-| `confianza_bajo_umbral` | Confianza ajustada menor que `umbral_confianza` |
+| `confianza_bajo_umbral` | Confianza del caso o de la clasificación menor que `umbral_confianza` |
+| `hallazgos_por_revisar` | Un hallazgo que debe revisar una persona (dato por confirmar, identidad que no coincide, cita rechazada…) |
+| `dato_bajo_el_minimo` | Un dato que se radica está por debajo de `umbral_confianza` |
 | `datos_pendientes` | Datos sin evidencia verificable |
 | `obligatorio_sin_evidencia` | Falta un campo obligatorio |
 | `cita_fragmento_sospechoso` | Una cita apunta a un fragmento con instrucciones ocultas |
@@ -273,7 +275,6 @@ Por cada dato se cuentan los documentos distintos de la solicitud que lo traen (
 - Una lectura de baja calidad deja de ser dudosa si el mismo valor está en otro documento o en una página bien leída.
 - Si dos documentos traen valores distintos, gana sin revisión el que está en al menos dos y en más que el otro.
 - Un contacto repetido queda en firme, salvo que junto a la persona haya otro del mismo tipo igual de repetido.
-- La repetición no reemplaza la identidad: una persona que no está en la fuente institucional sigue limitando la confianza del caso.
 
 **Identidad antes que datos.** Encontrar el número de documento en la fuente institucional no basta para tomar sus datos: el número puede estar leído o digitado a un dígito del de otra persona. La persona queda identificada solo con uno de estos contrastes:
 
@@ -299,7 +300,7 @@ Sin ninguno, el caso va al radicador (motivo `identidad_no_confirmada`) y no se 
 
 Cuando la identidad está confirmada por el siniestro propio y el nombre de la solicitud falta, está incompleto o tiene una letra distinta, se radica el nombre de la fuente: es el de la persona identificada por el número y el siniestro. Queda la observación `fuente:nombre_de_la_fuente`. Con la fecha de nacimiento como única confirmación, un nombre que no identifica por sí solo no se reemplaza: va a revisión. Un nombre distinto nunca se reemplaza.
 
-**Persona o empresa no encontrada.** Un afectado que no está en la fuente limita la confianza (`fuente:persona_no_encontrada`). Un remitente persona que no está queda a la vista del radicador (`fuente:remitente_no_encontrado`) y su contacto, pendiente. Una empresa remitente que no está (los empleadores no están en la consulta de empresas) no limita la confianza de su NIT (`fuente:empresa_no_encontrada`): su contacto sale de otras fuentes o queda pendiente.
+**Persona o empresa no encontrada.** Un afectado que no está en la fuente queda como observación (`fuente:persona_no_encontrada`): es la primera vez que radica, no un hallazgo. Un remitente persona que no está queda a la vista del radicador (`fuente:remitente_no_encontrado`) y su contacto, pendiente. Una empresa remitente que no está (los empleadores no están en la consulta de empresas) no limita la confianza de su NIT (`fuente:empresa_no_encontrada`): su contacto sale de otras fuentes o queda pendiente.
 
 **Verificación externa.** Con `RAD_VERIFICACION_EXTERNA=true`, lo que la fuente institucional no confirma se contrasta además con registros públicos (`radicacion/p2_analisis/verificacion.py`): personas por tipo y número de documento (nombres registrados y tipo de documento) y empresas por NIT (razón social y estado). Solo se consultan estos datos; nunca el contacto. Se consulta cuando la persona o empresa no está en la fuente, la fuente no confirma su identidad, la fuente no respondió o el tipo de documento es inferido (`RAD_VERIFICACION_CUANDO`). Una persona que la fuente identifica no se consulta.
 
@@ -392,7 +393,7 @@ Cuando el canal es de un tercero queda la observación `correo_del_canal_es_de_u
 - Las reglas de P1 conservan todas las lecturas distintas de un documento de identidad. Otra lectura es una discrepancia (`discrepancia_documento`) si está a una edición del documento elegido (un dígito cambiado, quitado, agregado o dos vecinos invertidos) o si su cita la presenta como la del afectado ("afectado", "trabajador", "calificado"...). Otro número de la carta (quien firma por la empresa, un testigo) no lo es, y tampoco uno que la fuente identifica como otra persona, con un nombre distinto.
 - Un número o una fecha leídos por OCR o visión, sin otra fuente que los confirme, quedan con confianza 0,85 (`lectura_sin_confirmar` en `ConfianzaFuentes`). En el documento, el siniestro y las fechas que se radican, además, es motivo de revisión (`lectura_ocr_sin_confirmar`).
 
-**Confianza del caso.** Es el mínimo entre la confianza de la IA, los topes de los hallazgos y la confianza de cada campo obligatorio y de cada campo que se envía a SGDEA con valor, aunque no sea obligatorio (fecha del dictamen, radicado referenciado, siniestro, constancia).
+**Confianza del caso.** Es el promedio de la confianza de cada campo obligatorio y de cada campo que se envía a SGDEA con valor, aunque no sea obligatorio (fecha del dictamen, radicado referenciado, siniestro, constancia); un obligatorio vacío cuenta 0. Los hallazgos no la rebajan: cada uno es un motivo para que el caso no se radique sin una persona (`hallazgos_por_revisar`), igual que un dato por debajo del umbral (`dato_bajo_el_minimo`) o una clasificación de la IA por debajo del umbral (`confianza_bajo_umbral`).
 
 **Citas rechazadas.** Una cita de la IA que no se verifica deja siempre su observación. Limita la confianza a 0,6 y deja el campo pendiente, salvo que el campo quede resuelto por una fuente verificada con el mismo valor que proponía la IA; entonces tampoco invalida la sugerencia. Un valor distinto, un campo sin resolver o una cita inventada (texto o fragmento inexistente, fragmento de otra solicitud) mantienen el tope; con el campo resuelto, es además motivo de revisión (`cita_rechazada`).
 

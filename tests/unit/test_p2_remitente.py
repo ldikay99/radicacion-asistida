@@ -72,7 +72,7 @@ def test_buzon_con_el_nombre_abreviado_del_afectado_es_el_afectado_en_revision()
     c = campos(r)
     assert c["documento_remitente"].valor == "1012345678" and c["tipo_remitente"].valor == "afectado"
     assert "remitente_por_nombre_del_buzon" in c["documento_remitente"].advertencias
-    assert r.confianza_ajustada <= 0.6
+    assert r.frenos
 
 
 def test_buzon_de_otra_persona_no_se_toma_como_el_afectado():
@@ -231,7 +231,7 @@ empresas:
     c = campos(r)
     assert "fuente:identidad_no_confirmada:remitente" not in r.observaciones
     assert c["nombre_remitente"].valor == "Junta Regional de Calificación de Invalidez del Valle del Cauca"
-    assert "nombre_junta_incompleto" in c["nombre_remitente"].advertencias and r.confianza_ajustada <= 0.6
+    assert "nombre_junta_incompleto" in c["nombre_remitente"].advertencias and r.frenos
     kb, sid, f = _preparar(texto, "otra@correo.example")
     assert "fuente:identidad_no_confirmada:remitente" in validar(kb, sid, con(f), fuente=fuente).observaciones
 
@@ -287,7 +287,7 @@ def test_persona_sin_documento_desde_su_buzon_registra_al_afectado_en_revision()
     assert c["documento_remitente"].valor == "1012345678" and c["tipo_remitente"].valor == "tercero"
     assert c["nombre_remitente"].valor == "Laura Sintética Uno"
     assert "remitente_registrado_como_afectado" in c["documento_remitente"].advertencias
-    assert r.confianza_ajustada <= 0.6
+    assert r.frenos
     for remitente, nombre in (("area@empresa-ficticia.example", "Marta Ficticia Dos"),
                               ("alcaldia.ficticia@gmail.com", "Alcaldía de Ficticia")):
         kb, sid, f = _preparar(CARTA_PROPIA, remitente, nombre)

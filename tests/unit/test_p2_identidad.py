@@ -46,7 +46,7 @@ def test_documento_de_otra_persona_sin_siniestro_no_copia_sus_datos():
     assert "identidad_no_confirmada" in c["documento_afectado"].advertencias
     for campo in ("telefono_afectado", "correo_afectado", "direccion_afectado", "municipio_afectado", "genero_afectado"):
         assert c[campo].fuente != "institucional", campo
-    assert c["documento_afectado"].confianza <= 0.6 and r.confianza_ajustada <= 0.6
+    assert c["documento_afectado"].confianza <= 0.6 and r.frenos
 
 
 def test_nombre_sin_apellidos_no_identifica_a_la_persona():
@@ -85,7 +85,7 @@ def test_siniestro_propio_no_reemplaza_un_nombre_distinto():
     c = campos(r)
     assert c["nombre_afectado"].valor == "Rosa Pérez Ejemplo"
     assert "nombre_no_coincide_institucional" in c["nombre_afectado"].advertencias
-    assert r.confianza_ajustada <= 0.6
+    assert r.frenos
 
 
 def test_dos_lecturas_distintas_del_documento_son_una_discrepancia():
@@ -121,7 +121,7 @@ def test_nit_sin_razon_social_desde_otro_dominio_es_discrepancia():
     c = campos(r)
     assert "discrepancia_nit:remitente:dominio" in r.observaciones
     assert "nit_no_corresponde_al_remitente" in c["documento_remitente"].advertencias
-    assert r.confianza_ajustada <= 0.6
+    assert r.frenos
 
 
 def test_razon_social_igual_desde_otro_dominio_se_identifica():
@@ -173,7 +173,7 @@ def test_nit_de_una_junta_con_otra_junta_como_remitente_es_discrepancia():
         dato("nombre_remitente", "Junta Regional de Calificación de Invalidez de Antioquia", f.id,
              "Junta Regional de Calificación de Invalidez de Antioquia")])
     r = validar(kb, sid, s)
-    assert "discrepancia_nit:remitente:junta" in r.observaciones and r.confianza_ajustada <= 0.6
+    assert "discrepancia_nit:remitente:junta" in r.observaciones and r.frenos
 
 
 def test_dominios():
@@ -200,7 +200,7 @@ def test_cita_rechazada_con_otro_valor_si_castiga():
     datos = [d for d in sugerencia(f.id).datos if d.campo != "documento_afectado"]
     datos.append(dato("documento_afectado", "1012345679", f.id, "siniestro 501234563"))
     r = validar(kb, sid, sugerencia(f.id, datos=datos), p1=p1)
-    assert "ia:valor_no_esta_en_cita:documento_afectado" in r.observaciones and r.confianza_ajustada <= 0.6
+    assert "ia:valor_no_esta_en_cita:documento_afectado" in r.observaciones and r.frenos
 
 
 def _con_anexo_ocr(texto_anexo):
@@ -218,14 +218,14 @@ def test_campo_no_obligatorio_que_se_radica_cuenta_en_la_confianza():
     r = validar(kb, sid, sugerencia(f.id, datos=datos))
     c = campos(r)
     assert c["fecha_dictamen"].valor and not c["fecha_dictamen"].obligatorio
-    assert c["fecha_dictamen"].confianza <= 0.85 and r.confianza_ajustada <= 0.85
+    assert c["fecha_dictamen"].confianza <= 0.85 and r.minima <= 0.85
 
 
 def test_la_misma_fecha_en_texto_nativo_no_limita():
     kb, sid, f = preparar([TEXTO_ML_CONTROVERSIA + " Fecha del dictamen: 15/10/2026"])
     datos = [*sugerencia(f.id).datos, dato("fecha_dictamen", "15/10/2026", f.id, "Fecha del dictamen: 15/10/2026")]
     r = validar(kb, sid, sugerencia(f.id, datos=datos))
-    assert campos(r)["fecha_dictamen"].confianza == 0.9 and r.confianza_ajustada == 0.9
+    assert campos(r)["fecha_dictamen"].confianza == 0.9 and r.minima == 0.9
 
 
 def _formulario(kb, sid, lineas):
@@ -273,7 +273,7 @@ def test_formulario_web_con_numero_de_otra_persona_no_copia_sus_datos():
     s = sugerencia(f.id, tipo=TipoGestion.PQRD, subtipo="queja", datos=[], cita="presento queja por la atención")
     r = validar(kb, sid, s)
     c = campos(r)
-    assert "fuente:identidad_no_confirmada:afectado" in r.observaciones and r.confianza_ajustada <= 0.6
+    assert "fuente:identidad_no_confirmada:afectado" in r.observaciones and r.frenos
     assert all(c[x].fuente != "institucional" for x in ("telefono_afectado", "correo_afectado", "direccion_afectado"))
 
 
@@ -294,7 +294,7 @@ def _carta_apoderado(nombre_apoderado):
 def test_remitente_persona_se_contrasta_igual_que_el_afectado():
     r = _carta_apoderado("Rosa Pérez Ejemplo")
     c = campos(r)
-    assert "fuente:identidad_no_confirmada:remitente" in r.observaciones and r.confianza_ajustada <= 0.6
+    assert "fuente:identidad_no_confirmada:remitente" in r.observaciones and r.frenos
     assert "identidad_no_confirmada" in c["documento_remitente"].advertencias
     assert all(c[x].fuente != "institucional" for x in ("telefono_remitente", "direccion_remitente"))
 
@@ -320,7 +320,7 @@ def test_calidad_citada_mal_con_otro_valor_si_castiga():
     kb, sid, f = preparar()
     datos = [*sugerencia(f.id).datos, dato("tipo_remitente", "apoderado", f.id, "Empresa remitente")]
     r = validar(kb, sid, sugerencia(f.id, datos=datos))
-    assert r.confianza_ajustada <= 0.6 and "tipo_remitente" in r.datos_pendientes
+    assert r.frenos and "tipo_remitente" in r.datos_pendientes
 
 
 def test_dos_usuarios_de_un_proveedor_colombiano_no_son_el_mismo_dominio():
@@ -555,7 +555,7 @@ def test_cita_inventada_mantiene_el_tope_aunque_otra_fuente_de_el_mismo_valor():
     datos = [d for d in sugerencia(f.id).datos if d.campo != "documento_afectado"]
     datos.append(dato("documento_afectado", "1012345678", f.id, "con la cédula 1012345678 que no está escrita así"))
     r = validar(kb, sid, sugerencia(f.id, datos=datos), p1=p1)
-    assert "ia:cita_inexistente:documento_afectado" in r.observaciones and r.confianza_ajustada <= 0.6
+    assert "ia:cita_inexistente:documento_afectado" in r.observaciones and r.frenos
 
 
 def test_rechazo_sostenido_por_otra_fuente_no_invalida_la_sugerencia():

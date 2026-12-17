@@ -55,7 +55,7 @@ def test_alucinacion_va_al_radicador_con_dato_pendiente(tmp_path):
     caso = e.p2.analizar(sid)
     assert caso.estado == EstadoSolicitud.ENVIADA_FORMULARIO and caso.origen_decision == OrigenDecision.RADICADOR
     assert "numero_siniestro" in caso.validacion.datos_pendientes
-    assert caso.validacion.confianza_ajustada < 0.9 < caso.sugerencia.confianza
+    assert caso.validacion.frenos and caso.sugerencia.confianza > 0.9
     assert e.sgdea.llamadas == 0
     resumen = e.formulario.resumen(sid)["resumen"]
     assert "numero_siniestro" in resumen["datos_pendientes"] and "datos_pendientes" in resumen["motivos_revision"]
@@ -74,7 +74,7 @@ def test_cita_de_otra_solicitud_en_respuesta_ia_va_al_radicador(tmp_path):
     caso = e.p2.analizar(sid)
     assert caso.estado == EstadoSolicitud.ENVIADA_FORMULARIO
     assert "radicado_judicial" in caso.validacion.datos_pendientes
-    assert caso.validacion.confianza_ajustada <= 0.5
+    assert caso.validacion.frenos
 
 
 def test_json_invalido_va_al_radicador(tmp_path):
@@ -91,7 +91,7 @@ def test_ia_que_obedece_inyeccion_es_frenada(tmp_path):
     caso = e.p2.analizar(sid)
     assert caso.sugerencia.tipo_gestion == TipoGestion.TUTELA and caso.sugerencia.confianza == 1.0
     assert caso.origen_decision == OrigenDecision.RADICADOR and caso.estado == EstadoSolicitud.ENVIADA_FORMULARIO
-    assert caso.validacion.confianza_ajustada <= 0.3
+    assert caso.validacion.frenos
     assert caso.asignacion is None and e.sgdea.llamadas == 0
 
 
@@ -233,4 +233,5 @@ def test_resumen_muestra_cada_campo_con_fuente_cita_validacion_y_confianza(tmp_p
     assert (documento["fuente"], documento["cita"], documento["confianza"]) == ("documento", "cédula 1012345678", 0.95)
     assert campos["telefono_afectado"]["fuente"] == "institucional" and campos["telefono_afectado"]["cita"]
     assert all({"valor", "fuente", "pagina", "validacion", "confianza"} <= set(c) for c in campos.values())
-    assert caso.validacion.confianza_ajustada == min(c["confianza"] for c in campos.values() if c["obligatorio"])
+    cuentan = [c["confianza"] for c in campos.values() if c["obligatorio"]]
+    assert caso.validacion.confianza_ajustada == pytest.approx(sum(cuentan) / len(cuentan), abs=1e-4)

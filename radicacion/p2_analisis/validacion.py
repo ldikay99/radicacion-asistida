@@ -9,7 +9,7 @@ from datetime import date
 from radicacion.campos import clave_documento, clave_nit, separar_tipo, si_no, validar, valor_en_cita
 from radicacion.campos.documentos import NIT, etiqueta_contradice, exige_numero, numero_corregido_en
 from radicacion.campos.contacto import es_dominio_propio
-from radicacion.campos.esquema import DOCUMENTO, FORMULARIO
+from radicacion.campos.esquema import DOCUMENTO
 from radicacion.campos.personas import CAMPOS_NOMBRE, limpiar_nombre
 from radicacion.campos.reenvios import remitente_original
 from radicacion.campos.validadores import casilla_de_sexo, genero_en_casilla
@@ -68,15 +68,15 @@ __all__ = ["ConfianzaFuentes", "EntradaValidacion", "Topes", "Validador"]
 @dataclass
 class _Acumulado:
     observaciones: list[str] = field(default_factory=list)
-    topes: list[float] = field(default_factory=list)
+    frenos: list[str] = field(default_factory=list)
     pendientes: list[str] = field(default_factory=list)
     rechazos: int = 0
 
     def hallazgo(self, codigo: str, tope: float | None = None) -> None:
         if codigo not in self.observaciones:
             self.observaciones.append(codigo)
-        if tope is not None:
-            self.topes.append(tope)
+        if tope is not None and codigo not in self.frenos:
+            self.frenos.append(codigo)
 
     def pendiente(self, campo: str) -> None:
         if campo not in self.pendientes:
@@ -145,12 +145,13 @@ class Validador:
         self._revision(resolucion.campos, acc)
         self._requeridos(tipo, resolucion.campos, e.lectura_completa, acc)
         cuentan = [c.confianza for c in resolucion.campos if c.obligatorio or (c.valor and self._se_envia(c.campo))]
-        confianza = min([e.sugerencia.confianza if e.sugerencia else 0.0, *acc.topes, *cuentan])
+        confianza = sum(cuentan) / len(cuentan) if cuentan else 0.0
         log.info("validacion solicitud=%s confianza=%.2f pendientes=%d observaciones=%s",
                  sid, confianza, len(acc.pendientes), acc.observaciones)
         return ResultadoValidacion(valido=e.sugerencia is not None and acc.rechazos == 0,
                                    datos_verificados=resolucion.datos, datos_pendientes=acc.pendientes,
                                    observaciones=acc.observaciones, confianza_ajustada=round(confianza, 4),
+                                   frenos=acc.frenos, minima=round(min(cuentan, default=0.0), 4),
                                    campos=resolucion.campos)
 
     def _se_envia(self, campo: str) -> bool:
@@ -219,7 +220,7 @@ class Validador:
             if not c.valor or not c.advertencias:
                 continue
             se_radica = c.obligatorio or self._se_envia(c.campo)
-            tope = self._topes.campo_en_revision if c.fuente in (DOCUMENTO, FORMULARIO) and se_radica else None
+            tope = self._topes.campo_en_revision if se_radica else None
             acc.hallazgo(f"{OBS_REVISION}:{c.campo}:{c.advertencias[0]}", tope)
 
     def _canonicos(self, datos: list[DatoExtraido], ia: list[DatoExtraido], tipo: TipoGestion,

@@ -80,14 +80,14 @@ def test_cada_dato_deducido_dice_su_regla_y_de_que_datos_sale():
     assert deducidos and all(x.regla and x.derivado_de for x in deducidos)
     assert all(not x.regla and not x.derivado_de for x in c.values() if x.fuente != "derivado")
 
-def test_confianza_por_campo_y_global_no_supera_el_obligatorio_mas_debil():
+def test_confianza_global_es_el_promedio_y_el_minimo_el_del_dato_mas_debil():
     kb, sid, f = preparar()
     s = sugerencia(f.id, datos=[d for d in sugerencia(f.id).datos if d.campo != "nombre_remitente"])
     r = validar(kb, sid, s)
     c = campos(r)
     assert c["documento_afectado"].confianza == 0.95
     assert c["nombre_remitente"].valor is None and c["nombre_remitente"].confianza == 0.0
-    assert r.confianza_ajustada == 0.0 and "nombre_remitente" in r.datos_pendientes
+    assert r.minima == 0.0 and r.confianza_ajustada < 0.9 and "nombre_remitente" in r.datos_pendientes
 
 
 def test_ia_y_reglas_que_coinciden_suben_la_confianza_del_campo():
@@ -157,7 +157,7 @@ def test_alucinacion_cita_inexistente_queda_pendiente():
                                 dato("numero_siniestro", "987654321", f.id, "siniestro número 987654321")])
     r = validar(kb, sid, s)
     assert not r.valido and "numero_siniestro" in r.datos_pendientes
-    assert "ia:cita_inexistente:numero_siniestro" in r.observaciones and r.confianza_ajustada <= 0.6
+    assert "ia:cita_inexistente:numero_siniestro" in r.observaciones and r.frenos
 
 
 def test_valor_que_no_esta_en_la_cita_se_rechaza():
@@ -196,7 +196,7 @@ def test_sin_evidencias_de_clasificacion_tope_05():
     kb, sid, f = preparar()
     s = sugerencia(f.id, cita="texto que no aparece en ningún fragmento")
     r = validar(kb, sid, s)
-    assert "sin_evidencia_clasificacion" in r.observaciones and r.confianza_ajustada <= 0.5
+    assert "sin_evidencia_clasificacion" in r.observaciones and r.frenos
 
 
 def test_cita_de_fragmento_sospechoso_tope_03():
@@ -204,22 +204,22 @@ def test_cita_de_fragmento_sospechoso_tope_03():
     kb, sid, f = preparar([texto])
     assert f.sospechoso
     r = validar(kb, sid, sugerencia(f.id))
-    assert any(o.startswith("cita_sospechosa") for o in r.observaciones) and r.confianza_ajustada <= 0.3
+    assert any(o.startswith("cita_sospechosa") for o in r.observaciones) and r.frenos
 
 
 def test_subtipo_invalido_y_tipo_no_determinado():
     kb, sid, f = preparar()
     r = validar(kb, sid, sugerencia(f.id, subtipo="pqrd_inventado"))
-    assert "subtipo_invalido" in r.observaciones and r.confianza_ajustada <= 0.6
+    assert "subtipo_invalido" in r.observaciones and r.frenos
     r2 = validar(kb, sid, sugerencia(f.id, tipo=TipoGestion.NO_DETERMINADO, subtipo=None))
-    assert r2.confianza_ajustada <= 0.3
+    assert r2.frenos
 
 
 def test_clasificacion_incoherente_con_palabras_guia():
     kb, sid, f = preparar()
     s = sugerencia(f.id, tipo=TipoGestion.DENUNCIA, subtipo=None)
     r = validar(kb, sid, s)
-    assert "clasificacion_sin_palabras_guia" in r.observaciones and r.confianza_ajustada <= 0.7
+    assert "clasificacion_sin_palabras_guia" in r.observaciones and r.frenos
 
 
 def test_campo_requerido_pendiente_y_lectura_incompleta():
@@ -227,7 +227,7 @@ def test_campo_requerido_pendiente_y_lectura_incompleta():
     s = sugerencia(f.id, datos=[dato("numero_siniestro", "501234563", f.id, "siniestro 501234563")])
     r = validar(kb, sid, s, completa=False)
     assert "documento_afectado" in r.datos_pendientes
-    assert "lectura_incompleta" in r.observaciones and r.confianza_ajustada <= 0.4
+    assert "lectura_incompleta" in r.observaciones and r.frenos
 
 
 def test_nit_con_dv_incorrecto_va_a_revision_sin_descartarse():
@@ -236,7 +236,7 @@ def test_nit_con_dv_incorrecto_va_a_revision_sin_descartarse():
     r = validar(kb, sid, s)
     nit = campos(r)["nit_remitente"]
     assert nit.valor == "800197268" and nit.validacion.severidad == "revision" and nit.validacion.motivo == "dv_invalido"
-    assert "revision:nit_remitente:dv_invalido" in r.observaciones and r.confianza_ajustada <= 0.6
+    assert "revision:nit_remitente:dv_invalido" in r.observaciones and r.frenos
 
 
 def test_fecha_futura_se_rechaza():
@@ -282,7 +282,7 @@ def test_constancia_sin_palabra_de_firmeza_en_la_cita_se_conserva_en_revision():
     r = validar(kb, sid, s)
     constancia = campos(r)["constancia_ejecutoria"]
     assert constancia.valor == "si" and "cita_sin_palabra_guia" in constancia.advertencias
-    assert "revision:constancia_ejecutoria:cita_sin_palabra_guia" in r.observaciones and r.confianza_ajustada <= 0.6
+    assert "revision:constancia_ejecutoria:cita_sin_palabra_guia" in r.observaciones and r.frenos
 
 
 def test_constancia_con_el_dictamen_en_firme_no_va_a_revision_por_la_cita():
@@ -303,7 +303,7 @@ def test_discrepancia_con_p1_penaliza_y_p1_completa_faltantes():
     r = validar(kb, sid, s, p1=p1)
     campos = {d.campo: d for d in r.datos_verificados}
     assert "nit_remitente" not in campos
-    assert "discrepancia_reglas:numero_siniestro" in r.observaciones and r.confianza_ajustada <= 0.6
+    assert "discrepancia_reglas:numero_siniestro" in r.observaciones and r.frenos
     sin_ia = validar(kb, sid, None, p1=p1)
     assert {d.campo: d for d in sin_ia.datos_verificados}["nit_remitente"].metodo == "regla"
 
@@ -325,7 +325,7 @@ def test_fuente_institucional_siniestro_que_no_corresponde():
                                 dato("numero_siniestro", "501234563", f.id, "siniestro 501234563")],
                    cita="controversia del dictamen junta regional")
     r = validar(kb, sid, s)
-    assert "fuente:siniestro_no_corresponde" in r.observaciones and r.confianza_ajustada <= 0.6
+    assert "fuente:siniestro_no_corresponde" in r.observaciones and r.frenos
 
 
 class FuenteCaida:
@@ -338,14 +338,14 @@ class FuenteCaida:
 def test_fuente_caida_no_detiene_pero_baja_confianza():
     kb, sid, f = preparar()
     r = validar(kb, sid, sugerencia(f.id), fuente=FuenteCaida())
-    assert "fuente:no_disponible" in r.observaciones and r.confianza_ajustada <= 0.85
+    assert "fuente:no_disponible" in r.observaciones and r.frenos
 
 
 def test_sin_sugerencia_usa_datos_p1():
     kb, sid, _ = preparar()
     p1 = [dato_p1(kb, sid, "documento", "1012345678", "cédula 1012345678")]
     r = validar(kb, sid, None, p1=p1)
-    assert not r.valido and r.confianza_ajustada == 0.0
+    assert not r.valido
     documento = next(d for d in r.datos_verificados if d.campo == "documento_afectado")
     assert documento.metodo == "regla" and documento.valor == "1012345678"
 

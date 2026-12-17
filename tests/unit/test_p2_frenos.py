@@ -63,7 +63,7 @@ def test_fijo_de_7_digitos_sin_departamento_conocido_sigue_en_revision(tmp_path)
     r = validar(kb, sid, sugerencia(f.id), fuente=fuente)
     c = campos(r)
     assert c["telefono_afectado"].fuente == "formulario"
-    assert "fijo_sin_indicativo" in c["telefono_afectado"].advertencias and r.confianza_ajustada <= 0.6
+    assert "fijo_sin_indicativo" in c["telefono_afectado"].advertencias and r.frenos
 
 
 def _desde(kb, sid, correo):
@@ -103,7 +103,7 @@ def test_dominio_parecido_o_sin_registro_sigue_siendo_discrepancia(tmp_path):
         _desde(kb, sid, buzon)
         r = validar(kb, sid, sugerencia(f.id, datos=_sin_nombre_remitente(f)), fuente=fuente)
         assert "discrepancia_nit:remitente:dominio" in r.observaciones, buzon
-        assert r.confianza_ajustada <= 0.6
+        assert r.frenos
 
 
 def test_correo_registrado_solo_por_el_caso_no_se_ve_en_su_vista(tmp_path):
@@ -147,7 +147,7 @@ def test_cita_de_clasificacion_que_no_esta_escrita_se_rechaza():
         kb, sid, f, s = _clasificacion_con(fid, "Presento recurso de reposición contra la calificación de origen")
         r = validar(kb, sid, s)
         assert any(o.startswith("ia:") and o.endswith(":clasificacion") for o in r.observaciones), r.observaciones
-        assert r.confianza_ajustada <= 0.6 and not r.valido
+        assert r.frenos and not r.valido
 
 
 def test_cita_de_clasificacion_con_un_fragmento_de_otra_solicitud_se_rechaza():
@@ -157,7 +157,7 @@ def test_cita_de_clasificacion_con_un_fragmento_de_otra_solicitud_se_rechaza():
     s = s.model_copy(update={"evidencias_clasificacion": [
         s.evidencias_clasificacion[0].model_copy(update={"fragmento_id": kb.fragmentos(otra)[0].id})]})
     r = validar(kb, sid, s)
-    assert any(o.endswith(":clasificacion") for o in r.observaciones) and r.confianza_ajustada <= 0.6
+    assert any(o.endswith(":clasificacion") for o in r.observaciones) and r.frenos
 
 
 def test_las_referencias_de_fragmento_de_la_ia_se_traducen_al_identificador_real():
@@ -204,7 +204,7 @@ def test_campo_en_revision_que_no_se_envia_a_sgdea_no_limita_la_confianza():
 
 def test_campo_en_revision_que_se_envia_a_sgdea_sigue_limitando():
     r = _fecha_en_lectura_dudosa("fecha_dictamen")
-    assert "revision:fecha_dictamen:lectura_dudosa" in r.observaciones and r.confianza_ajustada <= 0.6
+    assert "revision:fecha_dictamen:lectura_dudosa" in r.observaciones and r.frenos
 
 
 def _junta_como_remitente(nit: str, cita: str = "Jrci Del Valle"):

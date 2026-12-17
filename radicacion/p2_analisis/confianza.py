@@ -56,8 +56,13 @@ def motivos_radicador(validacion: ResultadoValidacion, sugerencia: SugerenciaIA 
         motivos.append(MotivoRevision.SIN_SUGERENCIA)
     elif sugerencia.tipo_gestion == TipoGestion.NO_DETERMINADO:
         motivos.append(MotivoRevision.TIPO_NO_DETERMINADO)
-    if validacion.confianza_ajustada < parametros.umbral_confianza:
+    if validacion.confianza_ajustada < parametros.umbral_confianza \
+            or sugerencia is not None and sugerencia.confianza < parametros.umbral_confianza:
         motivos.append(MotivoRevision.CONFIANZA_BAJO_UMBRAL)
+    if validacion.frenos:
+        motivos.append(MotivoRevision.HALLAZGOS_POR_REVISAR)
+    if validacion.minima is not None and validacion.minima < parametros.umbral_confianza <= validacion.confianza_ajustada:
+        motivos.append(MotivoRevision.DATO_BAJO_EL_MINIMO)
     if validacion.datos_pendientes:
         motivos.append(MotivoRevision.DATOS_PENDIENTES)
     if _con_prefijo(validacion, OBS_REQUERIDO_PENDIENTE):

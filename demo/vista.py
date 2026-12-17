@@ -73,6 +73,8 @@ MOTIVOS = {
     "sin_sugerencia": "No hay una propuesta válida de la IA",
     "tipo_no_determinado": "No se pudo determinar el tipo de gestión",
     "confianza_bajo_umbral": "La confianza no alcanza el umbral",
+    "hallazgos_por_revisar": "Hay hallazgos que debe revisar una persona",
+    "dato_bajo_el_minimo": "Un dato no alcanza el mínimo para radicar sin revisión",
     "datos_pendientes": "Hay datos sin evidencia verificable",
     "obligatorio_sin_evidencia": "Falta al menos un dato obligatorio",
     "cita_fragmento_sospechoso": "Una cita apunta a texto con instrucciones ocultas",

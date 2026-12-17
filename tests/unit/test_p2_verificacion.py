@@ -93,7 +93,7 @@ def test_nombre_distinto_al_del_registro_va_a_revision():
     assert "verificacion:nombre_no_coincide:afectado" in r.observaciones
     assert "nombre_no_coincide_registro_publico" in c["nombre_afectado"].advertencias
     assert c["nombre_afectado"].valor == "Rosa Pérez Ejemplo"
-    assert r.confianza_ajustada <= 0.6 and "registro_publico_nombre_no_coincide" in _motivos(r, s)
+    assert r.frenos and "registro_publico_nombre_no_coincide" in _motivos(r, s)
 
 
 def test_nombre_en_otro_orden_se_radica_como_en_el_registro():

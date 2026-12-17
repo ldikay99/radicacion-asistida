@@ -415,7 +415,7 @@ class Resolutor:
         if not personas:
             if rol == "afectado":
                 self._sin_confirmar(rol, numero, "no_encontrada", tipo=tipo_pedido, efecto=lambda: self._hallazgos.append(
-                    ("fuente:persona_no_encontrada", self._topes.fuente_no_coincide)))
+                    ("fuente:persona_no_encontrada", None)))
                 self._siniestro_propio(numero, tipo_pedido)
             else:
                 self._hallazgos.append(("fuente:remitente_no_encontrado", None))
@@ -1352,7 +1352,7 @@ class Resolutor:
             consulta = self._consultas.get(rol)
             no_encontrada_empresa = consulta is not None and consulta.empresa and not consulta.encontrado
             if campo == f"documento_{rol}" and consulta and not consulta.confirma and not no_encontrada_empresa \
-                    and (consulta.encontrado or len(eleccion.documentos) < 2):
+                    and consulta.encontrado:
                 confianza = min(confianza, self._cf.no_confirmado)
         if eleccion.advertencias:
             confianza = min(confianza, self._cf.revision)

@@ -198,7 +198,7 @@ Módulos y capas en [`docs/estructura.md`](docs/estructura.md).
 
 ## Datos de terceros
 
-`radicacion/campos/catalogos/divipola.csv`: División Político-Administrativa de Colombia (DIVIPOLA), DANE, publicada en datos.gov.co bajo licencia CC BY-SA 4.0.
+`radicacion/campos/catalogos/divipola.csv` y `divipola_centros_poblados.csv`: División Político-Administrativa de Colombia (DIVIPOLA), DANE, publicada en datos.gov.co bajo licencia CC BY-SA 4.0. Las localidades de Bogotá de `divipola_alias.yaml` provienen de la IDE de Bogotá (datosabiertos.bogota.gov.co, CC BY 4.0).
 
 ## IA con clave de API
 

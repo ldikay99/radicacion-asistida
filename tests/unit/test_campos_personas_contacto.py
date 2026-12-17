@@ -308,7 +308,7 @@ def test_municipios(valor, departamento, codigo):
 def test_municipio_homonimo_o_de_otro_departamento_va_a_revision():
     assert validar_municipio("Córdoba").motivo == "municipio_homonimo"
     assert validar_municipio("05001", "11").motivo == "municipio_de_otro_departamento"
-    assert validar_municipio("Macondo").motivo == "municipio_no_reconocido"
+    assert validar_municipio("Villa Imaginaria").motivo == "municipio_no_reconocido"
     assert validar_municipio("99999").severidad == "rechazo"
     assert validar("municipio", "Córdoba", {"departamento": "23"}).severidad == "revision"
 

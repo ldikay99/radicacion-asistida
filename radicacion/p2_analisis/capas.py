@@ -62,7 +62,8 @@ from radicacion.dominio.modelos import (
 )
 from radicacion.p1_recepcion.extraccion import Junta, cargar_juntas
 from radicacion.p2_analisis.fuentes import Contacto, EmpresaInstitucional, FuenteInstitucional, PersonaInstitucional
-from radicacion.p2_analisis.repeticiones import Repeticiones, documentos
+from radicacion.p2_analisis.lugares import lugar_junto, municipios_de
+from radicacion.p2_analisis.repeticiones import Repeticiones, documentos, posiciones_de_direccion
 from radicacion.p2_analisis.verificacion import PedidoEmpresa, PedidoPersona, Respuesta, VerificacionExterna
 from radicacion.puertos import (
     CANCELADA_POR_MUERTE,
@@ -89,6 +90,7 @@ _IDENTIDAD = {"documento", "nit", "tipo_documento", "siniestro", "radicado", "ra
 _NOMBRES = {"nombre_persona", "nombre_o_razon_social"}
 _CONTACTO = ("pais", "departamento", "municipio", "direccion", "correo", "telefono")
 _CONTACTO_DEL_TEXTO = ("telefono", "correo")
+_DOCUMENTOS_COLOMBIANOS = frozenset({"CC", "TI", "RC", "CE", "PE", "PT"})
 _ROLES = ("afectado", "remitente")
 _RADICADOS_PARA_COSTUMBRE = 5
 _COSTUMBRE_FIRME = 0.8
@@ -374,8 +376,9 @@ class Resolutor:
         for rol in _ROLES:
             self._tipo_inferido(rol)
         self._verificar_registros()
-        for rol in _ROLES:
+        for rol in reversed(_ROLES):
             self._ubicacion(rol)
+        self._ubicacion_de_quien_envia()
         for campo in self._esquema.campos:
             if self._esquema.campos[campo].aplica_a(tipo) or self._ops.get(campo):
                 self._elegir(campo)
@@ -1159,6 +1162,8 @@ class Resolutor:
     def _ubicacion(self, rol: str) -> None:
         """Un municipio que existe en un solo departamento dice también el departamento, y los dos, el país."""
         campo, origen = f"departamento_{rol}", f"municipio_{rol}"
+        self._municipio_junto_a_la_direccion(rol)
+        self._municipio_unico(rol)
         if not self._ops.get(campo) and DERIVADO in self._esquema.campos[campo].fuentes:
             for opcion in self._ordenadas(origen):
                 municipio = validar("municipio", opcion.valor).normalizado
@@ -1166,6 +1171,56 @@ class Resolutor:
                     self._derivar(campo, municipio[:2], (origen,), "departamento_del_municipio")
                     break
         self._pais(rol)
+
+    def _municipio_junto_a_la_direccion(self, rol: str) -> None:
+        campo = f"municipio_{rol}"
+        direccion = self._elegir(f"direccion_{rol}")
+        if direccion is None or self._ops.get(campo) or DOCUMENTO not in self._esquema.campos[campo].fuentes:
+            return
+        departamento = self._departamento_de(rol)
+        hallados: dict[str, tuple[Fragmento, str, str]] = {}
+        for f in self._repeticiones.de("direccion", direccion.opcion.valor):
+            for linea in f.texto.splitlines():
+                for inicio, fin in posiciones_de_direccion(linea, direccion.opcion.valor):
+                    if lugar := lugar_junto(linea, inicio, fin, departamento):
+                        hallados.setdefault(lugar[0], (f, lugar[1], lugar[2]))
+        if len(hallados) != 1:
+            return
+        f, cita, valor = next(iter(hallados.values()))
+        evidencia = Evidencia(fragmento_id=f.id, documento_nombre=f.documento_nombre, pagina=f.pagina, cita=cita)
+        self._agregar(campo, Opcion(valor, DOCUMENTO, "regla", evidencia, self._cf.documento_regla))
+
+    def _municipio_unico(self, rol: str) -> None:
+        campo = f"municipio_{rol}"
+        if self._ops.get(campo) or DERIVADO not in self._esquema.campos[campo].fuentes:
+            return
+        departamento = self._elegir(f"departamento_{rol}")
+        codigo = departamento.resultado.normalizado if departamento else None
+        propios = municipios_de(codigo) if codigo else []
+        if len(propios) == 1:
+            self._derivar(campo, propios[0], (f"departamento_{rol}",), "municipio_unico_del_departamento")
+
+    def _ubicacion_de_quien_envia(self) -> None:
+        """Sin más datos, el municipio de quien envía se propone para la persona afectada, a confirmar."""
+        if self._ops.get("municipio_afectado") or self._ops.get("departamento_afectado") \
+                or any(DERIVADO not in self._esquema.campos[c].fuentes for c in ("municipio_afectado", "departamento_afectado")):
+            return
+        municipio = self._elegir("municipio_remitente")
+        codigo = municipio.resultado.normalizado if municipio else None
+        if not codigo or not re.fullmatch(r"\d{5}", codigo):
+            return
+        departamento = self._elegir("departamento_remitente")
+        dpto = departamento.resultado.normalizado if departamento else None
+        tipo = self._elegir("tipo_remitente")
+        documento = self._primera("documento_remitente")
+        propuesta = not ((tipo and tipo.resultado.normalizado == "afectado")
+                         or (documento and documento.regla == "mismo_documento_que_el_afectado"))
+        for campo, valor, origen in (("municipio_afectado", codigo, "municipio_remitente"),
+                                     ("departamento_afectado", dpto or codigo[:2], "departamento_remitente")):
+            self._derivar(campo, valor, (origen,), "ubicacion_de_quien_envia")
+            if propuesta:
+                self._advertir(campo, "ubicacion_de_quien_envia")
+        self._pais("afectado")
 
     def _pais(self, rol: str) -> None:
         campo = f"pais_{rol}"
@@ -1175,6 +1230,15 @@ class Resolutor:
             if self._elegir(origen):
                 self._derivar(campo, "CO", (origen,), "pais_por_la_ubicacion")
                 return
+        if rol != "afectado":
+            return
+        remitente = self._elegir("pais_remitente")
+        if remitente and remitente.resultado.normalizado == "CO":
+            self._derivar(campo, "CO", ("pais_remitente",), "pais_del_remitente")
+            return
+        tipo = self._elegir("tipo_documento_afectado")
+        if tipo and tipo.resultado.normalizado in _DOCUMENTOS_COLOMBIANOS:
+            self._derivar(campo, "CO", ("tipo_documento_afectado",), "pais_por_el_documento")
 
     def _elegir(self, campo: str) -> _Eleccion | None:
         if campo in self._elegidos:
@@ -1462,9 +1526,15 @@ class Resolutor:
         prefijo, numero = separar_tipo(opcion.valor)
         if prefijo:
             return prefijo
-        if opcion.fuente == DOCUMENTO:
-            return tipo_en_cita(opcion.evidencia.cita, numero)
-        return None
+        if opcion.fuente != DOCUMENTO:
+            return None
+        return tipo_en_cita(opcion.evidencia.cita, numero) or self._tipo_junto_al_numero(numero)
+
+    def _tipo_junto_al_numero(self, numero: str) -> str | None:
+        """Una tabla cita la fila sin la etiqueta; el mismo número con su etiqueta en otra parte de la solicitud la dice."""
+        tipos = {t for f in self._repeticiones.de("documento", numero) for linea in f.texto.splitlines()
+                 if (t := tipo_en_cita(linea, numero))}
+        return tipos.pop() if len(tipos) == 1 else None
 
     def _consultar(self, consulta: Callable[[], T]) -> tuple[bool, T | None]:
         """La fuente es externa: su caída no detiene el caso, solo baja la confianza. (éxito, resultado)."""

@@ -84,6 +84,22 @@ class Repeticiones:
         return {h for h in hallados if not h.endswith(corto)}
 
 
+def posiciones_de_direccion(linea: str, valor: str) -> list[tuple[int, int]]:
+    """Dónde empieza y termina, en la línea, cada vez que aparece la dirección."""
+    direccion = normalizar_direccion(valor)
+    if len(direccion) < 8:
+        return []
+    hallados = []
+    for m in _VIA.finditer(linea):
+        limite = min(len(linea), m.start() + _LARGO_DIRECCION)
+        if not (normalizar_direccion(linea[m.start():limite]) + " ").startswith(direccion + " "):
+            continue
+        fin = next((e for e in range(m.start() + 1, limite + 1) if normalizar_direccion(linea[m.start():e]) == direccion), None)
+        if fin is not None:
+            hallados.append((m.start(), fin))
+    return hallados
+
+
 def documentos(fragmentos: Iterable[Fragmento]) -> list[str]:
     """Nombres de los documentos distintos."""
     return list({f.documento_id: f.documento_nombre for f in fragmentos}.values())

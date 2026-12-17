@@ -147,6 +147,7 @@ ADVERTENCIAS = {
     "nombre_no_coincide_documento": "El nombre no coincide con el de la solicitud",
     "nombre_no_coincide_formulario": "El nombre no coincide con el del formulario",
     "nombre_no_coincide_canal": "El nombre no coincide con el del remitente del correo",
+    "ubicacion_de_quien_envia": "Tomado de quien envía: confirme dónde vive la persona",
 }
 REGLAS = {
     "correo_de_quien_envia": "Quien envía es la misma persona afectada: su correo es el buzón desde el que escribió.",
@@ -166,6 +167,10 @@ REGLAS = {
     "copiado_del_afectado": "Quien envía es la persona afectada: el dato se copia de los datos de la persona afectada.",
     "departamento_del_municipio": "El municipio existe en un solo departamento: es ese.",
     "pais_por_la_ubicacion": "Hay municipio o departamento de Colombia: el país es Colombia.",
+    "pais_del_remitente": "La persona vive en Colombia: quien envía está en Colombia.",
+    "pais_por_el_documento": "El documento de la persona es colombiano.",
+    "ubicacion_de_quien_envia": "Tomado de quien envía: confirme dónde vive la persona.",
+    "municipio_unico_del_departamento": "Es el único municipio del departamento.",
 }
 FUENTES_OBS = {
     "persona_no_encontrada": "Persona no encontrada en los radicados anteriores",

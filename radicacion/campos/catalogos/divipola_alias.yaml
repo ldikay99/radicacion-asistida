@@ -1,5 +1,8 @@
 version: 1
 
+# Fuentes: divipola.csv y divipola_centros_poblados.csv, DANE (https://www.datos.gov.co/d/xaxy-8nri, CC BY-SA 4.0);
+# localidades de Bogotá, Catastro Distrital / IDECA (https://datosabiertos.bogota.gov.co/dataset/localidad-bogota-d-c, CC BY 4.0).
+
 # Nombres de uso común que no son el nombre oficial del DANE. Solo nombres sin ambigüedad: un nombre que comparten
 # dos municipios (Armenia, Florencia, San Andrés, Cerrito...) no lleva alias y exige el departamento. Un alias nunca
 # reemplaza un nombre oficial (la prueba del catálogo lo verifica).
@@ -30,6 +33,16 @@ municipios:
   mariquita: "73443"              # San Sebastián de Mariquita
   ubate: "25843"                  # Villa de San Diego de Ubaté
   since: "70742"                  # San Luis de Sincé
+
+# Subdivisiones de un municipio que se escriben solas (localidades de Bogotá): resuelven al municipio. Un nombre que
+# coincide con un municipio oficial o con otro lugar exige el departamento.
+# Nombres de centros poblados que son también palabras o países de uso general: no resuelven a un municipio.
+lugares_excluidos: [cabecera, oriente, brasil]
+
+localidades:
+  "11001": [usaquen, chapinero, santa fe, san cristobal, usme, tunjuelito, bosa, kennedy, fontibon, engativa, suba,
+            barrios unidos, teusaquillo, los martires, antonio narino, puente aranda, la candelaria,
+            rafael uribe uribe, ciudad bolivar, sumapaz]
 
 paises:
   CO: {alias: [colombia, co, col, "170"], codigo_sgdea: 425}

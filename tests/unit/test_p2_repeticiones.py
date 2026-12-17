@@ -93,3 +93,17 @@ def test_en_una_tabla_el_nombre_sale_de_la_fila_del_documento():
         solicitud_id=sid, sugerencia=sugerencia(frags[0].id, datos=datos, cita=CITA), datos_p1=[], lectura_completa=True))
     nombre = next(c for c in r.campos if c.campo == "nombre_afectado")
     assert nombre.valor == "Ana Prueba Sintética" and nombre.evidencia.cita == "Nombre Funcionario: Ana Prueba Sintética"
+
+
+def test_en_una_tabla_el_tipo_sale_de_la_etiqueta_del_mismo_numero():
+    tabla = ("Nombre Funcionario | Número de Cédula | Vinculación\nAna Prueba Sintética | 1000234567 | Planta\n"
+             "Nombre Funcionario: Ana Prueba Sintética | Número de Cédula: 1000234567 | Vinculación: Planta")
+    kb = KBMemoria()
+    sid = registrar(kb, [CITA, tabla])
+    frags = kb.fragmentos(sid)
+    datos = [dato("documento_afectado", "1000234567", frags[1].id, "Ana Prueba Sintética | 1000234567 | Planta")]
+    r = Validador(kb, CATALOGO, None, hoy=date(2026, 12, 2)).validar(EntradaValidacion(
+        solicitud_id=sid, sugerencia=sugerencia(frags[0].id, datos=datos, cita=CITA), datos_p1=[], lectura_completa=True))
+    c = {x.campo: x for x in r.campos}
+    assert c["tipo_documento_afectado"].valor == "CC" and not c["tipo_documento_afectado"].advertencias
+    assert not c["documento_afectado"].advertencias

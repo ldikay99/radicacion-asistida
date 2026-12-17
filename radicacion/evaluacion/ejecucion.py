@@ -10,7 +10,7 @@ from pathlib import Path
 
 from radicacion.adaptadores.fuente_carpeta import FuenteCarpeta
 from radicacion.adaptadores.ocr_simulado import OCRSimulado, resultado_sintetico
-from radicacion.config import Config
+from radicacion.config import PROVEEDORES_IA, Config
 from radicacion.dominio.modelos import EstadoConciliacion, EstadoSolicitud
 from radicacion.evaluacion.etiquetas import CARPETA_SOLICITUDES, Etiqueta, cargar_etiquetas, id_externo
 from radicacion.evaluacion.metricas import Observacion, PaginaOCR
@@ -20,7 +20,6 @@ from radicacion.puertos import OCR, OpcionesOCR, ResultadoOCR
 from radicacion.transversal.observabilidad import CONTADORES, LLAMADAS_IA
 
 SUFIJO_CONFIANZA = ".ocr.conf"
-PROVEEDORES_IA = ("simulado", "gemini")
 PROVEEDORES_OCR = ("simulado", "tesseract")
 
 
@@ -111,7 +110,7 @@ def ejecutar_corpus(corpus: Path, trabajo: Path, *, umbral: float, proveedor_ia:
     from radicacion.app.job_p1 import ProcesadorRecepcion
     from radicacion.p1_recepcion.pipeline import ProyectoRecepcion
 
-    if proveedor_ia not in PROVEEDORES_IA or proveedor_ocr not in PROVEEDORES_OCR:
+    if not set(proveedor_ia.split(",")) <= set(PROVEEDORES_IA) or proveedor_ocr not in PROVEEDORES_OCR:
         raise ValueError("proveedor de IA u OCR no soportado en la evaluación")
     etiquetas = cargar_etiquetas(corpus)
     entrada = trabajo / "entrada"

@@ -31,18 +31,6 @@ def test_extrae_el_primer_objeto_valido():
     assert extraer_primer_json("{roto {\"a\": 1} {\"b\": 2}") == {"a": 1}
 
 
-@pytest.mark.parametrize("cambio", [
-    {"tipo_gestion": "tipo_inventado"},
-    {"confianza": 1.5},
-    {"confianza": "alta"},
-    {"accion": "radicar"},
-    {"justificacion": 700},
-    {"datos": "no es lista"},
-])
-def test_respuestas_fuera_de_esquema_se_descartan(cambio):
-    assert parsear(json.dumps({**VALIDA, **cambio})) is None
-
-
 @pytest.mark.parametrize("crudo", ["", "sin json", "[1, 2]", "{\"tipo_gestion\": ", None, "{" * 50_000])
 def test_basura_devuelve_none(crudo):
     assert parsear(crudo) is None

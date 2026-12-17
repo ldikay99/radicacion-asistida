@@ -107,14 +107,14 @@ Requiere `--casos`. Los permisos quedan en `~/.config/radicacion/buzones/`, legi
 
 ## IA
 
-Por defecto usa la IA simulada del producto, y la pantalla lo indica ("IA apagada: respuestas de prueba"). La IA real se activa con `RAD_PROVEEDOR_IA=gemini` y `GEMINI_API_KEY` (con `RAD_MODELO_IA=gemini-3.5-flash`) o `RAD_PROYECTO_GCP` (Vertex AI), descritas en `docs/configuracion.md`; la pantalla indica entonces "IA activa".
+Por defecto usa la IA simulada del producto, y la pantalla lo indica ("IA apagada: respuestas de prueba"). La IA real se activa con `RAD_PROVEEDOR_IA` (uno o varios de `vertex`, `gemini`, `openai` y `anthropic`) y sus claves, descritas en [`docs/configuracion.md`](../docs/configuracion.md#cadena-de-proveedores); la pantalla indica entonces "IA activa". Con un proveedor desconocido o sin clave, la demostración no arranca y dice qué falta. Si la IA falla al analizar una solicitud, el paso de la IA muestra la causa.
 
 ## Casos de una carpeta externa
 
 - `--casos CARPETA` (o `RAD_DEMO_CASOS`) reemplaza la bandeja ficticia por los casos de esa carpeta: cada subcarpeta con un `mensaje.eml` es un caso; las que empiezan por `_` o `.` se ignoran. Con `--casos-si-existen`, si la carpeta no existe se usan los casos ficticios y la pantalla lo avisa.
 - Si el caso trae `verdad.json` (`{campo: valor}` con los nombres de campo del producto), la pantalla de comparación compara lo sugerido contra ese valor.
 - Los resultados se guardan en `CARPETA/_demo_trabajo` (u otra carpeta con `--trabajo`), junto a los casos y fuera del repositorio; al volver a arrancar no se reprocesa lo que no cambió. Para recalcular una solicitud, se usa "Reprocesar"; para todas, se borra esa carpeta. Dos demostraciones con la misma carpeta de casos y distinta configuración (por ejemplo, con y sin verificación en registros públicos) usan cada una su `--trabajo`.
-- Con casos externos, la IA real exige además `RAD_DEMO_IA_DATOS_REALES=si`; sin esa variable se usa la simulada.
+- Con casos externos, la IA real exige además `RAD_DEMO_IA_DATOS_REALES=si`; sin esa variable se usa la simulada y un aviso en la pantalla dice que los datos son de prueba.
 - `RAD_DEMO_FUENTE` indica el archivo de una fuente institucional local (JSON o YAML, con la forma de [`docs/operacion.md`](../docs/operacion.md#fuente-institucional-local)), fuera del repositorio. La fuente no trae los registros cuyo único origen es el mismo caso.
 
 ## Verificación en registros públicos

@@ -40,6 +40,12 @@ def _reservar(carpeta: Path) -> object | None:
     return archivo
 
 
+def _motivo(error: Exception) -> str:
+    """El mensaje de la validación, sin el volcado de la biblioteca."""
+    errores = getattr(error, "errors", None)
+    return "; ".join(e["msg"] for e in errores()) if callable(errores) else str(error)
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="python -m demo", description="Demostración de recepción y radicación")
     p.add_argument("--puerto", type=int, default=int(os.environ.get("RAD_DEMO_PUERTO", "8080")))
@@ -63,9 +69,10 @@ def main(argv: list[str] | None = None) -> int:
     configurar_logging("WARNING")
     logging.getLogger("demo").setLevel(logging.INFO)
     try:
-        entorno.exigir_local()
-    except entorno.AmbienteNoPermitido as error:
-        sys.stderr.write(f"No se inicia la demostración: {error}\n")
+        cfg = entorno.exigir_local()
+        cfg.exigir_ia()
+    except (entorno.AmbienteNoPermitido, ValueError) as error:
+        sys.stderr.write(f"No se inicia la demostración: {_motivo(error)}\n")
         return 2
     from demo.buzon import desde_entorno
     from demo.llaves import Llaves
@@ -96,6 +103,7 @@ def main(argv: list[str] | None = None) -> int:
         correo_real.iniciar()
     if externos is not None and not motor.casos:
         aviso = "La carpeta de casos no tiene correos (mensaje.eml)."
+    aviso = " ".join(filter(None, (entorno.aviso_ia(cfg, casos_externos=motor.externos), aviso))) or None
     threading.Thread(target=fuente_institucional, name="carga-fuente", daemon=True).start()
     if motor.externos and a.precalcular:
         motor.precalentar()

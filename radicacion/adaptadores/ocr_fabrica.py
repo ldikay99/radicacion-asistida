@@ -26,7 +26,7 @@ def construir_vision(cfg: Config) -> LectorRegiones | None:
     """Gemini sobre recortes dudosos solo si `RAD_VISION_REGIONES=true` y hay proyecto de GCP."""
     if not cfg.vision_regiones:
         return None
-    if not cfg.ia_configurada:
+    if not cfg.genai_configurado:
         raise ValueError("RAD_VISION_REGIONES requiere GEMINI_API_KEY o RAD_PROYECTO_GCP")
     from radicacion.adaptadores.vision_gemini import VisionGemini
 

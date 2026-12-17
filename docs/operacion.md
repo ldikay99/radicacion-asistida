@@ -66,7 +66,7 @@ Una fase interrumpida (por ejemplo, BigQuery no responde al listar) no impide la
 | `1` | Falla al arrancar (`RAD-P1-CORRIDA-FALLIDA`), o corrida con errores sin ningún mensaje atendido | Falla al arrancar (`RAD-P2-CORRIDA-FALLIDA`), o corrida cuyos errores igualan o superan los casos atendidos en sus tres fases |
 | `2` | `RAD_JOB` vacío o distinto de `p1`, `p2` y `servicio` (punto de entrada de la imagen) | Igual que P1 |
 
-Los comandos de la línea de comandos local (`procesar`, `estado`, `bandeja`, `conciliar`, `auditoria`, `recalcular-huellas`) están en el [`README.md`](../README.md#arranque-rápido).
+Los comandos de la línea de comandos local (`procesar`, `estado`, `bandeja`, `conciliar`, `auditoria`, `recalcular-huellas`, `probar-ia`) están en el [`README.md`](../README.md#arranque-rápido).
 
 ## Catálogo de eventos y alertas
 
@@ -363,7 +363,7 @@ python -m radicacion.app.cli evaluar --escaneos --ocr tesseract   # escaneos deg
 |---|---|---|
 | `--umbral` | Umbral de la corrida | `umbral_confianza` vigente (local) |
 | `--tolerancia` | Tasa máxima de radicación automática equivocada aceptada para recomendar el umbral | `0` |
-| `--ia` | `simulado` o `gemini` (IA real, con costo; exige `RAD_PROYECTO_GCP`) | `simulado` |
+| `--ia` | `simulado`, `vertex`, `gemini`, `openai` o `anthropic` (IA real, con costo; exige su credencial) | `simulado` |
 | `--ocr` | `simulado` (textos del corpus) o `tesseract` (OCR local) | `simulado` |
 | `--escaneos` | Sin corpus: genera el corpus sintético de escaneos degradados en lugar del general | — |
 | `--limite` | Casos conciliados como máximo (`--conciliacion`) | `1000` |
@@ -595,7 +595,7 @@ La verdad se decodifica con los mismos catálogos de la conciliación, y un camp
 | Opción | Uso | Por defecto |
 |---|---|---|
 | `--casos` | Carpeta de casos (obligatoria) | — |
-| `--ia` | `simulada` o `real` (exige `RAD_PROVEEDOR_IA=gemini` y `RAD_PROYECTO_GCP`; con costo) | `simulada` |
+| `--ia` | `simulada` o `real` (la de `RAD_PROVEEDOR_IA`, con su credencial; con costo) | `simulada` |
 | `--fuente` | Archivo de la fuente institucional local (JSON o YAML) | la sintética de desarrollo |
 | `--incluir-propio` | No excluye de la fuente los registros que provienen solo del caso evaluado | — |
 | `--fuente-antes-del-caso` | Cada caso ve de la fuente solo lo radicado antes de su día (la fuente debe traer las fechas) | — |

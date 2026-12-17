@@ -6,7 +6,7 @@ import sys
 from datetime import date, timedelta
 from pathlib import Path
 
-from radicacion.config import cargar
+from radicacion.config import PROVEEDORES_IA, cargar
 
 
 def _imprimir(obj) -> None:
@@ -201,6 +201,37 @@ def _auditoria(cfg, a) -> dict:
     return auditoria.verificar_rango(a.desde or hasta - timedelta(days=30), hasta)
 
 
+def _probar_ia(cfg) -> list[dict]:
+    """Un caso ficticio por cada proveedor configurado: la misma forma de consulta que usa el análisis."""
+    from radicacion.adaptadores.ia_fabrica import proveedor
+    from radicacion.dominio.modelos import Fragmento, TipoDocumento
+    from radicacion.p2_analisis.herramientas import HerramientasCaso
+    from radicacion.p2_analisis.sugerencia import parsear
+    from radicacion.transversal.resiliencia import causa_de_falla
+
+    cfg.exigir_ia()
+    fragmento = Fragmento(id="f1", solicitud_id="prueba", documento_id="d1", documento_nombre="cedula.pdf", tipo_documento=TipoDocumento.ANEXO, orden=0,
+                          texto="NUMERO 1.000.234.567 APELLIDOS PRUEBA NOMBRES ANA SEXO F", pagina=1)
+    instrucciones = ('Lee el documento D1 con la herramienta "leer" y responde solo con un objeto JSON: {"tipo_gestion": '
+                     '"no_determinado", "subtipo": null, "confianza": 0, "justificacion": "", "evidencias_clasificacion": '
+                     '[], "datos": [{"campo": "genero_afectado", "valor": "HOMBRE o MUJER", "fragmento_id": "F1", "cita": '
+                     '"texto literal"}], "discrepancias": []}')
+    resultados = []
+    for nombre in cfg.cadena_ia:
+        ia, herramientas = proveedor(cfg, nombre), HerramientasCaso("prueba", [fragmento])
+        resultado = {"proveedor": nombre, "modelo": getattr(ia, "modelo", None), "funciona": False}
+        try:
+            respuesta = parsear(ia.generar_con_herramientas(instrucciones, "¿Qué sexo indica la cédula?", herramientas),
+                                [fragmento], reales=herramientas.real)
+            resultado["funciona"] = bool(respuesta and any(d.valor == "MUJER" for d in respuesta.datos))
+            if not resultado["funciona"]:
+                resultado["causa"] = "respuesta_inutil"
+        except Exception as error:
+            resultado |= {"causa": causa_de_falla(error), "detalle": f"{type(error).__name__}: {error}"[:400]}
+        resultados.append(resultado)
+    return resultados
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="radicacion")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -216,6 +247,7 @@ def main(argv: list[str] | None = None) -> int:
                     help="BigQuery: primer día del rango a verificar (AAAA-MM-DD); por defecto, hace 30 días")
     au.add_argument("--hasta", type=date.fromisoformat, help="BigQuery: último día del rango; por defecto, hoy")
     sub.add_parser("recalcular-huellas")
+    sub.add_parser("probar-ia", help="una consulta ficticia a cada proveedor de RAD_PROVEEDOR_IA (costo mínimo)")
     ev = sub.add_parser("evaluar")
     ev.add_argument("corpus", nargs="?", help="carpeta con solicitudes/ y etiquetas.json; sin valor, el sintético")
     ev.add_argument("--escaneos", action="store_true",
@@ -224,8 +256,8 @@ def main(argv: list[str] | None = None) -> int:
     ev.add_argument("--umbral", type=float, help="umbral de la corrida; sin valor, el parámetro de negocio vigente")
     ev.add_argument("--tolerancia", type=float, default=0.0,
                     help="tasa máxima de radicación automática equivocada para recomendar el umbral")
-    ev.add_argument("--ia", choices=("simulado", "gemini"), default="simulado",
-                    help="gemini usa la IA real (con costo)")
+    ev.add_argument("--ia", choices=PROVEEDORES_IA, default="simulado",
+                    help="cualquiera distinto de simulado usa la IA real (con costo)")
     ev.add_argument("--ocr", choices=("simulado", "tesseract"), default="simulado")
     ev.add_argument("--limite", type=int, default=1000, help="casos conciliados como máximo")
     ev.add_argument("--salida", help="ruta del informe JSON")
@@ -314,6 +346,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if informe["integra"] else 1
     elif a.cmd == "recalcular-huellas":
         _imprimir(_recalcular_huellas(cfg))
+    elif a.cmd == "probar-ia":
+        resultados = _probar_ia(cfg)
+        _imprimir(resultados)
+        return 0 if all(r["funciona"] for r in resultados) else 1
     elif a.cmd == "evaluar":
         return _evaluar(cfg, a)
     elif a.cmd == "evaluar-ocr":

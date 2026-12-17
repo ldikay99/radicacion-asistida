@@ -153,6 +153,35 @@ def test_con_datos_reales_la_ia_real_exige_permiso(monkeypatch):
     assert entorno.ia_real(casos_externos=True) is True
 
 
+def test_con_datos_reales_y_la_ia_apagada_se_avisa(monkeypatch):
+    monkeypatch.setenv("RAD_AMBIENTE", "local")
+    monkeypatch.delenv(entorno.VARIABLE_DATOS_REALES, raising=False)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "clave")
+    for proveedor, falta in (("simulado", "RAD_PROVEEDOR_IA"), ("anthropic", entorno.VARIABLE_DATOS_REALES)):
+        monkeypatch.setenv("RAD_PROVEEDOR_IA", proveedor)
+        assert falta in entorno.aviso_ia(entorno.exigir_local(), casos_externos=True)
+        assert entorno.aviso_ia(entorno.exigir_local(), casos_externos=False) is None
+    monkeypatch.setenv(entorno.VARIABLE_DATOS_REALES, "si")
+    assert entorno.aviso_ia(entorno.exigir_local(), casos_externos=True) is None
+    assert entorno.configuracion(Path("x"), None, casos_externos=True).proveedor_ia == "anthropic"
+
+
+@pytest.mark.parametrize("proveedor,falta", [("claude", "openai, anthropic"), ("anthropic", "ANTHROPIC_API_KEY")])
+def test_una_ia_mal_configurada_no_arranca(monkeypatch, capsys, proveedor, falta):
+    from demo.__main__ import main
+    monkeypatch.setenv("RAD_AMBIENTE", "local")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setenv("RAD_PROVEEDOR_IA", proveedor)
+    assert main(["--sin-navegador"]) == 2
+    assert falta in capsys.readouterr().err
+
+
+def test_la_pantalla_dice_por_que_no_respondio_la_ia():
+    from demo import vista
+    assert vista.causa_ia("clave_rechazada") == "La clave de la IA no fue aceptada"
+    assert vista.causa_ia(None) == "La IA no respondió"
+
+
 def test_carpeta_inexistente(tmp_path, monkeypatch):
     monkeypatch.setenv("RAD_AMBIENTE", "local")
     with pytest.raises(FileNotFoundError):

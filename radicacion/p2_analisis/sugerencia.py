@@ -15,6 +15,7 @@ from radicacion.campos import si_no, valor_en_cita
 from radicacion.campos.personas import CAMPOS_NOMBRE, limpiar_nombre
 from radicacion.dominio.modelos import DatoExtraido, Evidencia, Fragmento, SugerenciaIA, TipoGestion
 from radicacion.p2_analisis.recuperacion import Candidato, Contexto
+from radicacion.p2_analisis.respuesta_ia import normalizar
 from radicacion.puertos import EjemploClasificacion, ProveedorIA
 from radicacion.reglas.catalogo import Catalogo
 from radicacion.reglas.texto import contar_palabras, plegar
@@ -22,7 +23,7 @@ from radicacion.transversal import avance
 
 log = logging.getLogger(__name__)
 
-MAX_RESPUESTA = 40_000
+MAX_RESPUESTA = 200_000
 
 
 class _Estricto(BaseModel):
@@ -60,9 +61,9 @@ class RespuestaIA(_Estricto):
     subtipo: str | None = None
     confianza: float = Field(ge=0.0, le=1.0)
     justificacion: str = Field(max_length=_MAX_JUSTIFICACION)
-    evidencias_clasificacion: list[CitaIA] = Field(default_factory=list, max_length=10)
-    datos: list[DatoIA] = Field(default_factory=list, max_length=40)
-    discrepancias: list[str] = Field(default_factory=list, max_length=20)
+    evidencias_clasificacion: list[CitaIA] = Field(default_factory=list)
+    datos: list[DatoIA] = Field(default_factory=list)
+    discrepancias: list[str] = Field(default_factory=list)
 
 
 _EJEMPLO = {
@@ -277,22 +278,22 @@ def _clave_valor(valor: str) -> str:
 
 
 def votar(respuestas: list[SugerenciaIA | None], votos: int) -> SugerenciaIA | None:
-    """Mayoría simple sobre `votos` respuestas (una que no llegó o no validó cuenta como voto en blanco)."""
+    """Mayoría simple sobre `votos` respuestas; si faltaron, lo que acuerden las que llegaron se conserva por confirmar."""
     validas = [r for r in respuestas if r is not None]
     if not validas:
         return None
-    mitad = votos / 2
+    mitad, mitad_recibida = votos / 2, len(validas) / 2
     tipos = Counter(r.tipo_gestion for r in validas)
     tipo, n_tipo = tipos.most_common(1)[0]
     discrepancias: list[str] = []
-    if n_tipo <= mitad:
+    if n_tipo <= mitad_recibida:
         discrepancias.append(PREFIJO_VOTO + "clasificacion")
         tipo, subtipo, base = TipoGestion.NO_DETERMINADO, None, None
     else:
         del_tipo = [r for r in validas if r.tipo_gestion == tipo]
         subtipo, n_subtipo = Counter(r.subtipo for r in del_tipo).most_common(1)[0]
         if n_subtipo <= mitad:
-            subtipo = None
+            subtipo = subtipo if n_subtipo > mitad_recibida else None
             discrepancias.append(PREFIJO_VOTO + "tipo_solicitud")
         base = next((r for r in del_tipo if r.subtipo == subtipo), del_tipo[0])
     datos: list[DatoExtraido] = []
@@ -310,6 +311,11 @@ def votar(respuestas: list[SugerenciaIA | None], votos: int) -> SugerenciaIA | N
         ganadores = [lista[0] for lista in por_valor.values() if len(lista) > mitad]
         if ganadores:
             datos.extend(ganadores)
+            continue
+        acordados = [lista[0] for lista in por_valor.values() if len(lista) > mitad_recibida]
+        if acordados:
+            datos.extend(acordados)
+            discrepancias.append(PREFIJO_VOTO + campo)
             continue
         con_valor = sum(1 for r in validas if any(d.campo == campo and d.valor not in (None, "") for d in r.datos))
         if votos - con_valor <= mitad:
@@ -354,6 +360,7 @@ def parsear(crudo: str, fragmentos: list[Fragmento] | None = None,
     if objeto is None:
         log.warning("respuesta IA sin objeto JSON")
         return None
+    objeto = normalizar(objeto)
     if reales:
         objeto = _con_ids_reales(objeto, reales)
     objeto = _sin_elementos_invalidos(_citas_recortadas(objeto, catalogo))
@@ -474,7 +481,7 @@ def _a_sugerencia(r: RespuestaIA, fragmentos: dict[str, Fragmento], candidatos: 
         evidencias_clasificacion=[_evidencia(c.fragmento_id, c.cita, fragmentos, candidatos)
                                   for c in r.evidencias_clasificacion],
         datos=[_dato(d, fragmentos, candidatos) for d in r.datos],
-        discrepancias=[c for c in r.discrepancias if isinstance(c, str)][:20],
+        discrepancias=r.discrepancias,
     )
 
 

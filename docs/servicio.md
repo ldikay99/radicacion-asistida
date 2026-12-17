@@ -113,6 +113,7 @@ Cada trabajo se toma con una marca única que se renueva mientras se procesa. Si
 | `pagina` | Se leyó el mensaje (`documento: "cuerpo"`, sin página) o una página: texto, calidad y si fue como imagen |
 | `ia_pregunta`, `ia_respuesta` | Consulta a la IA y su respuesta |
 | `ia_reintento` | La llamada a la IA falló y se repite |
+| `ia_respaldo` | La IA principal no sirvió y responde la siguiente de la lista; trae `causa` |
 | `ia_busca`, `ia_lee` | La IA busca un texto o abre una página |
 | `consulta` | Consulta a un registro público |
 | `datos` | Datos propuestos, con su confianza y la página de donde salen |

@@ -117,18 +117,10 @@ def _circuito(cfg: Config, nombre: str):
 
 
 def _ia(cfg: Config):
-    from radicacion.adaptadores.protegidos import IAProtegida
-    if cfg.proveedor_ia == "gemini":
-        from radicacion.adaptadores.ia_gemini import IAGemini
-        if not cfg.ia_configurada:
-            raise ValueError("RAD_PROVEEDOR_IA=gemini exige GEMINI_API_KEY o RAD_PROYECTO_GCP")
-        ia = IAGemini(modelo=cfg.modelo_ia, proyecto=cfg.proyecto_gcp, region=cfg.region_gcp, timeout_s=cfg.timeout_ia_s,
-                      clave_api=cfg.clave_gemini, intentos=cfg.intentos_ia)
-    else:
+    from radicacion.adaptadores.ia_fabrica import construir_ia
+    if cfg.cadena_ia == ("simulado",):
         _solo_local(cfg, "RAD_PROVEEDOR_IA=simulado", "gemini")
-        from radicacion.adaptadores.ia_simulada import IASimulada
-        ia = IASimulada(cfg.dir_catalogos)
-    return IAProtegida(ia, _circuito(cfg, "ia"), intentos=cfg.intentos_ia)
+    return construir_ia(cfg)
 
 
 def construir_fuente_institucional(cfg: Config):
@@ -212,7 +204,7 @@ def _ensamblar_p2(cfg: Config, kb, almacen, auditoria, *, formulario, sgdea, fue
 
 def embeddings_consulta(cfg: Config):
     """Vectores de las consultas al índice de ejemplos."""
-    if cfg.ia_configurada:
+    if cfg.genai_configurado:
         from radicacion.adaptadores.embeddings_vertex import EmbeddingsVertex
         from radicacion.adaptadores.protegidos import EmbeddingsProtegidos
         return EmbeddingsProtegidos(EmbeddingsVertex(proyecto=cfg.proyecto_gcp, ubicacion=cfg.region_gcp,

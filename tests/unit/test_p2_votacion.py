@@ -79,16 +79,16 @@ def test_sugerir_vota_en_paralelo_con_las_variantes():
 def test_consumo_de_tokens_por_hilo():
     from types import SimpleNamespace
 
-    from radicacion.adaptadores import ia_gemini
+    from radicacion.adaptadores import consumo_ia, ia_gemini
 
-    ia_gemini.consumo_del_hilo(reiniciar=True)
+    consumo_ia.consumo_del_hilo(reiniciar=True)
     uso = SimpleNamespace(prompt_token_count=1200, candidates_token_count=300, thoughts_token_count=500)
     for _ in range(2):
         ia_gemini._registrar_consumo(SimpleNamespace(usage_metadata=uso), "modelo")
     ia_gemini._registrar_consumo(SimpleNamespace(), "modelo")
-    assert ia_gemini.consumo_del_hilo() == {"llamadas": 2, "entrada": 2400, "salida": 600, "razonamiento": 1000}
+    assert consumo_ia.consumo_del_hilo() == {"llamadas": 2, "entrada": 2400, "salida": 600, "razonamiento": 1000}
     otro = {}
-    hilo = threading.Thread(target=lambda: otro.update(ia_gemini.consumo_del_hilo()))
+    hilo = threading.Thread(target=lambda: otro.update(consumo_ia.consumo_del_hilo()))
     hilo.start()
     hilo.join()
     assert otro["llamadas"] == 0
@@ -110,3 +110,10 @@ def test_desempate_solo_si_no_hay_unanimidad_en_clasificacion_o_identidad():
                            respuesta("controversia"), respuesta("controversia")])
     assert sugerir(dividida, contexto, CATALOGO, votos=3, desempate=2).subtipo == "controversia"
     assert len(dividida.hilos) == 5
+
+
+def test_si_faltaron_respuestas_lo_que_hay_queda_por_confirmar():
+    r = votar([_s(documento_afectado="1012345678"), None, None], 3)
+    assert (r.tipo_gestion, r.subtipo) == (TipoGestion.MEDICINA_LABORAL, "aporte_pruebas")
+    assert [d.valor for d in r.datos] == ["1012345678"]
+    assert {PREFIJO_VOTO + "tipo_solicitud", PREFIJO_VOTO + "documento_afectado"} <= set(r.discrepancias)

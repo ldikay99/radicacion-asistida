@@ -1262,6 +1262,7 @@ const APLICAR = {
     anotarVivo(m, e, "lupa", `${m.enCurso}: ${e.hallados ? plural(e.hallados, "coincidencia") : "sin coincidencias"}`);
   },
   ia_reintento(m, e) { anotarVivo(m, e, "reloj", "La IA no respondió a tiempo: se repite la consulta", "aviso"); },
+  ia_respaldo(m, e) { anotarVivo(m, e, "reloj", "La IA principal no respondió: sigue la de respaldo", "aviso"); },
   ia_respuesta(m, e) {
     m.ia.recibidas++;
     if (!e.valida) { m.ia.sinRespuesta++; anotarVivo(m, e, "alerta", "Una respuesta de la IA llegó incompleta y no se usa", "aviso"); return; }

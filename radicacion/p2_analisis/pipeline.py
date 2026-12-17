@@ -58,7 +58,7 @@ from radicacion.reglas.motor import MotorReglas
 from radicacion.seguridad import enmascarar
 from radicacion.seguridad.urls import extraer_urls
 from radicacion.transversal import avance
-from radicacion.transversal.resiliencia import es_falla_transitoria
+from radicacion.transversal.resiliencia import causa_de_falla, es_falla_transitoria
 
 log = logging.getLogger(__name__)
 
@@ -202,8 +202,9 @@ class ProyectoAnalisis:
             sugerencia = sugerir(self._ia, contexto, self._catalogo, votos=self._cfg.votos_ia,
                                  desempate=self._cfg.votos_ia_desempate, ejemplos=ejemplos)
         except Exception as error:
-            log.warning("fallo IA solicitud=%s error=%s", solicitud_id, type(error).__name__)
-            self._auditar(solicitud_id, "p2.sugerencia", "falla_ia", actor="ia", proveedor=nombre,
+            causa = causa_de_falla(error)
+            log.warning("fallo IA solicitud=%s causa=%s error=%s", solicitud_id, causa, type(error).__name__)
+            self._auditar(solicitud_id, "p2.sugerencia", "falla_ia", actor="ia", proveedor=nombre, causa=causa,
                           error=type(error).__name__)
             return None, True
         if sugerencia is None:

@@ -2,9 +2,9 @@
 from __future__ import annotations
 
 import logging
-import threading
 from typing import Any
 
+from radicacion.adaptadores.consumo_ia import anotar
 from radicacion.transversal import avance
 from radicacion.transversal.resiliencia import es_falla_transitoria, reintentar
 
@@ -143,31 +143,11 @@ class IAGemini:
         return self._cliente
 
 
-_CONSUMO = threading.local()
-
-
-def consumo_del_hilo(reiniciar: bool = False) -> dict[str, int]:
-    """Tokens acumulados por las llamadas hechas en este hilo desde el último reinicio (para la caché y el costo)."""
-    actual = getattr(_CONSUMO, "valor", None)
-    if actual is None or reiniciar:
-        _CONSUMO.valor = actual = {"llamadas": 0, "entrada": 0, "salida": 0, "razonamiento": 0}
-    return actual
-
-
 def _registrar_consumo(respuesta: Any, modelo: str) -> None:
-    """Tokens de entrada, salida y razonamiento de cada llamada (para estimar el costo por caso). Solo conteos."""
     uso = getattr(respuesta, "usage_metadata", None)
-    if uso is None:
-        return
-    entrada = getattr(uso, "prompt_token_count", 0) or 0
-    salida = getattr(uso, "candidates_token_count", 0) or 0
-    razonamiento = getattr(uso, "thoughts_token_count", 0) or 0
-    total = consumo_del_hilo()
-    total["llamadas"] += 1
-    total["entrada"] += entrada
-    total["salida"] += salida
-    total["razonamiento"] += razonamiento
-    log.info("gemini consumo modelo=%s entrada=%d salida=%d razonamiento=%d", modelo, entrada, salida, razonamiento)
+    if uso is not None:
+        anotar("gemini", modelo, entrada=getattr(uso, "prompt_token_count", 0),
+               salida=getattr(uso, "candidates_token_count", 0), razonamiento=getattr(uso, "thoughts_token_count", 0))
 
 
 def _cortada(respuesta: Any) -> bool:

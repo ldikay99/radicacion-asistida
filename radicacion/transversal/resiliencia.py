@@ -145,6 +145,27 @@ def es_falla_transitoria(error: BaseException) -> bool:
     return any(c.__name__ in _TRANSITORIAS_POR_NOMBRE for c in type(error).__mro__)
 
 
+_CAUSAS_HTTP = {400: "pedido_rechazado", 401: "clave_rechazada", 402: "sin_saldo", 403: "clave_rechazada",
+                404: "modelo_no_disponible", 408: "sin_respuesta", 413: "solicitud_muy_larga", 429: "sin_cupo"}
+
+
+def causa_de_falla(error: BaseException) -> str:
+    """Por qué no respondió un servicio externo, en un código que la pantalla traduce."""
+    if type(error).__name__ == "RespuestaIAInutil":
+        return "respuesta_inutil"
+    if isinstance(error, CircuitoAbierto):
+        return "en_pausa"
+    if isinstance(error, ImportError):
+        return "falta_instalar"
+    estado = getattr(getattr(error, "response", None), "status_code", None) or getattr(error, "code", None)
+    if isinstance(estado, int):
+        return _CAUSAS_HTTP.get(estado, "servicio_caido" if estado >= 500 else "pedido_rechazado")
+    nombre = type(error).__name__
+    if isinstance(error, TimeoutError) or "Timeout" in nombre:
+        return "sin_respuesta"
+    return "sin_conexion" if isinstance(error, ConnectionError) or "Connect" in nombre else "error"
+
+
 class Presupuesto:
     """Tiempo disponible desde su creación. `segundos=None` no tiene límite."""
 

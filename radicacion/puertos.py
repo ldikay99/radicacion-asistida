@@ -198,6 +198,10 @@ class ProveedorIA(Protocol):
     def generar(self, instrucciones_sistema: str, contenido_usuario: str) -> str: ...
 
 
+class RespuestaIAInutil(RuntimeError):
+    """El proveedor contestó, pero sin una respuesta que se pueda usar (vacía, cortada, rechazada o sin JSON)."""
+
+
 @dataclass(frozen=True)
 class EjemploClasificacion:
     """Radicado histórico parecido a la solicitud."""

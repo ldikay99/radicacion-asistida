@@ -12,6 +12,7 @@ from radicacion.campos.contacto import es_dominio_propio
 from radicacion.campos.esquema import DOCUMENTO, FORMULARIO
 from radicacion.campos.personas import CAMPOS_NOMBRE, limpiar_nombre
 from radicacion.campos.reenvios import remitente_original
+from radicacion.campos.validadores import casilla_de_sexo, genero_en_casilla
 from radicacion.dominio.modelos import (
     Canal,
     DatoExtraido,
@@ -289,6 +290,8 @@ class Validador:
             return None, "campo_desconocido", None
         if DOCUMENTO not in definicion.fuentes:
             return None, "fuente_no_permitida", None
+        if de_ia and definicion.validador == "genero" and len(dato.evidencia.cita.strip()) == 1:
+            dato = self._con_casilla_de_sexo(dato, sid)
         fragmento, motivo = self._fragmento_con_cita(dato.evidencia, sid, MIN_CITA_DATO)
         cita_corregida = None
         if fragmento is None and de_ia and (motivo == "cita_inexistente" or (
@@ -323,8 +326,17 @@ class Validador:
         valor = dato.valor.strip()
         if dato.campo in CAMPOS_NOMBRE:
             valor = limpiar_nombre(valor) or valor
+        elif definicion.validador == "genero":
+            valor = genero_en_casilla(dato.evidencia.cita) or valor
         return DatoExtraido(campo=dato.campo, valor=valor, evidencia=evidencia,
                             metodo=dato.metodo, verificado=True), "", fragmento
+
+    def _con_casilla_de_sexo(self, dato: DatoExtraido, sid: str) -> DatoExtraido:
+        fragmento = self._kb.obtener_fragmento(dato.evidencia.fragmento_id)
+        if fragmento is None or fragmento.solicitud_id != sid:
+            return dato
+        casilla = casilla_de_sexo(fragmento.texto, dato.evidencia.cita)
+        return dato.model_copy(update={"evidencia": dato.evidencia.model_copy(update={"cita": casilla})}) if casilla else dato
 
     def _valor_literal_de_la_cita(self, valor: str, cita: str, sid: str) -> tuple[Fragmento, str] | None:
         normal = normalizar_espacios(valor or "")

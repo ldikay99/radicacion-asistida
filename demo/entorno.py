@@ -38,11 +38,19 @@ VARIABLE_DATOS_REALES = "RAD_DEMO_IA_DATOS_REALES"
 
 
 def ia_real(cfg: Config | None = None, *, casos_externos: bool = False) -> bool:
-    """IA real solo con la configuración estándar completa; si falta algo, la simulada."""
+    """Con un proveedor configurado. Con casos externos exige además el permiso de enviarlos."""
     cfg = cfg or _cargar()
     if casos_externos and os.environ.get(VARIABLE_DATOS_REALES, "").strip().lower() != "si":
         return False
-    return cfg.proveedor_ia == "gemini" and cfg.ia_configurada
+    return cfg.ia_configurada
+
+
+def aviso_ia(cfg: Config, *, casos_externos: bool) -> str | None:
+    """Con correos reales, la IA de prueba no analiza: hay que decirlo."""
+    if not casos_externos or ia_real(cfg, casos_externos=True):
+        return None
+    falta = f"Falta {VARIABLE_DATOS_REALES}=si" if cfg.ia_configurada else "Falta elegir el proveedor en RAD_PROVEEDOR_IA"
+    return f"La IA está apagada: los datos que se muestran son de prueba, no un análisis del correo. {falta}."
 
 
 VARIABLE_FUENTE = "RAD_DEMO_FUENTE"
@@ -100,7 +108,7 @@ def configuracion(dir_corrida: Path, raiz_firma: Path | None, *, casos_externos:
         "dir_datos": dir_corrida / "datos",
         "dir_entrada": dir_corrida / "entrada",
         "proveedor_ocr": "tesseract",
-        "proveedor_ia": "gemini" if ia_real(base, casos_externos=casos_externos) else "simulado",
+        "proveedor_ia": base.proveedor_ia if ia_real(base, casos_externos=casos_externos) else "simulado",
         "vision_regiones": False,
         "firma_raices": (raiz_firma,) if raiz_firma else (),
         "firma_revocacion": "desactivada",

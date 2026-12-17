@@ -45,6 +45,26 @@ VALORES = {
     "constancia_ejecutoria": {"si": "Sí", "no": "No"},
     "pais_remitente": {"CO": "Colombia"}, "pais_afectado": {"CO": "Colombia"},
 }
+_CAUSAS_IA = {
+    "clave_rechazada": "La clave de la IA no fue aceptada",
+    "sin_saldo": "La cuenta de la IA no tiene saldo",
+    "sin_cupo": "La cuenta de la IA llegó a su tope de consultas por minuto",
+    "modelo_no_disponible": "La IA configurada no existe o la cuenta no tiene acceso a ella",
+    "pedido_rechazado": "La IA rechazó la consulta",
+    "solicitud_muy_larga": "La solicitud es más larga de lo que admite la IA",
+    "servicio_caido": "El servicio de la IA está caído",
+    "sin_respuesta": "La IA no respondió a tiempo",
+    "sin_conexion": "No hay conexión con la IA",
+    "en_pausa": "La IA falló varias veces seguidas y quedó en pausa un momento",
+    "respuesta_inutil": "La IA respondió sin los datos pedidos",
+    "falta_instalar": "Falta instalar el componente de la IA",
+}
+
+
+def causa_ia(codigo: object) -> str:
+    return _CAUSAS_IA.get(str(codigo), "La IA no respondió")
+
+
 MOTIVOS = {
     "asignacion_automatica_desactivada": "La radicación automática está desactivada por parámetro",
     "hallazgo_seguridad": "Se detectó un riesgo de seguridad en la solicitud",
@@ -833,6 +853,10 @@ def _paso(ev: dict) -> dict | None:
             return {"clave": "sugerencia", "fase": "P2", "titulo": "La IA leyó la solicitud",
                     "detalle": f"Propuso el tipo de trámite y {_plural(n, 'dato')}, cada uno con la frase de donde sale",
                     "nivel": "ok"}
+        if accion == "falla_ia":
+            return {"clave": "sugerencia", "fase": "P2", "titulo": "La IA no analizó esta solicitud",
+                    "detalle": f"{causa_ia(d.get('causa'))}. Los datos que falten no se buscaron: reprocese el correo",
+                    "nivel": "alerta"}
         return {"clave": "sugerencia", "fase": "P2", "titulo": "La IA no dio una propuesta",
                 "detalle": _humano(accion), "nivel": "aviso"}
     if etapa == "p2.validacion":

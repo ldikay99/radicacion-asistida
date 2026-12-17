@@ -182,7 +182,7 @@ class IAConCache:
             guardada = json.loads(ruta.read_text(encoding="utf-8"))["respuesta"]
             return _reemplazar(guardada, {c: r for r, c in reales.items()})
         self.llamadas += 1
-        from radicacion.adaptadores.ia_gemini import consumo_del_hilo
+        from radicacion.adaptadores.consumo_ia import consumo_del_hilo
         consumo_del_hilo(reiniciar=True)
         respuesta = self._ia.generar_con_herramientas(instrucciones_sistema, contenido_usuario, herramientas)
         consumo = dict(consumo_del_hilo())
@@ -264,8 +264,8 @@ def ejecutar(casos: list[CasoReal], trabajo: Path, base: Config, opciones: Opcio
     os.environ.setdefault("OMP_THREAD_LIMIT", "1")
     trabajo = Path(trabajo)
     trabajo.mkdir(parents=True, exist_ok=True)
-    if opciones.ia == "real" and not (base.ia_configurada and base.proveedor_ia == "gemini"):
-        raise ValueError("la IA real exige RAD_PROVEEDOR_IA=gemini y GEMINI_API_KEY o RAD_PROYECTO_GCP")
+    if opciones.ia == "real" and not base.ia_configurada:
+        raise ValueError("; ".join(base.credenciales_ia_faltantes) or "la IA real exige RAD_PROVEEDOR_IA con un proveedor")
     argumentos = [(c, trabajo, base, opciones) for c in casos]
     if opciones.trabajadores <= 1 or len(casos) <= 1:
         return [_caso_protegido(*a) for a in argumentos]
@@ -343,20 +343,11 @@ def fuente_cargada(opciones: Opciones):
 
 
 def _ia(cfg: Config, opciones: Opciones):
-    from radicacion.adaptadores.protegidos import IAProtegida
-    from radicacion.transversal.resiliencia import CortaCircuitos
+    from radicacion.adaptadores.ia_fabrica import construir_ia
 
-    if opciones.ia == "real":
-        from radicacion.adaptadores.ia_gemini import IAGemini
-        ia = IAGemini(modelo=cfg.modelo_ia, proyecto=cfg.proyecto_gcp, region=cfg.region_gcp,
-                      timeout_s=cfg.timeout_ia_s, clave_api=cfg.clave_gemini, intentos=cfg.intentos_ia)
-        if opciones.cache_ia:
-            ia = IAConCache(ia, opciones.cache_ia)
-    else:
-        from radicacion.adaptadores.ia_simulada import IASimulada
-        ia = IASimulada(cfg.dir_catalogos)
-    circuito = CortaCircuitos(cfg.fallas_para_abrir_circuito, cfg.segundos_reapertura_circuito, nombre="ia")
-    return IAProtegida(ia, circuito, intentos=cfg.intentos_ia)
+    if opciones.ia == "real" and opciones.cache_ia:
+        return construir_ia(cfg, lambda ia: IAConCache(ia, opciones.cache_ia))
+    return construir_ia(cfg)
 
 
 _INDICES: dict[str, object] = {}
@@ -433,7 +424,7 @@ def correr_caso(caso: CasoReal, carpeta: Path, base: Config, opciones: Opciones)
 
     entrada, lectura = carpeta / "entrada", carpeta / LECTURA
     cfg = base.model_copy(update={"ambiente": "local", "dir_datos": carpeta / "datos", "dir_entrada": entrada,
-                                  "proveedor_ia": "gemini" if opciones.ia == "real" else "simulado"})
+                                  "proveedor_ia": base.proveedor_ia if opciones.ia == "real" else "simulado"})
     sid = _lectura_guardada(lectura) if opciones.reusar_lectura else None
     if sid is not None:
         shutil.rmtree(cfg.dir_datos, ignore_errors=True)

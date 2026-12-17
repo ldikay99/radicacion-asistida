@@ -678,7 +678,8 @@ def ensamblar_p2(cfg, *, radicacion: RadicacionDemostracion | None = None, orige
     from radicacion.adaptadores.conciliacion_local import ConciliacionSimulada
     from radicacion.adaptadores.embeddings_local import EmbeddingsLocal
     from radicacion.adaptadores.formulario_local import FormularioLocal
-    from radicacion.adaptadores.protegidos import IAProtegida, RadicacionProtegida
+    from radicacion.adaptadores.ia_fabrica import construir_ia
+    from radicacion.adaptadores.protegidos import RadicacionProtegida
     from radicacion.base_conocimiento.sqlite_local import BaseConocimientoSQLite
     from radicacion.p2_analisis.conciliacion import Conciliador
     from radicacion.p2_analisis.pipeline import ProyectoAnalisis
@@ -699,16 +700,7 @@ def ensamblar_p2(cfg, *, radicacion: RadicacionDemostracion | None = None, orige
     def circuito(nombre: str) -> CortaCircuitos:
         return CortaCircuitos(cfg.fallas_para_abrir_circuito, cfg.segundos_reapertura_circuito, nombre=nombre)
 
-    if cfg.proveedor_ia == "gemini":
-        from radicacion.adaptadores.ia_gemini import IAGemini
-        if not cfg.ia_configurada:
-            raise entorno.AmbienteNoPermitido("la IA real exige su configuración estándar completa")
-        ia_base = IAGemini(modelo=cfg.modelo_ia, proyecto=cfg.proyecto_gcp, region=cfg.region_gcp,
-                           timeout_s=cfg.timeout_ia_s, clave_api=cfg.clave_gemini, intentos=cfg.intentos_ia)
-    else:
-        from radicacion.adaptadores.ia_simulada import IASimulada
-        ia_base = IASimulada(catalogo)
-    ia = IAProtegida(ia_base, circuito("ia"), intentos=cfg.intentos_ia)
+    ia = construir_ia(cfg)
     radicacion = radicacion or RadicacionDemostracion(almacen, catalogo, auditoria)
     formulario = FormularioLocal(cfg.dir_datos)
     fuente = fuente_institucional(origen)

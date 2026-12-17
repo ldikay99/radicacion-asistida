@@ -121,7 +121,7 @@ Requiere Linux o WSL, con Tesseract en español y las fuentes DejaVu. Más detal
 
 ```bash
 uv venv --python 3.12 .venv
-uv pip install --python .venv -e ".[dev]"
+uv pip install --python .venv -e ".[dev,gcp,ia]"
 ```
 
 Las versiones exactas, verificadas por hash, están en `requirements/imagen.txt` (imagen) y `requirements/ci.txt` (pipeline). Se regeneran desde `pyproject.toml` con el comando `uv pip compile` que figura al inicio de cada archivo.
@@ -200,9 +200,9 @@ Módulos y capas en [`docs/estructura.md`](docs/estructura.md).
 
 `radicacion/campos/catalogos/divipola.csv`: División Político-Administrativa de Colombia (DIVIPOLA), DANE, publicada en datos.gov.co bajo licencia CC BY-SA 4.0.
 
-## IA con clave de la API de Gemini
+## IA con clave de API
 
-Para usar la IA real sin proyecto de Google Cloud, definir en el entorno (o en un archivo `.env`, que no se sube al repositorio):
+Para usar la IA real sin proyecto de Google Cloud, definir en el entorno (o en un archivo `.env`, que no se sube al repositorio) la clave y el proveedor. Con Gemini:
 
 ```bash
 GEMINI_API_KEY=<clave>
@@ -211,4 +211,20 @@ RAD_MODELO_IA=gemini-3.5-flash
 ```
 
 Con la clave, el análisis, la visión y los vectores usan la API de Gemini (vectores con `gemini-embedding-001`, 768 dimensiones). Sin clave, se usa Vertex AI con `RAD_PROYECTO_GCP`.
+
+Con OpenAI o Anthropic, o con varios en orden de respaldo:
+
+```bash
+OPENAI_API_KEY=<clave>
+ANTHROPIC_API_KEY=<clave>
+RAD_PROVEEDOR_IA=openai,anthropic
+```
+
+Comprobar que cada clave funciona, con una consulta ficticia:
+
+```bash
+python -m radicacion.app.cli probar-ia
+```
+
+Modelos y reglas de la cadena en [`docs/configuracion.md`](docs/configuracion.md#cadena-de-proveedores).
 

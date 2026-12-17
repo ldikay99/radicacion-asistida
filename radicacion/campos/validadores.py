@@ -205,6 +205,9 @@ _NUMERICOS = {"documento", "siniestro", "radicado", "radicado_judicial"}
 _GENERO_EN_TEXTO = {
     "MUJER": re.compile(r"(?<!\w)(?:senora|sra|senorita|identificada|trabajadora|afectada|domiciliada)(?!\w|\()"),
     "HOMBRE": re.compile(r"(?<!\w)(?:senor|sr|identificado|domiciliado)(?!\w|\(|/)")}
+_ROTULO_SEXO = re.compile(r"(?<!\w)(?:sexo|genero)(?!\w)")
+_LETRA_SEXO = re.compile(r"(?<!\w)([mfh])(?!\w|[/.]?\s*(?:de\s+)?nac)")
+_OPCIONES_SEXO = re.compile(r"(?:sexo|genero)\W*([mfh])\W*(x?)\W*(?:/|o\s)?\W*([mfh])\W*(x?)(?!\w)")
 _TELEFONO_EN_TEXTO = re.compile(r"(?<!\d)\(?\+?\d(?:[\s.()\-]{0,3}\d){6,13}(?!\d)")
 
 
@@ -221,13 +224,40 @@ def validar(validador: str, valor: str | None, contexto: Contexto | None = None)
     return resultado
 
 
+def genero_en_casilla(cita: str) -> str | None:
+    """Letra de la casilla de sexo de un documento. Junto a H, la M es mujer; si no, masculino."""
+    plano = colapsar_espacios(plegar(cita or ""))
+    if not _ROTULO_SEXO.search(plano):
+        return None
+    letras = set(_LETRA_SEXO.findall(plano))
+    if len(letras) == 1:
+        elegida = letras.pop()
+        return "MUJER" if elegida == "f" else "HOMBRE"
+    opciones = _OPCIONES_SEXO.search(plano)
+    if opciones is None or bool(opciones[2]) == bool(opciones[4]):
+        return None
+    elegida = opciones[1] if opciones[2] else opciones[3]
+    return "MUJER" if elegida == "f" or (elegida == "m" and "h" in letras) else "HOMBRE"
+
+
+def casilla_de_sexo(texto: str, letra: str) -> str | None:
+    """Tramo del texto donde esa letra acompaña al rótulo de sexo; None si el texto trae casillas que se contradicen."""
+    letra = re.escape(letra.strip())
+    tramos = [m[0] for patron in (rf"(?<!\w){letra}(?!\w).{{0,40}}?(?:SEXO|G[EÉ]NERO)(?!\w)",
+                                  rf"(?<!\w)(?:SEXO|G[EÉ]NERO)(?!\w).{{0,20}}?(?<!\w){letra}(?!\w)")
+              for m in re.finditer(patron, colapsar_espacios(texto), re.IGNORECASE)]
+    decididos = [t for t in sorted(tramos, key=len) if genero_en_casilla(t)]
+    return decididos[0] if len({genero_en_casilla(t) for t in decididos}) == 1 else None
+
+
 def nombrado_en_cita(validador: str, valor: str, cita: str) -> bool:
     if validador not in _CATALOGOS:
         return False
     resultado = validar_valor_catalogo(_CATALOGOS[validador], valor)
     alias = valores_catalogo()[_CATALOGOS[validador]].get(resultado.normalizado or "", [])
     plano = colapsar_espacios(plegar(cita or ""))
-    return any(re.search(rf"(?<!\w){re.escape(a)}(?!\w)", plano) for a in alias)
+    return any(re.search(rf"(?<!\w){re.escape(a)}(?!\w)", plano) for a in alias
+               if validador != "genero" or len(a) > 1)
 
 
 def valor_en_cita(validador: str, valor: str, cita: str) -> bool:
@@ -256,6 +286,10 @@ def valor_en_cita(validador: str, valor: str, cita: str) -> bool:
         buscadas = [p for p in re.findall(r"[a-z0-9ñ]+", colapsar_espacios(plegar(valor))) if len(p) > 1]
         return bool(buscadas) and all(p in palabras for p in buscadas)
     if validador in _CATALOGOS:
+        marcado = genero_en_casilla(cita) if validador == "genero" else None
+        if marcado:
+            letra = {"M": marcado, "F": "MUJER", "H": "HOMBRE"}.get(valor.strip(" .").upper())
+            return (letra or validar_valor_catalogo("genero", valor).normalizado) == marcado
         if nombrado_en_cita(validador, valor, cita):
             return True
         resultado = validar_valor_catalogo(_CATALOGOS[validador], valor)

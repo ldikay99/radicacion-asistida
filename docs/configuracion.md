@@ -31,10 +31,10 @@ Con `RAD_AMBIENTE` distinto de `local`, cada job termina al arrancar con `Config
 | `RAD_LLAVE_SEUDONIMO` (secreto) | — | Sí |
 | `RAD_SGDEA_URL`, `RAD_SGDEA_TOKEN_URL`, `RAD_SGDEA_CLIENT_ID`, `RAD_SGDEA_USUARIO_CREADOR` | — | Sí |
 | `RAD_SGDEA_CLIENT_SECRET` (secreto), o `RAD_SGDEA_USUARIO` y `RAD_SGDEA_CONTRASENA` (secreto) | — | Según `RAD_SGDEA_GRANT` |
-| `RAD_PROVEEDOR_IA=gemini` | — | Sí (con `simulado`, el valor por defecto, P2 no arranca fuera de local) |
+| `RAD_PROVEEDOR_IA` con un proveedor real | — | Sí (con `simulado`, el valor por defecto, P2 no arranca fuera de local) |
 | `RAD_VERIFICACION_FUENTES_PERSONAS`, `RAD_VERIFICACION_FUENTES_EMPRESAS` y, si un registro configurado exige captcha, `TWOCAPTCHA_API_KEY` (secreto) | — | Solo con `RAD_VERIFICACION_EXTERNA=true` |
 
-**Servicio** (`RAD_JOB=servicio`) fuera de `local`: `RAD_SERVICIO_CLAVES`, `RAD_PROVEEDOR_IA=gemini` y las variables de SGDEA de P2, que usa solo para consultar personas y empresas. Con destinos, `RAD_SERVICIO_LLAVE_FIRMA`; con `RAD_SERVICIO_REGISTRO=firestore`, `RAD_PROYECTO_GCP` y `RAD_SERVICIO_BUCKET`. No usa BigQuery ni el bucket de documentos. La falta de las de IA o SGDEA aparece al atender el primer trabajo, que queda `fallido`.
+**Servicio** (`RAD_JOB=servicio`) fuera de `local`: `RAD_SERVICIO_CLAVES`, `RAD_PROVEEDOR_IA` con un proveedor real y las variables de SGDEA de P2, que usa solo para consultar personas y empresas. Con destinos, `RAD_SERVICIO_LLAVE_FIRMA`; con `RAD_SERVICIO_REGISTRO=firestore`, `RAD_PROYECTO_GCP` y `RAD_SERVICIO_BUCKET`. No usa BigQuery ni el bucket de documentos. La falta de las de IA o SGDEA aparece al atender el primer trabajo, que queda `fallido`.
 
 Las URL de SGDEA y Keycloak deben ser `https` y sin credenciales; si no lo son, P2 no arranca.
 
@@ -52,7 +52,7 @@ Las URL de SGDEA y Keycloak deben ser `https` y sin credenciales; si no lo son, 
 
 | Variable | Job | Descripción | Por defecto |
 |---|---|---|---|
-| `RAD_PROYECTO_GCP` | Ambos | Proyecto de Google Cloud. Obligatorio también con `RAD_PROVEEDOR_IA=gemini` o `RAD_VISION_REGIONES=true`, salvo que se defina `GEMINI_API_KEY` | — |
+| `RAD_PROYECTO_GCP` | Ambos | Proyecto de Google Cloud. Obligatorio también con `vertex` en `RAD_PROVEEDOR_IA`, y con `gemini` o `RAD_VISION_REGIONES=true` si no se define `GEMINI_API_KEY` | — |
 | `RAD_REGION_GCP` | Ambos | Región de Vertex AI (IA, vectores y visión) | `us-east1` |
 | `RAD_DATASET_BIGQUERY` | Ambos | Dataset de la base de conocimiento | — |
 | `RAD_BUCKET_DOCUMENTOS` | Ambos | Bucket de los documentos originales | — |
@@ -180,13 +180,30 @@ La visión usa `RAD_MODELO_IA`, `RAD_REGION_GCP` y `RAD_TIMEOUT_IA_S`.
 
 | Variable | Descripción | Por defecto |
 |---|---|---|
-| `RAD_PROVEEDOR_IA` | `simulado` (solo con `RAD_AMBIENTE=local`) o `gemini`. El comando `evaluar` no la usa: la IA real se pide con `--ia gemini` | `simulado` |
-| `RAD_MODELO_IA` | Modelo de Vertex AI | `gemini-2.5-flash` |
+| `RAD_PROVEEDOR_IA` | `simulado` (solo con `RAD_AMBIENTE=local`), o uno o varios de `vertex`, `gemini`, `openai` y `anthropic`, separados por coma y en orden ([cadena de proveedores](#cadena-de-proveedores)). El comando `evaluar` no la usa: la IA real se pide con `--ia` | `simulado` |
+| `RAD_MODELO_IA` | Modelo de Gemini, en Vertex AI o en su API | `gemini-2.5-flash` |
+| `OPENAI_API_KEY` (o `RAD_OPENAI_API_KEY`) | Clave de OpenAI. Obligatoria si `openai` está en la lista | — |
+| `RAD_MODELO_OPENAI` | Modelo de OpenAI | `gpt-6.1-terra` |
+| `ANTHROPIC_API_KEY` (o `RAD_ANTHROPIC_API_KEY`) | Clave de Anthropic. Obligatoria si `anthropic` está en la lista | — |
+| `RAD_MODELO_ANTHROPIC` | Modelo de Anthropic | `claude-opus-5-5` |
+| `RAD_TIMEOUT_IA_RESPALDO_S` | Tiempo máximo por llamada a OpenAI y a Anthropic | `180` |
 | `GEMINI_API_KEY` (o `RAD_GEMINI_API_KEY`) | Clave de la API de Gemini. Si está definida, la IA, la visión y los vectores usan la API de Gemini en vez de Vertex AI y no hace falta `RAD_PROYECTO_GCP`. Con clave, usar `RAD_MODELO_IA=gemini-3.5-flash` | — |
-| `RAD_TIMEOUT_IA_S` | Tiempo máximo por llamada | `30` |
+| `RAD_TIMEOUT_IA_S` | Tiempo máximo por llamada a Gemini | `30` |
 | `RAD_INTENTOS_IA` | Intentos de cada llamada a la IA ante una falla pasajera (conexión cortada, tiempo agotado, cuota) | `4` |
 | `RAD_VOTOS_IA` | Respuestas independientes de la IA por solicitud (semillas distintas, en paralelo): cada campo toma el valor de la mayoría; sin mayoría queda sin valor y en revisión (`ia_sin_mayoria`). `1` desactiva la votación | `3` |
 | `RAD_VOTOS_IA_DESEMPATE` | Respuestas más que se piden solo si las primeras no son unánimes en la clasificación o en un campo de identidad (documentos, NIT, nombres); se vota con todas | `2` |
+
+#### Cadena de proveedores
+
+Con `RAD_PROVEEDOR_IA=vertex,gemini,openai,anthropic`, cada consulta se le hace al primero. Si falla después de sus reintentos, la rechaza o no devuelve un JSON utilizable, la responde el siguiente.
+
+- El contenido de la solicitud solo se envía a los proveedores de la lista.
+- `gemini` usa la API de Gemini si hay `GEMINI_API_KEY` y, si no, Vertex AI. `vertex` siempre usa Vertex AI.
+- Un nombre desconocido, o un proveedor sin su clave o sin su biblioteca, detiene el arranque con un mensaje que dice qué falta.
+- La visión y los vectores usan Gemini o Vertex AI, sin cadena.
+- OpenAI y Anthropic requieren el extra `ia` (`uv pip install -e ".[ia]"`); Gemini y Vertex AI, el extra `gcp`. La imagen trae los dos.
+
+`python -m radicacion.app.cli probar-ia` le hace a cada proveedor de la lista una consulta ficticia y muestra si funciona o la causa de la falla.
 
 ### P2 · Ejemplos de clasificación
 

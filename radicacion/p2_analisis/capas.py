@@ -122,6 +122,28 @@ def _en_orden_del_registro(nombre: str, referencia: str) -> str | None:
     return " ".join(salida)
 
 
+def _correo_abreviado(correo: str, palabras: list[str]) -> bool:
+    """La parte local armada con el comienzo de las palabras del nombre, en orden, con algo más que el primer nombre:
+    'lasintep' de Laura Andrea Sintética Prueba."""
+    local = re.sub(r"[^a-z]", "", plegar(correo.partition("@")[0]))
+
+    @lru_cache(maxsize=None)
+    def armar(i: int, j: int) -> tuple[int, int] | None:
+        if i == len(local):
+            return 0, 0
+        mejor = None
+        for k in range(j, len(palabras)):
+            p = palabras[k]
+            for n in range(min(len(p), len(local) - i), 0, -1):
+                if local[i:i + n] == p[:n] and (resto := armar(i + n, k + 1)):
+                    usado = (resto[0] + 1, max(resto[1], n if k else 0))
+                    mejor = max(mejor or usado, usado)
+        return mejor
+
+    hallado = bool(local) and armar(0, 0)
+    return bool(hallado) and hallado[0] >= 2 and hallado[1] >= 4
+
+
 def _palabras_en_correo(correo: str, palabras: list[str]) -> int:
     """Cuántas palabras del nombre están en la parte local del correo (sin tildes ni mayúsculas)."""
     local = plegar(correo.partition("@")[0])
@@ -840,7 +862,7 @@ class Resolutor:
         elif canal is not None and not self._canal_digitado:
             palabras = self._palabras_del_nombre("remitente")
             largas = [p for p in palabras if len(p) >= 4]
-            if largas and _palabras_en_correo(canal.valor, largas) < 2:
+            if largas and _palabras_en_correo(canal.valor, largas) < 2 and not self._buzon_propio(canal.valor, palabras):
                 elegido = self._correo_citado(lambda c: _palabras_en_correo(c, largas) >= 2)
                 if elegido is not None:
                     self._hallazgos.append(("correo_del_canal_es_de_un_tercero", None))
@@ -864,6 +886,13 @@ class Resolutor:
                  and prioridad(o.fuente) > prioridad(elegido.fuente)]
         self._ops["correo_remitente"] = [elegido, *resto, *otros]
         self._elegidos.pop("correo_remitente", None)
+
+    def _buzon_propio(self, correo: str, palabras: list[str]) -> bool:
+        """El buzón muestra el nombre de quien escribe, o lo lleva abreviado."""
+        nombre = " ".join(palabras)
+        visible = self._canal_nombre or ""
+        return (_correo_abreviado(correo, palabras) or bool(visible) and not es_razon_social(visible)
+                and (nombre_abreviado_de(visible, nombre) or nombre_abreviado_de(nombre, visible)))
 
     def _correo_habitual(self, canal: Opcion | None) -> bool:
         """Cada entidad se radica casi siempre con el mismo correo."""

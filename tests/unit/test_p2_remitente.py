@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from datetime import date
 
 from p2_apoyo import CATALOGO, KBMemoria, registrar
@@ -595,3 +597,28 @@ def test_correo_del_cuerpo_con_parte_del_nombre_puede_ser_de_un_homonimo_y_va_a_
     assert "correo_con_parte_del_nombre" in correo.advertencias
     correo = correr("laura.sintetica.uno@correo-personal.example")
     assert correo.valor == "laura.sintetica.uno@correo-personal.example" and not correo.advertencias
+
+
+@pytest.mark.parametrize("buzon,nombre_visible", [
+    ("lasintep@correo-ficticio.example", "Buzón"), ("lsinteticau@correo-ficticio.example", ""),
+    ("l.sintetica@correo-ficticio.example", "Buzón"), ("buzon2024@correo-ficticio.example", "Laura Sintética Uno")])
+def test_el_buzon_de_la_persona_con_el_nombre_abreviado_no_es_de_un_tercero(buzon, nombre_visible):
+    texto = ("Yo, Laura Sintética Uno, identificada con CC 1012345678, solicito copia del dictamen. Recibo respuesta en "
+             "laura.sintetica.otra@correo-personal.example. " + CITA)
+    nombre = "Laura Andrea Sintética Prueba" if buzon.startswith("lasintep") else "Laura Sintética Uno"
+    texto = texto.replace("Laura Sintética Uno", nombre)
+    kb, sid, f = _preparar(texto, buzon, nombre_visible)
+    s = sugerencia(f.id, cita=CITA, datos=[*_datos_afectado(f),
+                                           dato("documento_remitente", "1012345678", f.id, "CC 1012345678"),
+                                           dato("nombre_remitente", nombre, f.id, f"Yo, {nombre}")])
+    r = validar(kb, sid, s)
+    assert campos(r)["correo_remitente"].valor == buzon
+    assert "correo_del_canal_es_de_un_tercero" not in r.observaciones
+
+
+@pytest.mark.parametrize("correo,esperado", [
+    ("lasintep", True), ("laurasintetica", True), ("l.sintetica", True), ("sinteticaprueba", True),
+    ("lara", False), ("lu", False), ("lr", False), ("sst.alcaldia", False), ("laura", False)])
+def test_correo_abreviado(correo, esperado):
+    from radicacion.p2_analisis.capas import _correo_abreviado
+    assert _correo_abreviado(f"{correo}@x.example", ["laura", "andrea", "sintetica", "prueba"]) is esperado

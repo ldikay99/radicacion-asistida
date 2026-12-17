@@ -541,7 +541,7 @@ function mostrarPaginaLector(id, docId, numero) {
   const tiras = d.paginas.length > 1 ? `<div class="tira">${d.paginas.map(x => `<button class="tira__pag ${x.numero === p.numero ? "tira__pag--activa" : ""}" onclick="mostrarPaginaLector('${id}','${docId}',${x.numero})">${x.miniatura ? `<img loading="lazy" src="/api/corridas/${id}/imagen/${x.miniatura}" alt="">` : ""}<span>${x.numero}</span></button>`).join("")}</div>` : "";
   caja.innerHTML = `<div class="lector__hoja">
       <div class="lector__meta">${metodo}<span class="nota">Página ${p.numero} de ${d.paginas.length}${p.calidad != null ? ` · calidad de lectura ${pct(p.calidad)}` : ""}</span></div>
-      <div class="escaner">${p.imagen ? `<img src="/api/corridas/${id}/imagen/${p.imagen}" alt="Página ${p.numero} de ${esc(d.nombre)}" onclick="abrirVisor('${id}','${docId}',${p.numero})">` : `<div class="escaner__sin">${tipoAdjunto(d.mime)}</div>`}</div>
+      <div class="escaner">${p.imagen ? `<img src="/api/corridas/${id}/imagen/${p.imagen}" alt="Página ${p.numero} de ${esc(d.nombre)}" onclick="abrirVisor('${id}','${docId}',${p.numero})">` : `${tablaHoja(textoPagina(p)) ? `<div class="hoja-tabla">${tablaHoja(textoPagina(p))}</div>` : `<div class="escaner__sin">${tipoAdjunto(d.mime)}</div>`}`}</div>
       ${tiras}</div>
     <div class="lector__texto"><div class="rotulo">Texto leído de esta página</div>
       <div class="texto-leido texto-leido--lector" id="lector-texto">${htmlTextoPagina(p) || '<span class="vacio">La página no tiene texto</span>'}</div></div>`;
@@ -1425,8 +1425,34 @@ function pintarPaginaVivo() {
       ${m.seguir || m.fin ? "" : `<button class="boton boton--primario boton--chico" onclick="seguirVivo()">Seguir el avance</button>`}</div></div>
     ${d.nombre.includes(" > ") ? `<p class="nota">Dentro de ${esc(d.nombre.split(" > ").slice(0, -1).join(" > "))}</p>` : ""}
     <div class="lector__meta">${v.ia && !m.fin ? `<span class="metodo metodo--ocr">${icono("chispa")}La IA revisa ${mensaje ? "el mensaje" : "esta página"}</span>` : leyendo ? `<span class="metodo metodo--ocr">${icono("lupa")}Leyendo esta página</span>` : p.imagen ? `<span class="metodo metodo--ocr">${icono("lupa")}Leída como imagen (OCR)</span>` : `<span class="metodo">${icono("documento")}Texto digital</span>`}${p.imagen && p.calidad != null ? `<span class="porciento ${p.calidad < .9 ? "porciento--bajo" : ""}">Calidad ${pct(p.calidad)}</span>` : ""}</div>
-    <div class="lector__cuerpo ${mensaje ? "lector__cuerpo--solo" : ""}"><div class="escaner ${leyendo ? "escaner--leyendo" : ""}" ${mensaje ? "hidden" : ""}><img ${mensaje ? "hidden " : ""}src="${mensaje ? "data:," : `/api/corridas/${vivo.id}/pagina?documento=${encodeURIComponent(v.doc)}&numero=${v.pagina}`}" alt="Página ${v.pagina} de ${esc(d.nombre)}" onerror="this.parentElement.innerHTML='<div class=&quot;escaner__sin&quot;>Este formato se lee como texto</div>'"></div>
+    <div class="lector__cuerpo ${mensaje ? "lector__cuerpo--solo" : ""}"><div class="escaner ${leyendo ? "escaner--leyendo" : ""}" ${mensaje ? "hidden" : ""}><img ${mensaje ? "hidden " : ""}src="${mensaje ? "data:," : `/api/corridas/${vivo.id}/pagina?documento=${encodeURIComponent(v.doc)}&numero=${v.pagina}`}" alt="Página ${v.pagina} de ${esc(d.nombre)}" onerror="sinImagenVivo(this)"><div class="hoja-tabla" hidden>${mensaje || leyendo ? "" : tablaHoja(p.texto)}</div></div>
       <div class="texto-leido texto-leido--lector">${leyendo ? '<span class="cargando">Leyendo el texto de la página</span>' : esc(p.texto) || '<span class="vacio">La página no tiene texto</span>'}</div></div>`;
+}
+function tablaHoja(texto) {
+  const lineas = (texto || "").split("\n").filter(l => l.trim());
+  const rotulada = l => l.split(" | ").every(c => /^[^:|]{1,80}:( |$)/.test(c));
+  const tabuladas = lineas.filter(l => l.includes(" | ") && !rotulada(l));
+  if (!lineas.some(l => l.includes(" | "))) return "";
+  const tabla = filas => {
+    let cabeza = filas.length > 1 ? filas[0] : null, cuerpo = cabeza ? filas.slice(1) : filas;
+    if (!tabuladas.length) { cabeza = filas[0].map(c => c.slice(0, c.indexOf(":"))); cuerpo = filas.map(f => f.map(c => c.slice(c.indexOf(":") + 1).trim())); }
+    return `<table>${cabeza ? `<thead><tr>${cabeza.map(c => `<th>${esc(c)}</th>`).join("")}</tr></thead>` : ""}<tbody>${cuerpo.map(f => `<tr>${f.map(c => `<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+  };
+  let html = "", bloque = [];
+  const cerrar = () => { if (bloque.length) html += tabla(bloque); bloque = []; };
+  for (const l of (texto || "").split("\n")) {
+    if (!l.trim()) cerrar();
+    else if (!l.includes(" | ")) { cerrar(); html += l.startsWith("Hoja: ") ? `<div class="rotulo">${esc(l)}</div>` : `<p>${esc(l)}</p>`; }
+    else if (!tabuladas.length || !rotulada(l)) bloque.push(l.split(" | "));
+  }
+  cerrar();
+  return html;
+}
+function sinImagenVivo(img) {
+  const tabla = img.parentElement.querySelector(".hoja-tabla");
+  img.hidden = true;
+  if (tabla && tabla.innerHTML.trim()) { tabla.hidden = false; img.parentElement.classList.remove("escaner--leyendo"); }
+  else img.parentElement.innerHTML = '<div class="escaner__sin">Este formato se lee como texto</div>';
 }
 function pintarDatosVivo() {
   const caja = document.getElementById("vivo-datos"), m = vivo.m;

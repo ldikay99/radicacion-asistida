@@ -19,6 +19,7 @@ _EXTENSIONES = {"image/png": ".png", "image/jpeg": ".jpg", "image/tiff": ".tif",
 CONFIANZA_PARA_OSD = 0.60
 MIN_CONFIANZA_ORIENTACION = 2.0
 MEJORA_POR_GIRO = 0.15
+LADO_PARA_COMPARAR_GIROS = 1600
 MIN_TIEMPO_S = 1.0
 PPP_DECLARADO = 200
 PSM = {"pagina": 3, "bloque": 6, "linea": 7, "palabra": 8}
@@ -106,14 +107,38 @@ class OCRTesseract:
 
     def _mejor_giro(self, ruta: str, configuracion: str, limite: float, actual: ResultadoOCR,
                     probados: set[int]) -> ResultadoOCR:
-        """Sin una orientación fiable (páginas con recortes en distintas direcciones), gana el giro que mejor se lee."""
-        for rotacion in (180, 90, 270):
-            if rotacion in probados or limite - time.monotonic() < MIN_TIEMPO_S:
-                continue
-            girado = self._leer_girado(ruta, configuracion, limite, rotacion)
-            if girado is not None and (girado.confianza_media or 0) >= (actual.confianza_media or 0) + MEJORA_POR_GIRO:
-                actual = girado
-        return actual
+        """Sin una orientación fiable (páginas con recortes en distintas direcciones), los giros se comparan en una
+        copia reducida y en paralelo; solo el que gana con claridad se lee completo."""
+        from concurrent.futures import ThreadPoolExecutor
+
+        from PIL import Image
+
+        giros = [g for g in (0, 90, 180, 270) if g == 0 or g not in probados]
+        if len(giros) < 2 or limite - time.monotonic() < MIN_TIEMPO_S:
+            return actual
+        reducidas: dict[int, str] = {}
+        try:
+            with Image.open(ruta) as imagen:
+                copia = imagen.copy()
+            copia.thumbnail((LADO_PARA_COMPARAR_GIROS, LADO_PARA_COMPARAR_GIROS))
+            for giro in giros:
+                descriptor, reducidas[giro] = tempfile.mkstemp(suffix=".png")
+                os.close(descriptor)
+                copia.rotate(-giro, expand=True).save(reducidas[giro], "PNG")
+            with ThreadPoolExecutor(len(giros)) as hilos:
+                notas = dict(zip(giros, hilos.map(
+                    lambda g: self._leer(reducidas[g], configuracion, _restante(limite)).confianza_media or 0.0, giros)))
+        except Exception as e:  # noqa: BLE001 - la comparación es una ayuda: sin ella queda la primera lectura
+            log.info("Comparación de giros sin resultado (%s)", type(e).__name__)
+            return actual
+        finally:
+            for reducida in reducidas.values():
+                os.unlink(reducida)
+        mejor = max(giros, key=lambda g: notas[g])
+        if mejor == 0 or notas[mejor] < notas[0] + MEJORA_POR_GIRO:
+            return actual
+        girado = self._leer_girado(ruta, configuracion, limite, mejor)
+        return girado if girado is not None and (girado.confianza_media or 0) > (actual.confianza_media or 0) else actual
 
     def _leer_girado(self, ruta: str, configuracion: str, limite: float, rotacion: int) -> ResultadoOCR | None:
         from PIL import Image

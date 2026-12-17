@@ -200,18 +200,44 @@ def test_fabrica_por_configuracion():
         assert isinstance(adaptador, OCR)
 
 
+def _giro_de(ruta: str) -> int:
+    """La imagen de prueba es más ancha que alta y tiene un punto negro arriba a la izquierda."""
+    from PIL import Image
+
+    with Image.open(ruta) as im:
+        im = im.convert("L")
+        ancho, alto = im.size
+        oscuro = lambda x, y: im.getpixel((x, y)) < 128  # noqa: E731
+        if ancho > alto:
+            return 0 if oscuro(0, 0) else 180
+        return 90 if oscuro(ancho - 1, 0) else 270
+
+
+def _imagen_con_marca() -> bytes:
+    import io
+
+    from PIL import Image
+
+    im = Image.new("L", (40, 20), 255)
+    im.putpixel((0, 0), 0)
+    salida = io.BytesIO()
+    im.save(salida, "PNG")
+    return salida.getvalue()
+
+
+def _por_giro(confianzas: dict[int, float], textos: dict[int, str]):
+    return lambda ruta, *a: _datos_tesseract([(textos[_giro_de(ruta)], confianzas[_giro_de(ruta)], 1)])
+
+
 def test_tesseract_sin_orientacion_fiable_prueba_los_giros_y_se_queda_con_el_que_se_lee():
-    lecturas = iter([_datos_tesseract([("SOLNIINIOIDOYA", 34, 1)]), _datos_tesseract([("Clínica", 79, 1)]),
-                     _datos_tesseract([("Paciente", 70, 1)]), _datos_tesseract([("xxyy", 30, 1)])])
-    ocr = OCRTesseract(ejecutor=lambda *a: next(lecturas), osd=lambda r, t: {"rotate": 270, "orientation_conf": 0.0},
-                       version="5")
-    r = ocr.leer_imagen(IMAGEN, "image/png")
+    ejecutor = _por_giro({0: 34, 90: 70, 180: 79, 270: 30}, {0: "SOLNIINIOIDOYA", 90: "Paciente", 180: "Clínica", 270: "xx"})
+    ocr = OCRTesseract(ejecutor=ejecutor, osd=lambda r, t: {"rotate": 270, "orientation_conf": 0.0}, version="5")
+    r = ocr.leer_imagen(_imagen_con_marca(), "image/png")
     assert (r.texto, r.giro) == ("Clínica", 180)
 
 
 def test_tesseract_un_giro_que_apenas_mejora_no_cambia_la_lectura():
-    lecturas = iter([_datos_tesseract([("Radicado", 50, 1)]), _datos_tesseract([("xxyy", 55, 1)]),
-                     _datos_tesseract([("xxyy", 40, 1)]), _datos_tesseract([("xxyy", 40, 1)])])
-    ocr = OCRTesseract(ejecutor=lambda *a: next(lecturas), osd=lambda r, t: {"rotate": 0, "orientation_conf": 0.0},
-                       version="5")
-    assert ocr.leer_imagen(IMAGEN, "image/png").giro == 0
+    ejecutor = _por_giro({0: 50, 90: 40, 180: 55, 270: 40}, {0: "Radicado", 90: "xx", 180: "yy", 270: "zz"})
+    ocr = OCRTesseract(ejecutor=ejecutor, osd=lambda r, t: {"rotate": 0, "orientation_conf": 0.0}, version="5")
+    r = ocr.leer_imagen(_imagen_con_marca(), "image/png")
+    assert (r.texto, r.giro) == ("Radicado", 0)

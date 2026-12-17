@@ -108,9 +108,7 @@ class OCRTesseract:
     def _mejor_giro(self, ruta: str, configuracion: str, limite: float, actual: ResultadoOCR,
                     probados: set[int]) -> ResultadoOCR:
         """Sin una orientación fiable (páginas con recortes en distintas direcciones), los giros se comparan en una
-        copia reducida y en paralelo; solo el que gana con claridad se lee completo."""
-        from concurrent.futures import ThreadPoolExecutor
-
+        copia reducida (en paralelo compiten por el procesador); solo el que gana con claridad se lee completo."""
         from PIL import Image
 
         giros = [g for g in (0, 90, 180, 270) if g == 0 or g not in probados]
@@ -125,9 +123,8 @@ class OCRTesseract:
                 descriptor, reducidas[giro] = tempfile.mkstemp(suffix=".png")
                 os.close(descriptor)
                 copia.rotate(-giro, expand=True).save(reducidas[giro], "PNG")
-            with ThreadPoolExecutor(len(giros)) as hilos:
-                notas = dict(zip(giros, hilos.map(
-                    lambda g: self._leer(reducidas[g], configuracion, _restante(limite)).confianza_media or 0.0, giros)))
+            notas = {g: self._leer(reducidas[g], configuracion, _restante(limite)).confianza_media or 0.0
+                     for g in giros}
         except Exception as e:  # noqa: BLE001 - la comparación es una ayuda: sin ella queda la primera lectura
             log.info("Comparación de giros sin resultado (%s)", type(e).__name__)
             return actual

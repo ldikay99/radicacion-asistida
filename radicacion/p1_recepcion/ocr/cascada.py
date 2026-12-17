@@ -277,6 +277,8 @@ def _vale_reintentar(lectura: _Lectura, u: Umbrales) -> bool:
     if lectura.rechazo is None or defecto_irreparable(lectura.resultado, u) is not None:
         return False
     confianza = lectura.resultado.confianza_media or 0.0
+    if lectura.resultado.giro:
+        return False  # los filtros parten de la página sin girar: repetirían la búsqueda del giro sin ganar lectura
     return not (lectura.rechazo in _RECHAZOS_DE_FORMA and confianza >= CONFIANZA_SIN_REINTENTO)
 
 

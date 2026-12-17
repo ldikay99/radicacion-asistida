@@ -1242,7 +1242,7 @@ class Resolutor:
         direccion = self._elegir("direccion_remitente")
         pares = [("municipio_afectado", codigo, "municipio_remitente"),
                  ("departamento_afectado", dpto or codigo[:2], "departamento_remitente")]
-        if direccion and not self._ops.get("direccion_afectado"):
+        if direccion and self._elegir("direccion_afectado") is None:
             pares.append(("direccion_afectado", direccion.resultado.normalizado or direccion.opcion.valor,
                           "direccion_remitente"))
         for campo, valor, origen in pares:

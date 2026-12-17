@@ -1225,7 +1225,7 @@ class Resolutor:
             self._derivar(campo, propios[0], (f"departamento_{rol}",), "municipio_unico_del_departamento")
 
     def _ubicacion_de_quien_envia(self) -> None:
-        """Sin más datos, el municipio de quien envía se propone para la persona afectada, a confirmar."""
+        """Sin más datos, el municipio y la dirección de quien envía se proponen para la persona afectada, a confirmar."""
         if self._ops.get("municipio_afectado") or self._ops.get("departamento_afectado") \
                 or any(DERIVADO not in self._esquema.campos[c].fuentes for c in ("municipio_afectado", "departamento_afectado")):
             return
@@ -1239,8 +1239,13 @@ class Resolutor:
         documento = self._primera("documento_remitente")
         propuesta = not ((tipo and tipo.resultado.normalizado == "afectado")
                          or (documento and documento.regla == "mismo_documento_que_el_afectado"))
-        for campo, valor, origen in (("municipio_afectado", codigo, "municipio_remitente"),
-                                     ("departamento_afectado", dpto or codigo[:2], "departamento_remitente")):
+        direccion = self._elegir("direccion_remitente")
+        pares = [("municipio_afectado", codigo, "municipio_remitente"),
+                 ("departamento_afectado", dpto or codigo[:2], "departamento_remitente")]
+        if direccion and not self._ops.get("direccion_afectado"):
+            pares.append(("direccion_afectado", direccion.resultado.normalizado or direccion.opcion.valor,
+                          "direccion_remitente"))
+        for campo, valor, origen in pares:
             self._derivar(campo, valor, (origen,), "ubicacion_de_quien_envia")
             if propuesta:
                 self._advertir(campo, "ubicacion_de_quien_envia")

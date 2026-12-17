@@ -92,3 +92,10 @@ def test_el_unico_municipio_del_departamento_se_deduce_sin_advertencia():
     assert (c["municipio_afectado"].valor, c["municipio_afectado"].regla) == ("11001", "municipio_unico_del_departamento")
     assert not c["municipio_afectado"].advertencias
     assert not _caso("Vive en Antioquia", [("departamento_afectado", "Antioquia", "Antioquia")])["municipio_afectado"].valor
+
+
+def test_la_direccion_de_quien_envia_tambien_se_propone():
+    c = _caso("Escribe desde Medellín, Calle 10 No. 20-30", REMITENTE + [
+        ("direccion_remitente", "Calle 10 No. 20-30", "Calle 10 No. 20-30")])
+    assert c["direccion_afectado"].valor and c["direccion_afectado"].regla == "ubicacion_de_quien_envia"
+    assert "ubicacion_de_quien_envia" in c["direccion_afectado"].advertencias

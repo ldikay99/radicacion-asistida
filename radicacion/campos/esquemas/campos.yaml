@@ -212,7 +212,7 @@ campos:
     sgdea: direccionAfectado
     grupo: afectado
     validador: direccion
-    fuentes: [formulario, institucional, documento]
+    fuentes: [formulario, institucional, documento, derivado]
     obligatorio: [medicina_laboral]
     descripcion: Dirección del afectado
     consulta: dirección de residencia o notificación del afectado

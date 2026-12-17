@@ -120,7 +120,7 @@ AVISOS = {
 }
 ADVERTENCIAS = {
     "contacto_distinto_al_registrado": "La solicitud trae uno y los radicados anteriores tienen otro: elija cuál va",
-    "contacto_solo_en_la_solicitud": "Solo aparece en la solicitud: confirme que es de esta persona",
+    "contacto_solo_en_la_solicitud": "Está en un solo documento y no en los radicados anteriores: confírmelo",
     "dv_invalido": "El dígito de verificación no coincide",
     "longitud_no_confirmada": "El formato no se pudo confirmar",
     "lectura_dudosa": "Sale de una página con lectura de baja calidad",
@@ -576,7 +576,8 @@ def _analisis(e, caso, por_id: dict, documentos: dict, eventos: list[dict] | Non
             "fuente": c.fuente, "metodo_codigo": c.metodo, "pendiente": c.campo in pendientes,
             "confianza": c.confianza if c.valor else None, "cita": cita, "ubicacion": ubicacion,
             "frase": ev.get("cita") if ev else None,
-            "valido": bool(c.validacion.valido) if c.validacion else None,
+            "valido": bool(c.validacion.valido) if c.validacion else None, "documentos": len(c.documentos),
+            "otros_valores": [_valor(c.campo, o, catalogo) for o in c.opciones if o != c.valor],
             "advertencias": [ADVERTENCIAS.get(a, _humano(a)) for a in c.advertencias],
             "regla": REGLAS.get(c.regla or "", _humano(c.regla) if c.regla else None),
             "derivado_de": [{"campo": o, "etiqueta": etiqueta(o), "valor": _valor(o, por_campo[o].valor, catalogo)

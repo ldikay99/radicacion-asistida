@@ -62,6 +62,7 @@ from radicacion.dominio.modelos import (
 )
 from radicacion.p1_recepcion.extraccion import Junta, cargar_juntas
 from radicacion.p2_analisis.fuentes import Contacto, EmpresaInstitucional, FuenteInstitucional, PersonaInstitucional
+from radicacion.p2_analisis.repeticiones import Repeticiones, documentos
 from radicacion.p2_analisis.verificacion import PedidoEmpresa, PedidoPersona, Respuesta, VerificacionExterna
 from radicacion.puertos import (
     CANCELADA_POR_MUERTE,
@@ -161,6 +162,7 @@ class ConfianzaFuentes:
     canal: float = 0.95
     institucional: float = 0.95
     documento_coincide: float = 0.95
+    documento_muy_repetido: float = 0.98
     documento_ia: float = 0.90
     documento_regla: float = 0.85
     confirmado_institucional: float = 0.95
@@ -191,6 +193,11 @@ class _Eleccion:
     resultado: Resultado
     advertencias: list[str] = field(default_factory=list)
     coincide_documento: bool = False
+    apariciones: list[Fragmento] = field(default_factory=list)
+
+    @property
+    def documentos(self) -> list[str]:
+        return documentos(self.apariciones)
 
 
 @dataclass
@@ -300,6 +307,7 @@ class Resolutor:
         self._canal_digitado = False
         self._canal_nombre: str | None = None
         self._fragmentos: list[Fragmento] = []
+        self._repeticiones = Repeticiones()
         self._por_convencion = False
         self._nit_por_mencion: str | None = None
         self._nit_por_buzon: str | None = None
@@ -321,7 +329,9 @@ class Resolutor:
 
     def resolver(self, tipo: TipoGestion, sugerencia: SugerenciaIA | None, opciones: dict[str, list[Opcion]],
                  canal: str | None = None, canal_digitado: bool = False, *, canal_nombre: str | None = None,
-                 evidencia_canal: Evidencia | None = None, fragmentos: list[Fragmento] | None = None) -> Resolucion:
+                 evidencia_canal: Evidencia | None = None, fragmentos: list[Fragmento] | None = None,
+                 repeticiones: Repeticiones | None = None) -> Resolucion:
+        self._repeticiones = repeticiones or Repeticiones(fragmentos or [])
         self._ops = {c: list(v) for c, v in opciones.items() if c in self._esquema.campos}
         self._canal = canal
         self._canal_digitado = canal_digitado
@@ -1144,13 +1154,16 @@ class Resolutor:
             o.fuente == DOCUMENTO and not (o.leida and opcion.leida)
             and _comparable(d.validador, r) == _comparable(d.validador, resultado) for o, r in validas[1:])
             or self._otra_ubicacion(d.validador, opcion))
-        eleccion = _Eleccion(opcion, resultado, list(self._advertencias.get(campo, [])), coincide)
+        apariciones = self._repeticiones.de(d.validador, resultado.normalizado, opcion.valor)
+        eleccion = _Eleccion(opcion, resultado, list(self._advertencias.get(campo, [])), coincide, apariciones)
+        if opcion.fuente == DOCUMENTO and len(eleccion.documentos) > 1:
+            eleccion.coincide_documento = True
         if resultado.severidad == REVISION and resultado.motivo:
             if resultado.motivo in REVISIONES_DE_FORMA and self._de_la_fuente(opcion):
                 self._hallazgos.append((f"fuente:forma_registrada:{campo}:{resultado.motivo}", None))
             else:
                 eleccion.advertencias.append(resultado.motivo)
-        if opcion.dudosa:
+        if opcion.dudosa and len(eleccion.documentos) < 2 and all(f.requiere_revision for f in apariciones):
             eleccion.advertencias.append("lectura_dudosa")
         self._discrepancias(campo, eleccion, validas[1:])
         self._contacto_distinto(campo, eleccion, validas[1:])
@@ -1213,6 +1226,8 @@ class Resolutor:
                     tipo = "nit" if d.validador == "nit" else "documento"
                     self._hallazgos.append((f"discrepancia_{tipo}:{campo}", None))
                 if elegida.fuente == DOCUMENTO and opcion.fuente == DOCUMENTO:
+                    if self._mas_repetido(d.validador, eleccion, opcion, resultado):
+                        continue
                     self._hallazgos.append((f"discrepancia_reglas:{campo}", self._topes.discrepancia_p1))
                     eleccion.advertencias.append("discrepancia_documento")
                 else:
@@ -1220,6 +1235,24 @@ class Resolutor:
             elif d.validador in _NOMBRES and {elegida.fuente, opcion.fuente} & {FORMULARIO, DOCUMENTO}:
                 if contrastar_nombres(elegida.valor, opcion.valor) in (CERCANO, DISTINTO):
                     eleccion.advertencias.append(f"nombre_no_coincide_{opcion.fuente}")
+
+    def _mas_repetido(self, validador: str, eleccion: _Eleccion, otra: Opcion, resultado: Resultado) -> bool:
+        rivales = documentos(self._repeticiones.de(validador, resultado.normalizado, otra.valor))
+        return len(eleccion.documentos) > max(1, len(rivales))
+
+    def _contacto_repetido(self, campo: str, eleccion: _Eleccion) -> bool:
+        """En varios documentos, y sin otro del mismo tipo junto a la persona que se repita tanto."""
+        dato, _, rol = campo.rpartition("_")
+        veces = len(eleccion.documentos)
+        if dato == "municipio" or veces < 2:
+            return False
+        if dato not in _CONTACTO_DEL_TEXTO:
+            return True
+        validador = self._esquema.campos[campo].validador
+        persona = [f for nombre in (f"documento_{rol}", f"nombre_{rol}") for o in self._ops.get(nombre, [])
+                   for f in self._repeticiones.de(self._esquema.campos[nombre].validador, o.valor)]
+        rivales = self._repeticiones.otros_contactos(validador, eleccion.resultado.normalizado or eleccion.opcion.valor, persona)
+        return all(len(documentos(self._repeticiones.de(validador, r))) < veces for r in rivales)
 
     def _contacto_sin_contraste(self, campo: str, eleccion: _Eleccion, otras: list[tuple[Opcion, Resultado]]) -> None:
         """Un contacto que solo está en el texto se propone."""
@@ -1229,7 +1262,7 @@ class Resolutor:
         valor = eleccion.resultado.normalizado or eleccion.opcion.valor
         confirmado = any(o.fuente != DOCUMENTO for o, _ in otras) or (
             self._opcion_canal is not None and valor.lower() == self._opcion_canal.valor.strip().lower())
-        if not confirmado:
+        if not confirmado and not self._contacto_repetido(campo, eleccion):
             eleccion.advertencias.append("contacto_solo_en_la_solicitud")
 
     def _contacto_distinto(self, campo: str, eleccion: _Eleccion, otras: list[tuple[Opcion, Resultado]]) -> None:
@@ -1241,8 +1274,11 @@ class Resolutor:
                      if {o.fuente, eleccion.opcion.fuente} == {DOCUMENTO, INSTITUCIONAL}]
         distintos = [v for v in dict.fromkeys(distintos) if not (v.endswith(propio) or propio.endswith(v))]
         if distintos:
-            eleccion.advertencias.append("contacto_distinto_al_registrado")
             self._opciones_revision[campo] = [propio, *distintos]
+            if eleccion.opcion.fuente == INSTITUCIONAL and campo.startswith("telefono_"):
+                self._hallazgos.append((f"fuente:contacto_distinto:{campo}", None))
+            else:
+                eleccion.advertencias.append("contacto_distinto_al_registrado")
 
     def _otra_lectura_del_documento(self, campo: str, elegido: Resultado, opcion: Opcion, resultado: Resultado) -> bool:
         a, b = _comparable("documento", elegido), _comparable("documento", resultado)
@@ -1271,7 +1307,8 @@ class Resolutor:
         if opcion.fuente == DERIVADO and opcion.origenes:
             confianza = min(self._confianza(o) for o in opcion.origenes)
         if eleccion.coincide_documento:
-            confianza = max(confianza, self._cf.documento_coincide)
+            confianza = max(confianza, self._cf.documento_muy_repetido if len(eleccion.documentos) > 2
+                            else self._cf.documento_coincide)
         if self._confirmado(campo) and eleccion.resultado.valido:
             confianza = max(confianza, self._cf.confirmado_institucional)
         elif opcion.leida and not eleccion.coincide_documento and \
@@ -1285,7 +1322,8 @@ class Resolutor:
         for rol in _ROLES:
             consulta = self._consultas.get(rol)
             no_encontrada_empresa = consulta is not None and consulta.empresa and not consulta.encontrado
-            if campo == f"documento_{rol}" and consulta and not consulta.confirma and not no_encontrada_empresa:
+            if campo == f"documento_{rol}" and consulta and not consulta.confirma and not no_encontrada_empresa \
+                    and (consulta.encontrado or len(eleccion.documentos) < 2):
                 confianza = min(confianza, self._cf.no_confirmado)
         if eleccion.advertencias:
             confianza = min(confianza, self._cf.revision)
@@ -1317,14 +1355,14 @@ class Resolutor:
             derivado_de=list(eleccion.opcion.origenes), regla=eleccion.opcion.regla,
             validacion=_validacion(eleccion.resultado), confianza=self._confianza(campo),
             advertencias=list(dict.fromkeys(eleccion.advertencias)),
-            opciones=self._opciones_de(campo, eleccion) if eleccion.advertencias else [])
+            opciones=self._opciones_de(campo, eleccion), documentos=eleccion.documentos)
 
     def _opciones_de(self, campo: str, eleccion: _Eleccion) -> list[str]:
         """Valores para elegir en el formulario."""
         if campo in self._opciones_revision:
             return list(self._opciones_revision[campo])
         d = self._esquema.campos[campo]
-        if d.validador != "tipo_evento":
+        if d.validador != "tipo_evento" or not eleccion.advertencias:
             return []
         sugerido = eleccion.resultado.normalizado or eleccion.opcion.valor
         return [sugerido, *(v for v in valores_catalogo()["tipo_evento"] if v != sugerido)]

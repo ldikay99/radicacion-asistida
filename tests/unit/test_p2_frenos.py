@@ -338,10 +338,10 @@ def _con_telefono(tmp_path, escrito: str, registrado: str):
     return campos(r)["telefono_afectado"]
 
 
-def test_telefono_escrito_distinto_del_registrado_lo_elige_la_persona(tmp_path):
+def test_telefono_escrito_distinto_del_registrado_no_va_a_revision_y_queda_como_opcion(tmp_path):
     c = _con_telefono(tmp_path, "311 222 3344", "3005550101")
     assert (c.valor, c.fuente, c.opciones) == ("3005550101", "institucional", ["3005550101", "3112223344"])
-    assert "contacto_distinto_al_registrado" in c.advertencias and c.confianza <= 0.6
+    assert not c.advertencias and c.confianza >= 0.95
 
 
 def test_telefono_escrito_completa_el_que_no_esta_registrado(tmp_path):
@@ -356,7 +356,7 @@ def test_telefono_escrito_igual_al_registrado_no_va_a_revision(tmp_path):
         assert c.valor == registrado and not c.advertencias and not c.opciones, (escrito, c)
 
 
-def test_correo_del_afectado_escrito_va_antes_que_el_registrado(tmp_path):
+def test_correo_del_afectado_distinto_al_registrado_lo_elige_la_persona(tmp_path):
     kb, sid, f = preparar(["Afectada Laura Sintética Uno, con cédula 1012345678, correo laura.nuevo@correo-sintetico.example. "
                            + CITA_CLASIFICACION])
     datos = [dato("documento_afectado", "1012345678", f.id, "cédula 1012345678"),
@@ -365,8 +365,8 @@ def test_correo_del_afectado_escrito_va_antes_que_el_registrado(tmp_path):
                   "correo laura.nuevo@correo-sintetico.example")]
     r = validar(kb, sid, sugerencia(f.id, datos=datos, cita=CITA_CLASIFICACION), fuente=_fuente(tmp_path, _laura()))
     c = campos(r)["correo_afectado"]
-    assert (c.valor, c.fuente) == ("laura.nuevo@correo-sintetico.example", "documento")
-    assert c.opciones == ["laura.nuevo@correo-sintetico.example", "laura.uno@correo-sintetico.example"]
+    assert (c.valor, c.fuente) == ("laura.uno@correo-sintetico.example", "institucional")
+    assert c.opciones == ["laura.uno@correo-sintetico.example", "laura.nuevo@correo-sintetico.example"]
     assert "contacto_distinto_al_registrado" in c.advertencias
 
 

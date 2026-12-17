@@ -233,6 +233,10 @@ def estado_dato(f: dict, a: dict, revision: dict[str, str]) -> dict:
             motivo = _SIN_FRASE_PROPIA
         if motivo:
             codigo, linea = "revisar", legible(motivo)
+        elif (veces := f.get("documentos") or 0) > 1:
+            linea += f" · Está en {veces} documentos"
+        if not motivo and f["campo"].startswith("telefono_") and f.get("otros_valores"):
+            linea += f" · La solicitud trae otro: {', '.join(f['otros_valores'])}"
     rotulo, nivel = ESTADOS.get(codigo, ("", "neutra"))
     return {"codigo": codigo, "rotulo": rotulo, "nivel": nivel, "quien": quien, "linea": linea}
 

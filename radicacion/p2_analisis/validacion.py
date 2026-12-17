@@ -37,6 +37,7 @@ from radicacion.p2_analisis.capas import (
     valor_comparable,
 )
 from radicacion.p2_analisis.fuentes import FuenteInstitucional
+from radicacion.p2_analisis.repeticiones import Repeticiones
 from radicacion.p2_analisis.sugerencia import PREFIJO_VOTO
 from radicacion.p2_analisis.verificacion import VerificacionExterna
 from radicacion.puertos import BaseConocimiento
@@ -128,7 +129,8 @@ class Validador:
             acc.hallazgo(OBS_SIN_SUGERENCIA, 0.0)
         resolucion = Resolutor(self._catalogo.esquema, self._fuente, self._cf, self._topes, self._hoy,
                                self._verificacion).resolver(
-            tipo, sugerencia, self._opciones(sid, sugerencia, datos_ia, datos_p1), **self._canal(sid))
+            tipo, sugerencia, self._opciones(sid, sugerencia, datos_ia, datos_p1),
+            repeticiones=Repeticiones(self._kb.fragmentos(sid)), **self._canal(sid))
         if resolucion.verificaciones and self._al_verificar is not None:
             self._al_verificar(sid, resolucion.verificaciones)
         for codigo, tope in resolucion.hallazgos:

@@ -221,7 +221,7 @@ campos:
     sgdea: emailAfectado
     grupo: afectado
     validador: correo_persona
-    fuentes: [formulario, documento, institucional, derivado]
+    fuentes: [formulario, institucional, documento, derivado]
     obligatorio: [medicina_laboral]
     descripcion: Correo del afectado
     consulta: correo electrónico del afectado trabajador

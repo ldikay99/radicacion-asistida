@@ -48,6 +48,7 @@ _VIAS = {
     "TV": ("TRANSVERSAL", "TRANSV", "TV", "TR", "T"),
 }
 _VIA_POR_TEXTO = {variante: codigo for codigo, variantes in _VIAS.items() for variante in variantes}
+VIAS = tuple(_VIA_POR_TEXTO)
 _CUADRANTES = {"SUR": "S", "NORTE": "N", "ESTE": "E", "ORIENTE": "E", "OESTE": "W", "OCCIDENTE": "W"}
 _COMPLEMENTOS = {
     "APARTAMENTO": "AP", "APTO": "AP", "APT": "AP", "BLOQUE": "BQ", "BODEGA": "BG", "CASA": "CA", "CS": "CA",

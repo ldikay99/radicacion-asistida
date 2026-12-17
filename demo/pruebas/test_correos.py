@@ -469,3 +469,11 @@ def test_el_resultado_no_espera_los_dibujos_y_cualquier_pagina_se_abre(tmp_path,
         assert time.monotonic() < limite
         time.sleep(0.05)
     assert not list(carpeta.glob(".*"))
+
+
+def test_la_pantalla_dice_en_cuantos_documentos_esta_un_dato():
+    dato = {"campo": "telefono_afectado", "valor": "3005550101", "fuente": "institucional", "documentos": 3,
+            "otros_valores": ["3112223344"]}
+    estado = presentacion.estado_dato(dato, {}, {})
+    assert estado["codigo"] != "revisar"
+    assert "Está en 3 documentos" in estado["linea"] and "otro: 3112223344" in estado["linea"]

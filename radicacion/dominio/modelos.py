@@ -250,7 +250,8 @@ class EstadoCampo(Modelo):
     advertencias: list[str] = Field(default_factory=list)
     derivado_de: list[str] = Field(default_factory=list)   # campos de los que se deduce (fuente "derivado")
     regla: str | None = None
-    opciones: list[str] = Field(default_factory=list)       # en revisión: valores para elegir, el sugerido primero
+    opciones: list[str] = Field(default_factory=list)       # valores para elegir, el sugerido primero
+    documentos: list[str] = Field(default_factory=list)     # documentos distintos de la solicitud que traen el mismo valor
 
 
 class ResultadoValidacion(Modelo):

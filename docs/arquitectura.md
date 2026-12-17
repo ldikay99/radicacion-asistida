@@ -252,14 +252,28 @@ Cada campo de la radicación (`radicacion/campos/esquemas/campos.yaml`) declara 
 
 | Dato | Va primero | Completa |
 |---|---|---|
-| Teléfono | El registrado | El escrito |
-| Correo del afectado | El escrito | El registrado |
+| Teléfono y correo del afectado | Los registrados | Los escritos |
 | Dirección, ubicación y género | Los registrados | Los escritos (el género, de la casilla o del trato: «la señora», «identificada con») |
 
-- Si el teléfono o el correo registrado y el escrito difieren, el campo queda para revisión con ambos como opciones (`contacto_distinto_al_registrado`). Un fijo registrado sin indicativo es el mismo número.
-- Un teléfono, correo, dirección o municipio que solo está en el texto se propone y queda por confirmar (`contacto_solo_en_la_solicitud`), salvo el correo que es el mismo buzón de quien escribe.
+- Si el teléfono registrado y el escrito difieren, se toma el registrado y el otro queda como opción, sin revisión (`fuente:contacto_distinto:<campo>`). Si difiere el correo, el campo queda para revisión con ambos como opciones (`contacto_distinto_al_registrado`). Un fijo registrado sin indicativo es el mismo número.
+- Un teléfono, correo, dirección o municipio que solo está en el texto se propone y queda por confirmar (`contacto_solo_en_la_solicitud`), salvo el correo que es el mismo buzón de quien escribe, y el teléfono, correo o dirección que se [repite](#datos-repetidos) en varios documentos.
 - Si quien envía es el propio afectado, lo que escribe de sí mismo vale para los dos roles, que quedan con el mismo teléfono, dirección y ubicación, y su buzón personal es su correo (`correo_de_quien_envia`).
 - Un municipio que existe en un solo departamento da también el departamento (`departamento_del_municipio`).
+
+#### Datos repetidos
+
+Por cada dato se cuentan los documentos distintos de la solicitud que lo traen (`repeticiones.py`), aunque esté escrito de otra forma: un número con puntos o espacios, una fecha en palabras, un nombre sin tildes, una dirección abreviada. Un anexo enviado dos veces cuenta una.
+
+| Documentos | Efecto |
+|---|---|
+| 1 | Confianza de partida (0,90 la IA y 0,85 las reglas) |
+| 2 | 0,95 |
+| 3 o más | 0,98 |
+
+- Una lectura de baja calidad deja de ser dudosa si el mismo valor está en otro documento o en una página bien leída.
+- Si dos documentos traen valores distintos, gana sin revisión el que está en al menos dos y en más que el otro.
+- Un contacto repetido queda en firme, salvo que junto a la persona haya otro del mismo tipo igual de repetido.
+- La repetición no reemplaza la identidad: una persona que no está en la fuente institucional sigue limitando la confianza del caso.
 
 **Identidad antes que datos.** Encontrar el número de documento en la fuente institucional no basta para tomar sus datos: el número puede estar leído o digitado a un dígito del de otra persona. La persona queda identificada solo con uno de estos contrastes:
 

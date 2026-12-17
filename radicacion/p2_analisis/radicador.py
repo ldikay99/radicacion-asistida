@@ -86,6 +86,7 @@ def _campo_resumen(c: EstadoCampo, catalogo: Catalogo) -> dict:
         "cita": ev.cita if ev else None,
         "validacion": c.validacion.model_dump() if c.validacion else None,
         "advertencias": list(c.advertencias), "confianza": c.confianza, "opciones": list(c.opciones),
+        "documentos": list(c.documentos),
     }
 
 

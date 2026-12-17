@@ -150,6 +150,7 @@ def _palabras_en_correo(correo: str, palabras: list[str]) -> int:
     return sum(1 for p in set(palabras) if p in local)
 
 
+_CELDA = re.compile(r"(?P<etiqueta>[^|:\n]{2,40}):\s*(?P<valor>[^|\n]+)")
 _ES_ENCABEZADO = re.compile(r"^\W*(?:de|from|reenviado\s+desde)\b[^:\n]{0,30}:\s*[^\n]*@", re.IGNORECASE)
 _FORMA_ANTES_DEL_NIT = re.compile(
     r"(?<!\w)(?P<forma>S\.?\s?A\.?\s?S\.?|S\.?\s?A\.?|LTDA\.?|E\.?\s?S\.?\s?P\.?|E\.?\s?S\.?\s?E\.?|S\.?\s?C\.?\s?A\.?)"
@@ -366,6 +367,7 @@ class Resolutor:
                                         self._cf.canal)
             self._agregar("correo_remitente", self._opcion_canal)
         self._clasificacion(tipo, sugerencia)
+        self._nombre_en_la_fila("afectado")
         self._identificar("afectado")
         self._remitente()
         self._correo_del_remitente()
@@ -391,6 +393,26 @@ class Resolutor:
             if valor:
                 ev = evidencia or evidencia_sistema(FRAGMENTO_CLASIFICACION, valor)
                 self._agregar(campo, Opcion(valor, CLASIFICACION, CLASIFICACION, ev, sugerencia.confianza))
+
+    def _nombre_en_la_fila(self, rol: str) -> None:
+        """En una tabla, el nombre está en la misma fila que el número de documento."""
+        campo = f"nombre_{rol}"
+        primera = self._primera(f"documento_{rol}")
+        if self._ops.get(campo) or primera is None or primera.fuente != DOCUMENTO:
+            return
+        clave = clave_documento(separar_tipo(primera.valor)[1])
+        for f in self._repeticiones.de("documento", primera.valor):
+            for linea in f.texto.splitlines():
+                celdas = list(_CELDA.finditer(linea))
+                if not any(clave_documento(c["valor"]) == clave for c in celdas):
+                    continue
+                for c in celdas:
+                    valor = c["valor"].strip()
+                    if re.search(r"(?i)\bnombre", c["etiqueta"]) and validar("nombre_persona", valor).utilizable:
+                        evidencia = Evidencia(fragmento_id=f.id, documento_nombre=f.documento_nombre, pagina=f.pagina,
+                                              cita=c.group(0).strip())
+                        self._agregar(campo, Opcion(valor, DOCUMENTO, "regla", evidencia, self._cf.documento_regla))
+                        return
 
     def _identificar(self, rol: str) -> None:
         """Tipo de documento desde la etiqueta citada y consulta de la persona (o empresa) en la fuente."""

@@ -80,3 +80,16 @@ def test_reconoce_el_dato_escrito_de_otra_forma(validador, valor, texto, esta):
 def test_cuenta_documentos_no_parrafos():
     frags = [fragmento("s", f"cédula 1000234567 hoja {i}", documento=d) for i, d in enumerate("aab")]
     assert documentos(Repeticiones(frags).de("documento", "1000234567")) == ["a", "b"]
+
+
+def test_en_una_tabla_el_nombre_sale_de_la_fila_del_documento():
+    fila = ("Nombre Funcionario: Ana Prueba Sintética | Número de Cédula: 1000234567 | Vinculación: Planta\n"
+            "Nombre Funcionario: Otra Persona Ficticia | Número de Cédula: 1000999888 | Vinculación: Planta")
+    kb = KBMemoria()
+    sid = registrar(kb, [CITA, fila])
+    frags = kb.fragmentos(sid)
+    datos = [dato("documento_afectado", "1000234567", frags[1].id, "Número de Cédula: 1000234567")]
+    r = Validador(kb, CATALOGO, None, hoy=date(2026, 12, 2)).validar(EntradaValidacion(
+        solicitud_id=sid, sugerencia=sugerencia(frags[0].id, datos=datos, cita=CITA), datos_p1=[], lectura_completa=True))
+    nombre = next(c for c in r.campos if c.campo == "nombre_afectado")
+    assert nombre.valor == "Ana Prueba Sintética" and nombre.evidencia.cita == "Nombre Funcionario: Ana Prueba Sintética"

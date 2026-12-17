@@ -107,3 +107,17 @@ def test_en_una_tabla_el_tipo_sale_de_la_etiqueta_del_mismo_numero():
     c = {x.campo: x for x in r.campos}
     assert c["tipo_documento_afectado"].valor == "CC" and not c["tipo_documento_afectado"].advertencias
     assert not c["documento_afectado"].advertencias
+
+
+def test_el_correo_que_lleva_el_nombre_de_la_persona_es_suyo():
+    encabezado = ("Para: Bienestar <bienestar@entidad-ficticia.example>; Cc: Otra Persona Ficticia "
+                  "<otra@entidad-ficticia.example>; Ana Prueba Sintética <aprueba@entidad-ficticia.example>")
+    kb = KBMemoria()
+    sid = registrar(kb, [f"{CITA}. {PERSONA}", encabezado])
+    frags = kb.fragmentos(sid)
+    datos = [dato("documento_afectado", "1000234567", frags[0].id, "cédula 1.000.234.567"),
+             dato("nombre_afectado", "Ana Prueba Sintética", frags[0].id, "Ana Prueba Sintética")]
+    r = Validador(kb, CATALOGO, None, hoy=date(2026, 12, 2)).validar(EntradaValidacion(
+        solicitud_id=sid, sugerencia=sugerencia(frags[0].id, datos=datos, cita=CITA), datos_p1=[], lectura_completa=True))
+    correo = next(c for c in r.campos if c.campo == "correo_afectado")
+    assert correo.valor == "aprueba@entidad-ficticia.example" and not correo.advertencias

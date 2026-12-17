@@ -57,6 +57,7 @@ OBS_LECTURA_INCOMPLETA = "lectura_incompleta"
 OBS_REVISION = "revision"
 OBS_REQUERIDO_PENDIENTE = "requerido_pendiente"
 OBS_FUENTE_NO_DISPONIBLE = "fuente:no_disponible"
+_CONFIRMADAS = frozenset({"institucional", "formulario", "canal"})
 _RECHAZOS_SIEMPRE_TOPE = frozenset({"fragmento_de_otra_solicitud", "cita_inexistente", "fragmento_inexistente"})
 OBS_CITA_RECHAZADA = "cita_rechazada"
 OBS_AFECTADO_SIN_DOCUMENTO = "afectado_sin_documento"
@@ -163,7 +164,7 @@ class Validador:
         estados = {c.campo: c for c in campos}
         for r in rechazos:
             estado = estados.get(r.campo)
-            if r.motivo not in _RECHAZOS_SIEMPRE_TOPE and self._sostenido(r, estado):
+            if r.motivo not in _RECHAZOS_SIEMPRE_TOPE and (self._sostenido(r, estado) or self._ya_confirmado(estado)):
                 acc.hallazgo(r.codigo)
                 continue
             acc.rechazos += 1
@@ -172,6 +173,11 @@ class Validador:
                 acc.hallazgo(f"{OBS_CITA_RECHAZADA}:{r.campo}")
             if r.de_cita or not (estado and estado.valor):
                 acc.pendiente(r.campo)
+
+    @staticmethod
+    def _ya_confirmado(estado: EstadoCampo | None) -> bool:
+        """Una cita mal hecha de la IA no deja pendiente un dato que ya está registrado."""
+        return bool(estado and estado.valor and not estado.advertencias and estado.fuente in _CONFIRMADAS)
 
     def _sostenido(self, r: RechazoIA, estado: EstadoCampo | None) -> bool:
         if estado is None or not estado.valor or estado.fuente not in FUENTES_VERIFICADAS:

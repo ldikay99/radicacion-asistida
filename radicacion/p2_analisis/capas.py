@@ -152,6 +152,7 @@ def _palabras_en_correo(correo: str, palabras: list[str]) -> int:
     return sum(1 for p in set(palabras) if p in local)
 
 
+_NOMBRE_Y_CORREO = re.compile(r"(?P<nombre>[^\W\d_][^<>;,:\n|\[\]]{3,80}?)\s*<(?P<correo>[\w.+-]+@[\w-]+(?:\.[\w-]+)+)>")
 _CELDA = re.compile(r"(?P<etiqueta>[^|:\n]{2,40}):\s*(?P<valor>[^|\n]+)")
 _ES_ENCABEZADO = re.compile(r"^\W*(?:de|from|reenviado\s+desde)\b[^:\n]{0,30}:\s*[^\n]*@", re.IGNORECASE)
 _FORMA_ANTES_DEL_NIT = re.compile(
@@ -333,6 +334,7 @@ class Resolutor:
         self._canal_nombre: str | None = None
         self._fragmentos: list[Fragmento] = []
         self._repeticiones = Repeticiones()
+        self._correos_con_nombre: set[str] = set()
         self._por_convencion = False
         self._nit_por_mencion: str | None = None
         self._nit_por_buzon: str | None = None
@@ -357,6 +359,7 @@ class Resolutor:
                  evidencia_canal: Evidencia | None = None, fragmentos: list[Fragmento] | None = None,
                  repeticiones: Repeticiones | None = None) -> Resolucion:
         self._repeticiones = repeticiones or Repeticiones(fragmentos or [])
+        self._correos_con_nombre = set()
         self._ops = {c: list(v) for c, v in opciones.items() if c in self._esquema.campos}
         self._canal = canal
         self._canal_digitado = canal_digitado
@@ -373,6 +376,7 @@ class Resolutor:
         self._identificar("afectado")
         self._remitente()
         self._correo_del_remitente()
+        self._correo_con_su_nombre("afectado")
         for rol in _ROLES:
             self._tipo_inferido(rol)
         self._verificar_registros()
@@ -396,6 +400,26 @@ class Resolutor:
             if valor:
                 ev = evidencia or evidencia_sistema(FRAGMENTO_CLASIFICACION, valor)
                 self._agregar(campo, Opcion(valor, CLASIFICACION, CLASIFICACION, ev, sugerencia.confianza))
+
+    def _correo_con_su_nombre(self, rol: str) -> None:
+        """'Andrea Prueba <aprueba@entidad.example>' en un encabezado: el correo lleva el nombre de la persona."""
+        primera = self._primera(f"nombre_{rol}")
+        if primera is None:
+            return
+        nombre = primera.valor
+        campo = f"correo_{rol}"
+        for f in self._repeticiones.de("nombre_persona", nombre):
+            for m in _NOMBRE_Y_CORREO.finditer(f.texto):
+                visible = colapsar_espacios(m["nombre"])
+                if not (nombre_abreviado_de(visible, nombre) or nombre_abreviado_de(nombre, visible)):
+                    continue
+                correo = m["correo"].lower()
+                if not any(o.valor.strip().lower() == correo for o in self._ops.get(campo, [])):
+                    evidencia = Evidencia(fragmento_id=f.id, documento_nombre=f.documento_nombre, pagina=f.pagina,
+                                          cita=m.group(0).strip())
+                    self._agregar(campo, Opcion(correo, DOCUMENTO, "regla", evidencia, self._cf.documento_regla))
+                self._correos_con_nombre.add(correo)
+                return
 
     def _nombre_en_la_fila(self, rol: str) -> None:
         """En una tabla, el nombre está en la misma fila que el número de documento."""
@@ -1377,6 +1401,8 @@ class Resolutor:
         valor = eleccion.resultado.normalizado or eleccion.opcion.valor
         confirmado = any(o.fuente != DOCUMENTO for o, _ in otras) or (
             self._opcion_canal is not None and valor.lower() == self._opcion_canal.valor.strip().lower())
+        if valor.lower() in self._correos_con_nombre:
+            return
         if not confirmado and not self._contacto_repetido(campo, eleccion):
             eleccion.advertencias.append("contacto_solo_en_la_solicitud")
 

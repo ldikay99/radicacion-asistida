@@ -84,6 +84,7 @@ def _demo(tmp_path, *, con_clave: bool):
         with urllib.request.urlopen(urllib.request.Request(base + ruta, method=metodo, headers=encabezados), timeout=60) as r:
             return json.load(r)
     motor.gestor_falso = gestor
+    pedir.base = base
     yield falso, motor, pedir, abrir
     servidor.shutdown()
     motor.buzon.detener()
@@ -520,3 +521,34 @@ def test_mientras_se_cargan_soportes_solo_salen_la_carga_y_su_confirmacion(tmp_p
     llaves.poner("radicar", False)
     with pytest.raises(LlaveApagada):
         cliente.post(apoyo.URL + apoyo.RUTA_RADICAR)
+
+
+def _corregir(pedir_base: str, corrida: str, campo: str, valor) -> tuple[int, dict]:
+    cuerpo = json.dumps({"campo": campo, "valor": valor}).encode()
+    pedido = urllib.request.Request(f"{pedir_base}/api/corridas/{corrida}/campo", data=cuerpo, method="POST",
+                                    headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(pedido, timeout=30) as r:
+            return r.status, json.load(r)
+    except urllib.error.HTTPError as error:
+        return error.code, json.load(error)
+
+
+def test_la_persona_corrige_un_dato_y_se_radica_con_lo_corregido(operacion):
+    falso, motor, pedir, _ = operacion
+    _, corrida = _procesado(falso, motor, pedir)
+    _completar(motor, corrida)
+    base = pedir.base
+    assert _corregir(base, corrida, "correo_afectado", "no es un correo")[0] == 422
+    assert _corregir(base, corrida, "referencia_interna", "x")[0] == 422
+    estado, r = _corregir(base, corrida, "telefono_afectado", "300 123 4567")
+    assert estado == 200 and r["ediciones"]["telefono_afectado"]["valor"] == "3001234567"
+    assert pedir(f"/api/corridas/{corrida}")["ediciones"]["telefono_afectado"]["valor"] == "3001234567"
+    assert _corregir(base, corrida, "correo_afectado", "")[0] == 200
+    assert _corregir(base, corrida, "correo_afectado", None)[1]["ediciones"].keys() == {"telefono_afectado"}
+    pedir("/api/llaves/radicar?activa=si", "POST")
+    assert pedir(f"/api/corridas/{corrida}/radicar", "POST")["corregidos"] == ["telefono_afectado"]
+    enviado = motor.gestor_falso.a("POST", apoyo.RUTA_RADICAR)[0].content
+    assert b"3001234567" in enviado
+    estado, r = _corregir(base, corrida, "telefono_afectado", "3109876543")
+    assert estado == 409 and "ya se envi" in r["error"]

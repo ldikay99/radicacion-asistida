@@ -11,6 +11,7 @@ from typing import Any
 
 import httpx
 
+from demo.edicion import aplicar
 from demo.llaves import RADICAR, LlaveApagada, Llaves
 from radicacion.adaptadores.sgdea_cliente import ClienteSGDEA, ConfigSGDEA
 from radicacion.adaptadores.sgdea_radicacion import (
@@ -162,16 +163,19 @@ class RadicacionReal:
             transport=self._salida, timeout=config.timeout_s, follow_redirects=False))
 
     def radicar(self, caso_id: str, ensamblado, solicitud_id: str, asignar: Callable[..., Any],
-                huella: str | None = None) -> dict[str, Any]:
+                huella: str | None = None, ediciones: dict[str, str] | None = None) -> dict[str, Any]:
         e = ensamblado
         caso, solicitud = e.kb.obtener_caso(solicitud_id), e.kb.obtener_solicitud(solicitud_id)
         if caso is None or solicitud is None:
             raise NoSeRadica("El análisis de este correo no está disponible: reprocéselo.")
         caso = caso.model_copy(deep=True)
-        if caso.asignacion is None:
+        corregidos = aplicar(caso, ediciones or {})
+        if caso.asignacion is None or corregidos:
             tipo, subtipo = clasificacion_final(caso)
             texto = "\n".join(f.texto for f in e.kb.fragmentos(solicitud_id) if not f.sospechoso)
-            caso.asignacion = asignar(tipo, subtipo, datos_finales(caso), texto)
+            datos = {**datos_finales(caso), **{c.campo: c.valor for c in caso.validacion.campos
+                                               if c.campo in corregidos and c.valor}}
+            caso.asignacion = asignar(tipo, subtipo, datos, texto)
         conector = RadicacionSGDEA(self._cliente, e.almacen, e.catalogo, ParametrosRadicacion(self._usuario),
                                    motivos_bloqueo=motivos_bloqueo_desde_auditoria(e.auditoria))
         self._salida.empezar()
@@ -195,7 +199,7 @@ class RadicacionReal:
             raise
         finally:
             self._salida.terminar()
-        return self.registro.anotar(caso_id, _anotacion(caso.radicacion))
+        return self.registro.anotar(caso_id, {**_anotacion(caso.radicacion), "corregidos": corregidos})
 
 
 def _anotacion(r: ResultadoRadicacion) -> dict[str, Any]:

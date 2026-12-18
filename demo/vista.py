@@ -7,6 +7,7 @@ from pathlib import Path
 
 from demo import paginas
 from demo.radicacion_demo import MOTIVO_DEMO
+from radicacion.campos.esquema import cargar_esquema
 from radicacion.dominio.modelos import TipoDocumento
 from radicacion.p1_recepcion.lectura import claves_candidatas
 
@@ -523,6 +524,16 @@ def _valor(campo: str, valor: str | None, catalogo) -> str | None:
     return valor
 
 
+def valor_legible(campo: str, valor: str, catalogo=None) -> str:
+    if campo.startswith("tipo_documento"):
+        from radicacion.campos.documentos import catalogo_tipos
+        definicion = catalogo_tipos().tipos.get(valor)
+        return definicion.nombre if definicion else valor
+    if catalogo is None and campo in ("tipo_tramite", "tipo_solicitud"):
+        return valor
+    return _valor(campo, valor, catalogo) or valor
+
+
 def _grupo(campo: str) -> str:
     if campo.endswith("_remitente") or campo == "nit_junta":
         return "remitente"
@@ -572,6 +583,7 @@ def _analisis(e, caso, por_id: dict, documentos: dict, eventos: list[dict] | Non
                 "evidencias": [{"cita": ev.cita, "ubicacion": _documento_de(ev.model_dump(), por_id, documentos)}
                                for ev in s.evidencias_clasificacion]}
     campos = []
+    esquema = cargar_esquema()
     por_campo = {c.campo: c for c in (v.campos if v else [])}
     pendientes = list(v.datos_pendientes) if v else []
     for c in (v.campos if v else []):
@@ -580,7 +592,8 @@ def _analisis(e, caso, por_id: dict, documentos: dict, eventos: list[dict] | Non
         cita = ev["cita"] if ev and ubicacion else None
         campos.append({
             "campo": c.campo, "etiqueta": etiqueta(c.campo), "grupo": _grupo(c.campo), "obligatorio": c.obligatorio,
-            "valor": c.valor, "valor_mostrar": _valor(c.campo, c.valor, catalogo),
+            "valor": c.valor, "valor_mostrar": valor_legible(c.campo, c.valor, catalogo) if c.valor else None,
+            "validador_ui": (esquema.campos[c.campo].validador if c.campo in esquema.campos else None),
             "origen": ORIGENES.get(c.fuente or "", None), "metodo": METODOS.get(c.metodo or "", None),
             "fuente": c.fuente, "metodo_codigo": c.metodo, "pendiente": c.campo in pendientes,
             "confianza": c.confianza if c.valor else None, "cita": cita, "ubicacion": ubicacion,

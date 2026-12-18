@@ -69,7 +69,7 @@ function indicadores(c) {
 function plural(n, uno, varios) { return `${n} ${n === 1 ? uno : (varios || uno + "s")}`; }
 async function api(ruta, opciones) {
   const r = await fetch(ruta, opciones);
-  if (!r.ok) throw new Error(r.status === 409 ? (await r.json()).error : `respuesta ${r.status}`);
+  if (!r.ok) throw new Error([409, 422].includes(r.status) ? (await r.json()).error : `respuesta ${r.status}`);
   return r.json();
 }
 function fecha(texto, conAnio = true) {
@@ -1474,7 +1474,7 @@ function vistaDecision(c) {
   const d = c.resultado && c.resultado.decision;
   if (!d) { app.innerHTML = `<div class="tarjeta">Sin recomendación.</div>`; return; }
   const p = c.resultado.presentacion || {};
-  const datos = p.datos || { total: 0, atencion: 0, faltan: [], revisar: [], categorias: [] };
+  const datos = { ...(p.datos || { total: 0, atencion: 0, revisar: [], categorias: [] }), faltan: faltantes(c) };
   const raz = p.razones || { principales: [], resto: [] };
   const auto = d.ruta === "automatica";
   const otras = auto ? [] : [...raz.principales, ...raz.resto].filter(x => !/^Faltan? \d+ dato|^\d+ datos? por confirmar$/.test(x.texto));
@@ -1484,7 +1484,7 @@ function vistaDecision(c) {
     : ["aviso", "persona", "Va a revisión de una persona.", " Confirma y radica."];
   app.innerHTML = `${c.resultado.analisis ? resumenCaso(c, datos, sinComparar(c) ? "" : botonPaso(c.id, "despues", "Comparar con lo radicado")) : ""}
     <div class="aviso aviso--${estadoCaso[0]} aviso--grande">${icono(estadoCaso[1])}<span><b>${estadoCaso[2]}</b>${estadoCaso[3]}${confianza}${otras.length ? ` ${otras.map(x => esc(limpio(x.texto)) + (x.detalle ? ` (${esc(x.detalle)})` : "")).join(". ")}.` : ""}</span></div>
-    ${panelRadicacion(c, auto, datos)}${auto ? panelEnvio(d, c) : panelFormulario(d, c)}`;
+    ${panelRadicacion(c, auto, datos)}${panelFormulario(d, c)}${auto ? panelEnvio(d, c) : ""}`;
 }
 
 const ENVIO_TRAMITE = new Set(["tipoTramite", "tipoSolicitud", "tipoEvento", "fechaDictamen", "radicadoRelacionado", "constancia", "numeroSiniestro"]);
@@ -1558,70 +1558,76 @@ async function enviarCaso(accion, id) {
 }
 
 function panelEnvio(d, c) {
-  const banda = c.radicacion ? "" : `<div class="banda-demo">${icono("pausa")}<div><strong>Lista, sin enviar.</strong>
-    El envío al gestor documental está apagado. Esto es lo que recibiría.</div></div>`;
-  const asig = d.asignacion ? `<div class="cifras cifras--planas">
-    ${cifra("edificio", "Área asignada por reglas", esc(d.asignacion.area), "", "", true)}
-    ${cifra("bandeja", "Oficina", esc(d.asignacion.oficina))}
-    ${cifra("regla", "Regla aplicada", esc(d.asignacion.regla), "", "", true)}</div>` : "";
-  if (!d.envio) return banda + asig;
+  if (!d.envio || (c.ediciones && Object.keys(c.ediciones).length)) return "";
   const grupos = [["remitente", "Quién envía"], ["afectado", "Persona afectada"], ["tramite", "Trámite"], ["radicacion", "Datos de la radicación"]];
   const filas = g => d.envio.campos.filter(f => grupoEnvio(f.nombre) === g).map(f => filaEnvio(f, d.asignacion && d.asignacion.area)).join("");
   const secciones = grupos.map(([g, titulo]) => { const f = filas(g); return f ? `<div class="envio__grupo"><h3>${titulo}</h3><div class="envio__filas">${f}</div></div>` : ""; }).join("");
-  const archivos = d.envio.archivos.map(a => adjuntoAbre(c, a.nombre, a.tipo, `${Math.max(1, Math.round(a.tamano_bytes / 1024))} KB`)).join("");
-  return banda + asig + `<div class="tarjeta lista-tarjeta"><div class="tarjeta__cabeza"><h2>${icono("enviar")}Radicación preparada para el gestor documental</h2>
-      <span class="tarjeta__nota">${d.envio.campos.length} campos · ${plural(d.envio.archivos.length, "archivo")}</span></div>
-    <div class="envio">${secciones}</div>
-    <h3>Archivos que se adjuntarían</h3><div class="adjuntos">${archivos}</div></div>`;
+  return `<details class="tarjeta lista-tarjeta"><summary>${icono("enviar")}Ver lo que recibe el gestor documental</summary><div class="envio">${secciones}</div></details>`;
 }
 
+function editable(c) {
+  const r = c.radicacion;
+  return !!r && !["radicado", "enviando", "por_verificar"].includes(r.estado);
+}
+function valorDe(c, f) {
+  const e = c.ediciones || {};
+  return f.campo in e ? { valor: e[f.campo].valor, mostrar: e[f.campo].mostrar, corregido: true } : { valor: f.valor, mostrar: f.valor_mostrar || f.valor, corregido: false };
+}
+function faltantes(c) {
+  const a = c.resultado.analisis, ed = new Set(c.editables || []);
+  return a.campos.filter(f => f.obligatorio && ed.has(f.campo) && !valorDe(c, f).valor).map(f => f.etiqueta);
+}
+function campoEditable(c, f, i, activo) {
+  const v = valorDe(c, f), e = f.estado || {}, lista = LISTAS.has(f.validador_ui);
+  const clase = !v.valor && f.obligatorio ? "campo__caja--falta" : v.corregido ? "campo__caja--corregido" : e.codigo === "revisar" ? "campo__caja--aviso" : "";
+  const nivel = v.corregido ? `<span class="estado estado--ok">${icono("persona")}Corregido</span>` : chipEstado(e);
+  const porc = !v.corregido && v.valor && f.confianza != null ? `<span class="campo__pct">${pct(f.confianza)}</span>` : "";
+  const entrada = lista
+    ? `<select class="campo__entrada" data-campo="${f.campo}" ${activo ? "" : "disabled"} onfocus="cargarOpciones('${c.id}', this)" onchange="guardarCampo('${c.id}', '${f.campo}', this.value)">
+        <option value="">${v.valor ? "" : "Elegir…"}</option>${v.valor ? `<option value="${esc(v.valor)}" selected>${esc(v.mostrar)}</option>` : ""}</select>`
+    : `<input class="campo__entrada" data-campo="${f.campo}" value="${esc(v.mostrar || "")}" ${activo ? "" : "readonly"} placeholder="${f.obligatorio ? "Por completar" : ""}"
+        onkeydown="if(event.key==='Enter')this.blur()" onchange="guardarCampo('${c.id}', '${f.campo}', this.value)">`;
+  const volver = v.corregido && activo ? `<button class="enlace-btn" onclick="guardarCampo('${c.id}', '${f.campo}', null)">${icono("atras")}Volver a lo sugerido</button>` : "";
+  const ver = !v.corregido && f.respaldo ? botonDato(c.id, f, i) : "";
+  return `<div class="campo"><label>${esc(f.etiqueta)}${f.obligatorio ? '<span class="ob">*</span>' : ""}</label>
+    <div class="campo__caja ${clase}">${entrada}${porc}</div>
+    <div class="campo__pie">${nivel}${ver}${volver}<span class="campo__error" data-error="${f.campo}"></span></div></div>`;
+}
+const LISTAS = new Set(["tipo_documento", "genero", "tipo_remitente", "tipo_evento", "si_no", "pais", "departamento", "municipio"]);
+async function cargarOpciones(id, sel) {
+  if (sel.dataset.cargado) return;
+  sel.dataset.cargado = "1";
+  try {
+    const r = await api(`/api/corridas/${id}/opciones?campo=${encodeURIComponent(sel.dataset.campo)}`);
+    const actual = sel.value;
+    sel.innerHTML = `<option value="">Elegir…</option>` + (r.opciones || []).map(([v, t]) => `<option value="${esc(v)}" ${v === actual ? "selected" : ""}>${esc(t)}</option>`).join("");
+  } catch (e) { sel.dataset.cargado = ""; }
+}
+async function guardarCampo(id, campo, valor) {
+  const c = estado.corridas[id], error = document.querySelector(`[data-error="${campo}"]`);
+  try {
+    const r = await api(`/api/corridas/${id}/campo`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ campo, valor }) });
+    c.ediciones = r.ediciones;
+    pintar();
+    if (r.aviso) { const x = document.querySelector(`[data-error="${campo}"]`); if (x) x.textContent = r.aviso; }
+  } catch (e) { if (error) error.textContent = e.message; }
+}
 function panelFormulario(d, c) {
-  const f = d.formulario;
-  if (!f) return `<div class="tarjeta">El caso quedó para el formulario, pero el envío no se registró.</div>`;
-  const p = c.resultado.presentacion || {};
+  const a = c.resultado.analisis, ed = new Set(c.editables || []), activo = editable(c);
   const grupos = { remitente: "Quien envía", afectado: "Persona afectada", tramite: "Trámite" };
-  const seccion = g => {
-    const campos = f.campos.filter(x => x.grupo === g && (x.valor || x.obligatorio || ((x.estado || {}).codigo === "revisar")));
-    if (!campos.length) return "";
-    return `<div class="formulario__seccion"><h3>${grupos[g]}</h3><div class="campos">${campos.map(x => {
-      const e = x.estado || {};
-      const clase = e.codigo === "falta" || (!x.valor && x.obligatorio) ? "campo__caja--falta" : e.codigo === "revisar" ? "campo__caja--aviso" : "";
-      const titulo = x.cita ? `Frase: “${x.cita}”${x.documento ? " — " + x.documento + (x.pagina ? ", pág. " + x.pagina : "") : ""}` : (e.linea || x.origen || "");
-      const k = c.resultado.analisis.campos.findIndex(y => y.campo === x.campo && y.respaldo);
-      return `<div class="campo"><label>${esc(x.etiqueta)}${x.obligatorio ? '<span class="ob">*</span>' : ""}</label>
-        <div class="campo__caja ${clase}" title="${esc(titulo)}"><span class="campo__valor">${x.valor ? esc(x.valor) : (x.obligatorio ? "Por completar" : "—")}</span>
-        ${chipEstado(e)}${k >= 0 ? botonDato(c.id, c.resultado.analisis.campos[k], k) : ""}</div></div>`;
-    }).join("")}</div></div>`;
-  };
+  const indice = new Map(a.campos.map((f, i) => [f.campo, i]));
+  const visibles = a.campos.filter(f => ed.has(f.campo));
+  const seccion = (g, lista) => lista.length ? `<div class="formulario__seccion"><h3>${grupos[g]}</h3><div class="campos">${lista.map(f => campoEditable(c, f, indice.get(f.campo), activo)).join("")}</div></div>` : "";
+  const principales = g => visibles.filter(f => f.grupo === g && (f.obligatorio || valorDe(c, f).valor || (f.estado || {}).codigo === "revisar"));
+  const opcionales = visibles.filter(f => !f.obligatorio && !valorDe(c, f).valor && (f.estado || {}).codigo !== "revisar");
+  const anexos = (d.formulario || {}).anexos || [];
   return `<div class="formulario aparece">
-    <div class="formulario__cabeza"><div><h2>Formulario de validación</h2></div></div>
+    <div class="formulario__cabeza"><div><h2>Datos para radicar</h2></div>${activo ? "" : `<small>${c.radicacion ? "Ya se envió: los datos no se cambian aquí." : "Solo consulta."}</small>`}</div>
     <div class="formulario__cuerpo">
-      <div class="cifras cifras--planas">
-        ${cifra("documento", "Tipo de gestión", esc(f.tipo), esc(f.subtipo || ""), "", true)}
-        ${cifra("correo", "Canal y recepción", esc(f.canal), fecha(p.recibido || f.recibido_en), "", true)}
-        ${f.asunto ? cifra("comillas", "Asunto", esc(f.asunto), "", "", true) : ""}
-      </div>
-      ${seccion("remitente")}${seccion("afectado")}${seccion("tramite")}
-      <div class="formulario__seccion"><h3>Anexos</h3><div class="adjuntos">${f.anexos.map(a => adjuntoAbre(c, a.nombre, a.tipo, `${a.tamano_kb} KB · ${a.lectura}`)).join("")}</div></div>
-    </div>
-    <div class="formulario__botones"><span class="formulario__pregunta">¿Confirma la sugerencia?</span>
-      <button class="boton boton--no" onclick="explicar('no','${c.id}')">No, corregir</button>
-      <button class="boton boton--si" onclick="${c.radicacion && estado.llaves.radicar.activa && !["radicado", "enviando", "por_verificar"].includes(c.radicacion.estado) && !(p.datos || { faltan: [] }).faltan.length ? "confirmarRadicar" : "explicar.bind(null,'si')"}('${c.id}')">${icono("check")}Sí, radicar</button></div>
-  </div>`;
-}
-
-function explicar(opcion, id) {
-  const textos = {
-    si: ["Si la persona confirma", "El gestor documental radica el caso con estos datos y la referencia de la solicitud. El sistema encuentra ese radicado (conciliación), lo asocia al caso y registra que cada dato sugerido se confirmó. Ese registro sirve para calibrar el umbral."],
-    no: ["Si la persona corrige", "La persona ajusta los datos en el gestor documental y radica. El sistema concilia el radicado final y registra qué datos se corrigieron: así se mide el acierto por campo y se ajusta el umbral con evidencia."],
-  }[opcion];
-  const modal = document.getElementById("modal");
-  modal.hidden = false;
-  modal.innerHTML = `<div class="aviso-modal__caja" role="dialog" aria-modal="true"><h2>${textos[0]}</h2><p>${textos[1]}</p>
-    <div class="aviso aviso--neutra">${!(estado.corridas[id] || {}).radicacion ? "Este caso es del histórico: ya está radicado y aquí no se repite." : estado.llaves.radicar.activa ? "Este caso no se puede radicar ahora: arriba dice por qué." : "«Radicar» está apagado: este botón no radica."}</div>
-    <div class="aviso-modal__botones"><button class="boton boton--secundario" onclick="cerrarModal()">Cerrar</button>
-    ${sinComparar(estado.corridas[id]) ? "" : `<button class="boton boton--primario" onclick="cerrarModal();ir('#/caso/${id}/despues')">Comparar con lo radicado ${icono("flecha")}</button>`}</div></div>`;
-  modal.onclick = e => { if (e.target === modal) cerrarModal(); };
+      ${["remitente", "afectado", "tramite"].map(g => seccion(g, principales(g))).join("")}
+      ${opcionales.length && activo ? `<details class="formulario__seccion"><summary>Otros datos (opcionales): ${opcionales.length}</summary><div class="campos">${opcionales.map(f => campoEditable(c, f, indice.get(f.campo), activo)).join("")}</div></details>` : ""}
+      ${anexos.length ? `<div class="formulario__seccion"><h3>Anexos</h3><div class="adjuntos">${anexos.map(x => adjuntoAbre(c, x.nombre, x.tipo, `${x.tamano_kb} KB · ${x.lectura}`)).join("")}</div></div>` : ""}
+    </div></div>`;
 }
 function cerrarModal() { const m = document.getElementById("modal"); if (m) m.hidden = true; }
 

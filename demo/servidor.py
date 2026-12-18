@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from demo import entorno, presentacion, vista
+from demo import edicion, entorno, presentacion, vista
 from demo.buzon import ORIGEN
 from demo.llaves import AUTOMATICO, LlaveApagada, LlaveNoDisponible
 from demo.motor import Motor
@@ -31,6 +31,7 @@ ACCIONES_BUZON = {"agregar": lambda b, _: b.agregar(), "otra": lambda b, _: b.ot
                   "reconectar": lambda b, i: b.reconectar(i), "desconectar": lambda b, i: b.desconectar(i),
                   "quitar": lambda b, i: b.quitar(i), "carpeta": lambda b, i: b.elegir(i),
                   "destino": lambda b, i: b.destino(i)}
+_MAX_CUERPO = 4096
 ACCIONES_CASO = {"radicar": lambda m, c: m.radicar(c.id), "mover": lambda m, c: m.buzon.mover(c.caso_id),
                  "devolver": lambda m, c: m.buzon.devolver(c.caso_id),
                  "liberar": lambda m, c: m.radicaciones.liberar(c.caso_id)}
@@ -59,7 +60,12 @@ def radicacion(motor: Motor, caso_id: str) -> dict | None:
         motivos = [r.get("motivo") or presentacion.legible(resultado.get("motivo") or "") or "No se envió."]
     return {"estado": r.get("estado"), "numero": r.get("numero"), "momento": r.get("momento"), "motivos": motivos,
             "anexos_pendientes": len(resultado.get("adjuntos_pendientes") or []), "sin_mover": r.get("sin_mover"),
+            "corregidos": r.get("corregidos") or [],
             "correo": motor.buzon.movimiento(caso_id) if motor.buzon else None}
+
+
+def ediciones(motor: Motor, caso_id: str) -> dict:
+    return {k: {"valor": v, "mostrar": vista.valor_legible(k, v) if v else ""} for k, v in motor.ediciones.de(caso_id).items()}
 
 
 def mensaje(motor: Motor, caso_id: str) -> dict:
@@ -208,6 +214,11 @@ def crear_manejador(motor: Motor, umbral: float, ia_real: bool, aviso: str | Non
                         self._json({"error": "no encontrado"}, 404)
                     else:
                         self._archivo(motor.imagen(corrida.id, partes[4]))
+                elif len(partes) == 4 and partes[:2] == ["api", "corridas"] and partes[3] == "opciones":
+                    corrida = self._corrida(partes[2])
+                    campo = parse_qs(url.query).get("campo", [""])[0]
+                    self._json({"opciones": edicion.opciones(campo, motor.actuales(corrida.id))} if corrida
+                               else {"error": "no encontrado"}, 200 if corrida else 404)
                 elif len(partes) == 4 and partes[:2] == ["api", "corridas"] and partes[3] == "cita":
                     q = parse_qs(url.query)
                     uno = lambda k: (q.get(k, [""])[0] or None)  # noqa: E731
@@ -244,6 +255,15 @@ def crear_manejador(motor: Motor, umbral: float, ia_real: bool, aviso: str | Non
                         and (corrida := self._corrida(partes[2])):
                     ACCIONES_CASO[partes[3]](motor, corrida)
                     self._json(radicacion(motor, corrida.caso_id))
+                elif len(partes) == 4 and partes[:2] == ["api", "corridas"] and partes[3] == "campo" \
+                        and (corrida := self._corrida(partes[2])):
+                    pedido = self._cuerpo_json()
+                    valor = pedido.get("valor")
+                    if not isinstance(pedido.get("campo"), str) or not (valor is None or isinstance(valor, str)):
+                        self._json({"error": "pedido no válido"}, 400)
+                    else:
+                        motor.editar(corrida.id, pedido["campo"], valor)
+                        self._json({"ediciones": ediciones(motor, corrida.caso_id)})
                 elif len(partes) == 3 and partes[:2] == ["api", "procesar"] and _ID_CORRIDA.match(partes[2]):
                     visto = parse_qs(url.query).get("despues_de", [None])[0]
                     corrida = motor.procesar(partes[2], despues_de=visto)
@@ -255,6 +275,8 @@ def crear_manejador(motor: Motor, umbral: float, ia_real: bool, aviso: str | Non
                         self._json(motor.despues(partes[2]))
                 else:
                     self._json({"error": "no encontrado"}, 404)
+            except edicion.ValorNoValido as error:
+                self._json({"error": str(error)}, 422)
             except (BuzonNoDisponible, LlaveApagada, LlaveNoDisponible, NoSeRadica) as error:
                 self._json({"error": str(error)}, 409)
             except KeyError:
@@ -262,6 +284,16 @@ def crear_manejador(motor: Motor, umbral: float, ia_real: bool, aviso: str | Non
             except Exception as error:
                 log.error("error en la solicitud error=%s", type(error).__name__)
                 self._json({"error": type(error).__name__}, 500)
+
+        def _cuerpo_json(self) -> dict:
+            largo = int(self.headers.get("Content-Length") or 0)
+            if not 0 < largo <= _MAX_CUERPO:
+                return {}
+            try:
+                datos = json.loads(self.rfile.read(largo))
+            except ValueError:
+                return {}
+            return datos if isinstance(datos, dict) else {}
 
         def _estado(self, corrida) -> dict:
             return {"id": corrida.id, "caso": corrida.caso_id, "estado": corrida.estado, "etapa": corrida.etapa,
@@ -273,7 +305,8 @@ def crear_manejador(motor: Motor, umbral: float, ia_real: bool, aviso: str | Non
                 **self._estado(corrida), "duracion_s": corrida.duracion_s, "procesado_en": corrida.terminada_en,
                 "pasos": motor.pasos(corrida) if corrida.estado != "en_curso" else [],
                 "resultado": corrida.resultado if terminada else None, "despues": corrida.contexto.get("despues"),
-                "radicacion": radicacion(motor, corrida.caso_id), "mensaje": mensaje(motor, corrida.caso_id)})
+                "radicacion": radicacion(motor, corrida.caso_id), "mensaje": mensaje(motor, corrida.caso_id),
+                "ediciones": ediciones(motor, corrida.caso_id), "editables": sorted(edicion.editables())})
 
         def _en_vivo(self, corrida, desde: int) -> None:
             """Cada evento en cuanto ocurre. Si la conexión se cae, el navegador la retoma desde el último que recibió."""

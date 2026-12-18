@@ -843,3 +843,15 @@ details.tarjeta.plegable { padding: 12px 18px; }
                                  max-width: 280px; white-space: normal; overflow-wrap: normal; word-break: keep-all; }
 .hoja-tabla th { background: var(--linea-suave); font-weight: 600; position: sticky; top: -10px; z-index: 1; }
 .hoja-tabla tbody tr:nth-child(even) td { background: #FAFBFC; }
+
+.campo__entrada { flex: 1 1 auto; min-width: 0; border: 0; background: transparent; font: inherit; font-size: 14px; font-weight: 500; color: var(--texto); padding: 0; outline: none; }
+.campo__entrada:focus { outline: none; }
+.campo__caja:focus-within { border-color: var(--azul-medio); background: var(--blanco); box-shadow: 0 0 0 3px rgba(0, 70, 140, .12); }
+.campo__caja--corregido { border-color: var(--ok-borde, #8CC9A0); background: #F6FCF8; }
+.campo__pct { font-size: 12px; font-weight: 600; color: var(--gris); white-space: nowrap; }
+.campo__pie { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-height: 18px; }
+.campo__error { font-size: 12px; color: var(--falta); }
+.campo__error:empty { display: none; }
+details.formulario__seccion > summary { cursor: pointer; font-weight: 600; color: var(--azul-medio); margin-bottom: 12px; }
+details.lista-tarjeta > summary { cursor: pointer; font-weight: 600; color: var(--azul); display: flex; gap: 8px; align-items: center; }
+.formulario .campo__caja { flex-direction: row; align-items: center; gap: 8px; }

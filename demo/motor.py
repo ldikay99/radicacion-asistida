@@ -18,12 +18,13 @@ from functools import lru_cache
 from itertools import chain
 from pathlib import Path
 
-from demo import bandeja, casos, correo, entorno, paginas
+from demo import bandeja, casos, correo, edicion, entorno, paginas
 from demo.automatico import Automatico
 from demo.buzon import ORIGEN, Buzones
 from demo.llaves import AUTOMATICO, MOVER, RADICAR, LlaveNoDisponible, Llaves
 from demo.radicacion_demo import RadicacionDemostracion
-from demo.radicacion_real import RADICADO, NoSeRadica, RadicacionReal, Registro
+from demo.edicion import Ediciones
+from demo.radicacion_real import ENVIANDO, POR_VERIFICAR, RADICADO, NoSeRadica, RadicacionReal, Registro
 from radicacion.adaptadores.buzon_lectura import BuzonNoDisponible
 from radicacion.adaptadores.registro_sqlite import TrabajosSQLite
 from radicacion.servicio.gestor import Gestor
@@ -132,6 +133,7 @@ class Motor:
         self.llaves = llaves or Llaves()
         self.real = radicacion_real
         self.radicaciones = radicacion_real.registro if radicacion_real else Registro(self.dir / "radicaciones.json")
+        self.ediciones = Ediciones(self.dir / "ediciones.json")
         if radicacion_real is None:
             self.llaves.impedimentos[RADICAR] = "Falta conectar el gestor documental."
         if buzon is None:
@@ -323,13 +325,42 @@ class Motor:
         contexto = self._contexto(corrida)
         e = contexto["ensamblado"]
         hecho = self.real.radicar(corrida.caso_id, e, contexto["solicitud_id"], MotorReglas(e.cfg.dir_catalogos).asignar,
-                                  self._huellas.get(corrida.caso_id))
+                                  self._huellas.get(corrida.caso_id), self.ediciones.de(corrida.caso_id))
         if hecho["estado"] == RADICADO and self.llaves.activa(MOVER) and self.buzon.movimiento(corrida.caso_id)["se_puede"]:
             try:
                 self.buzon.mover(corrida.caso_id)
             except (BuzonNoDisponible, RuntimeError) as error:
                 hecho = self.radicaciones.anotar(corrida.caso_id, {**hecho, "sin_mover": str(error)})
         return hecho
+
+    def sugeridos(self, corrida_id: str) -> dict[str, str]:
+        from radicacion.p2_analisis.radicador import valores_sugeridos
+        contexto = self._contexto(self.corridas[corrida_id])
+        caso = contexto["ensamblado"].kb.obtener_caso(contexto["solicitud_id"])
+        return valores_sugeridos(caso) if caso else {}
+
+    def actuales(self, corrida_id: str) -> dict[str, str | None]:
+        corrida = self.corridas[corrida_id]
+        return {**self.sugeridos(corrida_id), **{k: v or None for k, v in self.ediciones.de(corrida.caso_id).items()}}
+
+    def editar(self, corrida_id: str, campo: str, valor: str | None) -> dict:
+        """Corrige un dato del caso. Un valor None vuelve a lo sugerido; "" lo deja vacío."""
+        corrida = self.corridas[corrida_id]
+        if self.casos[corrida.caso_id].origen != ORIGEN:
+            raise NoSeRadica("Este caso ya está radicado.")
+        if (self.radicaciones.de(corrida.caso_id) or {}).get("estado") in (RADICADO, ENVIANDO, POR_VERIFICAR):
+            raise NoSeRadica("Este correo ya se envió al gestor documental: sus datos no se cambian aquí.")
+        aviso = None
+        if valor is None or valor.strip() == "":
+            guardado = None if valor is None else ""
+        else:
+            guardado, aviso = edicion.validar(campo, valor, self.actuales(corrida_id))
+        if campo not in edicion.editables():
+            raise edicion.ValorNoValido("Este dato no se puede editar")
+        if guardado is not None and guardado == self.sugeridos(corrida_id).get(campo):
+            guardado = None
+        self.ediciones.poner(corrida.caso_id, campo, guardado)
+        return {"campo": campo, "aviso": aviso, "ediciones": self.ediciones.de(corrida.caso_id)}
 
     def vigente(self, caso_id: str) -> str | None:
         """La última corrida del caso, haya terminado bien o no."""

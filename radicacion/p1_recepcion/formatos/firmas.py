@@ -40,6 +40,8 @@ CERTIFICADO_REVOCADO = "firma_certificado_revocado"
 ANOMALA = "firma_anomala"
 NO_VERIFICABLE = "firma_no_verificable"
 COBERTURA_PARCIAL = "firma_cobertura_parcial"
+TIEMPO_REVOCACION_S = 10.0
+ANTIGUEDAD_MAXIMA_OCSP_S = 3600.0
 HALLAZGOS = frozenset({ALTERADA, ALGORITMO_DEBIL, CERTIFICADO_REVOCADO, ANOMALA, COBERTURA_PARCIAL})
 
 MAX_CADENA = 8
@@ -195,7 +197,7 @@ def _politica(cfg: Config, momento: datetime, tiempo_s: float) -> _Politica:
         momento = momento.replace(tzinfo=UTC)
     crls = _crls(_huellas(cfg.firma_crls)) if cfg.firma_revocacion != "desactivada" else ()
     return _Politica(momento, _raices(_huellas(cfg.firma_raices)), cfg.firma_revocacion, crls,
-                     cfg.firma_timeout_revocacion_s, cfg.firma_antiguedad_maxima_ocsp_s, time.monotonic() + tiempo_s)
+                     TIEMPO_REVOCACION_S, ANTIGUEDAD_MAXIMA_OCSP_S, time.monotonic() + tiempo_s)
 
 
 def _huellas(rutas: tuple[Path, ...]) -> tuple[tuple[Path, int], ...]:

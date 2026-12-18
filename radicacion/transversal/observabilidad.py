@@ -55,7 +55,7 @@ CATALOGO: dict[str, CodigoEvento] = {e.codigo: e for e in (
                  "Revisar credenciales y permisos de Microsoft Graph y la salida a internet; lo no reclamado queda "
                  "para la siguiente corrida"),
     CodigoEvento(ALERTA_P1_CIERRE, "p1", "ERROR", True, "No se pudo escribir el desenlace de un mensaje",
-                 "Ninguna inmediata: el reclamo vence (`RAD_CORREO_RECLAMO_VENCE_S`) y otra corrida lo retoma; si se "
+                 "Ninguna inmediata: el reclamo vence a los 30 minutos y otra corrida lo retoma; si se "
                  "repite, revisar permisos de escritura sobre el buzón"),
     CodigoEvento(ALERTA_P1_PRESUPUESTO, "p1", "WARNING", True,
                  "Un mensaje tardó más que el tiempo reservado por mensaje",

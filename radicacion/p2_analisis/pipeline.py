@@ -65,6 +65,7 @@ from radicacion.transversal.resiliencia import causa_de_falla, es_falla_transito
 log = logging.getLogger(__name__)
 
 ALERTA_ERROR_CASO = "RAD-P2-ERROR-CASO"
+RECLAMO_CASO = timedelta(seconds=900)
 ALERTA_FORMULARIO = "RAD-FORMULARIO-NO-ENVIADO"
 ALERTA_FORMULARIO_AGOTADO = "RAD-FORMULARIO-AGOTADO"
 OBSERVACION_OTRA_PERSONA = "complemento_de_otra_persona"
@@ -98,7 +99,7 @@ class ProyectoAnalisis:
         self._leer_radicado_final = leer_radicado_final
         self._ejemplos = ejemplos
         self._seudonimizar = None
-        self.casos = RegistroCasos(kb, proceso or nuevo_id("p2"), timedelta(seconds=cfg.reclamo_caso_s))
+        self.casos = RegistroCasos(kb, proceso or nuevo_id("p2"), RECLAMO_CASO)
 
     @property
     def parametros(self) -> Parametros:
@@ -201,8 +202,7 @@ class ProyectoAnalisis:
             return None, False
         ejemplos = self._parecidos(solicitud)
         try:
-            sugerencia = sugerir(self._ia, contexto, self._catalogo, votos=self._cfg.votos_ia,
-                                 desempate=self._cfg.votos_ia_desempate, ejemplos=ejemplos)
+            sugerencia = sugerir(self._ia, contexto, self._catalogo, ejemplos=ejemplos)
         except Exception as error:
             causa = causa_de_falla(error)
             log.warning("fallo IA solicitud=%s causa=%s error=%s", solicitud_id, causa, type(error).__name__)
@@ -251,7 +251,7 @@ class ProyectoAnalisis:
     def _publicar_formulario(self, caso: Caso, solicitud: Solicitud) -> Caso:
         if not self._formulario.configurado:
             return caso
-        referencia = referencia_solicitud(caso.solicitud_id, self._cfg.formato_referencia)
+        referencia = referencia_solicitud(caso.solicitud_id)
         try:
             self._formulario.enviar(caso, solicitud, formulario_radicador.armar_resumen(
                 caso, solicitud, self._catalogo, referencia))

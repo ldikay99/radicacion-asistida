@@ -26,7 +26,7 @@ from radicacion.seguridad.instrucciones import (
     texto_de_html,
 )
 from radicacion.seguridad.pii import enmascarar
-from radicacion.seguridad.urls import extraer_urls, url_permitida
+from radicacion.seguridad.urls import DOMINIOS_PERMITIDOS, extraer_urls, url_permitida
 
 if TYPE_CHECKING:
     from radicacion.p1_recepcion.correo import CorreoParseado
@@ -87,6 +87,23 @@ MIMES_PELIGROSOS = MIMES_EJECUTABLES | MIMES_OFFICE_ANTIGUO | MIMES_OOXML_MACROS
 MIMES_ARCHIVO_COMPRIMIDO = frozenset({MIME_ZIP, MIME_7Z, MIME_RAR, MIME_TAR}) | MIMES_FLUJO_COMPRIMIDO
 MIMES_PAQUETE_ZIP = frozenset({MIME_ZIP, MIME_DOCX, MIME_XLSX, MIME_PPTX, MIME_XLSB, MIME_IWORK}) | \
     MIMES_OOXML_MACROS | MIMES_ODF
+TIPOS_PERMITIDOS = frozenset({
+    "application/pdf", "image/png", "image/jpeg", "image/tiff",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "application/vnd.ms-word.document.macroEnabled.12", "application/vnd.ms-excel.sheet.macroEnabled.12",
+    "application/vnd.ms-powerpoint.presentation.macroEnabled.12",
+    "application/vnd.ms-excel.sheet.binary.macroEnabled.12",
+    "application/msword", "application/vnd.ms-excel", "application/vnd.ms-powerpoint",
+    "application/vnd.oasis.opendocument.text", "application/vnd.oasis.opendocument.spreadsheet",
+    "application/vnd.oasis.opendocument.presentation", "application/rtf", "text/html", "image/svg+xml",
+    "application/x-iwork",
+    "text/plain", "message/rfc822", "application/zip", "application/x-7z-compressed", "application/vnd.rar",
+    "application/x-tar", "application/gzip", "application/x-bzip2", "application/x-xz",
+    "image/gif", "image/bmp", "image/webp", "image/heic", "image/avif", "image/jp2", "image/vnd.adobe.photoshop",
+    "application/pkcs7-mime", "application/vnd.ms-outlook", "application/x-office-cifrado",
+})
 
 SEVERIDAD_BLOQUEANTE = "bloqueante"
 SEVERIDAD_CUARENTENA = "cuarentena"
@@ -460,7 +477,7 @@ def _revisar_contenido(nombre: str, contenido: bytes, ctx: _Contexto, profundida
         return
     mime = detectar_mime(contenido, nombre)
     _revisar_nombre(nombre, contenido, mime, ctx, renombrable)
-    if mime not in ctx.cfg.tipos_permitidos:
+    if mime not in TIPOS_PERMITIDOS:
         ctx.agregar("tipo_no_permitido", "bloqueante", mime)
     _revisar_por_tipo(nombre, contenido, mime, ctx, profundidad)
     if _extension(nombre) in _EXTENSIONES_MARCADO and mime not in (MIME_HTML, MIME_SVG) and \
@@ -540,7 +557,7 @@ def _revisar_urls(urls: Iterable[str], ctx: _Contexto) -> None:
     """URL absolutas fuera de la lista permitida: dato informativo `enlace_externo` (enmascarado en la auditoría)."""
     externas = [u for u in dict.fromkeys(u.strip() for u in urls)
                 if _RE_URL_ABSOLUTA.match(u) and not u.lower().startswith(_ESQUEMAS_SIN_RED)
-                and not url_permitida(u, ctx.cfg.dominios_url_permitidos)]
+                and not url_permitida(u, DOMINIOS_PERMITIDOS)]
     for url in externas[:_MAX_HALLAZGOS_URL]:
         ctx.agregar("enlace_externo", "informativo", enmascarar(url)[:200])
     if len(externas) > _MAX_HALLAZGOS_URL:
@@ -586,7 +603,7 @@ def _revisar_extension_raiz(ext: str, contenido: bytes, mime: str, ctx: _Context
     """Anexo raíz: la extensión se corrige si el tipo real es seguro, permitido y no se disfraza; si no, se bloquea."""
     if _extension_coincide(ext, mime):
         return
-    if mime in MIMES_PELIGROSOS or mime not in ctx.cfg.tipos_permitidos:
+    if mime in MIMES_PELIGROSOS or mime not in TIPOS_PERMITIDOS:
         ctx.agregar("extension_no_coincide", _severidad_disfraz(contenido, mime, ctx),
                     f".{ext} pero el contenido es {mime}")
     elif _disfrazado(contenido, mime):
@@ -605,7 +622,7 @@ _RE_SCRIPT_TEXTO = re.compile(
 
 
 def _severidad_disfraz(contenido: bytes, mime: str, ctx: _Contexto) -> str:
-    if mime in MIMES_EJECUTABLES or mime in (MIME_OLE, MIME_BINARIO) or mime not in ctx.cfg.tipos_permitidos:
+    if mime in MIMES_EJECUTABLES or mime in (MIME_OLE, MIME_BINARIO) or mime not in TIPOS_PERMITIDOS:
         return SEVERIDAD_BLOQUEANTE
     if mime in _MIMES_TEXTO and _RE_SCRIPT_TEXTO.search(como_utf8(contenido)):
         return SEVERIDAD_BLOQUEANTE

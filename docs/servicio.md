@@ -3,7 +3,7 @@
 El mismo proceso de lectura y análisis, disponible para otros sistemas: reciben una solicitud por HTTP, la siguen en vivo y obtienen la propuesta de radicación. **El servicio no radica**: entrega la propuesta, y quien la recibe decide.
 
 ```bash
-RAD_JOB=servicio python -m radicacion.app.ejecutar     # o python -m radicacion.servicio
+RAD_AMBIENTE=local RAD_JOB=servicio python -m radicacion.app.ejecutar     # o python -m radicacion.servicio
 ```
 
 Escucha en el puerto de `PORT` (por defecto, 8080). Sin claves configuradas solo atiende al propio equipo (`127.0.0.1`); fuera de `RAD_AMBIENTE=local` no arranca sin ellas. Con `RAD_AMBIENTE=local`, la descripción interactiva de la API queda en `/docs`. Configuración (claves, destinos, registro, retención) en [`configuracion.md`](configuracion.md).

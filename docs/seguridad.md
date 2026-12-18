@@ -111,7 +111,7 @@ La política está en `CODIGOS_NEUTRALIZABLES` (`radicacion/seguridad/archivos.p
 
 ## 4. Formatos
 
-La lista de tipos permitidos es configurable (`tipos_permitidos` en `radicacion/config.py`). Valores por defecto:
+La lista de tipos permitidos es fija (`TIPOS_PERMITIDOS` en `radicacion/seguridad/archivos.py`):
 
 **Permitidos** (se leen tras la validación):
 
@@ -198,7 +198,7 @@ Las firmas de los anexos P7M (acopladas), P7S (desacopladas) y PDF firmados se v
 | Confianza | Cadena desde el certificado del firmante hasta una raíz de `RAD_FIRMA_RAICES`, con los intermedios incluidos en la firma (CA vigentes). Sin raíces configuradas, el valor por defecto, la confianza no se evalúa |
 | Revocación | Desactivada por defecto. `local`: listas de revocación de `RAD_FIRMA_CRLS`. `en_linea`: además OCSP y las CRL publicadas en los certificados, solo para cadenas que llegan a una raíz configurada. Sin `en_linea` no hay consultas de red |
 | Listas de revocación (CRL) | Del emisor, la más reciente (`thisUpdate`) que cubre el certificado según su `IssuingDistributionPoint`: no cuentan las delta, las indirectas, las de certificados de atributos, las de solo CA o solo usuario que no corresponden ni las de otro punto de distribución. Una CRL de solo algunas razones decide únicamente si trae el certificado revocado. Se descarta la que vence antes de la recepción o se emitió más de 5 minutos en el futuro |
-| Respuestas OCSP | Firmadas por el emisor o por un respondedor delegado vigente, emitido por el mismo emisor y con uso extendido `OCSPSigning`; sobre ese certificado de ese emisor (número de serie y hash de la llave del emisor); `thisUpdate` no posterior a ahora más 5 minutos; `nextUpdate` no anterior a la recepción o, si no lo trae, `thisUpdate` con antigüedad de hasta `RAD_FIRMA_ANTIGUEDAD_MAXIMA_OCSP_S`. La consulta lleva nonce: si la respuesta trae uno, debe ser el enviado; sin nonce se acepta (respuestas preproducidas) y la vigencia acota su repetición |
+| Respuestas OCSP | Firmadas por el emisor o por un respondedor delegado vigente, emitido por el mismo emisor y con uso extendido `OCSPSigning`; sobre ese certificado de ese emisor (número de serie y hash de la llave del emisor); `thisUpdate` no posterior a ahora más 5 minutos; `nextUpdate` no anterior a la recepción o, si no lo trae, `thisUpdate` con antigüedad de hasta una hora. La consulta lleva nonce: si la respuesta trae uno, debe ser el enviado; sin nonce se acepta (respuestas preproducidas) y la vigencia acota su repetición |
 | Caché de revocación | Las respuestas OCSP y las CRL descargadas se guardan en la memoria del proceso de lectura (una hora; una consulta fallida, cinco minutos; hasta 256 entradas y 32 MB). Una descarga de más de 10 MB se descarta. Su vigencia se evalúa en cada uso |
 | Firmas de un PDF | Cada firma (`/ByteRange` + `/Contents`) se verifica por separado sobre sus rangos. Ancla el documento la firma de mayor cobertura cuyos firmantes son todos íntegros y alguno es `firma_valida` o es el firmante de la primera revisión firmada. Una firma íntegra de otro firmante sin confianza (por ejemplo, autofirmada) no ancla: no convierte en firmado lo que se agregó antes de ella |
 | Actualización de firmas en un PDF | Lo agregado después de la firma que ancla es `firma_cobertura_parcial`, salvo que solo agregue firmas, según qpdf: ningún objeto de la revisión firmada desaparece; cada objeto agregado figura en la tabla de referencias de su revisión (una definición suelta, que otro lector usaría, no se acepta); los objetos nuevos no estaban referenciados en la revisión firmada; y los objetos existentes solo cambian en el catálogo (`/DSS`, `/AcroForm` con solo campos de firma, `/Extensions`), el formulario (`/Fields` agregando campos de firma y `/SigFlags`; uno nuevo puede traer `/DA` y `/DR`), las páginas y sus listas de anotaciones (solo widgets de firma nuevos, con apariencia solo si el campo está firmado), los campos de firma vacíos (`/V` y `/AP`), la DSS y sus VRI (validación a largo plazo), el diccionario de información y los metadatos XMP. Lo que el documento muestra queda igual, salvo el recuadro de cada firma nueva. Un PDF que qpdf no interpreta, o con más de 1.000 revisiones o 1.000.000 de objetos, no prueba ser solo una actualización de firmas |
@@ -288,7 +288,7 @@ Cada tarea de análisis de un documento no confiable (extraer un tramo de págin
 | Revisiones incrementales de un PDF | 1.000 | Fijo | No (cada firma agrega una) | La inspección busca los nombres de contenido activo en los bytes del archivo; las firmas no prueban ser solo una actualización de firmas (`firma_cobertura_parcial`) |
 | Capas de firma sobre firma; certificados en la cadena hasta la raíz | 5; 8 | Fijo | No | Lectura `excedido` (`capas_de_firma`); cadena sin confianza establecida |
 | Descarga de una respuesta OCSP o una CRL (`en_linea`) | 10 MB | Fijo | No | Se trata como una consulta fallida |
-| Claves candidatas para un documento con contraseña | 300 | `RAD_MAX_CLAVES_CANDIDATAS` | No | Las demás no se prueban |
+| Claves candidatas para un documento con contraseña | 300 | Fijo | No | Las demás no se prueban |
 | Grupos anidados en un RTF | 512 | Fijo | No | Documento `danado` (`rtf_anidamiento_excesivo`) |
 | Piezas de texto de un DOC; niveles de registros de un PPT | 1.000.000; 64 | Fijo | No | Documento `danado` |
 | Registros revisados en busca de macros u objetos en un XLS o un PPT | 2.000.000 | Fijo | No | Los siguientes no se revisan; el anexo queda igual en cuarentena (`office_antiguo`) |
@@ -300,7 +300,7 @@ Cada tarea de análisis de un documento no confiable (extraer un tramo de págin
 | Tiempo de cada llamada al OCR o preparación de la imagen | 40 s | `RAD_TIMEOUT_OCR_S` | Solo una página anómala | Esa tarea se corta |
 | Tiempo de lectura de una página, con sus reintentos | 90 s | `RAD_PRESUPUESTO_OCR_PAGINA_S` | Solo una página anómala | Página sin OCR, marcada |
 | Memoria por proceso de lectura (Linux) | 1.536 MB | `RAD_MEMORIA_MAXIMA_LECTURA_MB` | Solo un documento anómalo | `limite_memoria`, marcado |
-| Regiones a visión de IA (si se activa) | 50 por página, 500 por solicitud | `RAD_MAX_REGIONES_VISION`, `RAD_MAX_IMAGENES_VISION_SOLICITUD` | No: solo van las regiones dudosas; el tope controla el gasto | Región sin visión, queda con su OCR |
+| Regiones a visión de IA (si se activa) | 50 por página, 500 por solicitud | Fijo | No: solo van las regiones dudosas; el tope controla el gasto | Región sin visión, queda con su OCR |
 | Búsqueda de la IA en la solicitud | 12 resultados por página, 24.000 caracteres por respuesta | Fijo | No: `buscar` pagina y `leer` parte una página larga; ningún fragmento queda inalcanzable | — |
 | Bytes facturables por consulta de BigQuery | 1 GiB | `RAD_BIGQUERY_MAX_BYTES` | No | La consulta falla en lugar de cobrarse |
 
@@ -337,7 +337,7 @@ Toda decisión relevante (registro, validación de seguridad, lectura, sugerenci
 - La autenticación con Vertex AI, BigQuery y Cloud Storage usa la cuenta de servicio del job; no hay llaves de servicio en el código.
 - SGDEA y Keycloak: solo URL `https` sin credenciales en la URL, certificado verificado, sin seguir redirecciones; una configuración insegura impide iniciar el job.
 - Microsoft Graph: HTTPS con credenciales de aplicación limitadas a los buzones del proceso.
-- Registros públicos y servicio de captcha: solo HTTPS con certificado verificado. La clave del servicio de captcha es un secreto (`TWOCAPTCHA_API_KEY`, Secret Manager); `RAD_CAPTCHA_VARIABLE_CLAVE` solo nombra la variable. La clave, el token y la llave del formulario no aparecen en los registros; una clave rechazada o sin saldo abre el circuito del captcha. Ninguno de los registros disponibles exige captcha: la ADRES no lo valida en la consulta.
+- Registros públicos y servicio de captcha: solo HTTPS con certificado verificado. La clave del servicio de captcha es un secreto (`TWOCAPTCHA_API_KEY`, Secret Manager). La clave, el token y la llave del formulario no aparecen en los registros; una clave rechazada o sin saldo abre el circuito del captcha. Ninguno de los registros disponibles exige captcha: la ADRES no lo valida en la consulta.
 - El historial de Git se revisa en cada ejecución de la integración continua en busca de secretos (sección 10).
 
 ## 10. Cadena de suministro y pipeline

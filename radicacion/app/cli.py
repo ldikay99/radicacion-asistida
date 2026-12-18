@@ -48,7 +48,7 @@ def _conciliar(cfg) -> dict:
     c = construir_p2(cfg)
     for caso in c.kb.casos_por_estado(list(EN_FORMULARIO), cfg.lote_conciliacion):
         resumen = c.formulario.resumen(caso.solicitud_id)
-        marca = referencia_solicitud(caso.solicitud_id, cfg.formato_referencia)
+        marca = referencia_solicitud(caso.solicitud_id)
         ya = any(marca in t for r in c.conciliacion.radicados for t in r.textos)
         if resumen and not ya and caso.conciliacion and caso.conciliacion.estado == EstadoConciliacion.PENDIENTE:
             c.conciliacion.radicar_desde_formulario(resumen["resumen"])

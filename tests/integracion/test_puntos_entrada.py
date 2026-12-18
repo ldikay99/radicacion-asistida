@@ -9,7 +9,7 @@ from radicacion.adaptadores.fuente_carpeta import FuenteCarpeta
 from radicacion.app import ejecutar as selector
 from radicacion.app import job_p1, job_p2
 from radicacion.app.contenedor import ConfiguracionIncompleta, construir_p1, construir_p2
-from radicacion.config import RAIZ, Config
+from radicacion.config import RAIZ, Config, cargar, variables_desconocidas
 
 
 @pytest.fixture()
@@ -69,8 +69,33 @@ def test_selector_de_job_ejecuta_el_job_indicado(valor, modulo, monkeypatch):
     llamados = []
     for m in (job_p1, job_p2):
         monkeypatch.setattr(m, "main", lambda m=m: llamados.append(m) or 0)
-    assert selector.main({"RAD_JOB": valor}) == 0
+    assert selector.main({"RAD_JOB": valor, "RAD_AMBIENTE": "dev"}) == 0
     assert llamados == [modulo]
+
+
+@pytest.mark.parametrize("ambiente", [None, "", "  "])
+def test_selector_de_job_exige_el_ambiente(ambiente, monkeypatch, capsys):
+    monkeypatch.setattr(job_p1, "main", lambda: 0)
+    entorno = {"RAD_JOB": "p1"} if ambiente is None else {"RAD_JOB": "p1", "RAD_AMBIENTE": ambiente}
+    assert selector.main(entorno) == 2
+    assert "RAD_AMBIENTE" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("ambiente", ["prod", "Local", "gcp"])
+def test_ambiente_desconocido_no_carga(ambiente):
+    with pytest.raises(ValueError, match="RAD_AMBIENTE"):
+        Config(ambiente=ambiente)
+
+
+def test_variable_rad_desconocida_detiene_fuera_de_local(monkeypatch):
+    assert variables_desconocidas({"RAD_JOB": "p1", "RAD_BUZON": "b", "RAD_GEMINI_API_KEY": "x", "RAD_FUENTES_BANCO": "f",
+                                   "PORT": "8080"}) == []
+    monkeypatch.setenv("RAD_AMBIENTE", "dev")
+    monkeypatch.setenv("RAD_VOTOS_IA", "3")
+    with pytest.raises(ValueError, match="RAD_VOTOS_IA"):
+        cargar()
+    monkeypatch.setenv("RAD_AMBIENTE", "local")
+    assert cargar().ambiente == "local"
 
 
 def test_cada_job_exige_solo_su_configuracion(tmp_path):
@@ -82,6 +107,8 @@ def test_cada_job_exige_solo_su_configuracion(tmp_path):
     assert "RAD_SGDEA" not in str(p1.value) and "RAD_LLAVE_SEUDONIMO" not in str(p1.value)
     assert "RAD_SGDEA_URL" in str(p2.value) and "RAD_BUZON" not in str(p2.value)
     assert "RAD_LLAVE_SEUDONIMO" in str(p2.value)
+    with pytest.raises(ConfiguracionIncompleta, match="RAD_LLAVE_AUDITORIA"):
+        construir_p1(Config(ambiente="dev", dir_datos=tmp_path, llave_auditoria=""))
 
 
 @pytest.mark.parametrize("opcion", [{"proveedor_ia": "simulado"}, {"proveedor_ocr": "simulado"}])

@@ -50,6 +50,10 @@ DOC_CAMPOS = "campos"
 NOMBRE_CUERPO = "Cuerpo de la solicitud"
 NOMBRE_CAMPOS = "Campos del formulario"
 MAX_SOLICITUDES_EN_CURSO = 10_000
+MAX_CLAVES_CANDIDATAS = 300
+MAX_REGIONES_VISION = 50
+MAX_IMAGENES_VISION_SOLICITUD = 500
+MAX_REINTENTOS_OCR = 2
 _MARGEN_FIRMAS_S = 5.0
 _EN_TURNO_POR_LECTOR = 8
 _NUMEROS = re.compile(r"(\d(?<![\d.,]\d)(?:\d{0,2}(?:[.,]\d{3}){1,3}|\d{5,11}))(?!\d)")
@@ -212,10 +216,10 @@ class Lector:
         local = cfg.proveedor_ocr != "documentai"
         self.motores = Motores(ocr, vision, preparar=diagnostico.preparar, mosaicos=diagnostico.mosaicos,
                                recortar=preprocesamiento.recortar, ejecutar=self._tarea_acotada,
-                               max_regiones=cfg.max_regiones_vision,
-                               max_reintentos=cfg.max_reintentos_ocr if local else min(cfg.max_reintentos_ocr, 1),
+                               max_regiones=MAX_REGIONES_VISION,
+                               max_reintentos=MAX_REINTENTOS_OCR if local else 1,
                                presupuesto_s=cfg.presupuesto_ocr_pagina_s,
-                               releer_campos=cfg.releer_campos_ocr and local, leer_tarjetas=local)
+                               releer_campos=local, leer_tarjetas=local)
         self._en_curso: OrderedDict[str, _EnCurso] = OrderedDict()
         self._validaciones: OrderedDict[str, dict[tuple[str, str], list[HallazgoSeguridad]]] = OrderedDict()
         self._candado = threading.Lock()
@@ -228,7 +232,7 @@ class Lector:
         en_curso = self._presupuesto(solicitud.id)
         motores = replace(self.motores, cupo_vision=en_curso.cupo_vision)
         if en_curso.claves is None:
-            en_curso.claves = claves_candidatas(solicitud, self.cfg.max_claves_candidatas)
+            en_curso.claves = claves_candidatas(solicitud, MAX_CLAVES_CANDIDATAS)
         abiertos: list[_Abierto] = []
         try:
             for paso in pasos:
@@ -289,7 +293,7 @@ class Lector:
         if not en_curso.cerrados:
             return
         previas = en_curso.claves or ()
-        nuevas = tuple(c for c in claves_candidatas(solicitud, self.cfg.max_claves_candidatas,
+        nuevas = tuple(c for c in claves_candidatas(solicitud, MAX_CLAVES_CANDIDATAS,
                                                     [t.texto for t in resultado.textos]) if c not in previas)
         if not nuevas:
             return
@@ -345,7 +349,7 @@ class Lector:
         with self._candado:
             if solicitud_id not in self._en_curso:
                 self._en_curso[solicitud_id] = _EnCurso(time.monotonic() + self.cfg.tiempo_maximo_solicitud_s,
-                                                        Cupo(self.cfg.max_imagenes_vision_solicitud),
+                                                        Cupo(MAX_IMAGENES_VISION_SOLICITUD),
                                                         self.cfg.firma_tiempo_maximo_s)
                 while len(self._en_curso) > MAX_SOLICITUDES_EN_CURSO:
                     self._en_curso.popitem(last=False)

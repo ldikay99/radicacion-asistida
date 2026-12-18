@@ -12,7 +12,7 @@ from radicacion.seguridad.instrucciones import (
     texto_de_html,
 )
 from radicacion.seguridad.pii import enmascarar
-from radicacion.seguridad.urls import extraer_urls, url_permitida
+from radicacion.seguridad.urls import DOMINIOS_PERMITIDOS, extraer_urls, url_permitida
 
 _UNION = 400
 _RE_PARECE_HTML = re.compile(r"<\s*(html|body|div|span|p|table|font|style|a\s)[^>]*>", re.IGNORECASE)
@@ -127,4 +127,4 @@ def _hallazgos_urls(textos: list[tuple[str, str]], html_cuerpo: str | None, cuer
             urls.extend(enlaces_de_html(html))
     return [HallazgoSeguridad(codigo="enlace_externo", severidad="informativo", detalle=enmascarar(url)[:200])
             for url in dict.fromkeys(urls)
-            if not url.startswith(("#", "cid:", "mailto:")) and not url_permitida(url, cfg.dominios_url_permitidos)]
+            if not url.startswith(("#", "cid:", "mailto:")) and not url_permitida(url, DOMINIOS_PERMITIDOS)]

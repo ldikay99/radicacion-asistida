@@ -6,7 +6,7 @@ from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 
-from radicacion.config import Config
+from radicacion.config import CAMPOS_VOLATILES_FORMULARIO, Config
 from radicacion.dominio.modelos import (
     Anexo,
     DatoExtraido,
@@ -110,7 +110,7 @@ class ProyectoRecepcion:
     def recibir(self, solicitud: Solicitud, contenidos: Mapping[str, bytes], mensaje: MensajeEntrada | None = None,
                 *, duplicado_de: str | None = None) -> ResultadoSeguridad:
         registrada, por_id = registrar(solicitud, contenidos, self.almacen)
-        clave = clave_deduplicacion(registrada, por_id, self.cfg.campos_volatiles_formulario)
+        clave = clave_deduplicacion(registrada, por_id, CAMPOS_VOLATILES_FORMULARIO)
         registrada.clave_deduplicacion = clave
         validaciones: dict = {}
         resultado = validar_solicitud(registrada, por_id, self.cfg, html_cuerpo=registrada.cuerpo_html,

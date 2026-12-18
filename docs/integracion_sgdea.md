@@ -44,7 +44,7 @@ flowchart LR
 
 ### Convenciones comunes
 
-- **URL base por servicio y ambiente:** `RAD_SGDEA_URL` (API), `RAD_SGDEA_URL_PERSONAS` y `RAD_SGDEA_URL_EMPRESAS` (sin valor, se usa la de la API). Todas las variables de SGDEA en [`configuracion.md`](configuracion.md#p2--sgdea).
+- **URL base por servicio y ambiente:** `RAD_SGDEA_URL` (API), `RAD_SGDEA_URL_PERSONAS` y `RAD_SGDEA_URL_EMPRESAS` (sin valor, se usa la de la API). Todas las variables de SGDEA en [`configuracion.md`](configuracion.md#variables-de-entorno).
 - **Rutas:** son relativas y se configuran en `radicacion/campos/catalogos/sgdea.yaml`. Los parámetros de ruta (`{id}`, `{nit}`, …) se envían codificados para URL.
 - **Respuestas de lista:** el sistema acepta un arreglo, un objeto con la lista en `content`, `data`, `items`, `resultados` o `documentos`, o un objeto solo.
 - **Claves de respuesta:** se leen en el orden de preferencia de `sgdea.yaml` → `respuesta` y se toma la primera que tenga valor. Los valores pueden ser texto o número. Los textos vacíos, `"null"` y `"none"` cuentan como ausentes.
@@ -438,7 +438,7 @@ La ruta puede incluir parámetros de consulta. **Paginación:** si la ruta de b�
 ## 5. Restricciones
 
 - **Sin cambios en el esquema de la base de SGDEA.** Lo único nuevo es el formulario de validación (4.1) y las consultas (4.2 y 4.3) sobre datos existentes.
-- **La referencia viaja en texto existente:** al inicio de `descripcion` (que viaja completa, sin recortes) y en el `comentario` de la trazabilidad. Formato configurable (`RAD_FORMATO_REFERENCIA`), por defecto `[RAD-IA:<solicitud_id>]`. El id tiene la forma `sol_` + 16 caracteres hexadecimales.
+- **La referencia viaja en texto existente:** al inicio de `descripcion` (que viaja completa, sin recortes) y en el `comentario` de la trazabilidad. Formato fijo: `[RAD-IA:<solicitud_id>]`. El id tiene la forma `sol_` + 16 caracteres hexadecimales.
 - **Catálogos locales.** El sistema no consulta catálogos por API: usa equivalencias locales, con 33 departamentos y 1.121 municipios por código DIVIPOLA, y Colombia como único país. Un valor sin código lleva el caso al formulario. Las equivalencias coinciden con los catálogos públicos de SGDEA (canal, tipo de remitente, tipo de solicitud, evento, tipo de documento, medio de respuesta, género, departamentos y municipios).
 - **Sin envíos en ráfaga.** La radicación va una a una y nunca se reintenta a ciegas un envío que pudo llegar.
 - **Volumen y frecuencia.** El job P2 corre cada 2 minutos, una ejecución a la vez y con llamadas secuenciales. Topes por corrida:

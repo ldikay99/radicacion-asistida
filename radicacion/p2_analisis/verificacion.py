@@ -25,6 +25,7 @@ from radicacion.transversal import avance
 log = logging.getLogger(__name__)
 
 LARGO_MINIMO_LLAVE = 32
+TIPOS_ALTERNATIVOS = ("CC", "TI", "CE", "PT", "PE", "PA")
 PERSONA = "persona"
 EMPRESA = "empresa"
 CONSULTA = "consulta"

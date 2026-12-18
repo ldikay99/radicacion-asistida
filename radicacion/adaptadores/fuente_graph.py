@@ -122,15 +122,15 @@ class ConfigGraph:
     @classmethod
     def desde_config(cls, cfg) -> ConfigGraph:
         """Arma la configuración desde `Config` (RAD_*). Falla si faltan credenciales o buzón."""
-        faltan = [n for n in ("graph_tenant_id", "graph_client_id", "graph_client_secret", "buzon") if not getattr(cfg, n)]
+        secreto = cfg.graph_client_secret.get_secret_value() if cfg.graph_client_secret else ""
+        faltan = [n for n in ("graph_tenant_id", "graph_client_id", "graph_client_secret", "buzon")
+                  if not (secreto if n == "graph_client_secret" else getattr(cfg, n))]
         if faltan:
             raise ValueError("faltan parámetros: " + ", ".join(f"RAD_{n.upper()}" for n in faltan))
         return cls(tenant_id=cfg.graph_tenant_id, client_id=cfg.graph_client_id,
-                   client_secret=cfg.graph_client_secret, buzon=cfg.buzon, carpeta_entrada=cfg.carpeta_entrada,
+                   client_secret=secreto, buzon=cfg.buzon, carpeta_entrada=cfg.carpeta_entrada,
                    carpeta_procesadas=cfg.carpeta_procesadas, prefijo_categorias=cfg.correo_prefijo_categorias,
-                   nombres_categorias=dict(cfg.correo_nombres_categorias), max_reclamos=cfg.correo_max_reclamos,
-                   max_reintentos=cfg.correo_max_reintentos, reclamo_vence_s=cfg.correo_reclamo_vence_s,
-                   ventana_dias=cfg.correo_ventana_dias)
+                   max_reintentos=cfg.correo_max_reintentos, ventana_dias=cfg.correo_ventana_dias)
 
 
 class FuenteGraph:

@@ -11,6 +11,7 @@ _URL = re.compile(
     re.IGNORECASE)
 _ETIQUETA_DNS = re.compile(r"^(?!-)[a-z0-9-]{1,63}(?<!-)$")
 _MAX_LARGO_URL = 2048
+DOMINIOS_PERMITIDOS = ("positiva.gov.co", "sealmail.juntanacional.co")
 
 
 def extraer_urls(texto: str) -> list[str]:

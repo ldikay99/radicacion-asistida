@@ -18,7 +18,7 @@ from radicacion.adaptadores.registros.simulado import (
 from radicacion.app.contenedor import ConfiguracionIncompleta, construir_verificacion
 from radicacion.config import VERIFICAR_CUANDO, Config
 from radicacion.p2_analisis.validacion import EntradaValidacion, Validador
-from radicacion.p2_analisis.verificacion import VerificacionExterna
+from radicacion.p2_analisis.verificacion import TIPOS_ALTERNATIVOS, VerificacionExterna
 from radicacion.puertos import PersonaVerificada, ResultadoVerificacion
 
 CITA = "controversia del dictamen junta regional"
@@ -42,7 +42,7 @@ class Espia:
 def verificacion(cuando=VERIFICAR_CUANDO, personas=None, empresas=None) -> VerificacionExterna:
     return VerificacionExterna(personas or VerificadorPersonasSimulado(), empresas or VerificadorEmpresasSimulado(),
                                CacheMemoria(), LLAVE, cuando=cuando,
-                               tipos_alternativos=Config.model_fields["verificacion_tipos_alternativos"].default)
+                               tipos_alternativos=TIPOS_ALTERNATIVOS)
 
 
 def validar(kb, sid, s, verif=None, auditadas=None):
@@ -299,9 +299,9 @@ def test_contenedor_local_usa_simulados_y_fuera_de_local_los_rechaza(tmp_path, m
     with pytest.raises(ConfiguracionIncompleta, match="desconocida"):
         construir_verificacion(Config(**nube, verificacion_fuentes_personas=("otra",),
                                       verificacion_fuentes_empresas=("otra",)), CacheMemoria())
+    monkeypatch.delenv("TWOCAPTCHA_API_KEY", raising=False)
     reales = Config(**nube, verificacion_fuentes_personas=("adres", "registraduria"),
                     verificacion_fuentes_empresas=("datos_abiertos",))
-    monkeypatch.delenv("TWOCAPTCHA_API_KEY", raising=False)
     assert isinstance(construir_verificacion(reales, CacheMemoria()), VerificacionExterna)
     from radicacion.adaptadores.registros.adres import RegistroADRES
     monkeypatch.setattr(RegistroADRES, "usa_captcha", True)

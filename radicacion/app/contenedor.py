@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 import logging
-import os
 from dataclasses import dataclass
+
+from pydantic import SecretStr
 
 from radicacion.config import Config, cargar
 
@@ -99,10 +100,34 @@ def construir_p2(cfg: Config | None = None, parametros=None, *, formulario=None,
                              max_bytes_facturados=cfg.bigquery_max_bytes)))
 
 
+def _secreto(valor: SecretStr | None) -> str:
+    return valor.get_secret_value() if valor else ""
+
+
 def _exigir(cfg: Config, nombres: tuple[str, ...]) -> None:
-    faltantes = [p for p in nombres if getattr(cfg, p) in (None, "")]
+    valores = {p: getattr(cfg, p) for p in nombres}
+    faltantes = [p for p, v in valores.items() if (_secreto(v) if isinstance(v, SecretStr) else v) in (None, "")]
     if faltantes:
         raise ConfiguracionIncompleta("faltan parámetros: " + ", ".join(f"RAD_{p.upper()}" for p in faltantes))
+
+
+def exigir_servicio(cfg: Config) -> None:
+    """Fuera de local, lo que el servicio usa al atender cada solicitud: OCR, IA y la consulta de SGDEA."""
+    if cfg.ambiente == "local":
+        return
+    if cfg.proveedor_ocr == "simulado":
+        _solo_local(cfg, "RAD_PROVEEDOR_OCR=simulado", "tesseract o documentai")
+    if cfg.proveedor_ocr == "documentai":
+        _exigir(cfg, ("proyecto_gcp", "documentai_procesador"))
+    if cfg.vision_regiones and not cfg.genai_configurado:
+        raise ConfiguracionIncompleta("RAD_VISION_REGIONES requiere GEMINI_API_KEY o RAD_PROYECTO_GCP")
+    if cfg.cadena_ia == ("simulado",):
+        _solo_local(cfg, "RAD_PROVEEDOR_IA=simulado", "gemini")
+    try:
+        cfg.exigir_ia()
+    except ValueError as error:
+        raise ConfiguracionIncompleta(str(error)) from None
+    config_sgdea(cfg)
 
 
 def _solo_local(cfg: Config, opcion: str, alternativa: str) -> None:
@@ -166,11 +191,11 @@ def _gcp(cfg: Config, job: str):
     from radicacion.base_conocimiento.bigquery import BaseConocimientoBigQuery
 
     proyecto, dataset, tope = cfg.proyecto_gcp, cfg.dataset_bigquery, cfg.bigquery_max_bytes
-    llave = cfg.llave_seudonimo.encode("utf-8") if job == "p2" else None
+    llave = _secreto(cfg.llave_seudonimo).encode("utf-8") if job == "p2" else None
     kb = BaseConocimientoBigQuery(proyecto, dataset, EmbeddingsVertex(proyecto=proyecto, ubicacion=cfg.region_gcp),
                                   job=job, llave_seudonimo=llave, max_bytes_facturados=tope)
     return (kb, AlmacenDocumentosGCS(cfg.bucket_documentos),
-            AuditoriaBigQuery(proyecto, dataset, cfg.llave_auditoria.encode("utf-8"), job=job,
+            AuditoriaBigQuery(proyecto, dataset, _secreto(cfg.llave_auditoria).encode("utf-8"), job=job,
                               max_bytes_facturados=tope))
 
 
@@ -236,7 +261,7 @@ def construir_verificacion(cfg: Config, cache):
     if not cfg.verificacion_externa:
         return None
     from radicacion.adaptadores.registros.cadena import CadenaEmpresas, CadenaPersonas
-    from radicacion.p2_analisis.verificacion import VerificacionExterna
+    from radicacion.p2_analisis.verificacion import TIPOS_ALTERNATIVOS, VerificacionExterna
 
     local = cfg.ambiente == "local"
     nombres_personas = cfg.verificacion_fuentes_personas or ((SIMULADO,) if local else ())
@@ -249,10 +274,10 @@ def construir_verificacion(cfg: Config, cache):
     captcha = _captcha(cfg)
     personas = CadenaPersonas([_registro(cfg, n, REGISTROS_PERSONAS, "personas", captcha) for n in nombres_personas])
     empresas = CadenaEmpresas([_registro(cfg, n, REGISTROS_EMPRESAS, "empresas", captcha) for n in nombres_empresas])
-    llave = cfg.llave_seudonimo.encode("utf-8") if cfg.llave_seudonimo else _LLAVE_LOCAL
+    llave = _secreto(cfg.llave_seudonimo).encode("utf-8") or _LLAVE_LOCAL
     return VerificacionExterna(
         personas, empresas, cache, llave, cuando=cfg.verificacion_cuando,
-        tipos_alternativos=cfg.verificacion_tipos_alternativos, concurrencia=cfg.verificacion_concurrencia,
+        tipos_alternativos=TIPOS_ALTERNATIVOS, concurrencia=cfg.verificacion_concurrencia,
         vigencia_dias=cfg.verificacion_vigencia_dias)
 
 
@@ -262,8 +287,7 @@ def _captcha(cfg: Config):
 
     circuito = CortaCircuitos(cfg.fallas_para_abrir_circuito, cfg.segundos_reapertura_circuito,
                               excepciones=(FallaCaptcha,), nombre="captcha")
-    return Captcha2Captcha(os.environ.get(cfg.captcha_variable_clave), circuito=circuito,
-                           timeout_s=cfg.verificacion_timeout_s, espera_maxima_s=cfg.captcha_espera_maxima_s)
+    return Captcha2Captcha(_secreto(cfg.clave_captcha) or None, circuito=circuito, timeout_s=cfg.verificacion_timeout_s)
 
 
 def _registro(cfg: Config, nombre: str, registros: dict[str, tuple[str, str]], clase: str, captcha):
@@ -283,12 +307,12 @@ def _registro(cfg: Config, nombre: str, registros: dict[str, tuple[str, str]], c
 
     modulo, nombre_clase = registros[nombre]
     adaptador = getattr(import_module(modulo), nombre_clase)
-    if adaptador.usa_captcha and not os.environ.get(cfg.captcha_variable_clave) and cfg.ambiente != "local":
-        raise ConfiguracionIncompleta(f"la fuente {nombre} necesita la clave de captcha en {cfg.captcha_variable_clave}")
+    if adaptador.usa_captcha and not _secreto(cfg.clave_captcha) and cfg.ambiente != "local":
+        raise ConfiguracionIncompleta(f"la fuente {nombre} necesita la clave de captcha en TWOCAPTCHA_API_KEY")
     circuito = CortaCircuitos(cfg.fallas_para_abrir_circuito, cfg.segundos_reapertura_circuito,
                               excepciones=(RegistroNoDisponible,), nombre=f"registro_{nombre}")
     return adaptador(ConfigRegistro(timeout_s=cfg.verificacion_timeout_s, ip_salida=cfg.verificacion_ip_salida,
-                                    token_aplicacion=os.environ.get(cfg.datos_abiertos_variable_token) or None),
+                                    token_aplicacion=_secreto(cfg.token_datos_abiertos) or None),
                      circuito, captcha)
 
 
@@ -326,8 +350,7 @@ def construir_sgdea(cfg: Config, almacen, auditoria=None, http=None):
     catalogo = cargar_catalogo(cfg.dir_catalogos)
     parametros = ParametrosRadicacion(usuario_creador=cfg.sgdea_usuario_creador,
                                       max_verificaciones=cfg.sgdea_max_verificaciones,
-                                      max_intentos_adjuntos=cfg.sgdea_max_intentos_adjuntos,
-                                      formato_referencia=cfg.formato_referencia)
+                                      max_intentos_adjuntos=cfg.sgdea_max_intentos_adjuntos)
     motivos_bloqueo = motivos_bloqueo_desde_auditoria(auditoria) if auditoria else None
     radicacion = RadicacionSGDEA(cliente, almacen, catalogo, parametros, motivos_bloqueo=motivos_bloqueo)
     circuito = CortaCircuitos(cfg.fallas_para_abrir_circuito, cfg.segundos_reapertura_circuito,

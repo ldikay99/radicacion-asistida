@@ -102,7 +102,7 @@ class Procesador:
         if caso is None or caso.validacion is None:
             raise SolicitudSinProcesar("analisis_sin_resultado")
         resumen = armar_resumen(caso, p1.kb.obtener_solicitud(solicitud_id), cargar_catalogo(cfg.dir_catalogos),
-                                referencia_solicitud(solicitud_id, cfg.formato_referencia))
+                                referencia_solicitud(solicitud_id))
         motivos = [m for m in caso.motivos_revision if m != _SOLO_PROPUESTA]
         return {**{k: v for k, v in resumen.items() if k not in _DEL_FORMULARIO},
                 "decision": "revision" if motivos else "automatica", "motivos_revision": motivos}

@@ -9,7 +9,7 @@ from demo import paginas
 from demo.radicacion_demo import MOTIVO_DEMO
 from radicacion.campos.esquema import cargar_esquema
 from radicacion.dominio.modelos import TipoDocumento
-from radicacion.p1_recepcion.lectura import claves_candidatas
+from radicacion.p1_recepcion.lectura import MAX_CLAVES_CANDIDATAS, claves_candidatas
 
 CANALES = {"correo": "Correo electrónico", "formulario_web": "Formulario web", "ventanilla": "Ventanilla",
            "otro": "Otro canal"}
@@ -411,7 +411,7 @@ def _documentos(e, solicitud, fragmentos, eventos) -> dict:
 
 def claves_de(solicitud, fragmentos, cfg) -> tuple[str, ...]:
     """Las mismas claves con que la lectura abre un PDF con contraseña, para mostrarlo abierto. Nunca se guardan."""
-    return claves_candidatas(solicitud, cfg.max_claves_candidatas, [f.texto for f in fragmentos])
+    return claves_candidatas(solicitud, MAX_CLAVES_CANDIDATAS, [f.texto for f in fragmentos])
 
 
 def _orden_interno(documento_id: str) -> list[int]:

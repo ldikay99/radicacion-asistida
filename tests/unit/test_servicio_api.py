@@ -14,6 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
+from radicacion.app.contenedor import ConfiguracionIncompleta
 from radicacion.config import Config
 from radicacion.servicio.api import Servicio, ServicioMalConfigurado, crear_api
 from radicacion.servicio.entregas import MAX_INTENTOS, DestinoInvalido, firmar
@@ -264,6 +265,17 @@ def test_la_purga_borra_lo_viejo_y_deja_lo_que_esta_en_uso(servicio_en, tmp_path
 def test_no_arranca_con_una_configuracion_insegura(tmp_path, cambios, error):
     with pytest.raises(error):
         Servicio(_cfg(tmp_path, **cambios), procesador=_Falso())
+
+
+def test_fuera_de_local_exige_al_arrancar_lo_que_usa_al_atender(tmp_path):
+    base = {"ambiente": "dev", "dir_datos": tmp_path / "datos", "servicio_claves": {"a": "0" * 64}}
+    with pytest.raises(ConfiguracionIncompleta, match="RAD_PROVEEDOR_OCR"):
+        Servicio(Config(**base, proveedor_ocr="simulado", proveedor_ia="gemini"), procesador=_Falso())
+    with pytest.raises(ConfiguracionIncompleta, match="RAD_PROVEEDOR_IA"):
+        Servicio(Config(**base, proveedor_ocr="tesseract", proveedor_ia="simulado"), procesador=_Falso())
+    with pytest.raises(ConfiguracionIncompleta, match="RAD_SGDEA_URL"):
+        Servicio(Config(**base, proveedor_ocr="tesseract", proveedor_ia="gemini", proyecto_gcp="proyecto-sintetico"),
+                 procesador=_Falso())
 
 
 @pytest.mark.parametrize("recibido, limpio", [

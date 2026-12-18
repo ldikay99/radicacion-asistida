@@ -122,5 +122,5 @@ def convertir(documento: Any, version: str) -> ResultadoOCR:
 def construir_desde_config(cfg) -> OCRDocumentAI:
     if not (cfg.proyecto_gcp and cfg.documentai_procesador):
         raise ValueError("Document AI requiere RAD_PROYECTO_GCP y RAD_DOCUMENTAI_PROCESADOR")
-    return OCRDocumentAI(cfg.proyecto_gcp, cfg.documentai_procesador, cfg.documentai_region, cfg.documentai_version,
-                         cfg.timeout_ocr_s)
+    return OCRDocumentAI(cfg.proyecto_gcp, cfg.documentai_procesador, cfg.documentai_region,
+                         timeout_s=cfg.timeout_ocr_s)

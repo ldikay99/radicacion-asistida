@@ -11,6 +11,7 @@ from radicacion.campos.contacto import mismo_telefono
 from radicacion.campos.sgdea import clave_archivo, clave_documento_conciliacion, documento_conciliacion
 from radicacion.config import Config
 from radicacion.dominio.modelos import (
+    FORMATO_REFERENCIA,
     Caso,
     Conciliacion,
     Desenlace,
@@ -312,7 +313,7 @@ class Conciliador:
         solicitud = self._kb.obtener_solicitud(caso.solicitud_id)
         if solicitud is None:
             raise LookupError("solicitud no registrada en la base de conocimiento")
-        consulta = consulta_de(caso, solicitud, self._cfg.formato_referencia)
+        consulta = consulta_de(caso, solicitud, FORMATO_REFERENCIA)
         if consulta.numero_radicado is None and not self._puerto.por_documento:
             return self._sin_busqueda(caso, momento)
         try:

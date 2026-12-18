@@ -93,6 +93,9 @@ class Servicio:
         if cfg.servicio_registro == "firestore" and not local and not (cfg.proyecto_gcp and cfg.servicio_bucket):
             raise ServicioMalConfigurado("con RAD_SERVICIO_REGISTRO=firestore son obligatorias RAD_PROYECTO_GCP y "
                                          "RAD_SERVICIO_BUCKET")
+        if not local:
+            from radicacion.app.contenedor import exigir_servicio
+            exigir_servicio(cfg)
         self.cfg = cfg
         carpeta = Path(cfg.dir_datos) / "servicio"
         guarda = almacenamiento or construir_almacenamiento(cfg, carpeta)

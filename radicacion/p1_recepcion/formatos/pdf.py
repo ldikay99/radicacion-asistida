@@ -41,6 +41,7 @@ log = logging.getLogger(__name__)
 
 MIME_PDF = "application/pdf"
 MIN_TRAZOS_TEXTO_VECTORIAL = 50
+PPP_OCR = 300
 TEXTO_OCULTO_CON_DATOS = "texto_oculto_con_datos"
 TEXTO_OCULTO_OMITIDO = "texto_oculto_omitido"
 _DATOS_EN_OCULTO = re.compile(r"\d(?:[\s.,-]?\d){4,}|[\w.+-]+@[\w-]+\.\w")
@@ -902,7 +903,7 @@ def _extraer_pagina(pagina: PaginaPDF, numero: int, ctx: Contexto) -> tuple[Pagi
     requiere_ocr = mixta or (problema is not None and (
         bool(imagenes) or problema != "texto_insuficiente"
         or (not texto.strip() and pagina.trazos(MIN_TRAZOS_TEXTO_VECTORIAL) >= MIN_TRAZOS_TEXTO_VECTORIAL)))
-    render = pagina.renderizar(ctx.cfg.ppp_ocr, _pixeles_para_leer(imagenes, area)) if requiere_ocr or regiones else None
+    render = pagina.renderizar(PPP_OCR, _pixeles_para_leer(imagenes, area)) if requiere_ocr or regiones else None
     extraida = PaginaExtraida(numero, texto, a_png(enderezar(render)) if requiere_ocr else None,
                               "image/png" if requiere_ocr else None, mixta, ctx.clave(numero))
     for imagen in regiones:

@@ -19,7 +19,7 @@ Dos Cloud Run Jobs programados ([`despliegue.md`](despliegue.md#cloud-run-jobs))
 
 | Estado o situación | Qué hacer |
 |---|---|
-| Mensaje con `RAD:REVISION:<motivo>` en el buzón | Lo marcó el sistema: `reclamos_agotados` (`RAD_CORREO_MAX_RECLAMOS` reclamos sin cierre), `reintentos_agotados` (más de `RAD_CORREO_MAX_REINTENTOS` aplazamientos por fallas transitorias), `mime_demasiado_profundo` o el tipo de error del caso. El sistema no lo vuelve a tomar; revisar la causa y, para reprocesarlo, quitarle las categorías `RAD:` (queda pendiente y su solicitud, si ya se registró, se reanuda) |
+| Mensaje con `RAD:REVISION:<motivo>` en el buzón | Lo marcó el sistema: `reclamos_agotados` (5 reclamos sin cierre), `reintentos_agotados` (más de `RAD_CORREO_MAX_REINTENTOS` aplazamientos por fallas transitorias), `mime_demasiado_profundo` o el tipo de error del caso. El sistema no lo vuelve a tomar; revisar la causa y, para reprocesarlo, quitarle las categorías `RAD:` (queda pendiente y su solicitud, si ya se registró, se reanuda) |
 | Caso `aplazada` | Se retoma solo en `pendientes`. Si persiste con `RAD-SGDEA-CONFIGURACION`, corregir la configuración indicada |
 | Radicación por verificar | No se reenvía nunca: se busca el radicado por la referencia de la solicitud ([`arquitectura.md`](arquitectura.md#radicación-sin-duplicados)). Agotadas las verificaciones, el caso va al formulario con advertencia (`RAD-RADICACION-AMBIGUA`) y el radicador comprueba en SGDEA antes de radicar |
 | Caso `esperando_documento` | El radicador pide el documento a la persona; al llegar como complemento, P1 deja lectura nueva y P2 reevalúa |
@@ -106,7 +106,7 @@ Definido en `radicacion/transversal/observabilidad.py` (`CATALOGO`), salvo `RAD-
 | `RAD-P2-RESUMEN` | P2 | INFO | Resumen de la corrida | — |
 | `RAD-P1-CORRIDA-FALLIDA` | P1 | CRITICAL | La corrida terminó antes de procesar (configuración incompleta o servicio no disponible al arrancar) | Revisar `exception`; con `ConfiguracionIncompleta`, completar la variable indicada |
 | `RAD-P1-FUENTE` | P1 | ERROR | Se interrumpió el listado del buzón | Revisar credenciales y permisos de Microsoft Graph y la salida a internet |
-| `RAD-P1-CIERRE` | P1 | ERROR | No se pudo escribir el desenlace de un mensaje | Ninguna inmediata: el reclamo vence (`RAD_CORREO_RECLAMO_VENCE_S`) y otra corrida lo retoma; si se repite, revisar permisos sobre el buzón |
+| `RAD-P1-CIERRE` | P1 | ERROR | No se pudo escribir el desenlace de un mensaje | Ninguna inmediata: el reclamo vence a los 30 minutos y otra corrida lo retoma; si se repite, revisar permisos sobre el buzón |
 | `RAD-P1-PRESUPUESTO-EXCEDIDO` | P1 | WARNING | Un mensaje tardó más que el tiempo reservado | Si se repite, aumentar `RAD_PRESUPUESTO_SOLICITUD_S` o revisar el tamaño de los anexos |
 | `RAD-P1-DETENIDA` | P1 | ERROR | Fallas transitorias seguidas detuvieron la corrida | Revisar Microsoft Graph, BigQuery y Cloud Storage |
 | `RAD-P1-SIN-TIEMPO` | P1 | WARNING | Quedaron mensajes sin reclamar, o solicitudes sin releer, por tiempo | Si se repite, aumentar la frecuencia o `RAD_CONCURRENCIA_RECEPCION` |

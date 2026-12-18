@@ -1,14 +1,14 @@
 """Configuración por ambiente. Los secretos nunca van aquí: se leen de variables de entorno / Secret Manager."""
 from __future__ import annotations
 
+import os
+from collections.abc import Mapping
 from importlib.util import find_spec
 from pathlib import Path
 from typing import Literal
 
 from pydantic import AliasChoices, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
-
-from radicacion.dominio.modelos import FORMATO_REFERENCIA
 
 RAIZ = Path(__file__).resolve().parent.parent
 MIN_PRESUPUESTO_OCR_PAGINA_S = 10.0
@@ -30,12 +30,15 @@ def _instalada(modulo: str) -> bool:
         return False
 
 
+PREFIJO = "RAD_"
+VARIABLES_FUERA_DE_CONFIG = frozenset({"RAD_JOB", "RAD_FUENTES_BANCO"})
+AMBIENTES = ("local", "dev", "uat", "prd")
 PROVEEDORES_IA = ("simulado", "gemini", "vertex", "openai", "anthropic")
 VERIFICAR_CUANDO = ("no_encontrada", "no_identificada", "fuente_no_disponible", "tipo_inferido")
 
 
 class Config(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="RAD_", env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(env_prefix=PREFIJO, env_file=".env", extra="ignore")
 
     @property
     def clave_gemini(self) -> str | None:
@@ -90,29 +93,10 @@ class Config(BaseSettings):
     max_profundidad_zip: int = 5
     max_paginas_pdf: int = 3000
     max_inspecciones_anexo: int = 100
-    tipos_permitidos: tuple[str, ...] = (
-        "application/pdf", "image/png", "image/jpeg", "image/tiff",
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-        "application/vnd.ms-word.document.macroEnabled.12", "application/vnd.ms-excel.sheet.macroEnabled.12",
-        "application/vnd.ms-powerpoint.presentation.macroEnabled.12",
-        "application/vnd.ms-excel.sheet.binary.macroEnabled.12",
-        "application/msword", "application/vnd.ms-excel", "application/vnd.ms-powerpoint",
-        "application/vnd.oasis.opendocument.text", "application/vnd.oasis.opendocument.spreadsheet",
-        "application/vnd.oasis.opendocument.presentation", "application/rtf", "text/html", "image/svg+xml",
-        "application/x-iwork",
-        "text/plain", "message/rfc822", "application/zip", "application/x-7z-compressed", "application/vnd.rar",
-        "application/x-tar", "application/gzip", "application/x-bzip2", "application/x-xz",
-        "image/gif", "image/bmp", "image/webp", "image/heic", "image/avif", "image/jp2", "image/vnd.adobe.photoshop",
-        "application/pkcs7-mime", "application/vnd.ms-outlook", "application/x-office-cifrado",
-    )
-    dominios_url_permitidos: tuple[str, ...] = ("positiva.gov.co", "sealmail.juntanacional.co")
 
     paginas_prioritarias: int = 2
     max_caracteres_fragmento: int = 1200
     max_profundidad_contenedores: int = 5
-    ppp_ocr: int = 300
     paginas_por_bloque: int = 15
     aislar_lectura: bool = True
     procesos_lectura: int = 3
@@ -127,24 +111,16 @@ class Config(BaseSettings):
     firma_raices: tuple[Path, ...] = ()
     firma_revocacion: str = "desactivada"
     firma_crls: tuple[Path, ...] = ()
-    firma_timeout_revocacion_s: float = 10.0
     firma_tiempo_maximo_s: float = 60.0
-    firma_antiguedad_maxima_ocsp_s: float = 3600.0
 
     proveedor_ocr: str = "tesseract"
     ruta_tesseract: str | None = None
     idioma_tesseract: str = "spa"
     timeout_ocr_s: float = 40.0
-    max_reintentos_ocr: int = 2
     presupuesto_ocr_pagina_s: float = 90.0
-    releer_campos_ocr: bool = True
     documentai_procesador: str | None = None
     documentai_region: str = "us"
-    documentai_version: str = "pretrained-ocr-v2.1-2024-08-07"
     vision_regiones: bool = False
-    max_regiones_vision: int = 50
-    max_imagenes_vision_solicitud: int = 500
-    max_claves_candidatas: int = 300
 
     proveedor_ia: str = "simulado"
     modelo_ia: str = "gemini-2.5-flash"
@@ -158,9 +134,6 @@ class Config(BaseSettings):
     modelo_anthropic: str = "claude-opus-5-5"
     timeout_ia_s: float = 30.0
     timeout_ia_respaldo_s: float = 180.0
-    intentos_ia: int = 4
-    votos_ia: int = 1
-    votos_ia_desempate: int = 0
     ejemplos_clasificacion: bool = False
     ejemplos_clasificacion_k: int = 5
     ruta_ejemplos: Path | None = None
@@ -174,16 +147,12 @@ class Config(BaseSettings):
     lote_relectura: int = 20
     graph_tenant_id: str | None = None
     graph_client_id: str | None = None
-    graph_client_secret: str | None = None
+    graph_client_secret: SecretStr | None = None
     buzon: str | None = None
     carpeta_entrada: str = "inbox"
     carpeta_procesadas: str | None = None
     correo_prefijo_categorias: str = "RAD"
-    correo_nombres_categorias: dict[str, str] = {}
-    campos_volatiles_formulario: list[str] = list(CAMPOS_VOLATILES_FORMULARIO)
-    correo_max_reclamos: int = 5
     correo_max_reintentos: int = 12
-    correo_reclamo_vence_s: float = 1800.0
     correo_ventana_dias: int = 0
     timeout_corrida_s: float = 3600.0
     margen_corrida_s: float = 180.0
@@ -195,8 +164,6 @@ class Config(BaseSettings):
     lote_pendientes: int = 100
     lote_conciliacion: int = 100
     presupuesto_caso_s: float = 180.0
-    reclamo_caso_s: float = 900.0
-    formato_referencia: str = FORMATO_REFERENCIA
     conciliar_automaticas: bool = False
     conciliacion_espera_inicial_s: float = 3600.0
     conciliacion_espera_maxima_s: float = 86400.0
@@ -209,19 +176,17 @@ class Config(BaseSettings):
     verificacion_cuando: tuple[str, ...] = VERIFICAR_CUANDO
     verificacion_fuentes_personas: tuple[str, ...] = ()
     verificacion_fuentes_empresas: tuple[str, ...] = ()
-    verificacion_tipos_alternativos: tuple[str, ...] = ("CC", "TI", "CE", "PT", "PE", "PA")
     verificacion_concurrencia: int = 4
     verificacion_timeout_s: float = 15.0
     verificacion_vigencia_dias: int = 30
-    captcha_variable_clave: str = "TWOCAPTCHA_API_KEY"
-    captcha_espera_maxima_s: float = 50.0
     verificacion_ip_salida: str | None = None
-    datos_abiertos_variable_token: str = "DATOS_GOV_CO_APP_TOKEN"
+    clave_captcha: SecretStr | None = Field(default=None, validation_alias="TWOCAPTCHA_API_KEY")
+    token_datos_abiertos: SecretStr | None = Field(default=None, validation_alias="DATOS_GOV_CO_APP_TOKEN")
 
     bucket_documentos: str | None = None
     dataset_bigquery: str | None = None
-    llave_auditoria: str | None = None
-    llave_seudonimo: str | None = None
+    llave_auditoria: SecretStr | None = None
+    llave_seudonimo: SecretStr | None = None
     bigquery_max_bytes: int = 1024**3
 
     sgdea_url: str | None = None
@@ -253,12 +218,11 @@ class Config(BaseSettings):
     dir_entrada: Path = RAIZ / "muestras"
     dir_catalogos: Path = RAIZ / "radicacion" / "reglas" / "catalogos"
 
-    @field_validator("formato_referencia")
+    @field_validator("ambiente")
     @classmethod
-    def _formato_referencia(cls, valor: str) -> str:
-        prueba = valor.replace("{solicitud_id}", "")
-        if "{solicitud_id}" not in valor or "{" in prueba or "}" in prueba or len(prueba.strip()) < 3:
-            raise ValueError("formato_referencia debe contener {solicitud_id} y un texto fijo")
+    def _ambiente(cls, valor: str) -> str:
+        if valor not in AMBIENTES:
+            raise ValueError(f"RAD_AMBIENTE debe ser {', '.join(AMBIENTES)} (recibido: {valor!r})")
         return valor
 
     @field_validator("presupuesto_ocr_pagina_s")
@@ -317,5 +281,14 @@ class Config(BaseSettings):
         return rutas
 
 
+def variables_desconocidas(entorno: Mapping[str, str]) -> list[str]:
+    return sorted(n for n in entorno if n.upper().startswith(PREFIJO) and n.upper() not in VARIABLES_FUERA_DE_CONFIG
+                  and n[len(PREFIJO):].lower() not in Config.model_fields)
+
+
 def cargar() -> Config:
-    return Config()
+    cfg = Config()
+    # Fuera de local, una variable RAD_* mal escrita o retirada no se ignora en silencio.
+    if cfg.ambiente != "local" and (desconocidas := variables_desconocidas(os.environ)):
+        raise ValueError(f"variables de entorno desconocidas: {', '.join(desconocidas)} (ver docs/configuracion.md)")
+    return cfg

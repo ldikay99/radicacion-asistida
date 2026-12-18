@@ -51,7 +51,7 @@ Este producto necesita **dos** Cloud Run Jobs con la misma imagen, uno por cada 
 - Catálogos, esquemas y reglas (YAML, CSV y JSON) van como datos del paquete.
 - Ejecución con un usuario sin privilegios (`app`, UID 10001); datos de trabajo en `/tmp/datos` (`RAD_DIR_DATOS`), carpeta de entrada local en `/entrada` (`RAD_DIR_ENTRADA`) y `OMP_THREAD_LIMIT=1`.
 - Sin pruebas, muestras, documentación, infraestructura, demostración ni `.env` (`.dockerignore`).
-- Comando `python -m radicacion.app.ejecutar`: el job que corre lo decide `RAD_JOB`.
+- Comando `python -m radicacion.app.ejecutar`: el proceso lo decide `RAD_JOB`; sin `RAD_JOB` o sin `RAD_AMBIENTE` no arranca.
 
 ## Cloud Run Jobs
 
@@ -65,7 +65,7 @@ Este producto necesita **dos** Cloud Run Jobs con la misma imagen, uno por cada 
 | Tiempo máximo de la tarea | 3.600 s (igual a `RAD_TIMEOUT_CORRIDA_S`) | 3.600 s (igual a `RAD_TIMEOUT_CORRIDA_S`) |
 | Reintentos de la tarea | 0: la siguiente ejecución programada retoma lo pendiente | 0 |
 | Programación (Cloud Scheduler) | Cada 5 minutos | Cada 2 minutos |
-| Variables | Obligatorias de P1 en [`configuracion.md`](configuracion.md#obligatorias-en-google-cloud) | Obligatorias de P2 en [`configuracion.md`](configuracion.md#obligatorias-en-google-cloud) |
+| Variables | Las de P1 en [Variables](#variables) | Las de P2 en [Variables](#variables) |
 | Secretos | Los de P1 en [Secretos](#secretos) | Los de P2 en [Secretos](#secretos) |
 
 Dimensionamiento:
@@ -87,7 +87,7 @@ Con esta programación y un tiempo máximo de 3.600 s pueden coincidir varias ej
 |---|---|
 | 0 | Corrida terminada, o candado tomado por otra ejecución |
 | 1 | La corrida no pudo arrancar (`RAD-P1-CORRIDA-FALLIDA`, `RAD-P2-CORRIDA-FALLIDA`); en P1, hubo errores y ningún mensaje recibido; en P2, los errores igualan o superan los casos atendidos |
-| 2 | `RAD_JOB` vacío o distinto de `p1`, `p2` y `servicio` |
+| 2 | `RAD_JOB` vacío o distinto de `p1`, `p2` y `servicio`, o `RAD_AMBIENTE` vacía |
 
 ## Servicio (opcional)
 
@@ -103,7 +103,7 @@ La misma imagen con `RAD_JOB=servicio`, como Cloud Run Service ([`servicio.md`](
 | Permisos con `firestore` | `roles/datastore.user` en la base y `roles/storage.objectUser` en el bucket |
 | Índices de Firestore | Ninguno compuesto. Conviene eximir del índice el campo `datos` de `avance` |
 | Acceso | Interno o detrás del balanceador, con las claves de `RAD_SERVICIO_CLAVES` |
-| Secretos | `RAD_SERVICIO_LLAVE_FIRMA` y los de P2 que use la fuente institucional |
+| Variables y secretos | Los del servicio en [Variables](#variables) |
 
 ## Recursos de Google Cloud
 
@@ -210,17 +210,31 @@ Lo que la alerta no detecta:
 
 **Vencimiento de las instantáneas.** BigQuery exige `bigquery.tables.deleteSnapshot` para crear una instantánea con vencimiento, y una instantánea sin vencimiento propio toma el vencimiento predeterminado del dataset de resguardo. Por eso, con `dias_vigencia_instantaneas` mayor que 0, la cuenta del resguardo recibe `deleteSnapshot` sobre ese dataset y podría borrar instantáneas antes de su vencimiento; ese borrado genera la alerta. Con 0 (por defecto), las instantáneas no vencen y la cuenta no puede borrarlas. `bigquery.tables.updateData` sobre el dataset de resguardo es un requisito de BigQuery para crear instantáneas; la instantánea en sí es de solo lectura.
 
+## Variables
+
+Cada proceso recibe su configuración como variables de entorno: en Cloud Run, en la definición del job o del servicio (con Terraform, `variables_p1` y `variables_p2` más las que fija el módulo); en una máquina, con `docker run --env-file .env` a partir de [`.env.ejemplo`](../.env.ejemplo). Valores por defecto y ejemplos de cada una en [`configuracion.md`](configuracion.md#variables-de-entorno). Obligatorias fuera de `local`:
+
+| Proceso | Variables | Secretos |
+|---|---|---|
+| P1 | `RAD_JOB=p1`, `RAD_AMBIENTE`, `RAD_PROYECTO_GCP`, `RAD_DATASET_BIGQUERY`, `RAD_BUCKET_DOCUMENTOS`, `RAD_GRAPH_TENANT_ID`, `RAD_GRAPH_CLIENT_ID`, `RAD_BUZON` | `RAD_LLAVE_AUDITORIA`, `RAD_GRAPH_CLIENT_SECRET` |
+| P2 | `RAD_JOB=p2`, `RAD_AMBIENTE`, `RAD_PROYECTO_GCP`, `RAD_DATASET_BIGQUERY`, `RAD_BUCKET_DOCUMENTOS`, `RAD_PROVEEDOR_IA`, `RAD_SGDEA_URL`, `RAD_SGDEA_TOKEN_URL`, `RAD_SGDEA_CLIENT_ID`, `RAD_SGDEA_USUARIO_CREADOR` (y `RAD_SGDEA_USUARIO` con `RAD_SGDEA_GRANT=password`); con la verificación externa, `RAD_VERIFICACION_FUENTES_PERSONAS` y `RAD_VERIFICACION_FUENTES_EMPRESAS` | `RAD_LLAVE_AUDITORIA`, `RAD_LLAVE_SEUDONIMO`, `RAD_SGDEA_CLIENT_SECRET` o `RAD_SGDEA_CONTRASENA` |
+| Servicio | `RAD_JOB=servicio`, `RAD_AMBIENTE`, `RAD_SERVICIO_CLAVES`, `RAD_PROVEEDOR_IA` (con `RAD_PROYECTO_GCP` para Vertex AI) y las de SGDEA de P2; con `RAD_SERVICIO_REGISTRO=firestore`, `RAD_PROYECTO_GCP` y `RAD_SERVICIO_BUCKET` | `RAD_SGDEA_CLIENT_SECRET` o `RAD_SGDEA_CONTRASENA`; con destinos, `RAD_SERVICIO_LLAVE_FIRMA` |
+
+Si falta una, el proceso termina al arrancar con un mensaje que la nombra; también si recibe una variable `RAD_*` que no reconoce o un valor inválido.
+
 ## Secretos
 
-| Variable | Job | Contenido |
+| Variable | Proceso | Contenido |
 |---|---|---|
 | `RAD_GRAPH_CLIENT_SECRET` | P1 | Secreto de la aplicación de Microsoft Graph |
-| `RAD_SGDEA_CLIENT_SECRET` o `RAD_SGDEA_CONTRASENA` | P2 | Credencial de integración con SGDEA, según `RAD_SGDEA_GRANT` |
+| `RAD_SGDEA_CLIENT_SECRET` o `RAD_SGDEA_CONTRASENA` | P2 y servicio | Credencial de integración con SGDEA, según `RAD_SGDEA_GRANT` |
 | `RAD_LLAVE_AUDITORIA` | P1 y P2 | Llave del sello de la auditoría |
 | `RAD_LLAVE_SEUDONIMO` | P2 | Llave de la huella del documento del afectado y de la caché de la verificación externa |
+| `RAD_SERVICIO_LLAVE_FIRMA` | Servicio, con destinos | Llave de la firma de los envíos. Terraform no la crea |
+| `GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` | Los que usan esa IA | Solo si `RAD_PROVEEDOR_IA` usa la API de ese proveedor; con Vertex AI no hacen falta. Terraform no los crea |
 | `DATOS_GOV_CO_APP_TOKEN` | P2 | Opcional: token de aplicación de datos.gov.co. Terraform no lo crea |
 
-Una llave de menos de 32 bytes impide arrancar el job. Detalle de cada variable y del resto de la configuración, que no es secreta: [`configuracion.md`](configuracion.md).
+Cada secreto llega por referencia a Secret Manager (`secret_key_ref`, versión `latest`), nunca por valor. Una llave de menos de 32 bytes impide arrancar el job. Detalle de cada variable y del resto de la configuración, que no es secreta: [`configuracion.md`](configuracion.md).
 
 ## Red
 

@@ -869,8 +869,8 @@ details.lista-tarjeta > summary { cursor: pointer; font-weight: 600; color: var(
 .elegir-panel { position: fixed; z-index: 1000; display: flex; flex-direction: column; background: var(--blanco); border: 1px solid var(--linea);
                 border-radius: var(--radio-chico); box-shadow: var(--sombra-alta); overflow: hidden; animation: elegir-entra .14s var(--suave); }
 .elegir-panel--arriba { animation-name: elegir-entra-arriba; }
-@keyframes elegir-entra { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
-@keyframes elegir-entra-arriba { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes elegir-entra { from { transform: translateY(-4px); } to { transform: none; } }
+@keyframes elegir-entra-arriba { from { transform: translateY(4px); } to { transform: none; } }
 .elegir-panel__buscar { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--linea-suave); color: var(--gris); }
 .elegir-panel__buscar .i { width: 16px; height: 16px; flex: none; }
 .elegir-panel__buscar input { flex: 1; min-width: 0; border: 0; outline: none; font: inherit; font-size: 14px; color: var(--texto); background: transparent; }

@@ -103,7 +103,8 @@ def _pagina(motor: Motor, items: list[dict], consulta: dict) -> tuple[list[dict]
 
 def _item(motor: Motor, caso, en_curso: set[str]) -> dict:
     r = caso.resumen
-    ultima = motor.ultimas.get(caso.id)
+    primero = motor.primero(caso.id)
+    ultima = motor.ultimas.get(primero)
     escaneados = None
     if ultima is not None and ultima.resultado and ultima.resultado.get("correo"):
         escaneados = any(a["escaneado"] for a in ultima.resultado["correo"]["adjuntos"])
@@ -112,12 +113,20 @@ def _item(motor: Motor, caso, en_curso: set[str]) -> dict:
             "de": r.get("de"), "asunto": r.get("asunto"), "extracto": r.get("extracto"),
             "recibido": r.get("fecha"), "adjuntos": r.get("adjuntos", []),
             "con_adjuntos": bool(r.get("adjuntos")), "escaneados": escaneados,
-            "con_verdad": caso.verdad is not None, "en_curso": caso.id in en_curso,
-            "corrida": ultima.id if ultima is not None else None, "vista": motor.vigente(caso.id),
-            "fallo": motor.fallo(caso.id), "radicado": (motor.radicaciones.de(caso.id) or {}).get("numero"),
+            "con_verdad": caso.verdad is not None, "en_curso": primero in en_curso,
+            "corrida": ultima.id if ultima is not None else None, "vista": motor.vigente(primero),
+            "fallo": motor.fallo(primero), "radicado": (motor.radicaciones.de(primero) or {}).get("numero"),
             "procesado_en": ultima.terminada_en if ultima is not None else None,
             "duracion_s": ultima.duracion_s if ultima is not None else None,
+            "asociado_a": _otro(motor, primero) if primero != caso.id else None,
+            "asociados": [_otro(motor, a) for a in motor.asociados(caso.id)],
             "resultado": presentacion.resumen_caso(ultima.resultado if ultima is not None else None)}
+
+
+def _otro(motor: Motor, caso_id: str) -> dict:
+    r = motor.casos[caso_id].resumen
+    return {"id": caso_id, "de": r.get("de"), "asunto": r.get("asunto"), "recibido": r.get("fecha"),
+            "adjuntos": len(r.get("adjuntos") or [])}
 
 
 def crear_manejador(motor: Motor, umbral: float, ia_real: bool, aviso: str | None = None):

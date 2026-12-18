@@ -5,6 +5,7 @@ import threading
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from datetime import timedelta
 
 from radicacion.config import CAMPOS_VOLATILES_FORMULARIO, Config
 from radicacion.dominio.modelos import (
@@ -37,10 +38,17 @@ from radicacion.p1_recepcion.registro import (
     CAPA_CONTENIDO,
     CAPA_HILO,
     CAPA_ID_EXTERNO,
+    CAPA_TRASLADO,
     IndiceDeduplicacion,
+    Original,
     clave_deduplicacion,
     contenidos_por_id,
+    documentos,
     huella_referencia,
+    huellas_traslado,
+    mismo_contenido,
+    mismo_original,
+    original_de,
     referencias_recepcion,
     registrar,
     sha256,
@@ -113,7 +121,8 @@ class ProyectoRecepcion:
         self._lock_complementos = threading.Lock()
 
     def recibir(self, solicitud: Solicitud, contenidos: Mapping[str, bytes], mensaje: MensajeEntrada | None = None,
-                *, duplicado_de: str | None = None) -> ResultadoSeguridad:
+                *, duplicado_de: str | None = None, capa_duplicado: str = CAPA_HILO,
+                traslado: str | None = None) -> ResultadoSeguridad:
         registrada, por_id = registrar(solicitud, contenidos, self.almacen)
         clave = clave_deduplicacion(registrada, por_id, CAMPOS_VOLATILES_FORMULARIO)
         registrada.clave_deduplicacion = clave
@@ -130,10 +139,10 @@ class ProyectoRecepcion:
 
         anteriores = self.indice_duplicados.registrar_referencias(
             registrada.id, referencias_recepcion(registrada, por_id, hilo=mensaje.hilo if mensaje else None,
-                                                 clave=clave))
+                                                 clave=clave, traslado=traslado))
         capa, original = _original(anteriores, registrada.id)
         if original is None and duplicado_de:
-            capa, original = CAPA_HILO, duplicado_de
+            capa, original = capa_duplicado, duplicado_de
         if original:
             registrada.duplicado_de = original
             self.kb.guardar_solicitud(registrada)
@@ -150,12 +159,19 @@ class ProyectoRecepcion:
         por_id = contenidos_por_id(solicitud, contenidos)
         referencias = referencias_recepcion(solicitud, por_id, hilo=mensaje.hilo if mensaje else None)
         consulta = {c: referencias[c] for c in (CAPA_CONTENIDO, CAPA_HILO) if c in referencias}
+        escrito = original_de(solicitud)
+        huellas = huellas_traslado(escrito, self._tolerancia_traslado) if escrito else []
+        consulta.update({f"{CAPA_TRASLADO}{i}": h for i, h in enumerate(huellas)})
         previas = self.indice_duplicados.buscar_referencias(consulta)
         if not previas.get(CAPA_CONTENIDO):
             destino = self._solicitud_del_hilo(previas.get(CAPA_HILO, []))
             if destino is not None:
                 return self._ingresar_en_hilo(destino, solicitud, por_id, mensaje, referencias)
-        self.recibir(solicitud, por_id, mensaje)
+            candidatas = [s for i in range(len(huellas)) for s in previas.get(f"{CAPA_TRASLADO}{i}", [])]
+            destino = self._del_mismo_original(solicitud, por_id, escrito, candidatas)
+            if destino is not None:
+                return self._ingresar_traslado(destino, solicitud, por_id, mensaje, escrito, huellas[0])
+        self.recibir(solicitud, por_id, mensaje, traslado=huellas[0] if huellas else None)
         original = self.duplicado_de(solicitud.id)
         if original is None:
             return Ingreso(TipoIngreso.NUEVA, solicitud.id)
@@ -277,6 +293,43 @@ class ProyectoRecepcion:
             destino.id, {c: referencias[c] for c in (CAPA_ID_EXTERNO, CAPA_CONTENIDO) if c in referencias})
         tipo = TipoIngreso.COMPLEMENTO_DE_RADICADO if radicado else TipoIngreso.COMPLEMENTO
         return Ingreso(tipo, destino.id, asociada_a=destino.id, numero_radicado=radicado)
+
+    @property
+    def _tolerancia_traslado(self) -> timedelta:
+        return timedelta(minutes=self.cfg.traslado_tolerancia_min)
+
+    def _del_mismo_original(self, solicitud: Solicitud, por_id: Mapping[str, bytes], escrito: Original | None,
+                            candidatas: list[str]) -> Solicitud | None:
+        if escrito is None:
+            return None
+        ventana = timedelta(hours=self.cfg.traslado_ventana_horas)
+        propios = documentos(solicitud, por_id)
+        for candidata_id in dict.fromkeys(candidatas):
+            previa = self.kb.obtener_solicitud(candidata_id)
+            otro = original_de(previa) if previa is not None and previa.id != solicitud.id else None
+            if otro is None or not mismo_original(otro, escrito, self._tolerancia_traslado) \
+                    or abs(solicitud.recibido_en - previa.recibido_en) > ventana \
+                    or not mismo_contenido(previa, documentos(previa), solicitud, propios):
+                continue
+            raiz = self.kb.obtener_solicitud(previa.duplicado_de) if previa.duplicado_de else None
+            return raiz or previa
+        return None
+
+    def _ingresar_traslado(self, destino: Solicitud, solicitud: Solicitud, por_id: dict[str, bytes],
+                           mensaje: MensajeEntrada | None, escrito: Original, huella: str) -> Ingreso:
+        existentes = {a.sha256 for a in destino.anexos if a.sha256}
+        nuevos = [a for a in solicitud.anexos if a.id in por_id and sha256(por_id[a.id]) not in existentes]
+        if nuevos:
+            copias = [Anexo(nombre=a.nombre, tipo_mime_declarado=a.tipo_mime_declarado) for a in nuevos]
+            self.agregar_anexos(destino.id, copias, {c.id: por_id[a.id] for c, a in zip(copias, nuevos)})
+        self.recibir(solicitud, por_id, mensaje, duplicado_de=destino.id, capa_duplicado=CAPA_TRASLADO,
+                     traslado=huella)
+        self._auditar(solicitud.id, "p1.registro", "traslado_asociado", {
+            "asociada_a": destino.id, "reenvio": escrito.reenvio or "directo", "anexos_unidos": len(nuevos),
+            "segundos_entre_llegadas": round(abs((solicitud.recibido_en - destino.recibido_en).total_seconds())),
+        })
+        return Ingreso(TipoIngreso.DUPLICADO, solicitud.id, asociada_a=destino.id,
+                       numero_radicado=self.numero_radicado(destino.id))
 
     def leer(self, solicitud_id: str) -> None:
         solicitud = self.kb.obtener_solicitud(solicitud_id)

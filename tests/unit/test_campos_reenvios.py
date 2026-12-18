@@ -1,7 +1,12 @@
 """Correos reenviados: encabezados pegados en el cuerpo y remitente original (datos inventados)."""
 from __future__ import annotations
 
-from radicacion.campos.reenvios import encabezados, remitente_original
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from radicacion.campos.reenvios import BUZON_INTERNO, IA_PQRD, encabezados, fecha_de_encabezado, remitente_original, traslado
 
 REENVIO_INTERNO = """Cordial saludo
 
@@ -81,3 +86,46 @@ def test_cadena_de_mensajes_con_sus_encabezados():
                        "Para": "Servicio Al cliente <servicioalcliente@positiva.gov.co>",
                        "CC": "Indemnizaciones <indemnizaciones@positiva.gov.co>",
                        "Asunto": "Solicitud de adición de diagnóstico – PERSONA FICTICIA UNO"}]
+
+
+_BOGOTA = ZoneInfo("America/Bogota")
+_DE_LA_IA = """REENVIO ELECTRONICO AUTOMATICO CON IA
+Comunicacion derivada automaticamente al area de Medicina Laboral.
+
+From: Junta Ficticia <junta@ficticio.example>
+Sent: Thursday, 03 December 2026 20:05:00
+To: Servicio al cliente <servicioalcliente@positiva.gov.co>
+Subject: Notificación dictamen caso 2026-77
+
+Remitimos el dictamen."""
+
+
+def test_traslado_de_la_ia_lleva_remitente_asunto_y_hora_del_original_que_cita_en_utc():
+    t = traslado("servicioalcliente@positiva.gov.co", "FW: Notificación dictamen caso 2026-77", _DE_LA_IA)
+    assert (t.origen, t.remitente, t.asunto) == (IA_PQRD, "junta@ficticio.example", "Notificación dictamen caso 2026-77")
+    assert t.fecha == datetime(2026, 12, 3, 15, 5, tzinfo=_BOGOTA)
+    otra = _DE_LA_IA.replace("REENVIO ELECTRONICO AUTOMATICO CON IA\nComunicacion derivada automaticamente",
+                             "CORREO ELECTRONICO AUTOMATICO CON IA\nComunicación trasladada")
+    assert traslado("servicioalcliente@positiva.gov.co", "Notificación", otra).origen == IA_PQRD
+
+
+def test_reenvio_manual_de_otro_buzon_y_lo_que_no_es_traslado():
+    t = traslado("servicioalcliente@positiva.gov.co", "RV: Solicitud de adición de diagnóstico", REENVIO_INTERNO)
+    assert (t.origen, t.remitente) == (BUZON_INTERNO, "sst.alcaldia.ficticia@gmail.com")
+    assert t.fecha == datetime(2026, 9, 20, 16, 39, tzinfo=_BOGOTA)
+    assert traslado("junta@ficticio.example", "FW: algo", _DE_LA_IA) is None
+    assert traslado("servicioalcliente@positiva.gov.co", "Respuesta a su solicitud", REENVIO_INTERNO) is None
+    assert traslado("servicioalcliente@positiva.gov.co", "RV: sin cita", "Remito para su gestión.") is None
+
+
+@pytest.mark.parametrize("valor, esperado", [
+    ("Thu, 03 Dec 2026 15:05:00 -0500", datetime(2026, 12, 3, 15, 5, tzinfo=_BOGOTA)),
+    ("Thursday, December 3, 2026 3:05 PM", datetime(2026, 12, 3, 15, 5, tzinfo=_BOGOTA)),
+    ("jueves, 3 de diciembre de 2026 3:05 p. m.", datetime(2026, 12, 3, 15, 5, tzinfo=_BOGOTA)),
+    ("jueves, 3 de diciembre de 2026 12:10 a. m.", datetime(2026, 12, 3, 0, 10, tzinfo=_BOGOTA)),
+    ("03/12/2026 15:05", datetime(2026, 12, 3, 15, 5, tzinfo=_BOGOTA)),
+    ("2026-12-03 15:05", datetime(2026, 12, 3, 15, 5, tzinfo=_BOGOTA)),
+    ("", None), ("mañana en la tarde", None), ("3 de diciembre de 2026", None),
+])
+def test_fecha_de_encabezado(valor, esperado):
+    assert fecha_de_encabezado(valor) == esperado

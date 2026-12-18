@@ -552,3 +552,46 @@ def test_la_persona_corrige_un_dato_y_se_radica_con_lo_corregido(operacion):
     assert b"3001234567" in enviado
     estado, r = _corregir(base, corrida, "telefono_afectado", "3109876543")
     assert estado == 409 and "ya se envi" in r["error"]
+
+
+def _de_la_junta(remitente: str, asunto: str, fecha: str, cuerpo: str, *adjuntos: tuple[str, bytes]) -> bytes:
+    m = EmailMessage(policy=SMTP)
+    m["From"], m["To"], m["Subject"], m["Date"] = remitente, "ml@ficticio.example", asunto, fecha
+    m.set_content(cuerpo)
+    for nombre, contenido in adjuntos:
+        m.add_attachment(contenido, maintype="text", subtype="plain", filename=nombre)
+    return m.as_bytes()
+
+
+def test_el_reenvio_de_otro_buzon_queda_asociado_al_original_con_sus_anexos_y_no_se_radica_aparte(operacion):
+    falso, motor, pedir, _ = operacion
+    asunto, texto = "Notificación dictamen caso 2026-77", "Remitimos el dictamen de Luisa Rincón, C.C. 1000456123."
+    dictamen = ("dictamen.txt", b"Dictamen siniestro 601248753")
+    directo = _de_la_junta("Junta Ficticia <junta@ficticio.example>", asunto, "Thu, 03 Dec 2026 10:00:00 -0500",
+                           texto, dictamen)
+    reenvio = _de_la_junta(
+        "Servicio al cliente <servicioalcliente@positiva.gov.co>", f"FW: {asunto}", "Thu, 03 Dec 2026 10:04:00 -0500",
+        "REENVIO ELECTRONICO AUTOMATICO CON IA\nComunicacion derivada automaticamente al area de Medicina Laboral.\n\n"
+        "From: Junta Ficticia <junta@ficticio.example>\nSent: Thursday, 03 December 2026 15:00:00\n"
+        f"To: Servicio al cliente <servicioalcliente@positiva.gov.co>\nSubject: {asunto}\n\n{texto}",
+        dictamen, ("soporte.txt", b"Soporte siniestro 601248753"))
+    falso.llega("d", directo, asunto=asunto, fecha="2026-12-03T15:00:05Z", adjuntos=("dictamen.txt",))
+    falso.llega("f", reenvio, asunto=f"FW: {asunto}", fecha="2026-12-03T15:04:10Z", adjuntos=("dictamen.txt", "soporte.txt"))
+    _hasta(lambda: pedir("/api/estado")["bandeja"][0]["recibido"] == "2026-12-03T15:04:10Z")
+    f, d = [m["id"] for m in pedir("/api/estado")["bandeja"][:2]]
+    sola = pedir(f"/api/procesar/{f}", "POST")["corrida"]
+    motor.gestor.esperar(motor.corridas[sola].trabajo_id, 120)
+    juntas = pedir(f"/api/procesar/{d}", "POST")["corrida"]
+    assert juntas != sola and pedir(f"/api/procesar/{f}", "POST")["corrida"] == juntas
+    motor.gestor.esperar(motor.corridas[juntas].trabajo_id, 120)
+
+    hecha = pedir(f"/api/corridas/{juntas}")
+    assert [o["id"] for o in hecha["mensaje"]["asociados"]] == [f]
+    assert "soporte.txt" in json.dumps(hecha["resultado"], ensure_ascii=False)
+    bandeja = {m["id"]: m for m in pedir("/api/estado")["bandeja"][:2]}
+    assert bandeja[f]["asociado_a"]["id"] == d and bandeja[f]["corrida"] == juntas
+    assert bandeja[d]["asociado_a"] is None and [o["id"] for o in bandeja[d]["asociados"]] == [f]
+    motor.llaves.impedimentos.clear()
+    pedir("/api/llaves/radicar?activa=si", "POST")
+    _rechaza(pedir, f"/api/corridas/{sola}/radicar", "una sola vez")
+    assert motor.gestor_falso.llamadas == []

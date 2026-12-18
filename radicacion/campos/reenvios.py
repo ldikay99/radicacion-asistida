@@ -2,8 +2,12 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from datetime import UTC, datetime, tzinfo
+from email.utils import parsedate_to_datetime
+from zoneinfo import ZoneInfo
 
 from radicacion.campos.contacto import es_dominio_propio
+from radicacion.texto import plegar
 
 _CORREO = r"[\w.+'-]+@[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}"
 _MARCA = r"[ \t>*_]*"
@@ -78,3 +82,85 @@ def mensajes(texto: str) -> list[dict[str, str]]:
                 mensaje[clave] = " ".join(m.group("valor").split())[:200]
         salida.append(mensaje)
     return salida
+
+
+IA_PQRD = "ia_pqrd"
+BUZON_INTERNO = "buzon_interno"
+_AVISO_IA = re.compile(r"(?:CORREO|REENV[IÍ]O)\s+ELECTR[OÓ]NICO\s+AUTOM[AÁ]TICO\s+CON\s+IA", re.IGNORECASE)
+_ASUNTO_REENVIO = re.compile(r"^\s*(?:(?:re|res)\s*:\s*)*(?:rv|fw|fwd|tr|enc|reenv[ií]o)\s*(?:\[\d+\])?\s*:", re.IGNORECASE)
+_LARGO_AVISO = 3000
+
+
+@dataclass(frozen=True)
+class Traslado:
+    origen: str
+    remitente: str
+    asunto: str
+    fecha: datetime | None
+
+
+def traslado(remitente: str | None, asunto: str | None, cuerpo: str | None) -> Traslado | None:
+    if not remitente or not es_dominio_propio(remitente):
+        return None
+    texto = cuerpo or ""
+    automatico = bool(_AVISO_IA.search(texto[:_LARGO_AVISO]))
+    if not automatico and not _ASUNTO_REENVIO.match(asunto or ""):
+        return None
+    for mensaje in mensajes(texto):
+        correo = mensaje["De"].rpartition("<")[2].rstrip(">").strip().lower()
+        if es_dominio_propio(correo):
+            continue
+        # El reenvío automático cita la hora en UTC sin decirlo (medido contra los originales del buzón).
+        return Traslado(IA_PQRD if automatico else BUZON_INTERNO, correo, mensaje.get("Asunto") or asunto or "",
+                        fecha_de_encabezado(mensaje.get("Fecha"), UTC if automatico else _ZONA))
+    return None
+
+
+_ZONA = ZoneInfo("America/Bogota")
+_MESES = {"ene": 1, "jan": 1, "feb": 2, "mar": 3, "abr": 4, "apr": 4, "may": 5, "jun": 6, "jul": 7, "ago": 8,
+          "aug": 8, "sep": 9, "set": 9, "oct": 10, "nov": 11, "dic": 12, "dec": 12}
+_ZONA_NUMERICA = re.compile(r"\d:\d{2}(?::\d{2})?\s+[+-]\d{4}\s*(?:\([A-Za-z ]+\))?\s*$")
+_HORA = re.compile(r"\b(?P<h>\d{1,2}):(?P<m>\d{2})(?::\d{2})?\s*(?P<p>[ap])?\.?\s*m?\.?(?![a-z])")
+_NUMERICA = re.compile(r"\b(?P<a>\d{1,4})[/.-](?P<b>\d{1,2})[/.-](?P<c>\d{2,4})\b")
+_TEXTUAL = re.compile(r"\b(?:(?P<d1>\d{1,2})\s+(?:de\s+)?(?P<m1>[a-z]{3,})\.?(?:\s+de)?,?\s+(?P<a1>\d{4})"
+                      r"|(?P<m2>[a-z]{3,})\.?\s+(?P<d2>\d{1,2}),?\s+(?P<a2>\d{4}))\b")
+
+
+def fecha_de_encabezado(valor: str | None, zona: tzinfo | None = None) -> datetime | None:
+    if not valor:
+        return None
+    if _ZONA_NUMERICA.search(valor):
+        try:
+            return parsedate_to_datetime(valor)
+        except (TypeError, ValueError, IndexError):
+            pass
+    texto = plegar(valor)
+    hora = _HORA.search(texto)
+    # Sin hora no se puede comparar con la tolerancia de minutos del traslado.
+    dia = _dia(texto[:hora.start()] + " " + texto[hora.end():]) if hora else None
+    if dia is None:
+        return None
+    h, m = int(hora.group("h")), int(hora.group("m"))
+    if hora.group("p") == "p" and h < 12:
+        h += 12
+    elif hora.group("p") == "a" and h == 12:
+        h = 0
+    try:
+        return datetime(*dia, h, m, tzinfo=zona or _ZONA)
+    except ValueError:
+        return None
+
+
+def _dia(texto: str) -> tuple[int, int, int] | None:
+    t = _TEXTUAL.search(texto)
+    if t:
+        mes = _MESES.get((t.group("m1") or t.group("m2"))[:3])
+        if mes:
+            return int(t.group("a1") or t.group("a2")), mes, int(t.group("d1") or t.group("d2"))
+    n = _NUMERICA.search(texto)
+    if not n:
+        return None
+    a, b, c = (int(n.group(x)) for x in "abc")
+    if a > 31:
+        return a, b, c
+    return (c + 2000 if c < 100 else c), b, a

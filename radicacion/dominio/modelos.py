@@ -162,6 +162,7 @@ class Solicitud(Modelo):
     id: str = Field(default_factory=lambda: nuevo_id("sol"))
     canal: Canal
     recibido_en: datetime = Field(default_factory=ahora)
+    enviado_en: datetime | None = None      # encabezado Date del correo
     remitente: str | None = None
     remitente_nombre: str | None = None    # nombre visible del remitente en el canal (p. ej. "Nombre" <correo>)
     asunto: str | None = None

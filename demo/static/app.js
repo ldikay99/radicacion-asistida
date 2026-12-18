@@ -351,6 +351,8 @@ function vistaBandeja() {
           ${m.en_curso ? `<span class="etiqueta etiqueta--info">Procesando…</span>` : visto ? `<span class="etiqueta etiqueta--${r.faltan || r.revisar ? "aviso" : "ok"}">${icono(r.faltan || r.revisar ? "alerta" : "check")}${r.ruta === "automatica" ? "Lista para radicar" : r.faltan || r.revisar ? [r.faltan ? `Falta${r.faltan > 1 ? "n" : ""} ${r.faltan}` : "", r.revisar ? `${r.revisar} por confirmar` : ""].filter(Boolean).join(" · ") : "Confirme y radique"}</span>
             ${r.tramite ? `<span class="correo-item__tipo">${esc(r.tramite)}</span>` : ""}<span class="nota">${esc(cuandoProceso(m))}</span>` : m.fallo ? "" : `<span class="etiqueta etiqueta--neutra">Sin procesar</span>`}
           ${m.radicado ? `<span class="etiqueta etiqueta--ok">${icono("check")}Radicado ${esc(m.radicado)}</span>` : ""}
+          ${m.asociado_a ? `<span class="etiqueta etiqueta--info" title="${esc(m.asociado_a.asunto || "")}">Mismo correo que el de ${esc(quien(m.asociado_a))}: se trabaja allí</span>` : ""}
+          ${(m.asociados || []).length ? `<span class="etiqueta etiqueta--info">También llegó por otra vía (${m.asociados.length})</span>` : ""}
           ${m.fallo && !m.en_curso ? `<span class="etiqueta etiqueta--falta">El último intento no terminó</span>` : ""}
         </div>
       </div>
@@ -426,6 +428,14 @@ function htmlTextoPagina(p) {
   return (p.fragmentos || []).map(f => f.sospechoso ? `<span class="sospechoso">Texto oculto detectado: ${esc(f.texto)}</span>` : esc(f.texto)).join("\n\n");
 }
 
+function quien(o) { const de = o.de || {}; return de.nombre || de.correo || "otro remitente"; }
+function avisoAsociados(c) {
+  const otros = (c.mensaje || {}).asociados || [];
+  if (!otros.length) return "";
+  const lista = otros.map(o => `${esc(quien(o))} (${fecha(o.recibido)}${o.adjuntos ? `, ${plural(o.adjuntos, "adjunto")}` : ""})`).join("; ");
+  return `<div class="aviso aviso--info">${icono("correo")}<span>Este correo también llegó por otra vía: ${lista}. Se analiza y se radica una sola vez, aquí; los anexos que solo traía el otro se sumaron a este.</span></div>`;
+}
+
 function vistaRecepcion(c) {
   const r = leido(c);
   if (c.estado === "error") {
@@ -433,7 +443,7 @@ function vistaRecepcion(c) {
     return;
   }
   const docs = documentosLeidos(c);
-  app.innerHTML = `
+  app.innerHTML = `${avisoAsociados(c)}
     ${c.resultado ? `<section class="tarjeta tarjeta--indicadores">${indicadores(c)}
       <button class="boton boton--secundario" onclick="repasar('${c.id}')">${icono("lupa")}Ver cómo se analizó</button></section>` : ""}
     <div class="rejilla rejilla--recepcion">
@@ -1119,7 +1129,7 @@ function vistaAnalisis(c) {
       <ul class="extra">${rz.descartes.map(x => `<li>${icono("cruz")}<span><b>${esc(x.etiqueta)}</b>: ${esc(x.motivo)}</span></li>`).join("")}
         ${rz.consultas.map(x => `<li class="extra--${x.nivel}">${icono(x.nivel === "ok" ? "check" : "alerta")}<span><b>${esc(x.texto)}</b>: ${esc(minuscula(x.resultado))}</span></li>`).join("")}</ul></details>` : "";
 
-  app.innerHTML = `${resumenCaso(c, datos, botonPaso(id, "decision", "Ir a Radicar"))}
+  app.innerHTML = `${avisoAsociados(c)}${resumenCaso(c, datos, botonPaso(id, "decision", "Ir a Radicar"))}
     <div class="rejilla rejilla--razon">
       <aside class="evidencia"><div class="tarjeta docs" data-docs="${id}"></div></aside>
       <div class="pila pila--junta">${porque}<section class="tarjeta datos-tarjeta"><p class="nota">% = seguridad del dato</p>${tabla}</section>${extra}</div>
@@ -1470,7 +1480,7 @@ function vistaDecision(c) {
   const pendiente = [datos.faltan.length ? `falta${datos.faltan.length > 1 ? "n" : ""} ${plural(datos.faltan.length, "dato")}` : "",
     (datos.revisar || []).length ? `${datos.revisar.length} por confirmar` : ""].filter(Boolean).join(" y ");
   const estadoCaso = auto ? ["ok", "check", "Lista para radicar."] : ["aviso", "alerta", `Revise antes de radicar${pendiente ? `: ${pendiente}` : ""}.`];
-  app.innerHTML = `${c.resultado.analisis ? resumenCaso(c, datos, sinComparar(c) ? "" : botonPaso(c.id, "despues", "Comparar con lo radicado")) : ""}
+  app.innerHTML = `${avisoAsociados(c)}${c.resultado.analisis ? resumenCaso(c, datos, sinComparar(c) ? "" : botonPaso(c.id, "despues", "Comparar con lo radicado")) : ""}
     <div class="aviso aviso--${estadoCaso[0]} aviso--grande">${icono(estadoCaso[1])}<span><b>${estadoCaso[2]}</b>${otras.map(x => `<br>${esc(limpio(x.texto))}`).join("")}</span></div>
     ${panelRadicacion(c, auto, datos)}${panelFormulario(d, c)}${auto ? panelEnvio(d, c) : ""}`;
 }

@@ -85,7 +85,8 @@ stateDiagram-v2
   1. el mensaje ya tiene desenlace: no se lista;
   2. mismo id externo: se reanuda la solicitud registrada, sin crear otra;
   3. mismo contenido (`clave_deduplicacion`): duplicado asociado a la original;
-  4. mismo hilo: complemento si la solicitud está abierta; si está radicada, complemento de radicado con anexos nuevos o duplicado sin ellos.
+  4. mismo hilo: complemento si la solicitud está abierta; si está radicada, complemento de radicado con anexos nuevos o duplicado sin ellos;
+  5. mismo original por otra vía: el reenvío de un buzón propio (automático de la IA de PQRD o manual de otra área) y el correo que llegó directo se asocian en cualquier orden, dentro de `RAD_TRASLADO_VENTANA_HORAS`. Exigen el mismo remitente original, el mismo asunto normalizado, la hora citada a `RAD_TRASLADO_TOLERANCIA_MIN` y el mismo contenido (un anexo idéntico o el texto del más corto contenido en el otro), para no unir lotes distintos del mismo remitente. El segundo queda como duplicado del primero y no se radica; los anexos que solo traía uno se suman al otro (al radicado, si ya existía).
 
   Un duplicado se registra, se marca y va al formulario de validación sin consultar la IA (motivo `duplicado`).
 - **Fallas:** las de infraestructura (red, 429, 5xx, credencial, base ocupada) se aplazan hasta `RAD_CORREO_MAX_REINTENTOS`; las del caso pasan a revisión con su motivo. Un correo con más de 50 niveles de partes MIME anidadas no se procesa: pasa a `RAD:REVISION:mime_demasiado_profundo` y la corrida sigue.

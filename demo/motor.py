@@ -13,7 +13,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 from itertools import chain
 from pathlib import Path
@@ -27,6 +27,15 @@ from demo.edicion import Ediciones
 from demo.radicacion_real import ENVIANDO, POR_VERIFICAR, RADICADO, NoSeRadica, RadicacionReal, Registro
 from radicacion.adaptadores.buzon_lectura import BuzonNoDisponible
 from radicacion.adaptadores.registro_sqlite import TrabajosSQLite
+from radicacion.dominio.modelos import Canal, Solicitud
+from radicacion.p1_recepcion.registro import (
+    Original,
+    crear_solicitud,
+    documentos,
+    mismo_contenido,
+    mismo_original,
+    original_de,
+)
 from radicacion.servicio.gestor import Gestor
 from radicacion.servicio.trabajos import Prioridad, Trabajo
 from radicacion.transversal import avance
@@ -81,6 +90,7 @@ class Corrida:
     contexto: dict = field(default_factory=dict, repr=False)
     automatica: bool = False
     detenida: bool = False
+    asociados: tuple[str, ...] = ()
 
     @property
     def ruta_auditoria(self) -> Path:
@@ -113,7 +123,10 @@ class Motor:
     def __init__(self, dir_trabajo: Path | None = None, *, casos_externos: Path | None = None,
                  regenerar: bool = True, buzon: Buzones | None = None, llaves: Llaves | None = None,
                  radicacion_real: RadicacionReal | None = None) -> None:
-        entorno.exigir_local()
+        base = entorno.exigir_local()
+        self._ventana_traslado = timedelta(hours=base.traslado_ventana_horas)
+        self._tolerancia_traslado = timedelta(minutes=base.traslado_tolerancia_min)
+        self._escritos: dict[str, _Escrito] = {}
         self.externos = casos_externos is not None
         if self.externos:
             origen = Path(casos_externos).expanduser()
@@ -170,7 +183,7 @@ class Motor:
         """Huella del correo del caso, del código y del modo de la IA (un cambio en cualquiera recalcula)."""
         caso = self.casos[caso_id]
         h = hashlib.sha256(_huella_codigo().encode())
-        for archivo in sorted(caso.archivos_de_entrada()):
+        for archivo in [*sorted(caso.archivos_de_entrada()), *(self.casos[a].ruta_mensaje for a in self.asociados(caso_id))]:
             if archivo.is_file():
                 h.update(archivo.read_bytes())
         modo = "ia_real" if entorno.ia_real(casos_externos=True) else "ia_simulada"
@@ -252,9 +265,11 @@ class Motor:
         if caso_id not in self.casos:
             raise KeyError(caso_id)
         with self._candado:
-            caso_id = self.original(caso_id)
+            caso_id = self.primero(self.original(caso_id))
             vigente = self._vigentes.get(caso_id)
-            if vigente is not None and vigente.estado != "en_curso" and vigente.id != despues_de:
+            asociados = tuple(self.asociados(caso_id))
+            al_dia = vigente is None or vigente.asociados == asociados or self.radicaciones.de(caso_id)
+            if vigente is not None and vigente.estado != "en_curso" and vigente.id != despues_de and al_dia:
                 return vigente
             trabajo, nuevo = self.gestor.solicitar(caso_id, self._llave(caso_id), prioridad,
                                                    despues_de=self._ultimo_trabajo.get(caso_id))
@@ -262,7 +277,7 @@ class Motor:
                 marca = datetime.now(UTC).strftime("%Y%m%d-%H%M%S%f")
                 corrida = Corrida(f"{caso_id}-{marca}", caso_id, self.dir / "corridas" / f"{caso_id}-{marca}",
                                   trabajo_id=trabajo.id, automatica=prioridad == Prioridad.FONDO and
-                                  self.casos[caso_id].origen == ORIGEN)
+                                  self.casos[caso_id].origen == ORIGEN, asociados=asociados)
                 self._ultimo_trabajo[caso_id] = trabajo.id
                 self.corridas[corrida.id] = self._vigentes[caso_id] = self._por_trabajo[trabajo.id] = corrida
             else:
@@ -274,9 +289,34 @@ class Motor:
 
     def _sumar(self, caso: bandeja.CasoBandeja) -> None:
         huella = correo.huella(caso.ruta_mensaje)
+        escrito = _escrito(caso)
         with self._candado:
             self._huellas[caso.id] = huella
             self.casos[caso.id] = caso
+            if escrito is not None:
+                self._escritos[caso.id] = escrito
+
+    def primero(self, caso_id: str) -> str:
+        grupo = self._mismo_original(caso_id)
+        return min(grupo, key=lambda c: (self._escritos[c].llegada, c)) if grupo else caso_id
+
+    def asociados(self, caso_id: str) -> list[str]:
+        grupo = self._mismo_original(caso_id)
+        if not grupo or self.primero(caso_id) != caso_id:
+            return []
+        return sorted((c for c in grupo if c != caso_id), key=lambda c: (self._escritos[c].llegada, c))
+
+    def _mismo_original(self, caso_id: str) -> list[str]:
+        with self._candado:
+            propio = self._escritos.get(caso_id)
+            if propio is None:
+                return []
+            grupo = [c for c, e in self._escritos.items()
+                     if c == caso_id or self._huellas.get(c) != self._huellas.get(caso_id)
+                     and mismo_original(e.original, propio.original, self._tolerancia_traslado)
+                     and abs(e.llegada - propio.llegada) <= self._ventana_traslado
+                     and mismo_contenido(e.solicitud, e.documentos, propio.solicitud, propio.documentos)]
+            return grupo if len(grupo) > 1 else []
 
     def original(self, caso_id: str) -> str:
         """El caso con el que se trabaja un correo del que hay varias copias: el ya radicado, el ya procesado o el primero."""
@@ -315,6 +355,8 @@ class Motor:
         corrida = self.corridas[corrida_id]
         if self.casos[corrida.caso_id].origen != ORIGEN:
             raise NoSeRadica("Este caso es del histórico: ya está radicado.")
+        if self.primero(corrida.caso_id) != corrida.caso_id:
+            raise NoSeRadica("Este correo ya llegó por otra vía: se radica una sola vez, desde el primero.")
         if self.real is None:
             raise LlaveNoDisponible(self.llaves.impedimentos[RADICAR])
         if corrida.estado != "terminada" or self.ultimas.get(corrida.caso_id) is not corrida:
@@ -448,6 +490,11 @@ class Motor:
                 shutil.copy(archivo, entrada / archivo.name)
                 if self.externos:
                     _llegada_del_correo(entrada / archivo.name)
+        for i, asociado in enumerate(corrida.asociados, 1):
+            destino = entrada / f"traslado_{i:02d}.eml"
+            shutil.copy(self.casos[asociado].ruta_mensaje, destino)
+            if self.externos:
+                _llegada_del_correo(destino)
 
     def _recibir_y_analizar(self, corrida: Corrida, *, de_fondo: bool) -> None:
         from demo import vista
@@ -650,6 +697,33 @@ class Motor:
                                                 max_fallas_seguidas=cfg.fallas_para_abrir_circuito)
         procesador.ejecutar(cfg.lote_recepcion)
         return procesador.solicitudes[0] if procesador.solicitudes else None
+
+
+@dataclass(frozen=True)
+class _Escrito:
+    original: Original
+    llegada: datetime
+    solicitud: Solicitud
+    documentos: frozenset[str]
+
+
+def _escrito(caso: bandeja.CasoBandeja) -> _Escrito | None:
+    try:
+        datos = correo.leer(caso.ruta_mensaje)
+        llegada = datetime.fromisoformat(datos["fecha"]) if datos.get("fecha") else None
+        anexos = correo.adjuntos(caso.ruta_mensaje) if datos.get("formato") == "correo" else []
+    except (OSError, ValueError, TypeError):
+        return None
+    if llegada is None or datos.get("formato") != "correo" or not (datos.get("de") or {}).get("correo"):
+        return None
+    llegada = llegada if llegada.tzinfo else llegada.replace(tzinfo=UTC)
+    solicitud, contenidos = crear_solicitud(Canal.CORREO, remitente=datos["de"]["correo"], asunto=datos["asunto"],
+                                            cuerpo=datos["cuerpo"], anexos=anexos, recibido_en=llegada,
+                                            enviado_en=llegada)
+    original = original_de(solicitud)
+    if original is None:
+        return None
+    return _Escrito(original, llegada, solicitud, documentos(solicitud, contenidos))
 
 
 def _llegada_del_correo(ruta: Path) -> None:

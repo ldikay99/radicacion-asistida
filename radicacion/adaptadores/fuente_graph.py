@@ -12,6 +12,7 @@ from urllib.parse import quote
 
 import httpx
 
+from radicacion.campos.reenvios import fecha_de_encabezado
 from radicacion.dominio.modelos import Canal, Solicitud
 from radicacion.p1_recepcion.correo import parsear_correo
 from radicacion.p1_recepcion.registro import crear_solicitud
@@ -329,7 +330,7 @@ class FuenteGraph:
         return crear_solicitud(Canal.CORREO, remitente=correo.remitente, remitente_nombre=correo.remitente_nombre,
                                asunto=correo.asunto, cuerpo=correo.cuerpo,
                                cuerpo_html=correo.cuerpo_html, anexos=anexos, id_externo=f"{PREFIJO_ID}{mensaje_id}",
-                               recibido_en=recibido_en)
+                               recibido_en=recibido_en, enviado_en=fecha_de_encabezado(correo.fecha))
 
     def _pedir(self, metodo: str, ruta: str, *, json: dict | None = None, encabezados: dict[str, str] | None = None,
                aceptar: frozenset[int] = frozenset()) -> httpx.Response:

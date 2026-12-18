@@ -5,13 +5,16 @@ import re
 import threading
 import unicodedata
 from collections.abc import Iterable, Mapping
-from datetime import datetime
+from dataclasses import dataclass
+from datetime import datetime, timedelta
 
+from radicacion.campos.contacto import es_dominio_propio
+from radicacion.campos.reenvios import traslado
 from radicacion.config import CAMPOS_VOLATILES_FORMULARIO
 from radicacion.dominio.modelos import Anexo, Canal, Solicitud
 from radicacion.puertos import AlmacenDocumentos
 from radicacion.seguridad import detectar_mime
-from radicacion.texto import colapsar_espacios
+from radicacion.texto import colapsar_espacios, plegar
 
 _PREFIJOS_RESPUESTA = re.compile(r"^\s*((re|rv|fw|fwd|res|enc|tr)\s*(\[\d+\])?\s*:\s*)+", re.IGNORECASE)
 
@@ -56,6 +59,7 @@ def crear_solicitud(
     anexos: Iterable[tuple[str, bytes, str | None]] = (),
     id_externo: str | None = None,
     recibido_en: datetime | None = None,
+    enviado_en: datetime | None = None,
 ) -> tuple[Solicitud, dict[str, bytes]]:
     canal_ok = canal if isinstance(canal, Canal) else _canal(canal)
     lista: list[Anexo] = []
@@ -67,7 +71,8 @@ def crear_solicitud(
     solicitud = Solicitud(
         canal=canal_ok, remitente=remitente, remitente_nombre=remitente_nombre or None, asunto=asunto, cuerpo=cuerpo or "", cuerpo_html=cuerpo_html,
         campos={str(k): "" if v is None else str(v) for k, v in (campos or {}).items()},
-        anexos=lista, id_externo=id_externo, **({"recibido_en": recibido_en} if recibido_en else {}),
+        anexos=lista, id_externo=id_externo, enviado_en=enviado_en,
+        **({"recibido_en": recibido_en} if recibido_en else {}),
     )
     return normalizar_solicitud(solicitud), contenidos
 
@@ -161,14 +166,78 @@ def huella_referencia(capa: str, valor: str) -> str:
 
 
 def referencias_recepcion(solicitud: Solicitud, contenidos: Mapping[str, bytes], *,
-                          hilo: str | None = None, clave: str | None = None) -> dict[str, str]:
+                          hilo: str | None = None, clave: str | None = None,
+                          traslado: str | None = None) -> dict[str, str]:
     clave = clave or clave_deduplicacion(solicitud, contenidos)
     referencias = {CAPA_CONTENIDO: huella_referencia(CAPA_CONTENIDO, clave)}
     if solicitud.id_externo:
         referencias[CAPA_ID_EXTERNO] = huella_referencia(CAPA_ID_EXTERNO, solicitud.id_externo)
     if hilo:
         referencias[CAPA_HILO] = huella_referencia(CAPA_HILO, hilo)
+    if traslado:
+        referencias[CAPA_TRASLADO] = traslado
     return referencias
+
+
+CAPA_TRASLADO = "traslado"
+
+
+@dataclass(frozen=True)
+class Original:
+    remitente: str
+    asunto: str
+    fecha: datetime
+    reenvio: str | None = None
+
+
+def original_de(solicitud: Solicitud) -> Original | None:
+    if solicitud.canal != Canal.CORREO or not solicitud.remitente:
+        return None
+    t = traslado(solicitud.remitente, solicitud.asunto, solicitud.cuerpo)
+    if t is not None:
+        return Original(t.remitente, normalizar_asunto(t.asunto), t.fecha, t.origen) if t.fecha else None
+    if es_dominio_propio(solicitud.remitente):
+        return None
+    return Original(solicitud.remitente.lower(), normalizar_asunto(solicitud.asunto),
+                    solicitud.enviado_en or solicitud.recibido_en)
+
+
+def mismo_original(a: Original, b: Original, tolerancia: timedelta) -> bool:
+    return (a.reenvio is not None or b.reenvio is not None) and (a.remitente, a.asunto) == (b.remitente, b.asunto) \
+        and abs(a.fecha - b.fecha) <= tolerancia
+
+
+_PALABRA = re.compile(r"[a-z0-9]{3,}")
+# Medido en el buzón: el original y su reenvío comparten ≥ 0,96 de las palabras del más corto.
+_TEXTO_COMUN = 0.8
+
+
+def documentos(solicitud: Solicitud, contenidos: Mapping[str, bytes] | None = None) -> frozenset[str]:
+    # Sin imágenes: firmas y logos se repiten entre correos distintos del mismo remitente.
+    huellas = set()
+    for a in solicitud.anexos:
+        mime = (a.tipo_mime_real or a.tipo_mime_declarado or "").lower()
+        if mime.startswith("image/"):
+            continue
+        huella = a.sha256 or (sha256(contenidos[a.id]) if contenidos and a.id in contenidos else None)
+        if huella:
+            huellas.add(huella)
+    return frozenset(huellas)
+
+
+def mismo_contenido(a: Solicitud, documentos_a: frozenset[str], b: Solicitud, documentos_b: frozenset[str]) -> bool:
+    if documentos_a and documentos_b:
+        return bool(documentos_a & documentos_b)
+    corto, largo = sorted((set(_PALABRA.findall(plegar(a.cuerpo or ""))), set(_PALABRA.findall(plegar(b.cuerpo or "")))),
+                          key=len)
+    return bool(corto) and len(corto & largo) >= _TEXTO_COMUN * len(corto)
+
+
+def huellas_traslado(original: Original, tolerancia: timedelta) -> list[str]:
+    paso = max(tolerancia.total_seconds(), 60.0)
+    tramo = int(original.fecha.timestamp() // paso)
+    return [huella_referencia(CAPA_TRASLADO, "\x1f".join((original.remitente, original.asunto, str(t))))
+            for t in (tramo, tramo - 1, tramo + 1)]
 
 
 def texto_propio(cuerpo: str | None) -> str:

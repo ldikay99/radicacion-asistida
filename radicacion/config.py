@@ -122,6 +122,8 @@ class Config(BaseSettings):
     correo_prefijo_categorias: str = "RAD"
     correo_max_reintentos: int = 12
     correo_ventana_dias: int = 0
+    traslado_ventana_horas: float = 168.0
+    traslado_tolerancia_min: float = 10.0
     timeout_corrida_s: float = 3600.0
     margen_corrida_s: float = 180.0
     presupuesto_solicitud_s: float = 600.0

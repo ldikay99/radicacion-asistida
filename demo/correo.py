@@ -60,6 +60,13 @@ def _direccion(valor: str | None) -> dict:
     return {"nombre": nombre or correo, "correo": correo}
 
 
+def adjuntos(ruta: Path) -> list[tuple[str, bytes, str]]:
+    with ruta.open("rb") as archivo:
+        mensaje = BytesParser(policy=policy.default).parse(archivo)
+    return [(adjunto.get_filename() or "adjunto", adjunto.get_payload(decode=True) or b"", adjunto.get_content_type())
+            for adjunto in mensaje.iter_attachments()]
+
+
 def leer(ruta: Path) -> dict:
     """Cabeceras, cuerpo de texto y adjuntos de un .eml; para un .json del formulario web, sus datos equivalentes."""
     if ruta.suffix.lower() == ".json":

@@ -67,6 +67,8 @@ Validación al arrancar, fuera de `local`:
 | `RAD_PAGINAS_PRIORITARIAS` | No | `2` | Páginas u hojas de cada anexo de la fase prioritaria | `2` |
 | `RAD_MAX_CARACTERES_FRAGMENTO` | No | `1200` | Caracteres máximos por fragmento | `1200` |
 | `RAD_MAX_PROFUNDIDAD_CONTENEDORES` | No | `5` | Niveles de EML, MSG, ZIP y PDF con embebidos | `5` |
+| `RAD_TRASLADO_VENTANA_HORAS` | No | `168` | Ventana para asociar un correo con su reenvío desde otro buzón propio | `168` |
+| `RAD_TRASLADO_TOLERANCIA_MIN` | No | `10` | Diferencia máxima entre la hora citada en el reenvío y la del original | `10` |
 | `RAD_PAGINAS_POR_BLOQUE` | No | `15` | Páginas extraídas por tarea aislada | `15` |
 | `RAD_PROCESOS_LECTURA` | No | `3` | Procesos de lectura aislada: uno por hilo de OCR más uno | `3` |
 | `RAD_HILOS_OCR` | No | `2` | Páginas leídas a la vez en todo el equipo; igual a los vCPU | `2` |

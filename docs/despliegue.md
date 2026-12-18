@@ -224,7 +224,7 @@ Una llave de menos de 32 bytes impide arrancar el job. Detalle de cada variable 
 
 ## Red
 
-- Salida por la VPC del proyecto hacia los servicios internos de SGDEA y Keycloak (solo P2). Si esos servicios tienen ingreso interno, la salida debe enrutar **todo el tráfico** por la VPC.
+- Salida por la VPC del proyecto hacia los servicios internos de SGDEA y Keycloak (solo P2), y hacia el host de las URLs firmadas que devuelve la reserva de soportes (`putUrl`), donde P2 carga los anexos antes de radicar. Si esos servicios tienen ingreso interno, la salida debe enrutar **todo el tráfico** por la VPC.
 - Salida a internet hacia Microsoft Graph (`graph.microsoft.com`, `login.microsoftonline.com`; solo P1) y hacia las APIs de Google (los dos jobs).
 - Con la verificación externa activa, salida a internet de P2 hacia los registros públicos configurados (`aplicaciones2.adres.gov.co`; `defunciones.registraduria.gov.co:8443` y `api.ipify.org`; `www.datos.gov.co`). Si la salida de P2 enruta todo el tráfico por la VPC, la VPC necesita salida a internet (Cloud NAT); con una IP fija de salida, se declara en `RAD_VERIFICACION_IP_SALIDA`. La ADRES no responde desde todas las regiones: se verifica el acceso desde la región del job antes de activarla.
 - Los jobs no reciben tráfico entrante.

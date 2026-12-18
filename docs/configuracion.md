@@ -241,7 +241,7 @@ Contrato de cada servicio en [`integracion_sgdea.md`](integracion_sgdea.md).
 | `RAD_SGDEA_USUARIO` | Usuario de integración (solo con `password`) | — |
 | `RAD_SGDEA_CONTRASENA` | **Secreto.** Contraseña del usuario (solo con `password`) | — |
 | `RAD_SGDEA_SCOPE` | Alcance del token, si el realm lo exige | — |
-| `RAD_SGDEA_USUARIO_CREADOR` | Código del usuario creador (entero) | — |
+| `RAD_SGDEA_USUARIO_CREADOR` | Código del usuario creador dedicado a la integración (entero); distingue lo radicado por el sistema | — |
 | `RAD_SGDEA_TIMEOUT_S` | Tiempo máximo por consulta | `15` |
 | `RAD_SGDEA_TIMEOUT_RADICACION_S` | Tiempo máximo de la radicación, los adjuntos y el envío al formulario | `60` |
 | `RAD_SGDEA_MAX_VERIFICACIONES` | Corridas que verifican una radicación sin respuesta clara antes de enviarla al formulario | `3` |
@@ -312,7 +312,7 @@ Van dentro de la imagen: un cambio requiere una versión nueva y su despliegue.
 | `radicacion/reglas/catalogos/reglas_medicina_laboral.yaml` | Oficinas y reglas de asignación de Medicina Laboral, evaluadas en orden (la primera que aplica decide) |
 | `radicacion/reglas/catalogos/empresas_proveedores.csv` | NIT de empresas proveedoras usados por las reglas de asignación |
 | `radicacion/campos/esquemas/campos.yaml` | Campos de cada tipo de gestión: fuentes en orden de prioridad, obligatoriedad, validador y nombre en el DTO de SGDEA |
-| `radicacion/campos/catalogos/sgdea.yaml` | Rutas de los servicios de SGDEA, código del canal "Mail - AI" por trámite (`canal_radicacion`), valores fijos de la radicación, textos de la trazabilidad, claves de respuesta, paginación y llave de idempotencia ([`integracion_sgdea.md`](integracion_sgdea.md#convenciones-comunes)) |
+| `radicacion/campos/catalogos/sgdea.yaml` | Rutas de los servicios de SGDEA, código del canal "Mail - AI" por trámite (`canal_radicacion`), valores fijos de la radicación, campos que se omiten sin dato, carga previa de soportes (`almacenamiento`: módulo, límites y extensiones), regla de constancia y oficina automática, códigos que no se radican por API, clasificación de errores, textos de la trazabilidad, claves de respuesta, paginación y llave de idempotencia ([`integracion_sgdea.md`](integracion_sgdea.md#convenciones-comunes)) |
 | `radicacion/campos/catalogos/valores.yaml` | Valores internos de los campos con catálogo cerrado (género, tipo de remitente, tipo de evento), sus formas de escritura y su código de SGDEA: común (`codigo_sgdea`) o propio de cada trámite (`codigo_sgdea_por_tramite`, p. ej. el tipo de remitente) |
 | `radicacion/campos/catalogos/tipos_documento.yaml` | Tipos de documento, formato (longitud válida y de revisión), sigla de la consulta de personas, código de SGDEA común y por trámite, y longitud máxima del número en SGDEA (`longitud_maxima_sgdea`) |
 | `radicacion/campos/catalogos/divipola.csv` · `divipola_centros_poblados.csv` · `divipola_alias.yaml` | Departamentos y municipios (DIVIPOLA), sus centros poblados (corregimientos, inspecciones, caseríos), las localidades de Bogotá y sus formas de escritura. Un corregimiento o una localidad resuelve al municipio; un nombre que comparten varios lugares exige el departamento y un nombre oficial de municipio prevalece sobre cualquier otro lugar |
@@ -325,6 +325,7 @@ En `radicacion/campos/catalogos/sgdea.yaml`, una ruta en `null` deshabilita el s
 
 | Clave | En `null` |
 |---|---|
+| `rutas.presign` | Los soportes viajan como archivos dentro de la radicación (`files`) y se verifican después por las rutas de documentos y adjuntos |
 | `rutas.formulario_validacion` | Los casos para el formulario quedan con el envío pendiente (alerta `RAD-FORMULARIO-NO-CONFIGURADO`) y se envían al configurarla |
 | `rutas.consultar_radicado` y `rutas.buscar_radicados` | Conciliación deshabilitada (alerta `RAD-CONCILIACION-DESHABILITADA`) |
 | `rutas.trazabilidad_radicado` | La referencia de la solicitud se busca solo en los textos del radicado |

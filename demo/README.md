@@ -74,7 +74,7 @@ Arriba, en todas las pantallas, cuando hay un buzón configurado. Los tres arran
 | Interruptor | Apagado | Encendido |
 |---|---|---|
 | **Proceso automático** | Cada correo espera a que una persona pulse **Procesar** | Cada correo que llega a la bandeja de entrada del buzón de la operación se lee y pasa a la IA, de a uno y sin importar qué carpeta se esté viendo. Al encenderlo se elige si empieza desde ese momento o incluye los de hoy sin procesar |
-| **Radicar** | Se arma la radicación y no sale nada | El botón **Radicar** de cada correo crea un radicado real, previa confirmación |
+| **Radicar** | Se arma la radicación y no sale nada | El botón **Radicar** de cada correo carga sus anexos en el gestor documental y crea un radicado real, previa confirmación. Mientras se cargan los anexos solo salen esa carga y su confirmación |
 | **Mover correos** | El buzón no se toca | Al radicar, el correo pasa a la carpeta elegida; también se puede mover desde cada caso y devolver a su carpeta |
 
 - El bloqueo está en la salida, no en el botón: se consulta en el instante de cada envío. Apagarlo frena lo que no haya salido; un radicado ya creado sí termina de recibir sus anexos, para no quedar a medias.

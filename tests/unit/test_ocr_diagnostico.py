@@ -257,3 +257,39 @@ def test_un_filtro_que_borra_texto_no_reduce_los_renglones_esperados():
     original = preparar(_png(imagen)).renglones
     sin_color = preparar(_png(imagen), ("sin_color",))
     assert sin_color.filtros == ("sin_color",) and sin_color.renglones >= original >= 20
+
+
+def _tarjeta(numero: str = "1.234.567.890") -> Image.Image:
+    tarjeta = Image.new("L", (856, 540), 175)
+    dibujo = ImageDraw.Draw(tarjeta)
+    fuente = ImageFont.load_default(size=34)
+    for i, linea in enumerate(["REPUBLICA DE COLOMBIA", "IDENTIFICACION PERSONAL", "CEDULA DE CIUDADANIA",
+                               f"NUMERO {numero}", "APELLIDOS EJEMPLO PRUEBA", "NOMBRES MUESTRA"]):
+        dibujo.text((40, 40 + i * 75), linea, fill=20, font=fuente)
+    return tarjeta
+
+
+def test_fotocopia_de_cedula_se_recorta_por_cara_y_se_amplia():
+    hoja = Image.new("L", (2550, 3300), 250)
+    hoja.paste(_tarjeta(), (300, 400))
+    hoja.paste(_tarjeta().transpose(Image.Transpose.FLIP_LEFT_RIGHT), (300, 1300))
+    cajas = dg.cajas_de_tarjeta(hoja)
+    assert len(cajas) == 2 and diagnosticar(hoja).tarjetas == 2
+    assert all(abs(x0 - 300) < 40 and abs(x1 - 1156) < 40 for x0, _, x1, _ in cajas)
+    recortes = dg.tarjetas(_png(hoja))
+    assert len(recortes) == 2
+    ampliada, *_, binaria = (Image.open(io.BytesIO(v)) for v in recortes[0].variantes)
+    assert ampliada.width == dg.ANCHO_TARJETA and set(np.unique(np.asarray(binaria))) <= {0, 255}
+
+
+def test_foto_de_cedula_sobre_la_mesa_o_que_llena_la_imagen_es_una_tarjeta():
+    foto = Image.new("L", (2400, 1800), 90)
+    foto.paste(_tarjeta().point(lambda v: v + 40).resize((1600, 1010)), (400, 380))
+    ((x0, y0, x1, y1),) = dg.cajas_de_tarjeta(foto)
+    assert abs(x0 - 400) < 40 and abs(x1 - 2000) < 40 and abs(y0 - 380) < 40 and abs(y1 - 1390) < 40
+    assert dg.cajas_de_tarjeta(_tarjeta().resize((1600, 1010))) == [(0, 0, 1600, 1010)]
+
+
+def test_pagina_de_texto_no_tiene_tarjetas():
+    assert dg.cajas_de_tarjeta(_pagina()) == [] and dg.tarjetas(_png(Image.new("L", (1700, 2200), 255))) == ()
+    assert diagnosticar(_pagina()).tarjetas == 0

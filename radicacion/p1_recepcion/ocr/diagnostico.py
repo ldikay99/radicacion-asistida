@@ -74,6 +74,7 @@ class Diagnostico:
     hoja: Esquinas | None
     renglones: int = 0
     inclinacion: float = 0.0
+    tarjetas: int = 0
 
     def filtros(self) -> tuple[str, ...]:
         """Filtros de la primera lectura según el diagnóstico (vacío: la imagen va tal cual)."""
@@ -161,6 +162,7 @@ def diagnosticar(imagen: Image.Image) -> Diagnostico:
         renglones=len(bandas_de_texto(tinta)),
         inclinacion=0.0 if hoja is not None else estimar_inclinacion(
             Image.fromarray((np.where(tinta, 0, 255)).astype(np.uint8), "L"), INCLINACION_MAXIMA),
+        tarjetas=len(cajas_de_tarjeta(gris)),
     )
 
 
@@ -477,3 +479,80 @@ def _png(imagen: Image.Image) -> bytes:
     salida = io.BytesIO()
     imagen.save(salida, "PNG", compress_level=1)
     return salida.getvalue()
+
+
+LADO_TARJETAS = 800
+ANCHO_TARJETA = 1600
+ASPECTO_TARJETA, ASPECTO_FOTO_DE_TARJETA = (1.35, 1.95), (1.5, 1.7)
+AREA_TARJETA = 0.03
+# Una tarjeta fotocopiada es un bloque casi lleno y pequeño; un párrafo de texto deja más de la mitad en blanco.
+RELLENO_TARJETA, AREA_MAXIMA_FOTOCOPIA, AREA_MAXIMA_FOTO = 0.48, 0.3, 0.98
+MAX_TARJETAS = 4
+SALTO_TARJETA = 25
+TINTA_TARJETA = 0.03
+RADIOS_UMBRAL_LOCAL, MARGEN_UMBRAL_LOCAL = (15, 31), 10
+
+
+@dataclass(frozen=True)
+class Tarjeta:
+    """Documento de identidad recortado de la página en variantes para votar su número: ampliada, con el contraste
+    igualado y binarizada contra el fondo cercano (hologramas y fondos de seguridad no dejan un umbral único)."""
+    variantes: tuple[bytes, ...]
+
+
+def tarjetas(contenido: bytes, giro: int = 0) -> tuple[Tarjeta, ...]:
+    gris = girar_como_motor(normalizar(abrir(contenido)).convert("L"), giro)
+    resultado = []
+    for caja in cajas_de_tarjeta(gris)[:MAX_TARJETAS]:
+        recorte = gris.crop(caja)
+        ampliada = escalar(recorte, ANCHO_TARJETA / max(recorte.width, 1))
+        locales = [umbral_local(ampliada, radio) for radio in RADIOS_UMBRAL_LOCAL]
+        resultado.append(Tarjeta(tuple(_png(v) for v in (ampliada, ImageOps.equalize(ampliada), *locales))))
+    return tuple(resultado)
+
+
+def umbral_local(gris: Image.Image, radio: int, margen: int = MARGEN_UMBRAL_LOCAL) -> Image.Image:
+    datos = np.asarray(gris, dtype=np.float32)
+    fondo = np.asarray(gris.filter(ImageFilter.BoxBlur(radio)), dtype=np.float32)
+    return Image.fromarray(np.where(datos < fondo - margen, 0, 255).astype(np.uint8), "L")
+
+
+def cajas_de_tarjeta(gris: Image.Image) -> list[tuple[int, int, int, int]]:
+    """Bloques con forma de tarjeta (85,6 × 54 mm): oscuros sobre el papel de una fotocopia o claros sobre la mesa
+    de una foto; una foto que es toda la tarjeta cuenta entera."""
+    factor = max(max(gris.size) / LADO_TARJETAS, 1.0)
+    pequena = gris.resize((max(int(gris.width / factor), 1), max(int(gris.height / factor), 1)), Image.Resampling.BOX)
+    datos = np.asarray(pequena.filter(ImageFilter.GaussianBlur(2)), dtype=np.float32)
+    for mascara, area_maxima in ((datos < float(np.percentile(datos, 90)) - SALTO_TARJETA, AREA_MAXIMA_FOTOCOPIA),
+                                 (datos > float(np.percentile(datos, 10)) + SALTO_TARJETA, AREA_MAXIMA_FOTO)):
+        cajas = [(int(x0 * factor), int(y0 * factor), min(int(x1 * factor), gris.width),
+                  min(int(y1 * factor), gris.height)) for x0, y0, x1, y1 in _bloques(mascara, area_maxima)]
+        if cajas:
+            return cajas
+    if ASPECTO_FOTO_DE_TARJETA[0] <= gris.width / max(gris.height, 1) <= ASPECTO_FOTO_DE_TARJETA[1]:
+        return [(0, 0, gris.width, gris.height)]
+    return []
+
+
+def _bloques(mascara: np.ndarray, area_maxima: float) -> list[tuple[int, int, int, int]]:
+    """Tramos de filas con contenido y, en cada uno, tramos de columnas, con forma y tamaño de tarjeta."""
+    cajas = []
+    for y0, y1 in _tramos(mascara.mean(axis=1) > TINTA_TARJETA, int(0.02 * mascara.shape[0]) + 1):
+        for x0, x1 in _tramos(mascara[y0:y1].mean(axis=0) > TINTA_TARJETA, int(0.03 * mascara.shape[1]) + 1):
+            ancho, alto = x1 - x0, y1 - y0
+            if ASPECTO_TARJETA[0] <= ancho / max(alto, 1) <= ASPECTO_TARJETA[1] and \
+                    AREA_TARJETA <= ancho * alto / mascara.size <= area_maxima and \
+                    mascara[y0:y1, x0:x1].mean() >= RELLENO_TARJETA:
+                cajas.append((x0, y0, x1, y1))
+    return cajas
+
+
+def _tramos(marcas: np.ndarray, hueco: int) -> list[tuple[int, int]]:
+    """Tramos de posiciones marcadas; un hueco menor que `hueco` no los separa."""
+    indices = np.flatnonzero(marcas)
+    if not len(indices):
+        return []
+    cortes = np.flatnonzero(np.diff(indices) > hueco)
+    inicios = np.concatenate(([indices[0]], indices[cortes + 1]))
+    finales = np.concatenate((indices[cortes], [indices[-1]])) + 1
+    return list(zip(inicios.tolist(), finales.tolist()))

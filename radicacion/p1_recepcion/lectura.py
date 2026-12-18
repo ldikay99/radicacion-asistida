@@ -27,7 +27,7 @@ from radicacion.p1_recepcion.formatos.base import (
 )
 from radicacion.p1_recepcion.formatos.firmados import MIME_P7M
 from radicacion.p1_recepcion.formatos.despacho import es_paginado, extraer_en_trabajador, por_bloques
-from radicacion.p1_recepcion.lectores import Lectores, compartidos
+from radicacion.p1_recepcion.lectores import Lectores, capacidad, compartidos
 from radicacion.p1_recepcion.ocr import diagnostico, preprocesamiento
 from radicacion.p1_recepcion.ocr.cascada import (
     Cupo,
@@ -207,11 +207,12 @@ class Lector:
     def __init__(self, cfg: Config, almacen: AlmacenDocumentos, ocr: OCR, vision: LectorRegiones | None = None,
                  aislador: aislamiento.Aislador | None = None, lectores: Lectores | None = None) -> None:
         self.cfg = cfg
-        self.lectores = lectores or compartidos(cfg.hilos_ocr)
+        hilos, procesos = capacidad(cfg.hilos_ocr, cfg.procesos_lectura, cfg.memoria_maxima_lectura_mb)
+        self.lectores = lectores or compartidos(hilos)
         self.almacen = almacen
         self.ocr = ocr
         if aislador is None and cfg.aislar_lectura:
-            aislador = aislamiento.compartido(cfg.procesos_lectura, cfg.memoria_maxima_lectura_mb)
+            aislador = aislamiento.compartido(procesos, cfg.memoria_maxima_lectura_mb)
         self.aislador = aislador
         local = cfg.proveedor_ocr != "documentai"
         self.motores = Motores(ocr, vision, preparar=diagnostico.preparar, mosaicos=diagnostico.mosaicos,
@@ -219,7 +220,7 @@ class Lector:
                                max_regiones=cfg.max_regiones_vision,
                                max_reintentos=cfg.max_reintentos_ocr if local else min(cfg.max_reintentos_ocr, 1),
                                presupuesto_s=cfg.presupuesto_ocr_pagina_s,
-                               releer_campos=cfg.releer_campos_ocr and local)
+                               releer_campos=cfg.releer_campos_ocr and local, leer_tarjetas=local)
         self._en_curso: OrderedDict[str, _EnCurso] = OrderedDict()
         self._validaciones: OrderedDict[str, dict[tuple[str, str], list[HallazgoSeguridad]]] = OrderedDict()
         self._candado = threading.Lock()

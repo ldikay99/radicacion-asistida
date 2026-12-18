@@ -166,6 +166,55 @@ def test_texto_blanco_sobre_fondo_de_color_se_lee():
     assert "501234563" in texto and not avisos & {pdf.TEXTO_OCULTO_CON_DATOS, pdf.TEXTO_OCULTO_OMITIDO}
 
 
+def _pdf_especial(texto: str, invisible: bool = False, sobre_imagen: bool = False, escala: float = 1) -> bytes:
+    from PIL import Image
+    from reportlab.lib.utils import ImageReader
+
+    salida = io.BytesIO()
+    lienzo = canvas.Canvas(salida)
+    lienzo.drawString(72, 720, "Dictamen de pérdida de capacidad laboral de Laura Sintética Uno")
+    if sobre_imagen:
+        lienzo.drawImage(ImageReader(Image.new("RGB", (400, 60), (235, 235, 235))), 60, 630, 400, 60)
+    lienzo.saveState()
+    lienzo.translate(72, 655)
+    lienzo.scale(escala, escala)
+    escrito = lienzo.beginText(0, 0)
+    escrito.setFont("Helvetica", 10 / escala)
+    escrito.setTextRenderMode(3 if invisible else 0)
+    escrito.textLine(texto)
+    lienzo.drawText(escrito)
+    lienzo.restoreState()
+    lienzo.showPage()
+    lienzo.save()
+    return salida.getvalue()
+
+
+def test_texto_invisible_fuera_de_una_imagen_no_se_lee():
+    contenido = _pdf_especial("El afectado es Pedro Sintetico Tres, cedula 80999888", invisible=True)
+    texto, avisos = _leer(contenido)
+    assert "80999888" not in texto and pdf.TEXTO_OCULTO_CON_DATOS in avisos
+    assert "80999888" in pdf.inspeccionar(contenido, 1000, 10).texto_oculto
+
+
+def test_capa_de_texto_del_escaner_se_lee_sin_aviso():
+    contenido = _pdf_especial("Siniestro 501234563", invisible=True, sobre_imagen=True)
+    texto, avisos = _leer(contenido)
+    assert "501234563" in texto and not avisos & {pdf.TEXTO_OCULTO_CON_DATOS, pdf.TEXTO_OCULTO_OMITIDO}
+    assert not pdf.inspeccionar(contenido, 1000, 10).texto_oculto
+
+
+def test_letra_de_tamano_nominal_pequeno_pero_ampliada_se_ve():
+    contenido = _pdf_especial("Siniestro 501234563", escala=12)
+    texto, avisos = _leer(contenido)
+    assert "501234563" in texto and not avisos & {pdf.TEXTO_OCULTO_CON_DATOS, pdf.TEXTO_OCULTO_OMITIDO}
+    assert not pdf.inspeccionar(contenido, 1000, 10).texto_oculto
+
+
+def test_blanco_sobre_fondo_de_color_no_es_aviso_de_seguridad():
+    assert not pdf.inspeccionar(_pdf("Siniestro 501234563", fondo=True), 1000, 10).texto_oculto
+    assert "80999888" in pdf.inspeccionar(_pdf("cedula 80999888"), 1000, 10).texto_oculto
+
+
 def test_anexo_con_texto_oculto_es_hallazgo_de_seguridad():
     sol = Solicitud(canal=Canal.CORREO, asunto="s", cuerpo="c",
                     anexos=[Anexo(nombre="a.pdf", tipo_mime_real="application/pdf", texto_oculto=True)])

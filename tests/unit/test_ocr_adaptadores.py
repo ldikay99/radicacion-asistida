@@ -50,8 +50,7 @@ def test_tesseract_palabras_lineas_y_confianza():
         llamadas.append((idioma, configuracion, timeout))
         return _datos_tesseract([("Radicado", 96, 1), ("ENT2026", 90, 1), ("", -1, 1), ("Fecha", 80, 2)])
 
-    ocr = OCRTesseract(ejecutor=ejecutor, osd=lambda r, t: pytest.fail("no debe usar OSD"), version="5.4.0",
-                       timeout_s=40)
+    ocr = OCRTesseract(ejecutor=ejecutor, version="5.4.0", timeout_s=40)
     resultado = ocr.leer_imagen(IMAGEN, "image/png")
     assert llamadas == [("spa", "--oem 1 --psm 3 --dpi 200", pytest.approx(40, abs=0.5))]
     assert resultado.texto == "Radicado ENT2026\nFecha"
@@ -68,43 +67,42 @@ def test_tesseract_modo_lista_blanca_y_tiempo_de_la_llamada():
         llamadas.append((configuracion, timeout))
         return _datos_tesseract([("1.012.345.678", 40, 1)])
 
-    ocr = OCRTesseract(ejecutor=ejecutor, osd=lambda r, t: pytest.fail("no debe usar OSD fuera de la página"),
-                       version="5", timeout_s=40, ppp=200)
+    ocr = OCRTesseract(ejecutor=ejecutor, version="5", timeout_s=40, ppp=200)
     ocr.leer_imagen(IMAGEN, "image/png", OpcionesOCR(modo="bloque", caracteres="0123 456789.-", tiempo_maximo_s=7.5))
     ocr.leer_imagen(IMAGEN, "image/png", OpcionesOCR(modo="linea", tiempo_maximo_s=0.01))
     assert llamadas == [("--oem 1 --psm 6 --dpi 200 -c tessedit_char_whitelist=0123456789.-",
                          pytest.approx(7.5, abs=0.5)), ("--oem 1 --psm 7 --dpi 200", 1.0)]
 
 
-def test_tesseract_baja_confianza_reintenta_con_osd():
-    lecturas = iter([_datos_tesseract([("xxyy", 30, 1)]), _datos_tesseract([("Radicado", 95, 1)])])
-    ocr = OCRTesseract(ejecutor=lambda *a: next(lecturas), osd=lambda r, t: {"rotate": 180, "orientation_conf": 6.1},
-                       version="5")
-    assert ocr.leer_imagen(IMAGEN, "image/png").texto == "Radicado"
-
-
-def test_tesseract_dice_el_giro_aplicado_por_osd():
-    lecturas = iter([_datos_tesseract([("xxyy", 30, 1)]), _datos_tesseract([("Radicado", 95, 1)])])
-    ocr = OCRTesseract(ejecutor=lambda *a: next(lecturas), osd=lambda r, t: {"rotate": 90, "orientation_conf": 6.1},
-                       version="5")
-    assert ocr.leer_imagen(IMAGEN, "image/png").giro == 90
-
-
-def test_tesseract_lectura_y_orientacion_comparten_el_plazo():
+def test_tesseract_lectura_y_busqueda_del_giro_comparten_el_plazo():
     import time
 
+    llamadas = []
+
     def lento(ruta, idioma, configuracion, timeout):
+        llamadas.append(ruta)
         time.sleep(1.2)
         return _datos_tesseract([("xxyy", 30, 1)])
 
-    ocr = OCRTesseract(ejecutor=lento, osd=lambda r, t: pytest.fail("sin plazo no debe detectar la orientación"),
-                       version="5", timeout_s=40)
+    ocr = OCRTesseract(ejecutor=lento, version="5", timeout_s=40)
     assert ocr.leer_imagen(IMAGEN, "image/png", OpcionesOCR(tiempo_maximo_s=1.5)).giro == 0
+    assert len(llamadas) == 1
 
 
-def test_tesseract_osd_poco_confiable_conserva_la_lectura():
-    ocr = OCRTesseract(ejecutor=lambda *a: _datos_tesseract([("xxyy", 30, 1)]),
-                       osd=lambda r, t: {"rotate": 90, "orientation_conf": 1.2}, version="5")
+def test_tesseract_relectura_no_vuelve_a_buscar_el_giro():
+    llamadas = []
+
+    def ejecutor(ruta, *a):
+        llamadas.append(ruta)
+        return _datos_tesseract([("xxyy", 30, 1)] * 6)
+
+    ocr = OCRTesseract(ejecutor=ejecutor, version="5")
+    assert ocr.leer_imagen(IMAGEN, "image/png", OpcionesOCR(buscar_giro=False)).giro == 0
+    assert len(llamadas) == 1
+
+
+def test_tesseract_sin_texto_legible_en_ningun_sentido_conserva_la_lectura():
+    ocr = OCRTesseract(ejecutor=lambda *a: _datos_tesseract([("xxyy", 30, 1)]), version="5")
     assert ocr.leer_imagen(IMAGEN, "image/png").texto == "xxyy"
 
 
@@ -231,14 +229,14 @@ def _por_giro(confianzas: dict[int, float], textos: dict[int, str]):
 
 def test_tesseract_sin_orientacion_fiable_prueba_los_giros_y_se_queda_con_el_que_se_lee():
     ejecutor = _por_giro({0: 34, 90: 70, 180: 79, 270: 30}, {0: "SOLNIINIOIDOYA", 90: "Paciente", 180: "Clínica", 270: "xx"})
-    ocr = OCRTesseract(ejecutor=ejecutor, osd=lambda r, t: {"rotate": 270, "orientation_conf": 0.0}, version="5")
+    ocr = OCRTesseract(ejecutor=ejecutor, version="5")
     r = ocr.leer_imagen(_imagen_con_marca(), "image/png")
     assert (r.texto.split()[0], r.giro) == ("Clínica", 180)
 
 
 def test_tesseract_un_giro_que_apenas_mejora_no_cambia_la_lectura():
     ejecutor = _por_giro({0: 50, 90: 40, 180: 55, 270: 40}, {0: "Radicado", 90: "xx", 180: "yy", 270: "zz"})
-    ocr = OCRTesseract(ejecutor=ejecutor, osd=lambda r, t: {"rotate": 0, "orientation_conf": 0.0}, version="5")
+    ocr = OCRTesseract(ejecutor=ejecutor, version="5")
     r = ocr.leer_imagen(_imagen_con_marca(), "image/png")
     assert (r.texto.split()[0], r.giro) == ("Radicado", 0)
 
@@ -248,5 +246,40 @@ def test_tesseract_una_imagen_sin_texto_no_se_gira_por_una_palabra_suelta():
         giro = _giro_de(ruta)
         return _datos_tesseract([("xq", 32, 1)]) if giro == 180 else _datos_tesseract([])
 
-    ocr = OCRTesseract(ejecutor=ejecutor, osd=lambda r, t: {"rotate": 0, "orientation_conf": 0.0}, version="5")
+    ocr = OCRTesseract(ejecutor=ejecutor, version="5")
     assert ocr.leer_imagen(_imagen_con_marca(), "image/png").giro == 0
+
+
+def _en_columnas(textos: list[str], confianza: float) -> dict:
+    """Palabras más altas que anchas, como lee Tesseract una página girada un cuarto de vuelta."""
+    datos = _datos_tesseract([(t, confianza, 1) for t in textos])
+    datos["width"], datos["height"] = [2] * len(textos), [12] * len(textos)
+    return datos
+
+
+def test_tesseract_lectura_en_columnas_gira_un_cuarto_de_vuelta():
+    leidas = []
+
+    def ejecutor(ruta, *a):
+        giro = _giro_de(ruta)
+        leidas.append(giro)
+        if giro == 0:
+            return _en_columnas(["Dictamen", "calificación", "origen", "laboral", "Junta"], 88)
+        if giro == 270:
+            return _datos_tesseract([(t, 91, 1) for t in ("Dictamen", "calificación", "origen", "laboral", "Junta")])
+        return _datos_tesseract([("xx", 20, 1)])
+
+    r = OCRTesseract(ejecutor=ejecutor, version="5").leer_imagen(_imagen_con_marca(), "image/png")
+    assert (r.giro, r.texto.split()[0]) == (270, "Dictamen")
+    assert sorted(leidas) == [0, 0, 180, 270]
+
+
+def test_tesseract_pocas_palabras_en_columnas_no_giran_una_pagina_derecha():
+    def ejecutor(ruta, *a):
+        if _giro_de(ruta) == 0:
+            datos = _datos_tesseract([(t, 90, 1) for t in ("Señor", "juez", "solicito", "copia", "del", "dictamen")])
+            datos["width"][0], datos["height"][0] = 2, 12
+            return datos
+        return _datos_tesseract([("xx", 20, 1)])
+
+    assert OCRTesseract(ejecutor=ejecutor, version="5").leer_imagen(_imagen_con_marca(), "image/png").giro == 0

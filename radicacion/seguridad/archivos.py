@@ -720,7 +720,7 @@ def _revisar_inspeccion(inspeccion, ctx: _Contexto, profundidad: int) -> None:
         ctx.agregar("imagen_demasiado_grande", "bloqueante",
                     f"imagen incrustada de {inspeccion.max_pixeles_imagen} píxeles (bomba de descompresión)")
     if inspeccion.texto_oculto:
-        ctx.agregar("pdf_texto_oculto", "advertencia", "texto blanco o de tamaño menor a 2 pt")
+        ctx.agregar("pdf_texto_oculto", "advertencia", "texto que no se ve al abrir el PDF")
         for codigo in detectar_instrucciones_ocultas(inspeccion.texto_oculto):
             ctx.agregar("instruccion_oculta", "advertencia", f"{codigo} en texto oculto del PDF")
     _revisar_enlaces_pdf(inspeccion.enlaces, ctx)

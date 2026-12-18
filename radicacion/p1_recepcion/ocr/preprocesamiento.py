@@ -198,7 +198,10 @@ def registrar_heif() -> bool:
 
 LADO_ORIENTACION = 1200
 MIN_LINEAS_ORIENTACION = 3
-RAZON_ORIENTACION = 1.5
+RAZON_LINEA = 1.2
+# En escaneos reales (tablas, subrayados) una línea engaña a menudo: dar media vuelta exige casi unanimidad.
+VOTOS_MEDIA_VUELTA, MIN_VOTOS_MEDIA_VUELTA = 0.95, 8
+VOTOS_CUARTO, MIN_VOTOS_CUARTO = 0.5, 3
 _TRANSPUESTAS = {90: Image.Transpose.ROTATE_90, 180: Image.Transpose.ROTATE_180, 270: Image.Transpose.ROTATE_270}
 
 
@@ -219,12 +222,12 @@ def detectar_rotacion(imagen: Image.Image) -> int:
     tinta = datos < umbral_otsu(datos)
     horizontales, verticales = bandas_de_texto(tinta), bandas_de_texto(np.rot90(tinta))
     if len(horizontales) >= MIN_LINEAS_ORIENTACION and len(horizontales) >= 2 * len(verticales):
-        sentido, base = _sentido(horizontales), 0
-    elif len(verticales) >= MIN_LINEAS_ORIENTACION and len(verticales) >= 2 * len(horizontales):
-        sentido, base = _sentido(verticales), 90
-    else:
-        return 0
-    return (base + (180 if sentido < 0 else 0)) % 360 if sentido else 0
+        return 180 if _sentido(horizontales, VOTOS_MEDIA_VUELTA, MIN_VOTOS_MEDIA_VUELTA) < 0 else 0
+    if len(verticales) >= MIN_LINEAS_ORIENTACION and len(verticales) >= 2 * len(horizontales):
+        # Basta mayoría simple: leer en columnas es lo más lento para el motor y de cabeza el motor la endereza.
+        sentido = _sentido(verticales, VOTOS_CUARTO, MIN_VOTOS_CUARTO)
+        return 0 if not sentido else 90 if sentido > 0 else 270
+    return 0
 
 
 def bandas_de_texto(tinta: np.ndarray) -> list[np.ndarray]:
@@ -240,18 +243,18 @@ def bandas_de_texto(tinta: np.ndarray) -> list[np.ndarray]:
     return lineas
 
 
-def _sentido(lineas: list[np.ndarray]) -> int:
-    """1 si las líneas están derechas, -1 si están invertidas, 0 si no se distingue."""
+def _sentido(lineas: list[np.ndarray], mayoria: float, minimo: int) -> int:
+    """1 derechas, -1 invertidas, 0 sin mayoría: cada línea vota por el lado con más tinta fuera de su núcleo."""
     arriba = abajo = 0
     for perfil in lineas:
         nucleo = np.flatnonzero(perfil >= 0.5 * perfil.max())
-        arriba += int(perfil[:nucleo[0]].sum())
-        abajo += int(perfil[nucleo[-1] + 1:].sum())
-    if arriba > RAZON_ORIENTACION * abajo:
-        return 1
-    if abajo > RAZON_ORIENTACION * arriba:
-        return -1
-    return 0
+        sobre, bajo = int(perfil[:nucleo[0]].sum()), int(perfil[nucleo[-1] + 1:].sum())
+        arriba += sobre > RAZON_LINEA * bajo
+        abajo += bajo > RAZON_LINEA * sobre
+    votos = arriba + abajo
+    if votos < minimo:
+        return 0
+    return 1 if arriba > mayoria * votos else -1 if abajo > mayoria * votos else 0
 
 
 def umbral_otsu(datos: np.ndarray) -> int:

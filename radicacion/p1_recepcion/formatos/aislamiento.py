@@ -11,6 +11,8 @@ import time
 from collections.abc import Callable
 from typing import Any
 
+from radicacion.p1_recepcion.lectores import capacidad
+
 log = logging.getLogger(__name__)
 _CONTEXTO = multiprocessing.get_context("spawn")
 _ESPERA_ARRANQUE_S = 60.0
@@ -179,7 +181,8 @@ def ejecutar_aislado(cfg, funcion: Callable, *argumentos, tiempo_maximo: float) 
     """Ejecuta en el grupo compartido según `cfg.aislar_lectura`; en línea si ya se está en un trabajador."""
     if EN_TRABAJADOR or not cfg.aislar_lectura:
         return funcion(*argumentos)
-    aislador = compartido(cfg.procesos_lectura, cfg.memoria_maxima_lectura_mb)
+    procesos = capacidad(cfg.hilos_ocr, cfg.procesos_lectura, cfg.memoria_maxima_lectura_mb)[1]
+    aislador = compartido(procesos, cfg.memoria_maxima_lectura_mb)
     return aislador.ejecutar(funcion, *argumentos, tiempo_maximo=tiempo_maximo)
 
 

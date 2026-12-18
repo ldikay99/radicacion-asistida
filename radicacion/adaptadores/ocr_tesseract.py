@@ -16,17 +16,21 @@ log = logging.getLogger(__name__)
 _EXTENSIONES = {"image/png": ".png", "image/jpeg": ".jpg", "image/tiff": ".tif", "image/bmp": ".bmp",
                 "image/gif": ".gif", "image/webp": ".webp"}
 
-CONFIANZA_PARA_OSD = 0.60
-MIN_CONFIANZA_ORIENTACION = 2.0
+CONFIANZA_PARA_GIRO = 0.60
 MEJORA_POR_GIRO = 0.15
 LADO_PARA_COMPARAR_GIROS = 1600
 MIN_PALABRAS_GIRO = 5  # una imagen sin texto girada da basura con confianza
+MIN_LETRAS_PALABRA = 3
+CONFIANZA_LEGIBLE = 0.6
+# Tesseract lee en columnas la página girada 90° a la derecha: sus palabras salen más altas que anchas.
+ALTO_PALABRA_VERTICAL = 1.5
+FRACCION_VERTICAL = 0.6
+GIRO_DE_LO_VERTICAL = 270
 MIN_TIEMPO_S = 1.0
 PPP_DECLARADO = 200
 PSM = {"pagina": 3, "bloque": 6, "linea": 7, "palabra": 8}
 
 Ejecutor = Callable[[str, str, str, float], dict[str, list[Any]]]
-EjecutorOSD = Callable[[str, float], dict[str, Any]]
 
 
 def _ejecutor_pytesseract(ruta: str, idioma: str, configuracion: str, timeout: float) -> dict[str, list[Any]]:
@@ -36,26 +40,20 @@ def _ejecutor_pytesseract(ruta: str, idioma: str, configuracion: str, timeout: f
                                      output_type=pytesseract.Output.DICT)
 
 
-def _osd_pytesseract(ruta: str, timeout: float) -> dict[str, Any]:
-    import pytesseract
-
-    return pytesseract.image_to_osd(ruta, config="--psm 0", timeout=timeout, output_type=pytesseract.Output.DICT)
-
-
 class OCRTesseract:
     """Implementa el puerto `OCR`."""
 
     motor = "tesseract"
 
     def __init__(self, ruta_binario: str | None = None, idioma: str = "spa", timeout_s: float = 60.0,
-                 ppp: int = PPP_DECLARADO, ejecutor: Ejecutor | None = None, osd: EjecutorOSD | None = None,
-                 version: str | None = None) -> None:
+                 ppp: int = PPP_DECLARADO, ejecutor: Ejecutor | None = None, version: str | None = None) -> None:
         self._idioma = idioma
         self._timeout = timeout_s
         self._ppp = ppp
         self._ejecutor = ejecutor or _ejecutor_pytesseract
-        self._osd = osd or _osd_pytesseract
         self._version = version
+        # Con varias páginas en paralelo, cada Tesseract con todos los núcleos (OpenMP) se estorban entre sí.
+        os.environ.setdefault("OMP_THREAD_LIMIT", "1")
         if ruta_binario:
             import pytesseract
 
@@ -73,7 +71,7 @@ class OCRTesseract:
         return self._version
 
     def leer_imagen(self, contenido: bytes, mime: str, opciones: OpcionesOCR | None = None) -> ResultadoOCR:
-        """Las hasta tres llamadas al motor (lectura, orientación y lectura girada) comparten un mismo plazo."""
+        """La lectura y la búsqueda del giro comparten un mismo plazo."""
         opciones = opciones or OpcionesOCR()
         tiempo = self._timeout if opciones.tiempo_maximo_s is None else min(self._timeout, opciones.tiempo_maximo_s)
         limite = time.monotonic() + max(tiempo, MIN_TIEMPO_S)
@@ -83,14 +81,11 @@ class OCRTesseract:
             with os.fdopen(descriptor, "wb") as archivo:
                 archivo.write(contenido)
             resultado = self._leer(ruta, configuracion, _restante(limite))
-            dudosa = resultado.confianza_media is None or resultado.confianza_media < CONFIANZA_PARA_OSD
-            if opciones.modo == "pagina" and dudosa and limite - time.monotonic() >= MIN_TIEMPO_S:
-                rotado = self._leer_orientado(ruta, configuracion, limite)
-                if rotado is not None and (rotado.confianza_media or 0) > (resultado.confianza_media or 0):
-                    resultado = rotado
-                if (resultado.confianza_media or 0) < CONFIANZA_PARA_OSD:
-                    resultado = self._mejor_giro(ruta, configuracion, limite, resultado,
-                                                 {0, rotado.giro if rotado is not None else 0})
+            tamano = _dimensiones(ruta)
+            dudosa = (resultado.confianza_media or 0) < CONFIANZA_PARA_GIRO or _sentido(resultado, *tamano)[0]
+            if opciones.modo == "pagina" and opciones.buscar_giro and dudosa \
+                    and limite - time.monotonic() >= MIN_TIEMPO_S:
+                resultado = self._mejor_giro(ruta, configuracion, limite, resultado, tamano)
         finally:
             os.unlink(ruta)
         return resultado
@@ -107,37 +102,39 @@ class OCRTesseract:
         return convertir(datos, ancho, alto, self.version, self._idioma)
 
     def _mejor_giro(self, ruta: str, configuracion: str, limite: float, actual: ResultadoOCR,
-                    probados: set[int]) -> ResultadoOCR:
-        """Sin una orientación fiable (páginas con recortes en distintas direcciones), los giros se comparan en una
-        copia reducida (en paralelo compiten por el procesador); solo el que gana con claridad se lee completo."""
+                    tamano: tuple[int, int]) -> ResultadoOCR:
+        """Lee derecha y de cabeza una copia reducida; solo el giro que gana con claridad se lee completo."""
         from PIL import Image
 
-        giros = [g for g in (0, 90, 180, 270) if g == 0 or g not in probados]
-        if len(giros) < 2 or limite - time.monotonic() < MIN_TIEMPO_S:
-            return actual
         reducidas: dict[int, str] = {}
+        notas: dict[int, float] = {}
         try:
             with Image.open(ruta) as imagen:
                 copia = imagen.copy()
             copia.thumbnail((LADO_PARA_COMPARAR_GIROS, LADO_PARA_COMPARAR_GIROS))
-            for giro in giros:
+            for giro in (0, 180):
                 descriptor, reducidas[giro] = tempfile.mkstemp(suffix=".png")
                 os.close(descriptor)
                 copia.rotate(-giro, expand=True).save(reducidas[giro], "PNG")
-            lecturas = {g: self._leer(reducidas[g], configuracion, _restante(limite)) for g in giros}
-            notas = {g: (r.confianza_media or 0.0) if len(r.palabras) >= MIN_PALABRAS_GIRO else 0.0
-                     for g, r in lecturas.items()}
+            for giro, reducida in reducidas.items():
+                vertical, nota = _sentido(self._leer(reducida, configuracion, _restante(limite)),
+                                          *_dimensiones(reducida))
+                sentido = (giro + (GIRO_DE_LO_VERTICAL if vertical else 0)) % 360
+                notas[sentido] = max(nota, notas.get(sentido, 0.0))
         except Exception as e:  # noqa: BLE001 - la comparación es una ayuda: sin ella queda la primera lectura
             log.info("Comparación de giros sin resultado (%s)", type(e).__name__)
             return actual
         finally:
             for reducida in reducidas.values():
                 os.unlink(reducida)
-        mejor = max(giros, key=lambda g: notas[g])
-        if mejor == 0 or notas[mejor] < notas[0] + MEJORA_POR_GIRO:
+        mejor = max(notas, key=lambda g: notas[g], default=0)
+        if mejor == 0 or notas[mejor] < notas.get(0, 0.0) + MEJORA_POR_GIRO:
             return actual
         girado = self._leer_girado(ruta, configuracion, limite, mejor)
-        return girado if girado is not None and (girado.confianza_media or 0) > (actual.confianza_media or 0) else actual
+        if girado is None:
+            return actual
+        tamano_girado = tamano[::-1] if mejor % 180 else tamano
+        return girado if _legibles(girado, *tamano_girado) > _legibles(actual, *tamano) else actual
 
     def _leer_girado(self, ruta: str, configuracion: str, limite: float, rotacion: int) -> ResultadoOCR | None:
         from PIL import Image
@@ -153,17 +150,33 @@ class OCRTesseract:
         finally:
             os.unlink(rotada)
 
-    def _leer_orientado(self, ruta: str, configuracion: str, limite: float) -> ResultadoOCR | None:
-        """Lectura de la imagen rotada según OSD (con el giro aplicado en `giro`)."""
-        try:
-            osd = self._osd(ruta, _restante(limite))
-        except Exception as e:  # noqa: BLE001 - OSD falla con poco texto: se conserva la primera lectura
-            log.info("OSD sin resultado (%s)", type(e).__name__)
-            return None
-        rotacion = int(osd.get("rotate", 0)) % 360
-        if not rotacion or float(osd.get("orientation_conf", 0)) < MIN_CONFIANZA_ORIENTACION:
-            return None
-        return self._leer_girado(ruta, configuracion, limite, rotacion)
+
+def _palabras(resultado: ResultadoOCR, ancho: int, alto: int) -> tuple[list[PalabraOCR], list[PalabraOCR]]:
+    """Palabras de al menos `MIN_LETRAS_PALABRA` caracteres: (horizontales, verticales)."""
+    horizontales: list[PalabraOCR] = []
+    verticales: list[PalabraOCR] = []
+    for palabra in resultado.palabras:
+        if len(palabra.texto) < MIN_LETRAS_PALABRA or palabra.caja is None:
+            continue
+        x0, y0, x1, y1 = palabra.caja
+        alta = (y1 - y0) * alto > ALTO_PALABRA_VERTICAL * (x1 - x0) * ancho
+        (verticales if alta else horizontales).append(palabra)
+    return horizontales, verticales
+
+
+def _sentido(resultado: ResultadoOCR, ancho: int, alto: int) -> tuple[bool, float]:
+    """(se lee en columnas, nota de la lectura): sin `MIN_PALABRAS_GIRO` palabras la nota es 0."""
+    horizontales, verticales = _palabras(resultado, ancho, alto)
+    total = len(horizontales) + len(verticales)
+    if len(resultado.palabras) < MIN_PALABRAS_GIRO or total < MIN_PALABRAS_GIRO:
+        return False, 0.0
+    if len(verticales) >= FRACCION_VERTICAL * total:
+        return True, confianza_media(verticales) or 0.0
+    return False, resultado.confianza_media or 0.0
+
+
+def _legibles(resultado: ResultadoOCR, ancho: int, alto: int) -> int:
+    return sum(1 for p in _palabras(resultado, ancho, alto)[0] if p.confianza >= CONFIANZA_LEGIBLE)
 
 
 def _restante(limite: float) -> float:

@@ -40,6 +40,7 @@ CONFIANZA_SIN_REINTENTO = 0.88
 CONFIANZA_PAGINA_SEGURA = 0.90
 ACEPTADA_FRENTE_A_MEJOR = 0.9
 MARGEN_RECORTE, ALTO_MINIMO_RECORTE = 0.01, 96
+_NUMERO_DE_DOCUMENTO = re.compile(r"(?<![\d.,])(?:\d{1,3}(?:[.,]\d{3}){2,3}|\d{7,10})(?![\d.,]?\d)")
 
 
 class Origen(str, Enum):
@@ -114,6 +115,7 @@ class Motores:
     preparar: Callable[..., Preparada] = diagnostico.preparar
     mosaicos: Callable[..., tuple[Mosaico, ...]] = diagnostico.mosaicos
     recortar: Callable[..., bytes] = preprocesamiento.recortar
+    tarjetas: Callable[..., tuple[diagnostico.Tarjeta, ...]] = diagnostico.tarjetas
     ejecutar: Callable[..., Any] = en_linea
     umbrales: Umbrales = UMBRALES
     max_regiones: int = 3
@@ -121,6 +123,7 @@ class Motores:
     max_reintentos: int = 2
     presupuesto_s: float = PRESUPUESTO_PAGINA_S
     releer_campos: bool = True
+    leer_tarjetas: bool = True
 
 
 @dataclass
@@ -145,6 +148,7 @@ class _Cascada:
         self.preparacion_fallida = False
         self.excedido: str | None = None
         self.mejor: _Lectura | None = None
+        self.giro_buscado = False
 
     def restante(self) -> float:
         return self.limite - time.monotonic()
@@ -173,8 +177,10 @@ class _Cascada:
     def leer(self, imagen: bytes, mime: str, filtros: tuple[str, ...], origen: Origen, renglones: int = 0,
              minimo_s: float = MIN_RESTANTE_S) -> _Lectura:
         opciones = OpcionesOCR(calidad_imagen=origen != Origen.OCR, clave=self.clave,
-                               tiempo_maximo_s=max(self.restante(), minimo_s))
+                               tiempo_maximo_s=max(self.restante(), minimo_s), buscar_giro=not self.giro_buscado)
         resultado = self.motores.ocr.leer_imagen(imagen, mime, opciones)
+        # Las variantes salen de la misma imagen: si se lee derecha, no vale buscarles otro giro.
+        self.giro_buscado = resultado.giro == 0
         rechazo = evaluar_ocr(resultado, self.motores.umbrales) or _texto_omitido(resultado, renglones)
         self.intentos.append(Intento(origen, resultado.motor, resultado.version, resultado.confianza_media, rechazo,
                                      filtros))
@@ -258,6 +264,8 @@ def leer_pagina(texto_nativo: str, imagen: bytes | None, mime: str | None, motor
     pagina, mejor = _final(c, nativo)
     if motores.releer_campos and mejor.resultado.palabras:
         _releer_campos(c, pagina, mejor)
+    if motores.leer_tarjetas and c.diagnostico is not None and c.diagnostico.tarjetas:
+        _leer_tarjetas(c, pagina, mejor)
     if vision_directa and motores.vision is not None:
         _leer_completa_con_vision(pagina, mejor.imagen, motores)
     elif pagina.motivo in _RECHAZOS_DE_CONFIANZA and motores.vision is not None and mejor.resultado.texto.strip() \
@@ -469,6 +477,42 @@ def _campo_a_vision(c: _Cascada, pagina: PaginaLeida, campo: CampoLeido, mejor: 
     if original is None or not campos.valido(campo.campo, original):
         pagina.texto = _reemplazar(pagina.texto, campo.texto_ocr, propuesta)
         pagina.origen = Origen.VISION
+
+
+def _leer_tarjetas(c: _Cascada, pagina: PaginaLeida, mejor: _Lectura) -> None:
+    """Cédula fotografiada o fotocopiada: cada tarjeta se lee en variantes hasta que dos coinciden en un número, y el
+    texto de la que lo trae se agrega al de la página; sin coincidencia no se agrega nada (puede no ser una cédula)."""
+    if c.restante() < MIN_RESTANTE_S:
+        return
+    try:
+        recortadas = c.tarea(c.motores.tarjetas, mejor.imagen, mejor.resultado.giro)
+    except Exception as e:  # noqa: BLE001 - la lectura de la tarjeta es una ayuda: queda la de la página
+        log.warning("Recorte de tarjetas fallido (%s)", type(e).__name__)
+        return
+    textos = [texto for tarjeta in recortadas if (texto := _leer_tarjeta(c, pagina, tarjeta))]
+    if textos:
+        pagina.texto = "\n\n".join([pagina.texto.rstrip(), *textos]).strip()
+
+
+def _leer_tarjeta(c: _Cascada, pagina: PaginaLeida, tarjeta: diagnostico.Tarjeta) -> str:
+    leidos: list[tuple[str, set[str]]] = []
+    for imagen in tarjeta.variantes:
+        if c.restante() < MIN_RESTANTE_S:
+            break
+        try:
+            resultado = c.motores.ocr.leer_imagen(imagen, "image/png", OpcionesOCR(
+                clave=c.clave, modo="pagina", buscar_giro=False, tiempo_maximo_s=c.restante()))
+        except Exception as e:  # noqa: BLE001 - la lectura de la tarjeta es una ayuda: queda la de la página
+            log.warning("Lectura de tarjeta fallida (%s)", type(e).__name__)
+            break
+        pagina.intentos.append(Intento(Origen.OCR_REINTENTO, resultado.motor, resultado.version,
+                                       resultado.confianza_media, None, ("tarjeta",)))
+        numeros = {re.sub(r"\D", "", n) for n in _NUMERO_DE_DOCUMENTO.findall(resultado.texto)}
+        for texto, anteriores in leidos:
+            if numeros & anteriores:
+                return texto
+        leidos.append((resultado.texto.strip(), numeros))
+    return ""
 
 
 def lineas_dudosas(resultado: ResultadoOCR, u: Umbrales, maximo: int) -> list[LineaOCR]:

@@ -119,6 +119,7 @@ class OpcionesOCR:
     modo: str = "pagina"                              # pagina | bloque | linea | palabra (segmentación del motor)
     caracteres: str | None = None                     # lista blanca (lectura de campos); el motor que no la admite la ignora
     tiempo_maximo_s: float | None = None              # tope de esta llamada (presupuesto restante de la página)
+    buscar_giro: bool = True                          # False: el giro de la página ya se buscó en otra lectura
 
 
 @dataclass(frozen=True)

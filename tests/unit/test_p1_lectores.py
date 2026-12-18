@@ -139,3 +139,18 @@ def test_el_turno_no_acumula_imagenes_sin_medida(tmp_path, monkeypatch):
     r = Lector(cfg, almacen, ocr, lectores=lectores).ejecutar(s, decidir_lectura(s, cfg))
     assert ocr.llamadas == 20 and len(r.textos) == 21 and r.errores == []
     assert max(pendientes) <= 4
+
+
+@pytest.mark.parametrize("nucleos, memoria, esperado", [
+    (2, 8192, (2, 3)),
+    (8, 8192, (3, 3)),
+    (1, 8192, (1, 3)),
+    (8, 4096, (1, 1)),
+    (8, None, (4, 4)),
+])
+def test_lectores_y_procesos_caben_en_los_nucleos_y_la_memoria(monkeypatch, nucleos, memoria, esperado):
+    from radicacion.p1_recepcion import lectores as modulo
+
+    monkeypatch.setattr(modulo, "nucleos_disponibles", lambda: nucleos)
+    monkeypatch.setattr(modulo, "memoria_disponible_mb", lambda: memoria)
+    assert modulo.capacidad(4 if nucleos == 8 else 2, 3, 1536) == esperado

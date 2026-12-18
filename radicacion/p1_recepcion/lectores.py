@@ -1,12 +1,22 @@
 """Lectores de páginas del equipo: un solo grupo para todos los anexos de todas las solicitudes."""
 from __future__ import annotations
 
+import logging
+import math
+import os
 import threading
 from collections import OrderedDict, deque
 from collections.abc import Callable
 from concurrent.futures import Future
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
+
+log = logging.getLogger(__name__)
+MEMORIA_BASE_MB = 1024
+MEMORIA_POR_LECTOR_MB = 512
+_CUOTA_CPU = Path("/sys/fs/cgroup/cpu.max")
+_LIMITES_MEMORIA = (Path("/sys/fs/cgroup/memory.max"), Path("/sys/fs/cgroup/memory/memory.limit_in_bytes"))
 
 
 @dataclass
@@ -85,3 +95,51 @@ _candado = threading.Lock()
 def compartidos(cantidad: int) -> Lectores:
     with _candado:
         return _compartidos.setdefault(max(cantidad, 1), Lectores(cantidad))
+
+
+def nucleos_disponibles() -> int:
+    """Núcleos del contenedor (cuota de cgroup) o, sin cuota, los asignados al proceso."""
+    try:
+        cuota, periodo = _CUOTA_CPU.read_text().split()[:2]
+        if cuota != "max":
+            return max(1, math.ceil(int(cuota) / int(periodo)))
+    except (OSError, ValueError):
+        pass
+    try:
+        return len(os.sched_getaffinity(0)) or 1
+    except AttributeError:
+        return os.cpu_count() or 1
+
+
+def memoria_disponible_mb() -> int | None:
+    """Límite de memoria del contenedor (cgroup v2 o v1) o, sin límite, la memoria física."""
+    for ruta in _LIMITES_MEMORIA:
+        try:
+            valor = ruta.read_text().strip()
+        except OSError:
+            continue
+        if valor.isdigit() and int(valor) < 1 << 60:
+            return int(valor) // (1024 * 1024)
+    try:
+        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") // (1024 * 1024)
+    except (AttributeError, OSError, ValueError):
+        return None
+
+
+def capacidad(hilos: int, procesos: int, memoria_proceso_mb: int) -> tuple[int, int]:
+    """Lectores y procesos aislados que caben: un lector por núcleo (más se pasan del plazo por página) y la suma de
+    memorias dentro del límite del contenedor; nunca menos procesos que lectores."""
+    lectores = max(1, min(hilos, nucleos_disponibles()))
+    trabajadores = max(procesos, lectores)
+    total = memoria_disponible_mb()
+    if total and memoria_proceso_mb > 0:
+        def necesaria() -> int:
+            return MEMORIA_BASE_MB + lectores * MEMORIA_POR_LECTOR_MB + trabajadores * memoria_proceso_mb
+
+        while trabajadores > 1 and necesaria() > total:
+            trabajadores -= 1
+            lectores = min(lectores, trabajadores)
+    if (lectores, trabajadores) != (max(hilos, 1), max(procesos, 1)):
+        log.info("Lectura con %d lectores y %d procesos aislados (pedidos %d y %d; %d núcleos, %s MB)", lectores,
+                 trabajadores, hilos, procesos, nucleos_disponibles(), total)
+    return lectores, trabajadores

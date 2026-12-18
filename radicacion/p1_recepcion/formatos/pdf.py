@@ -169,50 +169,43 @@ class _PaginaPdfium:
             return self._pagina.render(scale=escala, grayscale=True).to_pil()
 
     def texto_oculto(self) -> str:
-        """Caracteres blancos o de menos de 2 pt (una persona no los ve); los generados por PDFium se omiten."""
-        import pypdfium2.raw as pdfium_c
-
-        partes: list[str] = []
-        actual: list[str] = []
-        r, g, b, a = (ctypes.c_uint(), ctypes.c_uint(), ctypes.c_uint(), ctypes.c_uint())
-        with _CANDADO:
-            tp = self._textpage()
-            for i in range(tp.count_chars()):
-                if pdfium_c.FPDFText_IsGenerated(tp.raw, i) == 1:
-                    continue
-                tamano = pdfium_c.FPDFText_GetFontSize(tp.raw, i)
-                blanco = (pdfium_c.FPDFText_GetFillColor(tp.raw, i, r, g, b, a)
-                          and r.value > 240 and g.value > 240 and b.value > 240)
-                if tamano < 2 or blanco:
-                    actual.append(chr(pdfium_c.FPDFText_GetUnicode(tp.raw, i)))
-                elif actual:
-                    partes.append("".join(actual))
-                    actual = []
-        if actual:
-            partes.append("".join(actual))
-        return " ".join(p.strip() for p in partes if p.strip())
+        return " ".join(t.strip() for t in self.ocultos())
 
     def ocultos(self) -> list[str]:
-        """Tramos que una persona no ve: menos de 2 pt, o blancos sin un relleno de color o una imagen debajo."""
+        """Tramos que una persona no ve: letra de menos de 2 pt, texto invisible fuera de una imagen (sobre ella es la
+        capa del escáner), o blanco sin un relleno de color o una imagen debajo."""
         import pypdfium2.raw as pdfium_c
 
         tramos: list[str] = []
         actual: list[str] = []
         r, g, b, a = (ctypes.c_uint(), ctypes.c_uint(), ctypes.c_uint(), ctypes.c_uint())
         caja = (ctypes.c_double(), ctypes.c_double(), ctypes.c_double(), ctypes.c_double())
+        holgada = pdfium_c.FS_RECTF()
         fondos: list[CajaPDF] | None = None
+        imagenes: list[CajaPDF] | None = None
         with _CANDADO:
             tp = self._textpage()
+
+            def debajo(i: int, cajas: list[CajaPDF]) -> bool:
+                pdfium_c.FPDFText_GetCharBox(tp.raw, i, *caja)
+                x, y = (caja[0].value + caja[1].value) / 2, (caja[2].value + caja[3].value) / 2
+                return any(x0 <= x <= x1 and y0 <= y <= y1 for x0, y0, x1, y1 in cajas)
+
             for i in range(tp.count_chars()):
                 if pdfium_c.FPDFText_IsGenerated(tp.raw, i) == 1:
                     continue
-                oculto = pdfium_c.FPDFText_GetFontSize(tp.raw, i) < 2
-                if not oculto and pdfium_c.FPDFText_GetFillColor(tp.raw, i, r, g, b, a) \
+                oculto = pdfium_c.FPDFText_GetFontSize(tp.raw, i) < 2 \
+                    and bool(pdfium_c.FPDFText_GetLooseCharBox(tp.raw, i, holgada)) \
+                    and abs(holgada.top - holgada.bottom) < 2
+                objeto = pdfium_c.FPDFText_GetTextObject(tp.raw, i)
+                if not oculto and objeto and \
+                        pdfium_c.FPDFTextObj_GetTextRenderMode(objeto) == pdfium_c.FPDF_TEXTRENDERMODE_INVISIBLE:
+                    imagenes = self._fondos(solo_imagenes=True) if imagenes is None else imagenes
+                    oculto = not debajo(i, imagenes)
+                elif not oculto and pdfium_c.FPDFText_GetFillColor(tp.raw, i, r, g, b, a) \
                         and min(r.value, g.value, b.value) > 240:
                     fondos = self._fondos() if fondos is None else fondos
-                    pdfium_c.FPDFText_GetCharBox(tp.raw, i, *caja)
-                    x, y = (caja[0].value + caja[1].value) / 2, (caja[2].value + caja[3].value) / 2
-                    oculto = not any(x0 <= x <= x1 and y0 <= y <= y1 for x0, y0, x1, y1 in fondos)
+                    oculto = not debajo(i, fondos)
                 if oculto:
                     actual.append(chr(pdfium_c.FPDFText_GetUnicode(tp.raw, i)))
                 elif actual:
@@ -221,15 +214,15 @@ class _PaginaPdfium:
         tramos.append("".join(actual))
         return [t for t in tramos if t.strip()]
 
-    def _fondos(self) -> list[CajaPDF]:
+    def _fondos(self, solo_imagenes: bool = False) -> list[CajaPDF]:
         """Imágenes y rellenos de color de la página (debajo de ellos un texto blanco sí se ve)."""
         import pypdfium2.raw as pdfium_c
 
         cajas: list[CajaPDF] = []
         r, g, b, a = (ctypes.c_uint(), ctypes.c_uint(), ctypes.c_uint(), ctypes.c_uint())
         relleno, trazo = ctypes.c_int(), ctypes.c_int()
-        for objeto in self._pagina.get_objects(filter=[pdfium_c.FPDF_PAGEOBJ_IMAGE, pdfium_c.FPDF_PAGEOBJ_PATH],
-                                               max_depth=3):
+        tipos = [pdfium_c.FPDF_PAGEOBJ_IMAGE] + ([] if solo_imagenes else [pdfium_c.FPDF_PAGEOBJ_PATH])
+        for objeto in self._pagina.get_objects(filter=tipos, max_depth=3):
             if objeto.type == pdfium_c.FPDF_PAGEOBJ_PATH:
                 pdfium_c.FPDFPath_GetDrawMode(objeto.raw, relleno, trazo)
                 if not relleno.value or not pdfium_c.FPDFPageObj_GetFillColor(objeto.raw, r, g, b, a) \

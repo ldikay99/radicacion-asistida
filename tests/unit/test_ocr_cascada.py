@@ -580,3 +580,48 @@ def test_tinta_tenue_y_foto_oscura_van_al_ocr_y_se_leen(papel, tinta):
     imagen.save(salida, "PNG")
     pagina = leer_pagina("", salida.getvalue(), "image/png", Motores(OCRTesseract(timeout_s=20)))
     assert pagina.estado != EstadoPagina.VACIA and "capacidad laboral" in pagina.texto
+
+
+CEDULA = "REPUBLICA DE COLOMBIA IDENTIFICACION PERSONAL CEDULA DE CIUDADANIA APELLIDOS NOMBRES"
+
+
+def test_cedula_se_lee_por_variantes_hasta_que_dos_coinciden_en_el_numero():
+    from radicacion.p1_recepcion.ocr.diagnostico import Tarjeta
+
+    ocr = OCRGuion(resultado_sintetico(CEDULA, 0.62), resultado_sintetico("NUMERO 1.234.567.899 PRUEBA", 0.5),
+                   resultado_sintetico("NUMERO 1.234.567.890 PRUEBA", 0.8), resultado_sintetico("1234567890", 0.7))
+    variantes = (b"AMPLIADA", b"IGUALADA", b"LOCAL", b"LOCAL_ANCHO")
+    m = motores(ocr, leer_tarjetas=True, tarjetas=lambda imagen, giro: (Tarjeta(variantes),), max_reintentos=0,
+                preparador=Preparador(diagnostico(tarjetas=1)))
+    pagina = leer_pagina("", b"IMAGEN", "image/png", m)
+    assert pagina.texto.startswith(CEDULA) and pagina.texto.endswith("NUMERO 1.234.567.890 PRUEBA")
+    assert [c for c, _ in ocr.llamadas] == [b"IMAGEN", b"AMPLIADA", b"IGUALADA", b"LOCAL"]
+    assert all(o.buscar_giro is False for _, o in ocr.llamadas[1:]) and pagina.intentos[-1].filtros == ("tarjeta",)
+
+
+def test_tarjeta_sin_numero_coincidente_no_agrega_texto():
+    from radicacion.p1_recepcion.ocr.diagnostico import Tarjeta
+
+    ocr = OCRGuion(resultado_sintetico(CEDULA, 0.62), resultado_sintetico("APELLIDOS PRUEBA", 0.5),
+                   resultado_sintetico("NUMERO 1234567890", 0.7))
+    m = motores(ocr, leer_tarjetas=True, tarjetas=lambda imagen, giro: (Tarjeta((b"A", b"B")),), max_reintentos=0,
+                preparador=Preparador(diagnostico(tarjetas=1)))
+    pagina = leer_pagina("", b"IMAGEN", "image/png", m)
+    assert pagina.texto == CEDULA and [c for c, _ in ocr.llamadas] == [b"IMAGEN", b"A", b"B"]
+
+
+def test_pagina_sin_tarjetas_a_la_vista_no_las_lee():
+    ocr = OCRGuion(resultado_sintetico(CEDULA, 0.93))
+    pagina = leer_pagina("", b"IMAGEN", "image/png", motores(
+        ocr, leer_tarjetas=True, tarjetas=lambda *a: pytest.fail("no es una cédula")))
+    assert pagina.texto == CEDULA and len(ocr.llamadas) == 1
+
+
+def test_recorte_de_tarjetas_fallido_conserva_la_lectura_de_la_pagina():
+    def falla(*a):
+        raise MemoryError
+
+    ocr = OCRGuion(resultado_sintetico(CEDULA, 0.9))
+    pagina = leer_pagina("", b"IMAGEN", "image/png", motores(ocr, leer_tarjetas=True, tarjetas=falla,
+                                                             preparador=Preparador(diagnostico(tarjetas=1))))
+    assert pagina.texto == CEDULA and len(ocr.llamadas) == 1

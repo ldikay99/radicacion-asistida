@@ -101,11 +101,9 @@ def test_la_direccion_de_quien_envia_tambien_se_propone():
     assert "ubicacion_de_quien_envia" in c["direccion_afectado"].advertencias
 
 
-def test_el_telefono_de_quien_envia_se_propone_para_la_persona():
+def test_el_telefono_de_un_tercero_no_se_propone_para_la_persona():
     c = _caso("Escribe la entidad. Teléfono: 6012170100", [("telefono_remitente", "6012170100", "6012170100")])
-    t = c["telefono_afectado"]
-    assert t.valor == "6012170100" and t.regla == "contacto_de_quien_envia"
-    assert "contacto_de_quien_envia" in t.advertencias
+    assert c["telefono_afectado"].valor is None
 
 
 def test_el_telefono_propio_de_la_persona_no_se_reemplaza():

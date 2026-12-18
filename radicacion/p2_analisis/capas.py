@@ -146,14 +146,6 @@ def _correo_abreviado(correo: str, palabras: list[str]) -> bool:
     return bool(hallado) and hallado[0] >= 2 and hallado[1] >= 4
 
 
-def _dominio_de_la_entidad(correo: str, palabras: list[str]) -> bool:
-    """El dominio del correo es el nombre de la entidad (colpensiones.gov.co para «... COLPENSIONES»)."""
-    if es_dominio_publico(correo):
-        return False
-    partes = re.split(r"[.-]", plegar(correo.partition("@")[2]))
-    return any(len(p) >= 5 and p in palabras for p in partes)
-
-
 def _palabras_en_correo(correo: str, palabras: list[str]) -> int:
     """Cuántas palabras del nombre están en la parte local del correo (sin tildes ni mayúsculas)."""
     local = plegar(correo.partition("@")[0])
@@ -911,9 +903,6 @@ class Resolutor:
             if canal is not None and (mismo_dominio(canal.valor, registro) is not False or canal.valor.strip().lower()
                                       in {c.strip().lower() for c in self._correos_registrados}):
                 elegido = canal
-            elif canal is not None and _dominio_de_la_entidad(canal.valor, self._palabras_del_nombre("remitente")):
-                elegido = canal
-                self._contacto_escrito_de_la_entidad()
             else:
                 elegido = (self._correo_citado(lambda c: mismo_dominio(c, registro) is True)
                            or Opcion(str(registro), INSTITUCIONAL, INSTITUCIONAL,
@@ -999,19 +988,6 @@ class Resolutor:
                                           cita=correo)
                     return Opcion(correo, DOCUMENTO, "regla", evidencia, self._cf.documento_regla, leida=leida(f))
         return None
-
-    def _contacto_escrito_de_la_entidad(self) -> None:
-        """El registro trae el contacto de otro (quien radicó antes por la entidad): vale el que la entidad escribe."""
-        for campo in ("telefono_remitente", "direccion_remitente"):
-            opciones = self._ops.get(campo) or []
-            propias = [o for o in opciones if o.fuente != INSTITUCIONAL]
-            if not propias or len(propias) == len(opciones):
-                continue
-            self._ops[campo] = propias
-            self._elegidos.pop(campo, None)
-            if self._elegir(campo) is None:
-                self._ops[campo] = opciones
-                self._elegidos.pop(campo, None)
 
     def _palabras_del_nombre(self, rol: str) -> list[str]:
         """Palabras del nombre elegido, sin tildes ni partículas."""
@@ -1283,10 +1259,10 @@ class Resolutor:
         if telefono is None:
             return
         tipo = self._elegir("tipo_remitente")
+        if not (tipo and tipo.resultado.normalizado == "afectado"):
+            return  # el teléfono de un tercero no es el de la persona (38 de 38 radicados reales)
         self._derivar("telefono_afectado", telefono.resultado.normalizado or telefono.opcion.valor,
                       ("telefono_remitente",), "contacto_de_quien_envia")
-        if not (tipo and tipo.resultado.normalizado == "afectado"):
-            self._advertir("telefono_afectado", "contacto_de_quien_envia")
 
     def _pais(self, rol: str) -> None:
         campo = f"pais_{rol}"

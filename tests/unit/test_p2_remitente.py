@@ -622,19 +622,3 @@ def test_el_buzon_de_la_persona_con_el_nombre_abreviado_no_es_de_un_tercero(buzo
 def test_correo_abreviado(correo, esperado):
     from radicacion.p2_analisis.capas import _correo_abreviado
     assert _correo_abreviado(f"{correo}@x.example", ["laura", "andrea", "sintetica", "prueba"]) is esperado
-
-
-def test_el_buzon_con_el_nombre_de_la_entidad_vale_sobre_el_contacto_de_otro_en_el_registro():
-    texto = ("Envío reporte. Seguridad y Salud en el Trabajo. Carrera 9 No. 74-21. Teléfono: 601 2170100. "
-             "Empresa Sintética A S.A.S., NIT 860.069.804-2. " + CARTA_PROPIA)
-    kb, sid, f = _preparar(texto, "seguridad@sintetica.gov.co", "Seguridad y Salud en el Trabajo")
-    s = sugerencia(f.id, cita=CITA, datos=[
-        *_datos_afectado(f), dato("documento_remitente", "860069804", f.id, "NIT 860.069.804-2"),
-        dato("nombre_remitente", "Empresa Sintética A S.A.S.", f.id, "Empresa Sintética A S.A.S."),
-        dato("telefono_remitente", "6012170100", f.id, "601 2170100"),
-        dato("direccion_remitente", "Carrera 9 No. 74-21", f.id, "Carrera 9 No. 74-21")])
-    c = campos(validar(kb, sid, s))
-    assert c["nombre_remitente"].valor == "Empresa Sintética A S.A.S."
-    assert c["correo_remitente"].valor == "seguridad@sintetica.gov.co"
-    assert (c["telefono_remitente"].valor, c["telefono_remitente"].fuente) == ("6012170100", "documento")
-    assert c["direccion_remitente"].fuente == "documento"

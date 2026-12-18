@@ -31,11 +31,15 @@ class Catalogo(_Base):
     version: int
     tipos: dict[TipoGestion, DefTipo]
     esquema: Esquema
+    # Fuera de `tipos` a propósito: la extracción no lo ve; solo la clasificación lo ofrece.
+    no_corresponde: DefTipo | None = None
 
     @model_validator(mode="after")
     def _coherente(self) -> "Catalogo":
         if TipoGestion.NO_DETERMINADO in self.tipos:
             raise ValueError("no_determinado no se define en el catálogo")
+        if TipoGestion.NO_CORRESPONDE in self.tipos:
+            raise ValueError("no_corresponde va en su propia sección del catálogo, no en tipos")
         for nombre, campo in self.esquema.campos.items():
             for tipo in [*campo.obligatorio, *(campo.aplica or [])]:
                 if tipo not in self.tipos:
@@ -54,10 +58,12 @@ class Catalogo(_Base):
         return self.esquema.por_presencia(nombre)
 
     def tipo(self, tipo: TipoGestion) -> DefTipo | None:
+        if tipo == TipoGestion.NO_CORRESPONDE:
+            return self.no_corresponde
         return self.tipos.get(tipo)
 
     def subtipo_valido(self, tipo: TipoGestion, subtipo: str | None) -> bool:
-        definicion = self.tipos.get(tipo)
+        definicion = self.tipo(tipo)
         return subtipo is None or (definicion is not None and subtipo in definicion.subtipos)
 
     def requeridos(self, tipo: TipoGestion) -> list[str]:

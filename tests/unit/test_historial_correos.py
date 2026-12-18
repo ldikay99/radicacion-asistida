@@ -11,6 +11,7 @@ from radicacion.adaptadores.fuente_institucional_local import FuenteInstituciona
 from radicacion.adaptadores.fuente_institucional_sgdea import FuenteInstitucionalSGDEA
 from radicacion.adaptadores.historial_correos_sgdea import HistorialCorreosSGDEA, claves_de_nit, usos_de_contacto
 from radicacion.app.contenedor import construir_historial_correos
+from radicacion.campos.documentos import digito_verificacion_nit
 from radicacion.config import Config
 from radicacion.p2_analisis.fuentes import HistorialCorreos, UsoContacto, UsoCorreo
 
@@ -60,7 +61,8 @@ def test_sin_corte_la_consulta_va_con_nulos_y_se_guarda_en_cache(monkeypatch):
 
 
 def test_entidades_del_correo_juntan_el_nit_con_y_sin_dv(monkeypatch):
-    historial, bq = _historial(monkeypatch, [{"numero_documento": "9001112227", "veces": 6},
+    con_dv = NIT + str(digito_verificacion_nit(NIT))
+    historial, bq = _historial(monkeypatch, [{"numero_documento": con_dv, "veces": 6},
                                              {"numero_documento": "900.111.222", "veces": 3},
                                              {"numero_documento": "800222333", "veces": 1},
                                              {"numero_documento": None, "veces": 4}])

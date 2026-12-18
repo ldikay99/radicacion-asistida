@@ -903,3 +903,10 @@ details.lista-tarjeta > summary { cursor: pointer; font-weight: 600; color: var(
 .pqrd__docs li:last-child { border-bottom: 0; }
 .pqrd__docs li > span:first-of-type { flex: 1; }
 .pqrd__grupo p { margin: 0.25rem 0 0; }
+
+.resumen__clasificacion { display: flex; flex-direction: column; gap: 0.625rem; min-width: 0; }
+.etiqueta--area { font-weight: 600; max-width: 100%; white-space: normal; }
+.aviso-area { margin-bottom: 0.875rem; align-items: flex-start; }
+.aviso-area > span { display: flex; flex-direction: column; gap: 0.25rem; }
+.aviso-area__porque { font-weight: 400; }
+.aviso-area__nota { font-size: 0.8125rem; font-weight: 400; opacity: 0.85; }

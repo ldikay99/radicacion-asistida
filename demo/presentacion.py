@@ -9,6 +9,7 @@ from functools import lru_cache
 
 from demo import ubicacion, vista
 from radicacion.dominio.modelos import TipoGestion
+from radicacion.p2_analisis.confianza import SUBTIPO_SIN_USO
 
 ESTADOS = {
     "leido": ("En la solicitud", "leido"),
@@ -59,11 +60,31 @@ def _plural(n: int, singular: str, plural: str | None = None) -> str:
     return f"{n} {singular if n == 1 else (plural or singular + 's')}"
 
 
-def nombre_tramite(codigo: str | None, nombre: str | None, subtipo: str | None) -> str:
-    """El subtipo basta cuando el trámite es el del buzón."""
-    if codigo == TIPO_DEL_BUZON and subtipo:
-        return subtipo
-    return " · ".join(x for x in (nombre, subtipo) if x)
+NO_CORRESPONDE = "No corresponde a Medicina Laboral"
+SIN_TIPO_DE_SOLICITUD = "Sin tipo de solicitud de Medicina Laboral: revise si corresponde al área"
+
+
+def clasificacion_legible(t: dict | None) -> dict:
+    t = t or {}
+    codigo = t.get("codigo")
+    vacio = {"tramite": None, "tipo_solicitud": None, "no_corresponde": None}
+    if not codigo or codigo == TipoGestion.NO_DETERMINADO.value:
+        return vacio
+    if codigo == TIPO_DEL_BUZON:
+        if t.get("subtipo_codigo") == SUBTIPO_SIN_USO:
+            return {**vacio, "tramite": "Medicina Laboral", "no_corresponde": SIN_TIPO_DE_SOLICITUD}
+        return {**vacio, "tramite": "Medicina Laboral", "tipo_solicitud": t.get("subtipo")}
+    que = t.get("subtipo") if codigo == TipoGestion.NO_CORRESPONDE.value else t.get("nombre")
+    que = que if not que or que.isupper() else que[0].lower() + que[1:]
+    return {**vacio, "tramite": "No corresponde",
+            "no_corresponde": f"{NO_CORRESPONDE} — {que}" if que else NO_CORRESPONDE}
+
+
+def propuesta_ia(t: dict | None) -> str:
+    c = clasificacion_legible(t)
+    if c["no_corresponde"] and c["tramite"] != "Medicina Laboral":
+        return c["no_corresponde"]
+    return " · ".join(x for x in (c["tramite"], c["tipo_solicitud"]) if x)
 
 
 def _recortar(texto: str | None, largo: int = 90) -> str:
@@ -400,6 +421,10 @@ def razones(d: dict, datos: dict, tipo: dict | None, campos: list[dict] | None =
                 por_dato.setdefault(etiqueta, []).append((prioridad, del_dato[1]))
             continue
         texto = legible(textos[i] if alineados else vista.MOTIVOS.get(codigo, codigo))
+        if codigo == "no_corresponde_al_area":
+            lista.append((-1, {"texto": clasificacion_legible(tipo)["no_corresponde"] or vista.MOTIVOS[codigo],
+                               "nivel": "falta", "area": True}))
+            continue
         if codigo == "confianza_bajo_umbral":
             texto = _meta(d)
         if codigo == "tipo_no_determinado" or (codigo == "sin_sugerencia" and not tipo):
@@ -518,7 +543,7 @@ def corrida(datos: dict) -> dict:
     correo = r.get("correo") or {}
     t = a.get("tipo") or {}
     r["presentacion"] = {
-        "tramite": nombre_tramite(t.get("codigo"), t.get("nombre"), t.get("subtipo")),
+        **clasificacion_legible(t),
         "datos": resumen,
         "porcentajes": porcentajes(r, resumen),
         "razones": razones(d, resumen, tipo, a.get("campos")) if d else None,
@@ -570,7 +595,7 @@ def resumen_caso(resultado: dict | None) -> dict | None:
     t = a.get("tipo") or {}
     principales = razones(d, datos, t, a.get("campos"))["principales"] if d.get("ruta") != "automatica" else []
     return {"ruta": d.get("ruta"), "tipo": t.get("nombre"), "subtipo": t.get("subtipo"),
-            "tramite": nombre_tramite(t.get("codigo"), t.get("nombre"), t.get("subtipo")),
+            **clasificacion_legible(t),
             "faltan": len(datos["faltan"]), "revisar": len(datos["revisar"]), "frase": datos["frase"],
             "listos": _listos(datos),
             "motivo": legible(principales[0]["texto"]) if principales else None,
@@ -701,7 +726,8 @@ def evento(e) -> dict | None:
     if e.tipo == "ia_respuesta" and d.get("valida"):
         d = {**d, "tipo_nombre": vista._valor("tipo_tramite", d["tipo"], _catalogo()),
              "subtipo_nombre": vista._valor("tipo_solicitud", d["subtipo"], _catalogo()), "datos": _datos_vivos(d["datos"])}
-        d["tramite"] = nombre_tramite(d["tipo"], d["tipo_nombre"], d["subtipo_nombre"])
+        d["tramite"] = propuesta_ia({"codigo": d["tipo"], "nombre": d["tipo_nombre"], "subtipo": d["subtipo_nombre"],
+                                     "subtipo_codigo": d["subtipo"]})
         d.pop("tipo")
     elif e.tipo == "datos":
         d = {"campos": _datos_vivos(d["campos"])}

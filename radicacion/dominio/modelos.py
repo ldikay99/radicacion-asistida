@@ -43,6 +43,7 @@ class TipoGestion(str, Enum):
     ENTE_CONTROL = "ente_control"
     NOTIFICACION_JUDICIAL = "notificacion_judicial"
     DENUNCIA = "denuncia"
+    NO_CORRESPONDE = "no_corresponde"     # llegó al buzón de ML y no es de ninguna de sus gestiones
     NO_DETERMINADO = "no_determinado"
 
 
@@ -91,6 +92,7 @@ class EstadoLecturaAnexo(str, Enum):
 class MotivoRevision(str, Enum):
     """Por qué un caso necesita a una persona o espera un documento. El valor es el código estable para métricas."""
     ASIGNACION_AUTOMATICA_DESACTIVADA = "asignacion_automatica_desactivada"
+    NO_CORRESPONDE_AL_AREA = "no_corresponde_al_area"   # otro tipo de gestión o subtipo sin uso: nunca se radica solo
     HALLAZGO_SEGURIDAD = "hallazgo_seguridad"
     DUPLICADO = "duplicado"
     IA_NO_DISPONIBLE = "ia_no_disponible"

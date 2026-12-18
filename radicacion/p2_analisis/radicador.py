@@ -87,9 +87,12 @@ def _campo_resumen(c: EstadoCampo, catalogo: Catalogo) -> dict:
 
 
 def _opciones(catalogo: Catalogo) -> dict:
+    tipos = dict(catalogo.tipos)
+    if catalogo.no_corresponde is not None:
+        tipos[TipoGestion.NO_CORRESPONDE] = catalogo.no_corresponde
     return {
-        "tipos_gestion": [t.value for t in catalogo.tipos],
-        "subtipos": {t.value: list(d.subtipos) for t, d in catalogo.tipos.items()},
+        "tipos_gestion": [t.value for t in tipos],
+        "subtipos": {t.value: list(d.subtipos) for t, d in tipos.items()},
         "campos": list(catalogo.campos),
     }
 

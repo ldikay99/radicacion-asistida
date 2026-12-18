@@ -708,3 +708,47 @@ def test_escrito_junto_al_numero_solo_si_la_sigla_esta_en_la_cita(cita, regla):
              dato("nombre_afectado", "Laura Sintética Uno", f.id, "Laura Sintética Uno")]
     c = campos(validar(kb, sid, sugerencia(f.id, cita=CITA, datos=datos)))
     assert c["tipo_documento_afectado"].regla == regla
+
+
+def test_junta_nombrada_solo_en_el_encabezado_se_identifica_sin_radicar_ese_nombre(tmp_path):
+    fuente = _fuente(tmp_path, """
+empresas:
+  - {nit: "805012111", razon_social: Junta Regional de Calificación de Invalidez del Valle del Cauca,
+     correo: notificaciones@junta-ficticia.example, telefono: "6025550000", departamento: "76", municipio: "76001"}
+""")
+    encabezado = "De: Junta de Calificación de Invalidez del Valle del Cauca <correo@junta-ficticia.example>"
+    kb, sid, f = _preparar(encabezado + "\n" + CARTA_PROPIA, "correo@junta-ficticia.example")
+    s = sugerencia(f.id, cita=CITA, datos=[*_datos_afectado(f), dato(
+        "nombre_remitente", "Junta de Calificación de Invalidez del Valle del Cauca", f.id, encabezado)])
+    c = campos(validar(kb, sid, s, fuente=fuente))
+    assert c["documento_remitente"].valor == "805012111" and c["municipio_remitente"].valor == "76001"
+    assert c["nombre_remitente"].valor == "Junta Regional de Calificación de Invalidez del Valle del Cauca"
+
+
+def test_nit_de_junta_desde_un_buzon_que_la_junta_ya_uso_es_del_remitente(tmp_path):
+    fuente = _fuente(tmp_path, """
+empresas:
+  - {nit: "805012111", razon_social: Junta Regional de Calificación de Invalidez del Valle del Cauca,
+     correo: notificaciones@junta-ficticia.example, correos_registrados: [secretaria@otra-junta-ficticia.example],
+     telefono: "6025550000", departamento: "76", municipio: "76001"}
+""")
+    encabezado = "De: Operador Ficticio S.A.S. <secretaria@otra-junta-ficticia.example>"
+    texto = encabezado + "\nSecretaría. NIT 805.012.111-0. " + CARTA_PROPIA
+    kb, sid, f = _preparar(texto, "secretaria@otra-junta-ficticia.example", "Operador Ficticio S.A.S.")
+    s = sugerencia(f.id, cita=CITA, datos=[*_datos_afectado(f),
+                                           dato("nit_junta", "805.012.111-0", f.id, "NIT 805.012.111-0"),
+                                           dato("nombre_remitente", "Operador Ficticio S.A.S.", f.id, encabezado)])
+    r = validar(kb, sid, s, fuente=fuente)
+    c = campos(r)
+    assert "nit_junta_no_es_del_remitente" not in r.observaciones
+    assert not any(o.startswith(("discrepancia_nit", "fuente:identidad_no_confirmada")) for o in r.observaciones)
+    assert c["documento_remitente"].valor == "805012111" and c["municipio_remitente"].fuente == "institucional"
+
+
+def test_nit_con_el_dv_pegado_y_sin_tipo_se_consulta_como_nit():
+    texto = "Empresa Sintética A, identificación 8600698042. " + CARTA_PROPIA
+    kb, sid, f = _preparar(texto, "radicacion@empresa-sintetica-a.example")
+    s = sugerencia(f.id, cita=CITA, datos=[*_datos_afectado(f), dato(
+        "documento_remitente", "8600698042", f.id, "identificación 8600698042")])
+    c = campos(validar(kb, sid, s))
+    assert c["tipo_documento_remitente"].valor == "NIT" and c["telefono_remitente"].fuente == "institucional"

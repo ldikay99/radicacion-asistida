@@ -225,6 +225,48 @@ def contrastar_nombres(solicitud: str, referencia: str, razon_social: bool = Fal
     return DISTINTO
 
 
+PALABRA_PARTIDA = "palabra_partida"
+FINAL_PERDIDO = "final_perdido"
+OTRA_ESCRITURA = "otra_escritura"
+_GLIFOS = (("rn", "m"), ("cl", "d"), ("1", "i"), ("l", "i"), ("0", "o"))
+_MISMO_SONIDO = str.maketrans({"v": "b", "z": "s", "y": "i", "w": "u"})
+
+
+def _como_se_escribe(palabra: str) -> str:
+    for leida, letra in _GLIFOS:
+        palabra = palabra.replace(leida, letra)
+    palabra = re.sub(r"(?<!c)h", "", palabra).translate(_MISMO_SONIDO)
+    palabra = re.sub(r"qu(?=[ei])", "k", re.sub(r"c(?=[ei])", "s", palabra))
+    return re.sub(r"(.)\1+", r"\1", re.sub(r"c(?!h)", "k", palabra))
+
+
+def _unir_partidas(palabras: list[str], otras: list[str]) -> list[str]:
+    faltan = Counter(otras) - Counter(palabras)
+    for i in range(len(palabras) - 1):
+        unida = palabras[i] + palabras[i + 1]
+        if min(len(palabras[i]), len(palabras[i + 1])) >= 2 and len(unida) >= 5 and unida in faltan:
+            return _unir_partidas([*palabras[:i], unida, *palabras[i + 2:]], otras)
+    return palabras
+
+
+def variacion_de_nombre(solicitud: str, referencia: str) -> str | None:
+    # una letra final que cambia o sobra distingue a dos personas (Mario/María, Daniel/Daniela): no es variación
+    a, b = _palabras_nombre(solicitud, False), _palabras_nombre(referencia, False)
+    if len(a) < 2 or len(b) < 2 or Counter(a) == Counter(b):
+        return None
+    a, b = _unir_partidas(a, b), _unir_partidas(b, a)
+    if Counter(a) == Counter(b):
+        return PALABRA_PARTIDA
+    if Counter(map(_como_se_escribe, a)) == Counter(map(_como_se_escribe, b)):
+        return OTRA_ESCRITURA
+    sobra, falta = Counter(a) - Counter(b), Counter(b) - Counter(a)
+    if sum(sobra.values()) == 1 and sum(falta.values()) == 1:
+        leida, registrada = next(iter(sobra)), next(iter(falta))
+        if leida == a[-1] and len(leida) >= 4 and registrada[:-1] == leida and registrada[-1] not in "aeiouy":
+            return FINAL_PERDIDO
+    return None
+
+
 def nombres_compatibles(solicitud: str, referencia: str) -> bool:
     a, b = _palabras_nombre(solicitud, False), _palabras_nombre(referencia, False)
     if len(a) < 2 or len(b) < 2:

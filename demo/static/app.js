@@ -61,7 +61,7 @@ function indicadores(c) {
   const uno = (v, nombre, detalle) => `<div class="indicador">${anillo(v, nombre)}<div><b>${nombre}</b><span class="nota">${detalle}</span></div></div>`;
   return `<div class="indicadores">
     ${uno(q.datos, "Datos listos", `${Math.max(0, d.total - d.atencion)} de ${d.total}`)}
-    ${uno(q.tramite, "Tipo de trámite", iaDePrueba(c) ? "Prueba" : "Seguridad de la IA")}
+    ${uno(q.tramite, "Trámite y tipo de solicitud", iaDePrueba(c) ? "Prueba" : "Seguridad de la IA")}
     ${uno(q.lectura, "Lectura", !l.paginas ? "Solo el mensaje" : `${pags(l.paginas)}${l.imagen ? `, ${l.imagen} ${l.imagen === 1 ? "escaneada" : "escaneadas"}` : ""}`)}
     ${uno(q.caso, "Seguridad del caso", q.caso == null ? "Falta completar datos" : `Meta ${pct(q.umbral)}`)}</div>`;
 }
@@ -352,8 +352,8 @@ function vistaBandeja() {
           ${m.canal_codigo !== "correo" ? `<span class="etiqueta etiqueta--neutra">${esc(m.canal)}</span>` : ""}
           ${!m.adjuntos.length && m.con_adjuntos ? `<span class="etiqueta etiqueta--neutra">${icono("clip")}Con adjuntos</span>` : ""}
           ${m.adjuntos.length ? `<span class="etiqueta etiqueta--neutra" title="${esc(m.adjuntos.map(a => a.nombre).join(", "))}">${icono("clip")}${plural(m.adjuntos.length, "adjunto")} · ${tipos.join(", ")}</span>` : ""}
-          ${m.en_curso ? `<span class="etiqueta etiqueta--info">Procesando…</span>` : visto ? `<span class="etiqueta etiqueta--${r.faltan || r.revisar ? "aviso" : "ok"}">${icono(r.faltan || r.revisar ? "alerta" : "check")}${r.ruta === "automatica" ? "Lista para radicar" : r.faltan || r.revisar ? [r.faltan ? `Falta${r.faltan > 1 ? "n" : ""} ${r.faltan}` : "", r.revisar ? `${r.revisar} por confirmar` : ""].filter(Boolean).join(" · ") : "Confirme y radique"}</span>
-            ${r.tramite ? `<span class="correo-item__tipo">${esc(r.tramite)}</span>` : ""}<span class="nota">${esc(cuandoProceso(m))}</span>` : m.fallo ? "" : `<span class="etiqueta etiqueta--neutra">Sin procesar</span>`}
+          ${m.en_curso ? `<span class="etiqueta etiqueta--info">Procesando…</span>` : visto ? `${r.no_corresponde ? etiquetaArea(r.no_corresponde) : `<span class="etiqueta etiqueta--${r.faltan || r.revisar ? "aviso" : "ok"}">${icono(r.faltan || r.revisar ? "alerta" : "check")}${r.ruta === "automatica" ? "Lista para radicar" : r.faltan || r.revisar ? [r.faltan ? `Falta${r.faltan > 1 ? "n" : ""} ${r.faltan}` : "", r.revisar ? `${r.revisar} por confirmar` : ""].filter(Boolean).join(" · ") : "Confirme y radique"}</span>`}
+            ${r.tipo_solicitud ? `<span class="correo-item__tipo">${esc(r.tipo_solicitud)}</span>` : ""}<span class="nota">${esc(cuandoProceso(m))}</span>` : m.fallo ? "" : `<span class="etiqueta etiqueta--neutra">Sin procesar</span>`}
           ${m.radicado ? `<span class="etiqueta etiqueta--ok">${icono("check")}Radicado ${esc(m.radicado)}</span>` : ""}
           ${m.asociado_a ? `<span class="etiqueta etiqueta--info" title="${esc(m.asociado_a.asunto || "")}">Mismo correo que el de ${esc(quien(m.asociado_a))}: se trabaja allí</span>` : ""}
           ${(m.asociados || []).length ? `<span class="etiqueta etiqueta--info">También llegó por otra vía (${m.asociados.length})</span>` : ""}
@@ -425,7 +425,7 @@ function itemPqrd(m) {
         ${p.correos ? `<span class="etiqueta etiqueta--info">${icono("correo")}También llegó por correo</span>` : ""}
         ${m.en_curso ? `<span class="etiqueta etiqueta--info">Procesando…</span>` : pr ? `<span class="etiqueta etiqueta--${nivel}">${icono(ic)}${esc(pr.texto)}</span>
           ${yaRecibida(pr) ? `<span class="etiqueta etiqueta--aviso">${icono("alerta")}Ya recibida</span>` : ""}
-          ${r.tramite ? `<span class="correo-item__tipo">${esc(r.tramite)}</span>` : ""}<span class="nota">${esc(cuandoProceso(m))}</span>` : m.fallo ? `<span class="etiqueta etiqueta--falta">El último intento no terminó</span>` : `<span class="etiqueta etiqueta--neutra">Sin procesar</span>`}
+          ${r.tipo_solicitud ? `<span class="correo-item__tipo">${esc(r.tipo_solicitud)}</span>` : ""}<span class="nota">${esc(cuandoProceso(m))}</span>` : m.fallo ? `<span class="etiqueta etiqueta--falta">El último intento no terminó</span>` : `<span class="etiqueta etiqueta--neutra">Sin procesar</span>`}
       </div></div>
     <div class="correo-item__lado"><div class="correo-fecha">${horaCorreo(p.fecha_pqrd || m.recibido)}</div>
       <div class="correo-item__botones">${r && !m.en_curso && r.listos != null ? `<span class="correo-item__listos" title="Datos listos">${anillo(r.listos, "Datos listos", "anillo--chico")}</span>` : ""}${m.en_curso ? `<button class="boton boton--secundario boton--chico" onclick="procesar('${m.id}', this)">Ver avance</button>`
@@ -435,7 +435,7 @@ function itemPqrd(m) {
 }
 function radicadoPqrd(x) {
   const cuando = x.horas == null ? "" : x.horas < 1 ? "a la misma hora" : x.horas < 48 ? `a ${plural(x.horas, "hora")}` : `a ${plural(Math.round(x.horas / 24), "día")}`;
-  return `<li class="pqrd__radicado"><b>${esc(x.numero)}</b><span>${esc([x.tramite, x.fecha ? fecha(x.fecha) : "", cuando ? `${cuando} del PQRD` : ""].filter(Boolean).join(" · "))}</span>
+  return `<li class="pqrd__radicado"><b>${esc(x.numero)}</b><span>${esc([x.tipo_solicitud, x.fecha ? fecha(x.fecha) : "", cuando ? `${cuando} del PQRD` : ""].filter(Boolean).join(" · "))}</span>
     ${x.mismo_correo ? `<span class="etiqueta etiqueta--aviso">Mismo remitente</span>` : ""}<button type="button" class="enlace-btn" onclick="navigator.clipboard.writeText('${esc(x.numero)}'); this.textContent = 'Copiado'">Copiar número</button></li>`;
 }
 function correoPqrd(casoId) {
@@ -453,7 +453,7 @@ function tarjetaPqrd(o) {
     <dl class="ficha">${o.fecha_pqrd ? `<dt>Radicado en PQRD</dt><dd>${fecha(o.fecha_pqrd)}</dd>` : ""}
       ${o.motivo ? `<dt>Por qué lo envía PQRD</dt><dd>${esc(o.motivo)}</dd>` : ""}
       ${o.descripcion ? `<dt>Descripción de PQRD</dt><dd>${esc(o.descripcion)}</dd>` : ""}
-      ${o.tramite_prellenado ? `<dt>Trámite que propone PQRD</dt><dd>${esc(o.tramite_prellenado)}</dd>` : ""}</dl>
+      ${o.tipo_solicitud_prellenado ? `<dt>Tipo de solicitud que propone PQRD</dt><dd>${esc(o.tipo_solicitud_prellenado)}</dd>` : ""}</dl>
     <h3>Documentos del radicado</h3>${docs}</section>`;
 }
 function cambioPqrd(x, ic) {
@@ -470,7 +470,7 @@ function vistaPropuesta(c) {
   const parecidas = pe && pe.parecidas ? ` De ${pe.parecidas} reclasificaciones parecidas, Medicina Laboral rechazó ${pe.parecidas_rechazadas}.` : "";
   const motivo = pe && pe.motivo ? `${esc(pe.motivo)}${pe.confianza ? ` (${pct(pe.confianza)})` : ""}` : "";
   const porque = p.decision === "rechazar_no_ml" ? `${motivo || "No corresponde a un trámite de Medicina Laboral."}${parecidas}`
-    : `Corresponde a Medicina Laboral${p.tramite ? `: ${esc(p.tramite)}` : ""}${p.confianza_tipo != null ? ` (${pct(p.confianza_tipo)})` : ""}.${motivo ? ` ${motivo}` : ""}${parecidas}`;
+    : `Corresponde a Medicina Laboral${p.tipo_solicitud ? `: ${esc(p.tipo_solicitud)}` : ""}${p.confianza_tipo != null ? ` (${pct(p.confianza_tipo)})` : ""}.${motivo ? ` ${motivo}` : ""}${parecidas}`;
   const recibida = yaRecibida(p) ? `<div class="aviso aviso--aviso">${icono("alerta")}<span>Ya hay un radicado de Medicina Laboral o un correo recibido con la misma solicitud. Revíselo antes de aprobar.</span></div>` : "";
   const lista = (titulo, cosas, vacio = "") => cosas.length ? `<div class="pqrd__grupo"><span class="rotulo">${titulo}</span><p>${cosas.map(esc).join(", ")}</p></div>` : vacio;
   const relacionados = o.relacionados.filter(x => !p.duplicados.some(d => d.numero === x.numero));
@@ -1189,9 +1189,12 @@ function resumenCaso(c, datos, boton) {
   };
   const pendientes = a.campos.map((f, i) => [f, i]).filter(([f]) => ["falta", "revisar", "prellenado"].includes((f.estado || {}).codigo));
   const listos = Math.max(0, datos.total - datos.atencion);
-  const tramite = (c.resultado.presentacion || {}).tramite || (t && [t.nombre, t.subtipo].filter(Boolean).join(" · "));
-  return `<section class="tarjeta resumen" aria-label="Resumen del caso">
-    ${bloque("Trámite", tramite, "", t && t.evidencias.length ? a.campos.findIndex(f => f.campo === "tipo_tramite" && f.respaldo) : -1)}
+  const pr = c.resultado.presentacion || {};
+  const frase = t && t.evidencias.length ? a.campos.findIndex(f => f.campo === "tipo_tramite" && f.respaldo) : -1;
+  const otraArea = pr.no_corresponde && pr.tramite !== "Medicina Laboral";
+  return `${pr.no_corresponde ? avisoArea(pr.no_corresponde, t) : ""}<section class="tarjeta resumen" aria-label="Resumen del caso">
+    <div class="resumen__clasificacion">${bloque("Trámite", pr.tramite || (t && t.nombre), otraArea ? pr.no_corresponde.replace(/^.*? — /, "") : "", frase)}
+      ${otraArea ? "" : bloque("Tipo de solicitud", pr.tipo_solicitud || (t && t.subtipo), "", -1)}</div>
     ${persona("Quien envía", "remitente")}
     ${persona("Afectado", "afectado")}
     <div class="resumen__bloque resumen__estado"><span class="resumen__cuenta"><b>${listos} de ${datos.total}</b> listos</span>
@@ -1226,7 +1229,8 @@ function vistaAnalisis(c) {
 
   const frases = ((t && t.evidencias) || []).map((e, j) => `<button type="button" class="frase" data-boton="clasificacion-${j}" onclick="seleccionar('${id}', 'clasificacion-${j}')" title="${esc(e.cita)}">
       ${icono("comillas")}<span class="frase__texto">${esc(e.cita.replace(/\s+/g, " "))}</span><span class="frase__lugar">${e.ubicacion ? esc(["cuerpo", "campos"].includes(e.ubicacion.documento) ? "Correo" : e.ubicacion.nombre) : "Sin ubicar"}</span></button>`).join("");
-  const porque = `<section class="tarjeta porque"><div class="tarjeta__cabeza"><h2>${icono("chispa")}${iaDePrueba(c) ? "Trámite (prueba)" : "Por qué este trámite"}</h2>${t && t.confianza != null ? `<span class="porciento ${t.confianza < .9 ? "porciento--bajo" : ""}" title="Seguridad de la IA">${pct(t.confianza)}</span>` : ""}</div>
+  const titulo = iaDePrueba(c) ? "Trámite (prueba)" : p.no_corresponde && p.tramite !== "Medicina Laboral" ? "Por qué no corresponde a Medicina Laboral" : "Por qué este trámite y tipo de solicitud";
+  const porque = `<section class="tarjeta porque"><div class="tarjeta__cabeza"><h2>${icono("chispa")}${titulo}</h2>${t && t.confianza != null ? `<span class="porciento ${t.confianza < .9 ? "porciento--bajo" : ""}" title="Seguridad de la IA">${pct(t.confianza)}</span>` : ""}</div>
       ${rz.explicacion ? `<p>${esc(rz.explicacion)}</p>` : ""}
       ${frases ? `<div class="frases">${frases}</div>` : `<div class="aviso aviso--aviso">${icono("alerta")}<span>Sin frase que lo respalde: confirme el trámite.</span></div>`}
       ${duda ? `<div class="aviso aviso--aviso">${icono("alerta")}<span>${esc(limpio(duda))}</span></div>` : ""}</section>`;
@@ -1306,7 +1310,7 @@ function eventosGuardados(c) {
     vistas.add(`${u.documento}|${u.pagina}`);
     ia.push({ tipo: "ia_lee", documento: u.documento, nombre: (r.documentos[u.documento] || {}).nombre || "", pagina: u.pagina });
   }
-  ia.push({ tipo: "ia_respuesta", valida: true, pedido: "clasificacion", tipo_nombre: t.nombre, subtipo_nombre: t.subtipo, tramite: (r.presentacion || {}).tramite, datos: [] });
+  ia.push({ tipo: "ia_respuesta", valida: true, pedido: "clasificacion", tipo_nombre: t.nombre, subtipo_nombre: t.subtipo, tramite: propuestaIA(r.presentacion || {}), datos: [] });
   const datos = { tipo: "datos", campos: campos.map(f => ({ etiqueta: f.etiqueta, valor: f.valor_mostrar, confianza: f.confianza, documento: f.ubicacion && (f.ubicacion.documento === "cuerpo" ? "Mensaje del correo" : nombreCorto(f.ubicacion.nombre || "")), pagina: f.ubicacion && f.ubicacion.pagina })) };
   const lista = [], poner = { lectura_completa: lectura, sugerencia: ia, validacion: [datos] };
   for (const p of c.pasos) {
@@ -1578,6 +1582,17 @@ function pintarDatosVivo() {
   if (caja.dataset.html !== html) { caja.dataset.html = html; caja.innerHTML = html; }
 }
 
+function etiquetaArea(texto) {
+  return `<span class="etiqueta etiqueta--falta etiqueta--area" title="${esc(texto)}">${icono("alerta")}${esc(texto)}</span>`;
+}
+function avisoArea(texto, t) {
+  const porque = t && t.justificacion ? `<span class="aviso-area__porque">${esc(t.justificacion)}</span>` : "";
+  return `<div class="aviso aviso--falta aviso--grande aviso-area" role="status">${icono("alerta")}<span><b>${esc(texto)}</b>${porque}
+    <span class="aviso-area__nota">No se radica en Medicina Laboral sin revisión. Los datos y porcentajes quedan abajo como referencia.</span></span></div>`;
+}
+function propuestaIA(p) {
+  return p.no_corresponde && p.tramite !== "Medicina Laboral" ? p.no_corresponde : [p.tramite, p.tipo_solicitud].filter(Boolean).join(" · ");
+}
 function minuscula(t) { t = limpio(t); return t ? t[0].toLowerCase() + t.slice(1) : t; }
 
 function vistaDecision(c) {
@@ -1588,10 +1603,11 @@ function vistaDecision(c) {
   const datos = { ...(p.datos || { total: 0, atencion: 0, revisar: [], categorias: [] }), faltan: faltantes(c) };
   const raz = p.razones || { principales: [], resto: [] };
   const auto = d.ruta === "automatica";
-  const otras = auto ? [] : [...raz.principales, ...raz.resto].filter(x => !/^Faltan? \d+ dato|^\d+ datos? por confirmar$/.test(x.texto)).slice(0, 3);
+  const otras = auto ? [] : [...raz.principales, ...raz.resto].filter(x => !x.area && !/^Faltan? \d+ dato|^\d+ datos? por confirmar$/.test(x.texto)).slice(0, 3);
   const pendiente = [datos.faltan.length ? `falta${datos.faltan.length > 1 ? "n" : ""} ${plural(datos.faltan.length, "dato")}` : "",
     (datos.revisar || []).length ? `${datos.revisar.length} por confirmar` : ""].filter(Boolean).join(" y ");
-  const estadoCaso = auto ? ["ok", "check", "Lista para radicar."] : ["aviso", "alerta", `Revise antes de radicar${pendiente ? `: ${pendiente}` : ""}.`];
+  const estadoCaso = auto ? ["ok", "check", "Lista para radicar."] : p.no_corresponde ? ["falta", "alerta", `${p.no_corresponde}. No se radica sin revisión.`]
+    : ["aviso", "alerta", `Revise antes de radicar${pendiente ? `: ${pendiente}` : ""}.`];
   app.innerHTML = `${avisoAsociados(c)}${c.resultado.analisis ? resumenCaso(c, datos, sinComparar(c) ? "" : botonPaso(c.id, "despues", "Comparar con lo radicado")) : ""}
     <div class="aviso aviso--${estadoCaso[0]} aviso--grande">${icono(estadoCaso[1])}<span><b>${estadoCaso[2]}</b>${otras.map(x => `<br>${esc(limpio(x.texto))}`).join("")}</span></div>
     ${panelRadicacion(c, auto, datos)}${panelFormulario(d, c)}${auto ? panelEnvio(d, c) : ""}`;

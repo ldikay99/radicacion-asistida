@@ -28,7 +28,7 @@ from radicacion.campos.contacto import (
     mismo_dominio,
     mismo_telefono,
 )
-from radicacion.campos.documentos import NIT
+from radicacion.campos.documentos import NIT, clase_nit
 from radicacion.campos.esquema import (
     CANAL,
     CLASIFICACION,
@@ -45,6 +45,7 @@ from radicacion.campos.personas import (
     CERCANO,
     DISTINTO,
     IGUAL,
+    OTRA_ESCRITURA,
     PARCIAL,
     TIPOS_EMPRESA,
     a_una_edicion,
@@ -55,6 +56,7 @@ from radicacion.campos.personas import (
     nombre_abreviado_de,
     nombres_compatibles,
     razon_social_corta_de,
+    variacion_de_nombre,
 )
 from radicacion.campos.validadores import valores_catalogo
 from radicacion.dominio.modelos import (
@@ -114,6 +116,7 @@ _RADICADOS_PARA_COSTUMBRE = 5
 _COSTUMBRE_FIRME = 0.8
 _MINIMO_DEL_BUZON, _PROPORCION_DEL_BUZON = 5, 0.9
 _COPIADO_DEL_AFECTADO = "copiado_del_afectado"
+_EN_DOS_LINEAS = "nombre_en_dos_lineas"
 _ROLES_DE_TERCERO = frozenset({"apoderado", "familiar"})
 _LECTURA_SENSIBLE = frozenset({"documento", "nit", "siniestro", "radicado", "radicado_judicial", "fecha"})
 _ADVERTENCIA_NOMBRE = {CERCANO: "nombre_difiere_institucional", PARCIAL: "nombre_incompleto_institucional",
@@ -412,6 +415,7 @@ class Resolutor:
         self._repeticiones = repeticiones or Repeticiones(fragmentos or [])
         self._citado_desde = citado_desde or {}
         self._correos_con_nombre = set()
+        self._encabezado: list[Opcion] = []
         self._ops = {c: list(v) for c, v in opciones.items() if c in self._esquema.campos}
         self._canal = canal
         self._canal_digitado = canal_digitado
@@ -530,9 +534,11 @@ class Resolutor:
         if contraste == DISTINTO:
             self._opciones_revision[f"nombre_{rol}"] = [nombre, persona.nombre]
         otros = self._otros_datos(numero, tipo_pedido, persona, nombre) if rol == "afectado" else None
-        incompleto = contraste == PARCIAL and mismo_nombre_incompleto(nombre, persona.nombre) \
-            and not (rol == "afectado" and self._nacimiento_distinto(persona))
-        consulta.identificada = contraste == IGUAL or incompleto or otros is not None
+        nacimiento_distinto = rol == "afectado" and self._nacimiento_distinto(persona)
+        incompleto = contraste == PARCIAL and mismo_nombre_incompleto(nombre, persona.nombre) and not nacimiento_distinto
+        variacion = None if contraste in (None, IGUAL) or incompleto or nacimiento_distinto else (
+            variacion_de_nombre(nombre, persona.nombre) or self._nombre_en_dos_lineas(rol, persona.nombre))
+        consulta.identificada = contraste == IGUAL or incompleto or variacion is not None or otros is not None
         if persona.nombre:
             self._referencias[f"nombre_{rol}"] = persona.nombre
             self._elegidos.pop(f"nombre_{rol}", None)
@@ -545,6 +551,11 @@ class Resolutor:
             self._tomar_nombre_de_fuente(rol, persona.nombre, otros)
         elif incompleto:
             self._tomar_nombre_de_fuente(rol, persona.nombre, "nombre_incompleto")
+        elif variacion:
+            self._tomar_nombre_de_fuente(rol, persona.nombre, variacion)
+            if variacion == OTRA_ESCRITURA:
+                self._advertir(f"nombre_{rol}", _ADVERTENCIA_NOMBRE[CERCANO])
+                self._opciones_revision[f"nombre_{rol}"] = [persona.nombre, nombre]
         elif contraste == IGUAL and nombre and colapsar_espacios(plegar(nombre)) != colapsar_espacios(
                 plegar(persona.nombre or "")):
             self._tomar_nombre_de_fuente(rol, persona.nombre, "nombre_igual")
@@ -623,6 +634,10 @@ class Resolutor:
         if rol != "remitente":
             return positivos, contradicciones
         por_nit, por_nombre = junta_por_nit(numero), junta_por_nombre(nombre)
+        encabezado = None if nombre else self._nombre_del_encabezado()
+        if encabezado and (contrastar_nombres(encabezado, empresa.razon_social or "", razon_social=True) == IGUAL
+                           or (por_nit is not None and junta_por_nombre(encabezado) == por_nit)):
+            positivos.append("nombre_en_el_encabezado")
         if por_nombre and por_nombre != por_nit:
             contradicciones.append("junta")
         elif por_nit and nombre and por_nombre is None:
@@ -847,14 +862,41 @@ class Resolutor:
         self._hallazgos.append((f"fuente:nombre_de_la_fuente:{campo}:razon_social", None))
 
     def _nombre_solicitud(self, rol: str, tipo: str | None) -> str | None:
+        elegido = self._opcion_de_nombre(rol, tipo)
+        return elegido[1] if elegido else None
+
+    def _nombre_del_encabezado(self) -> str | None:
+        # el nombre del «De:» no se radica (puede ser el de un buzón o un operador), pero reconoce a una entidad
+        elegido = self._opcion_de_nombre("remitente", NIT, self._encabezado)
+        return elegido[1] if elegido else None
+
+    def _opcion_de_nombre(self, rol: str, tipo: str | None,
+                          opciones: list[Opcion] | None = None) -> tuple[Opcion, str] | None:
         d = self._esquema.campos[f"nombre_{rol}"]
-        for opcion in self._ordenadas(f"nombre_{rol}"):
+        for opcion in self._ordenadas(f"nombre_{rol}") if opciones is None else opciones:
             if opcion.fuente in (INSTITUCIONAL, REGISTRO_PUBLICO):
                 continue
             resultado = validar(d.validador, opcion.valor, {"tipo_documento": tipo} if tipo else {})
             if resultado.utilizable:
-                return resultado.normalizado or opcion.valor
+                return opcion, resultado.normalizado or opcion.valor
         return None
+
+    def _nombre_en_dos_lineas(self, rol: str, registrado: str) -> str | None:
+        elegido = self._opcion_de_nombre(rol, None)
+        if elegido is None or elegido[0].fuente != DOCUMENTO:
+            return None
+        opcion, nombre = elegido
+        cita = (opcion.evidencia.cita or "").strip()
+        texto = next((f.texto for f in self._fragmentos if f.id == opcion.evidencia.fragmento_id), "")
+        posicion = texto.find(cita) if cita else -1
+        if posicion < 0:
+            return None
+        antes, despues = texto[:posicion], texto[posicion + len(cita):]
+        siguiente = re.match(r"[ \t]*\n([^\n]*)", despues)
+        anterior = re.search(r"([^\n]*)\n[ \t]*$", antes)
+        candidatos = [f"{nombre} {' '.join(siguiente[1].split()[:n])}" for n in (1, 2, 3)] if siguiente else []
+        candidatos += [f"{' '.join(anterior[1].split()[-n:])} {nombre}" for n in (1, 2, 3)] if anterior else []
+        return _EN_DOS_LINEAS if any(contrastar_nombres(c, registrado) == IGUAL for c in candidatos) else None
 
     def _persona(self, rol: str, p: PersonaInstitucional) -> None:
         self._institucionales(rol, p)
@@ -875,8 +917,9 @@ class Resolutor:
 
     def _remitente(self) -> None:
         nombres_ia = [o.valor for o in self._ops.get("nombre_remitente", []) if o.metodo == "ia"]
-        self._ops["nombre_remitente"] = [o for o in self._ops.get("nombre_remitente", [])
-                                         if not (o.fuente == DOCUMENTO and _ES_ENCABEZADO.match(o.evidencia.cita or ""))]
+        self._encabezado = [o for o in self._ops.get("nombre_remitente", [])
+                            if o.fuente == DOCUMENTO and _ES_ENCABEZADO.match(o.evidencia.cita or "")]
+        self._ops["nombre_remitente"] = [o for o in self._ops.get("nombre_remitente", []) if o not in self._encabezado]
         self._elegidos.pop("nombre_remitente", None)
         self._persona_citada_desde_buzon_de_entidad()
         # el afectado que escribe desde el buzón de su empleador firma con el membrete y el NIT de la entidad
@@ -924,10 +967,10 @@ class Resolutor:
         if self._fuente is None:
             return False
         exito, empresa = self._consultar(lambda: self._fuente.empresa(nit))
-        if not exito or empresa is None or not empresa.correo:
+        if not exito or empresa is None:
             return False
-        return self._canal.strip().lower() == empresa.correo.strip().lower() \
-            or mismo_dominio(self._canal, empresa.correo) is True
+        return any(self._canal.strip().lower() == c.strip().lower() or mismo_dominio(self._canal, c) is True
+                   for c in (empresa.correo, *empresa.correos_registrados) if c)
 
     def _entidad_sin_documento(self) -> None:
         if "tipo_documento_remitente" not in self._esquema.campos:
@@ -954,7 +997,7 @@ class Resolutor:
             return
         nombre = self._nombre_solicitud(rol, None) or ""
         entidad = bool(nombre) and (es_razon_social(nombre) or bool(_RE_JUNTA.search(nombre)))
-        if entidad or (rol == "remitente" and len(cifras) == 9 and cifras[0] in "89"):
+        if entidad or (rol == "remitente" and clase_nit(clave_nit(cifras)) == "juridica"):
             tipo = NIT
         elif 5 <= len(cifras) <= 10:
             tipo = "CC"
@@ -1168,7 +1211,7 @@ class Resolutor:
         return [p for p in re.findall(r"[a-z]+", plegar(nombre or "")) if p not in _palabras_nombre_omitidas()]
 
     def _empresa_por_nombre(self) -> None:
-        nombre = self._nombre_solicitud("remitente", NIT)
+        nombre = self._nombre_solicitud("remitente", NIT) or self._nombre_del_encabezado()
         if not nombre or (not es_razon_social(nombre) and not _RE_JUNTA.search(nombre)):
             return
         junta = junta_por_nombre(nombre)

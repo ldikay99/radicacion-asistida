@@ -119,7 +119,7 @@ def test_corpus_sintetico_etiquetado_con_casos_dificiles(tmp_path):
             "instruccion_oculta", "duplicado"} <= dificultades
     assert {e.destino for e in etiquetas.values()} == {"automatica", "formulario"}
     tipos = {e.tipo_gestion for e in etiquetas.values() if e.tipo_gestion}
-    assert tipos == {t.value for t in TipoGestion} - {"no_determinado"}
+    assert tipos == {t.value for t in TipoGestion} - {"no_determinado", "no_corresponde"}
     solicitudes = destino / "solicitudes"
     ids = [id_externo(solicitudes / a) for a in etiquetas]
     assert len(set(ids)) == len(ids)

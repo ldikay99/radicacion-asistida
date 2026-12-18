@@ -18,20 +18,24 @@ def etapas(e, sid):
     return [(ev.etapa, ev.accion) for ev in e.auditoria.eventos(sid)]
 
 
-@pytest.mark.parametrize("texto, tipo, regla", [
-    (TEXTO_ML_CONTROVERSIA, TipoGestion.MEDICINA_LABORAL, "ML-04"),
-    (TEXTO_TUTELA, TipoGestion.TUTELA, "AREA-TUTELA"),
-    (TEXTO_PQRD, TipoGestion.PQRD, "AREA-PQRD"),
-])
-def test_clasificacion_por_tipo_y_radicacion_automatica(tmp_path, texto, tipo, regla):
+def test_clasificacion_y_radicacion_automatica_de_medicina_laboral(tmp_path):
     e = entorno(tmp_path)
-    sid = registrar(e.kb, [texto])
+    sid = registrar(e.kb, [TEXTO_ML_CONTROVERSIA])
     caso = e.p2.analizar(sid)
-    assert caso.sugerencia.tipo_gestion == tipo
+    assert caso.sugerencia.tipo_gestion == TipoGestion.MEDICINA_LABORAL
     assert caso.origen_decision == OrigenDecision.AUTOMATICA and caso.estado == EstadoSolicitud.RADICADA
-    assert caso.asignacion.regla_aplicada == regla
+    assert caso.asignacion.regla_aplicada == "ML-04"
     assert caso.radicacion.numero_radicado == "ENT-LOCAL-000001"
     assert e.kb.obtener_caso(sid).estado == EstadoSolicitud.RADICADA
+
+
+@pytest.mark.parametrize("texto, tipo", [(TEXTO_TUTELA, TipoGestion.TUTELA), (TEXTO_PQRD, TipoGestion.PQRD)])
+def test_otro_tipo_de_gestion_va_al_radicador_sin_radicar(tmp_path, texto, tipo):
+    e = entorno(tmp_path)
+    caso = e.p2.analizar(registrar(e.kb, [texto]))
+    assert caso.sugerencia.tipo_gestion == tipo and caso.motivos_revision[0] == "no_corresponde_al_area"
+    assert caso.origen_decision == OrigenDecision.RADICADOR and caso.estado == EstadoSolicitud.ENVIADA_FORMULARIO
+    assert e.sgdea.llamadas == 0
 
 
 def test_ml_controversia_gestar_va_a_oficina_11(tmp_path):
@@ -160,7 +164,7 @@ def test_formulario_no_disponible_se_reintenta_en_pendientes_sin_ia(tmp_path, ca
 
 def test_analizar_dos_veces_no_duplica_radicacion(tmp_path):
     e = entorno(tmp_path)
-    sid = registrar(e.kb, [TEXTO_TUTELA])
+    sid = registrar(e.kb, [TEXTO_ML_CONTROVERSIA])
     primero = e.p2.analizar(sid)
     segundo = e.p2.analizar(sid)
     assert primero.radicacion.numero_radicado == segundo.radicacion.numero_radicado
@@ -199,7 +203,7 @@ def test_lectura_nueva_sin_informacion_nueva_no_llama_a_la_ia(tmp_path):
 
 def test_fallo_sgdea_queda_aplazado_y_se_reintenta(tmp_path):
     e = entorno(tmp_path)
-    sid = registrar(e.kb, [TEXTO_TUTELA])
+    sid = registrar(e.kb, [TEXTO_ML_CONTROVERSIA])
     e.sgdea.fallar = True
     caso = e.p2.analizar(sid)
     assert caso.estado == EstadoSolicitud.APLAZADA and caso.asignacion is not None

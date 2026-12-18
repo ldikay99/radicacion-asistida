@@ -56,7 +56,8 @@ def test_un_tipo_inventado_queda_sin_determinar():
     ("SEXO M", "HOMBRE"), ("SEXO: F", "MUJER"), ("1.72 O+ M ESTATURA G.S. RH SEXO", "HOMBRE"), ("GENERO (M)", "HOMBRE"),
     ("1.60 A- F ESTATURA G.S. RH SEXO", "MUJER"), ("Sexo: M X F", "HOMBRE"), ("Sexo: M F X", "MUJER"),
     ("SEXO H M X", "MUJER"), ("SEXO H X M", "HOMBRE"), ("SEXO M F", None), ("Sexo H / M", None), ("M", None),
-    ("Sexo femenino", None), ("SEXO 12 M NAC", None)])
+    ("Sexo femenino", None), ("SEXO 12 M NAC", None), ("Edad/Sexo: 60a/M", "HOMBRE"), ("Edad/Sexo: 45a/íF", "MUJER"),
+    ("Edad/Sexo: 60a/|M", "HOMBRE")])
 def test_sexo_por_la_casilla(cita, genero):
     assert genero_en_casilla(cita) == genero
 

@@ -8,7 +8,7 @@ from pathlib import Path
 from demo import paginas
 from demo.radicacion_demo import MOTIVO_DEMO
 from radicacion.campos.esquema import cargar_esquema
-from radicacion.dominio.modelos import TipoDocumento
+from radicacion.dominio.modelos import TipoDocumento, TipoGestion
 from radicacion.p1_recepcion.lectura import MAX_CLAVES_CANDIDATAS, claves_candidatas
 
 CANALES = {"correo": "Correo electrónico", "formulario_web": "Formulario web", "ventanilla": "Ventanilla",
@@ -47,6 +47,7 @@ VALORES = {
     "pais_remitente": {"CO": "Colombia"}, "pais_afectado": {"CO": "Colombia"},
 }
 MOTIVOS = {
+    "no_corresponde_al_area": "No corresponde a Medicina Laboral",
     "asignacion_automatica_desactivada": "Radicación automática apagada",
     "hallazgo_seguridad": "La solicitud tiene un riesgo de seguridad",
     "duplicado": "Es igual a una solicitud ya recibida",
@@ -276,11 +277,11 @@ def _reclasificacion(e, caso, solicitud) -> dict:
     o = solicitud.reclasificacion
     definicion = e.catalogo.tipo(TipoGestion.MEDICINA_LABORAL)
     tramites = {s.codigo_sgdea: s.nombre for s in definicion.subtipos.values()} if definicion else {}
-    radicado = lambda r: {"numero": r.numero, "fecha": r.fecha, "tramite": tramites.get(r.tipo_solicitud),  # noqa: E731
+    radicado = lambda r: {"numero": r.numero, "fecha": r.fecha, "tipo_solicitud": tramites.get(r.tipo_solicitud),  # noqa: E731
                           "horas": r.horas, "mismo_correo": r.mismo_correo}
     salida = {"numero_pqrd": o.numero_pqrd, "fecha_pqrd": o.fecha_pqrd.isoformat() if o.fecha_pqrd else None,
               "estado": o.estado, "motivo": o.motivo, "descripcion": o.descripcion_prellenada,
-              "tramite_prellenado": tramites.get(o.tipo_solicitud_prellenado),
+              "tipo_solicitud_prellenado": tramites.get(o.tipo_solicitud_prellenado),
               "documentos": [{"nombre": d.nombre, "formato": (d.formato or "").upper(),
                               "tamano_kb": max(1, round((d.tamano_bytes or 0) / 1024))} for d in o.documentos],
               "relacionados": [radicado(r) for r in o.radicados_ml], "correos": list(o.correos), "propuesta": None}
@@ -289,7 +290,7 @@ def _reclasificacion(e, caso, solicitud) -> dict:
         salida["propuesta"] = {
             "decision": p.decision.value, "texto": DECISIONES[p.decision.value],
             "duplicados": [radicado(r) for r in p.duplicados], "correos": list(p.correos),
-            "tramite": tramites.get(p.tipo_solicitud), "confianza_tipo": p.confianza_tipo,
+            "tipo_solicitud": tramites.get(p.tipo_solicitud), "confianza_tipo": p.confianza_tipo,
             "pertinencia": p.pertinencia.model_dump() if p.pertinencia else None,
             "tipo": e.catalogo.tipos[p.tipo_gestion].nombre if p.tipo_gestion in e.catalogo.tipos else None,
             "cambios": [_cambio(c, e.catalogo) for c in p.cambios],
@@ -562,10 +563,10 @@ def _valor(campo: str, valor: str | None, catalogo) -> str | None:
         definicion = catalogo_tipos().tipos.get(valor)
         return definicion.nombre if definicion else valor
     if campo == "tipo_tramite":
-        definicion = next((d for t, d in catalogo.tipos.items() if t.value == valor), None)
+        definicion = catalogo.tipo(TipoGestion(valor)) if valor in {t.value for t in TipoGestion} else None
         return definicion.nombre if definicion else valor
     if campo == "tipo_solicitud":
-        for definicion in catalogo.tipos.values():
+        for definicion in [*catalogo.tipos.values(), *([catalogo.no_corresponde] if catalogo.no_corresponde else [])]:
             if valor in definicion.subtipos:
                 return definicion.subtipos[valor].nombre
     if campo.startswith("municipio_"):
@@ -636,7 +637,7 @@ def _analisis(e, caso, por_id: dict, documentos: dict, eventos: list[dict] | Non
         definicion = catalogo.tipo(s.tipo_gestion)
         subtipo = definicion.subtipos.get(s.subtipo) if definicion and s.subtipo else None
         tipo = {"codigo": s.tipo_gestion.value, "nombre": definicion.nombre if definicion else "No determinado",
-                "subtipo": subtipo.nombre if subtipo else None, "confianza": s.confianza,
+                "subtipo": subtipo.nombre if subtipo else None, "subtipo_codigo": s.subtipo, "confianza": s.confianza,
                 "justificacion": s.justificacion or None,
                 "evidencias": [{"cita": ev.cita, "ubicacion": _documento_de(ev.model_dump(), por_id, documentos)}
                                for ev in s.evidencias_clasificacion]}

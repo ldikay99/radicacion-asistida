@@ -270,16 +270,19 @@ def digito_verificacion_nit(base: str) -> int:
 
 
 def separar_nit(valor: str) -> tuple[str, str | None]:
-    """'860.069.804-2' → ('860069804', '2'). Sin guion, 10 dígitos que empiezan por 8 o 9 llevan el DV pegado."""
+    """'860.069.804-2' → ('860069804', '2'). Sin guion, el DV va pegado si el número entero no es un NIT posible, lo
+    que queda sí lo es y el último dígito es su DV."""
     _, numero = separar_tipo(valor)
     limpio = _SEPARADORES.sub("", numero).replace("–", "-").replace("'", "").replace("’", "")
     if "-" in limpio:
         base, _, dv = limpio.rpartition("-")
         return solo_digitos(base), (solo_digitos(dv) or None)
-    digitos = solo_digitos(limpio)
-    if len(digitos) == 10 and digitos[0] in "89":
-        return digitos[:9], digitos[9]
-    return digitos, None
+    digitos = solo_digitos(limpio).lstrip("0")
+    base = digitos[:-1]
+    if len(digitos) >= 4 and clase_nit(digitos) == "fuera_de_rango" and clase_nit(base) != "fuera_de_rango" \
+            and str(digito_verificacion_nit(base)) == digitos[-1]:
+        return base, digitos[-1]
+    return solo_digitos(limpio), None
 
 
 def clase_nit(base: str) -> str:
@@ -290,11 +293,6 @@ def clase_nit(base: str) -> str:
     if len(base) <= 8 or (len(base) == 10 and base[0] in "12"):
         return "natural"
     return "fuera_de_rango"
-
-
-def _dv_explicito(numero: str) -> bool:
-    """El DV viene separado por guion ('800197268-4'); si no, `separar_nit` lo toma pegado a 10 dígitos."""
-    return "-" in _SEPARADORES.sub("", numero).replace("–", "-")
 
 
 def validar_nit(valor: str) -> Resultado:
@@ -313,9 +311,9 @@ def validar_nit(valor: str) -> Resultado:
         return rechazo("nit_propio", base)
     esperado = str(digito_verificacion_nit(base))
     clase = clase_nit(base)
-    if dv is not None and dv != esperado and not _dv_explicito(numero):
-        return revision("nit_dv_no_confirmado", base + dv, base_si_dv=base, dv_leido=dv, dv_esperado=esperado,
-                        clase=clase_nit(base + dv))
+    if dv is None and clase == "fuera_de_rango" and clase_nit(base[:-1]) == "juridica":
+        return revision("nit_dv_no_confirmado", base, base_si_dv=base[:-1], dv_leido=base[-1],
+                        dv_esperado=str(digito_verificacion_nit(base[:-1])), clase=clase)
     if dv is not None and dv != esperado:
         return revision("dv_invalido", base, dv=dv, dv_esperado=esperado, clase=clase)
     if clase == "fuera_de_rango":

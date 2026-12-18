@@ -18,8 +18,9 @@ from radicacion.parametros import Parametros, ParametrosFijos
 CFG = Parametros(ParametrosFijos({"umbral_confianza": 0.9}))
 
 
-def sug(tipo=TipoGestion.PQRD):
-    return SugerenciaIA(tipo_gestion=tipo, confianza=1.0, justificacion="j")
+def sug(tipo=TipoGestion.MEDICINA_LABORAL):
+    return SugerenciaIA(tipo_gestion=tipo, subtipo="controversia" if tipo == TipoGestion.MEDICINA_LABORAL else None,
+                        confianza=1.0, justificacion="j")
 
 
 def val(confianza, pendientes=None, observaciones=None):

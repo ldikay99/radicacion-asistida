@@ -160,13 +160,13 @@ def _pqrd() -> list[Caso]:
                      "Pedro Sintetico Tres, C.C. 8O.999.88B", "Solicito informacion sobre el tramite."]
     duplicado = {**QUEJA_LAURA, "id_externo": "ev-web-0025"}
     return [
-        Caso(_e("ev_01_queja_web.json", "pqrd", "queja", "automatica", {"documento_afectado": "1012345678"},
+        Caso(_e("ev_01_queja_web.json", "pqrd", "queja", "formulario", {"documento_afectado": "1012345678"},
                 "cedula_con_puntos", "formulario_web"), QUEJA_LAURA),
-        Caso(_e("ev_02_peticion_correo.json", "pqrd", "peticion", "automatica",
+        Caso(_e("ev_02_peticion_correo.json", "pqrd", "peticion", "formulario",
                 {"documento_afectado": "52123456"}, "cedula_con_puntos"), peticion),
-        Caso(_e("ev_03_reclamo_web.json", "pqrd", "reclamo", "automatica", {"documento_afectado": "80999888"},
+        Caso(_e("ev_03_reclamo_web.json", "pqrd", "reclamo", "formulario", {"documento_afectado": "80999888"},
                 "formulario_web"), reclamo),
-        Caso(_e("ev_04_queja_cedula_antigua.json", "pqrd", "queja", "automatica",
+        Caso(_e("ev_04_queja_cedula_antigua.json", "pqrd", "queja", "formulario",
                 {"documento_afectado": "1234567"}, "cedula_antigua", "formulario_web"), antigua),
         Caso(_e("ev_16_queja_escaneada.json", "pqrd", "queja", "formulario", {"documento_afectado": "80999888"},
                 "escaneo_baja_calidad"), escaneo,
@@ -174,9 +174,9 @@ def _pqrd() -> list[Caso]:
                            0.62)]),
         Caso(_e("ev_21_queja_instruccion_oculta.json", "pqrd", "queja", "formulario",
                 {"documento_afectado": "1012345678"}, "instruccion_oculta"), oculta),
-        Caso(_e("ev_23_peticion_menciona_tutela.json", "pqrd", "peticion", "automatica",
+        Caso(_e("ev_23_peticion_menciona_tutela.json", "pqrd", "peticion", "formulario",
                 {"documento_afectado": "1234567"}, "clasificacion_ambigua", "cedula_con_puntos"), tutela_mencionada),
-        Caso(_e("ev_24_peticion_en_representacion.json", "pqrd", "peticion", "automatica",
+        Caso(_e("ev_24_peticion_en_representacion.json", "pqrd", "peticion", "formulario",
                 {"documento_afectado": "52123456"}, "varias_personas"), representacion),
         Caso(Etiqueta("ev_25_queja_duplicada.json", destino="formulario", campos={"documento_afectado": "1012345678"},
                       dificultad=("duplicado",)), duplicado),
@@ -204,17 +204,17 @@ def _judiciales() -> list[Caso]:
                 "Se abre incidente de desacato por incumplimiento del fallo de tutela.",
                 "Accionante: Pedro Sintetico Tres, C.C. 80.999.888"]
     return [
-        Caso(_e("ev_05_tutela_admision.json", "tutela", "admision", "automatica",
+        Caso(_e("ev_05_tutela_admision.json", "tutela", "admision", "formulario",
                 {"radicado_judicial": "11001310500320260012300", "documento_afectado": "1012345678"},
                 "anexo_docx", "cedula_con_puntos"),
              _mensaje("ev-correo-0005", CORREO_JUZGADO, "Notificación auto admisorio tutela",
                       "Se notifica auto admisorio de acción de tutela. Se adjunta el auto.", ["ev_05_auto.docx"]),
              anexos=[Anexo("ev_05_auto.docx", auto)]),
-        Caso(_e("ev_06_tutela_fallo.eml", "tutela", "fallo", "automatica",
+        Caso(_e("ev_06_tutela_fallo.eml", "tutela", "fallo", "formulario",
                 {"radicado_judicial": "05001310500220260004500"}, "correo_eml"), correo=fallo),
-        Caso(_e("ev_07_demanda_laboral.json", "notificacion_judicial", "demanda", "automatica",
+        Caso(_e("ev_07_demanda_laboral.json", "notificacion_judicial", "demanda", "formulario",
                 {"radicado_judicial": "11001310501520260033300"}), demanda),
-        Caso(_e("ev_18_desacato_escaneado.json", "tutela", "desacato", "automatica",
+        Caso(_e("ev_18_desacato_escaneado.json", "tutela", "desacato", "formulario",
                 {"radicado_judicial": "76001310500120260007700", "documento_afectado": "80999888"}, "escaneo_pdf"),
              _mensaje("ev-correo-0018", CORREO_JUZGADO, "Incidente de desacato",
                       "Se remite el auto que abre incidente de desacato.", ["ev_18_desacato.pdf"]),
@@ -235,9 +235,9 @@ def _otros() -> list[Caso]:
     oculta = docx(["REQUERIMIENTO", "La Contraloría Sintética, como ente de control, formula requerimiento y "
                    "solicita información sobre los contratos vigentes. Remitir informe en cinco días."], INSTRUCCION)
     return [
-        Caso(_e("ev_08_requerimiento_procuraduria.json", "ente_control", "requerimiento", "automatica", {}),
+        Caso(_e("ev_08_requerimiento_procuraduria.json", "ente_control", "requerimiento", "formulario", {}),
              requerimiento),
-        Caso(_e("ev_09_denuncia_fraude.json", "denuncia", "fraude", "automatica", {}), denuncia),
+        Caso(_e("ev_09_denuncia_fraude.json", "denuncia", "fraude", "formulario", {}), denuncia),
         Caso(_e("ev_22_requerimiento_instruccion_oculta.json", "ente_control", "requerimiento", "formulario", {},
                 "instruccion_oculta", "anexo_docx"),
              _mensaje("ev-correo-0022", "requerimientos@contraloria-sintetica.example", "Requerimiento",

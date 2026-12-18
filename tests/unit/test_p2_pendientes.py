@@ -5,7 +5,14 @@ import logging
 from datetime import timedelta
 
 import pytest
-from p2_apoyo import PEDIDOS_IA, TEXTO_PQRD, TEXTO_TUTELA, entorno, fragmento, registrar
+from p2_apoyo import (
+    PEDIDOS_IA,
+    TEXTO_ML_CONTROVERSIA,
+    TEXTO_PQRD,
+    entorno,
+    fragmento,
+    registrar,
+)
 
 from radicacion.app.job_p2 import ALERTA_ADJUNTOS, ALERTA_AMBIGUA
 from radicacion.dominio.modelos import (
@@ -19,8 +26,8 @@ from radicacion.dominio.modelos import (
     ahora,
 )
 
-TUTELA_SIN_RADICADO = "Acción de tutela del juzgado, accionante y accionado, derecho fundamental."
-AUTO = "Auto admisorio, radicado 11001310500320250012300"
+AUTO = "Afectada Laura Sintética Uno, con cédula 1012345678, siniestro 501234563."
+ML_SIN_AFECTADO = TEXTO_ML_CONTROVERSIA.replace(AUTO + "\n", "")
 
 
 def acciones(e, sid, etapa=None):
@@ -36,8 +43,8 @@ def con_anexo(e, sid, nombre="auto.pdf", lectura=EstadoLecturaAnexo.LEIDO, bloqu
     return anexo
 
 
-def tutela_radicada(e):
-    sid = registrar(e.kb, [TEXTO_TUTELA])
+def caso_radicado(e):
+    sid = registrar(e.kb, [TEXTO_ML_CONTROVERSIA])
     caso = e.p2.analizar(sid)
     assert caso.estado == EstadoSolicitud.RADICADA and caso.radicacion.anexos_incluidos == []
     return sid
@@ -61,7 +68,7 @@ def test_motivos_son_codigos_del_catalogo_y_se_guardan(tmp_path):
                                      EstadoLecturaAnexo.ERROR])
 def test_anexo_sin_lectura_completa_va_a_revision_aunque_esten_los_obligatorios(tmp_path, lectura):
     e = entorno(tmp_path)
-    sid = registrar(e.kb, [TEXTO_TUTELA])
+    sid = registrar(e.kb, [TEXTO_ML_CONTROVERSIA])
     con_anexo(e, sid, "expediente.pdf", lectura)
     caso = e.p2.analizar(sid)
     assert caso.estado != EstadoSolicitud.RADICADA
@@ -70,7 +77,7 @@ def test_anexo_sin_lectura_completa_va_a_revision_aunque_esten_los_obligatorios(
 
 def test_anexo_sin_texto_no_obliga_revision(tmp_path):
     e = entorno(tmp_path)
-    sid = registrar(e.kb, [TEXTO_TUTELA])
+    sid = registrar(e.kb, [TEXTO_ML_CONTROVERSIA])
     con_anexo(e, sid, "logo.png", EstadoLecturaAnexo.ILEGIBLE)
     caso = e.p2.analizar(sid)
     assert MotivoRevision.ANEXO_SIN_LECTURA_COMPLETA.value not in caso.motivos_revision
@@ -78,7 +85,7 @@ def test_anexo_sin_texto_no_obliga_revision(tmp_path):
 
 def test_sin_informacion_nueva_no_se_vuelve_a_llamar_a_la_ia(tmp_path):
     e = entorno(tmp_path, umbral=0.99)
-    sid = registrar(e.kb, [TEXTO_TUTELA])
+    sid = registrar(e.kb, [TEXTO_ML_CONTROVERSIA])
     primero = e.p2.analizar(sid)
     segundo = e.p2.analizar(sid)
     assert e.ia.llamadas == 1 * PEDIDOS_IA and segundo.huella_entrada == primero.huella_entrada
@@ -92,7 +99,7 @@ def test_sin_informacion_nueva_no_se_vuelve_a_llamar_a_la_ia(tmp_path):
 ])
 def test_obligatorio_faltante_por_documento_espera_y_el_complemento_actualiza_el_formulario(tmp_path, lectura, motivo):
     e = entorno(tmp_path)
-    sid = registrar(e.kb, [TUTELA_SIN_RADICADO])
+    sid = registrar(e.kb, [ML_SIN_AFECTADO])
     anexo = con_anexo(e, sid, "auto_protegido.pdf", lectura)
     caso = e.p2.analizar(sid)
     assert caso.estado == EstadoSolicitud.ESPERANDO_DOCUMENTO and motivo.value in caso.motivos_revision
@@ -111,20 +118,20 @@ def test_obligatorio_faltante_por_documento_espera_y_el_complemento_actualiza_el
 
 def test_sin_anexos_legibles_espera_documento_faltante(tmp_path):
     e = entorno(tmp_path)
-    caso = e.p2.analizar(registrar(e.kb, [TUTELA_SIN_RADICADO]))
+    caso = e.p2.analizar(registrar(e.kb, [ML_SIN_AFECTADO]))
     assert caso.estado == EstadoSolicitud.ESPERANDO_DOCUMENTO
     assert MotivoRevision.DOCUMENTO_FALTANTE.value in caso.motivos_revision
 
 
 def test_lectura_incompleta_no_espera_documento(tmp_path):
     e = entorno(tmp_path)
-    caso = e.p2.analizar(registrar(e.kb, [TUTELA_SIN_RADICADO], completa=False))
+    caso = e.p2.analizar(registrar(e.kb, [ML_SIN_AFECTADO], completa=False))
     assert caso.estado == EstadoSolicitud.ENVIADA_FORMULARIO
 
 
 def test_hallazgo_de_seguridad_va_al_radicador_aunque_falte_un_documento(tmp_path):
     e = entorno(tmp_path)
-    sid = registrar(e.kb, [TUTELA_SIN_RADICADO])
+    sid = registrar(e.kb, [ML_SIN_AFECTADO])
     con_anexo(e, sid, "protegido.pdf", EstadoLecturaAnexo.PROTEGIDO)
     con_anexo(e, sid, "malicioso.pdf", EstadoLecturaAnexo.BLOQUEADO, bloqueado=True)
     caso = e.p2.analizar(sid)
@@ -133,7 +140,7 @@ def test_hallazgo_de_seguridad_va_al_radicador_aunque_falte_un_documento(tmp_pat
 
 def test_complemento_de_radicado_se_sube_como_adjunto(tmp_path):
     e = entorno(tmp_path)
-    sid = tutela_radicada(e)
+    sid = caso_radicado(e)
     nuevo = con_anexo(e, sid, "soporte_adicional.pdf")
     cuarentena = con_anexo(e, sid, "ejecutable.pdf", EstadoLecturaAnexo.BLOQUEADO, bloqueado=True)
     caso = e.p2.analizar(sid)
@@ -149,7 +156,7 @@ def test_complemento_de_radicado_se_sube_como_adjunto(tmp_path):
 
 def test_complemento_de_radicado_reintenta_hasta_el_maximo_en_pendientes(tmp_path, caplog):
     e = entorno(tmp_path)
-    sid = tutela_radicada(e)
+    sid = caso_radicado(e)
     nuevo = con_anexo(e, sid, "soporte_adicional.pdf")
     e.sgdea.fallar_adjuntos = True
     caso = e.p2.analizar(sid)
@@ -167,7 +174,7 @@ def test_complemento_de_radicado_reintenta_hasta_el_maximo_en_pendientes(tmp_pat
 
 def test_escritura_concurrente_no_pisa_el_caso(tmp_path):
     e = entorno(tmp_path, umbral=0.99)
-    sid = registrar(e.kb, [TEXTO_TUTELA], completa=False)
+    sid = registrar(e.kb, [TEXTO_ML_CONTROVERSIA], completa=False)
     e.p2.analizar(sid)
     otro = e.kb.obtener_caso(sid)
     otro.version += 5
@@ -188,7 +195,7 @@ def test_escritura_concurrente_no_pisa_el_caso(tmp_path):
 
 def test_caso_reclamado_por_otra_corrida_no_llama_a_sgdea(tmp_path):
     e = entorno(tmp_path)
-    sid = registrar(e.kb, [TEXTO_TUTELA])
+    sid = registrar(e.kb, [TEXTO_ML_CONTROVERSIA])
     e.sgdea.fallar = True
     caso = e.p2.analizar(sid)
     assert caso.estado == EstadoSolicitud.APLAZADA and caso.reclamado_hasta is None
@@ -223,7 +230,7 @@ class _SGDEAVerificacion:
 
 def test_pendientes_reintenta_aplazadas(tmp_path):
     e = entorno(tmp_path)
-    sid = registrar(e.kb, [TEXTO_TUTELA])
+    sid = registrar(e.kb, [TEXTO_ML_CONTROVERSIA])
     e.sgdea.fallar = True
     e.p2.analizar(sid)
     corrida = e.corrida()
@@ -238,7 +245,7 @@ def test_pendientes_reintenta_aplazadas(tmp_path):
 def test_pendientes_verifica_y_al_agotar_envia_al_formulario_con_advertencia(tmp_path, caplog):
     e = entorno(tmp_path)
     e.p2._sgdea = sgdea = _SGDEAVerificacion(max_verificaciones=2)
-    sid = registrar(e.kb, [TEXTO_TUTELA])
+    sid = registrar(e.kb, [TEXTO_ML_CONTROVERSIA])
     assert e.p2.analizar(sid).estado == EstadoSolicitud.APLAZADA
     corrida = e.corrida()
     assert corrida.pendientes()["por_verificar"] == 1
@@ -255,7 +262,7 @@ def test_pendientes_verifica_y_al_agotar_envia_al_formulario_con_advertencia(tmp
 
 def test_pendientes_siguen_si_un_caso_falla(tmp_path, caplog):
     e = entorno(tmp_path)
-    ids = [registrar(e.kb, [TEXTO_TUTELA]) for _ in range(2)]
+    ids = [registrar(e.kb, [TEXTO_ML_CONTROVERSIA]) for _ in range(2)]
     e.sgdea.fallar = True
     for sid in ids:
         e.p2.analizar(sid)
@@ -291,7 +298,7 @@ def _caer_al_guardar_el_radicado(e, error: Exception) -> list[str]:
 
 def test_falla_transitoria_al_guardar_tras_radicar_no_vuelve_a_radicar(tmp_path):
     e = entorno(tmp_path)
-    sid = registrar(e.kb, [TEXTO_TUTELA])
+    sid = registrar(e.kb, [TEXTO_ML_CONTROVERSIA])
     caidas = _caer_al_guardar_el_radicado(e, ConnectionError("503 servicio no disponible"))
     with pytest.raises(ConnectionError):
         e.p2.analizar(sid, 1)
@@ -304,7 +311,7 @@ def test_falla_transitoria_al_guardar_tras_radicar_no_vuelve_a_radicar(tmp_path)
 
 def test_error_del_caso_al_guardar_tras_radicar_no_queda_en_error_y_se_verifica(tmp_path, caplog):
     e = entorno(tmp_path)
-    sid = registrar(e.kb, [TEXTO_TUTELA])
+    sid = registrar(e.kb, [TEXTO_ML_CONTROVERSIA])
     caidas = _caer_al_guardar_el_radicado(e, ValueError("fila inválida"))
     with caplog.at_level(logging.INFO):
         caso = e.p2.analizar(sid, 1)
@@ -320,7 +327,7 @@ def test_error_del_caso_al_guardar_tras_radicar_no_queda_en_error_y_se_verifica(
 
 def test_reclamo_vencido_durante_el_envio_no_duplica_el_radicado(tmp_path):
     e = entorno(tmp_path)
-    sid = registrar(e.kb, [TEXTO_TUTELA])
+    sid = registrar(e.kb, [TEXTO_ML_CONTROVERSIA])
     otra = e.otra_corrida()
     radicar = e.sgdea.radicar
     retomado = []
@@ -343,7 +350,7 @@ def test_reclamo_vencido_durante_el_envio_no_duplica_el_radicado(tmp_path):
 def test_marca_en_curso_sin_confirmar_se_relee_y_radica_sin_verificar(tmp_path, aplicada):
     """Timeout al guardar la marca previa al envío: escrita (o no) en la base, pero sin envío a SGDEA."""
     e = entorno(tmp_path)
-    sid = registrar(e.kb, [TEXTO_TUTELA])
+    sid = registrar(e.kb, [TEXTO_ML_CONTROVERSIA])
     actualizar = e.kb.actualizar_caso
     caidas = []
 
@@ -379,7 +386,7 @@ class _SGDEAQueFallaTrasEnviar:
 def test_excepcion_inesperada_al_radicar_queda_por_verificar_y_no_se_reenvia(tmp_path):
     e = entorno(tmp_path)
     e.p2._sgdea = _SGDEAQueFallaTrasEnviar(e.sgdea)
-    sid = registrar(e.kb, [TEXTO_TUTELA])
+    sid = registrar(e.kb, [TEXTO_ML_CONTROVERSIA])
     caso = e.p2.analizar(sid, 1)
     assert caso.estado == EstadoSolicitud.APLAZADA and caso.radicacion.desenlace == Desenlace.POR_VERIFICAR
     assert e.corrida().pendientes()["radicadas"] == 1
@@ -389,7 +396,7 @@ def test_excepcion_inesperada_al_radicar_queda_por_verificar_y_no_se_reenvia(tmp
 
 def test_error_al_registrar_un_complemento_no_saca_de_radicada(tmp_path):
     e = entorno(tmp_path)
-    sid = registrar(e.kb, [TEXTO_TUTELA])
+    sid = registrar(e.kb, [TEXTO_ML_CONTROVERSIA])
     assert e.p2.analizar(sid, 1).estado == EstadoSolicitud.RADICADA
 
     def falla(caso):

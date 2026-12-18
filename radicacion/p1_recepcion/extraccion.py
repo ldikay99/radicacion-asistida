@@ -128,7 +128,7 @@ def _reglas_documento(texto: str) -> Iterator[_Hallazgo]:
                 m = replace(m, tipo=tipo)
         numero = m.numero
         if m.tipo == NIT:
-            numero = _nit_extraido(m.numero, m.dv)
+            numero = separar_nit(m.numero)[0]
         yield _Hallazgo("documento_identidad", f"{m.tipo or SIN_TIPO} {numero}", m.inicio, m.fin)
         if m.tipo == NIT and 3 <= len(numero) <= 10:
             yield _Hallazgo("nit", numero, m.inicio, m.fin)
@@ -208,9 +208,7 @@ def _valores_de_fila(encabezado: list[str], valores: list[str], desde: int, hast
         celda = re.sub(r"^(?i:nit|rut)\.?\s*(?:(?i:no)\.?\s*)?[:#]?\s*", "", valores[c].strip()) if c < len(valores) else ""
         if c < len(valores) and re.fullmatch(r"\d[\d.,'’ \-]{1,18}\d", celda):
             valores = [*valores[:c], celda, *valores[c + 1:]]
-            dv = re.search(r"[-–]\s*(\d)\s*$", valores[c])
-            base = solo_digitos(valores[c][:dv.start()] if dv else valores[c])
-            cifras = _nit_extraido(base, dv.group(1) if dv else None)
+            cifras = separar_nit(valores[c])[0]
             if 3 <= len(cifras) <= 10:
                 yield _Hallazgo("nit", cifras, desde, hasta)
     for c in numero:
@@ -233,7 +231,7 @@ def _valores_de_fila(encabezado: list[str], valores: list[str], desde: int, hast
         if not 3 <= len(cifras) <= 15:
             continue
         if t == NIT:
-            yield _Hallazgo("nit", _nit_extraido(cifras, None), desde, hasta)
+            yield _Hallazgo("nit", separar_nit(cifras)[0], desde, hasta)
             continue
         yield _Hallazgo("documento_identidad", f"{t or SIN_TIPO} {cifras}", desde, hasta)
 
@@ -307,13 +305,6 @@ def _reglas_tabla_texto(texto: str) -> Iterator[_Hallazgo]:
             yield from _valores_de_fila(encabezado, [c for c, _, _ in fila], inicios[j], inicios[j] + len(lineas[j]))
             j += 1
         i = max(j, i + 1)
-
-
-def _nit_extraido(numero: str, dv: str | None) -> str:
-    if dv is None and len(numero) == 10 and numero[0] in "89":
-        base, ultimo = numero[:9], numero[9]
-        return base if str(digito_verificacion_nit(base)) == ultimo else numero
-    return separar_nit(numero)[0]
 
 
 def _reglas_siniestro(texto: str) -> Iterator[_Hallazgo]:

@@ -122,3 +122,70 @@ tipos:
     subtipos:
       fraude: {nombre: Posible fraude, palabras_guia: [fraude, suplantación]}
       corrupcion: {nombre: Posible corrupción, palabras_guia: [corrupción, soborno, dádiva]}
+
+# Lo que llega al buzón de Medicina Laboral y no es suyo. No se radica ni se redirige: lo revisa el radicador.
+# Categorías medidas en el buzón y en las reclasificaciones de SGDEA. Solo las usa la clasificación (no la extracción).
+no_corresponde:
+  nombre: No corresponde a Medicina Laboral
+  descripcion: >-
+    Lo que llega al buzón de Medicina Laboral pero no es un trámite de calificación de una persona. El nombre de la
+    categoría dice qué es, en palabras sencillas.
+  palabras_guia: []
+  subtipos:
+    reporte_desplazamiento:
+      nombre: Reporte de desplazamiento de trabajadores
+      descripcion: >-
+        Un empleador o una entidad avisa a la ARL que uno o varios trabajadores viajan, salen a campo o en comisión,
+        trabajan fuera de la sede o en casa, o participan en una actividad (deportiva, de bienestar, jornada especial),
+        para que tengan cobertura; también la solicitud de autorización o el formato de ese desplazamiento.
+    reembolso_gastos:
+      nombre: Reembolso de transporte o gastos de traslado
+      descripcion: >-
+        Pedido de reembolso o pago de transporte, gastos de traslado, alojamiento o alimentación para asistir a citas,
+        terapias o valoraciones.
+    reporte_accidente:
+      nombre: Reporte de accidente o enfermedad laboral
+      descripcion: >-
+        Reporte de un accidente de trabajo o de una enfermedad laboral (FURAT, FUREL, aviso de un evento nuevo), su
+        investigación o su seguimiento, cuando no se envía para una calificación en curso ni la pide.
+    prestacion_economica:
+      nombre: Incapacidades y pagos al trabajador
+      descripcion: >-
+        Pago o reconocimiento de incapacidades temporales, indemnizaciones (también la de una incapacidad permanente
+        parcial ya calificada), pensiones, auxilios o devoluciones de dinero.
+    prestacion_asistencial:
+      nombre: Atención en salud
+      descripcion: >-
+        Autorizaciones, citas, terapias, medicamentos, exámenes, cirugías u otras órdenes de atención en salud.
+    cuenta_cobro:
+      nombre: Cuenta de cobro o factura de un proveedor
+      descripcion: >-
+        Cuenta de cobro, factura u honorarios de un proveedor, una IPS o un profesional por sus servicios. Los
+        honorarios que cobra una junta de calificación para calificar no son esto: son medicina laboral.
+    recobro:
+      nombre: Recobro entre entidades
+      descripcion: Recobro o cobro entre EPS, AFP o ARL por atenciones o prestaciones ya pagadas.
+    afiliacion_aportes:
+      nombre: Afiliación o aportes
+      descripcion: >-
+        Afiliación, aportes, novedades, certificados de afiliación o de cobertura, retiro o traslado de ARL.
+    copia_documentos:
+      nombre: Copia de documentos para una entidad
+      descripcion: >-
+        Una entidad (EPS, AFP, otra ARL, un juzgado) pide copia, reenvío o constancia de documentos o de su envío.
+        La copia del expediente de calificación que pide la persona o su apoderado sí es medicina laboral.
+    rehabilitacion:
+      nombre: Rehabilitación, reintegro o recomendaciones laborales
+      descripcion: >-
+        Recomendaciones o restricciones médico-laborales, reintegro, readaptación, análisis o visita del puesto de
+        trabajo que se piden como servicio, sin una calificación en curso.
+    informativo:
+      nombre: Aviso o comunicación sin solicitud
+      descripcion: >-
+        Acuses de recibo, confirmaciones automáticas, avisos de entrega o de lectura, respuestas a comunicaciones que
+        envió la aseguradora, publicidad o comunicaciones internas, sin una solicitud ni un documento que actuar.
+    otra_area:
+      nombre: Asunto de otra área
+      descripcion: >-
+        Otro asunto que no es la calificación de una persona (certificados, contratos, temas administrativos de la
+        aseguradora); la justificación dice cuál.

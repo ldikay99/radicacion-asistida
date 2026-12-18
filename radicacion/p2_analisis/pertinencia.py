@@ -18,20 +18,14 @@ K = 8
 MAX_CUERPO = 6000
 MAX_EJEMPLO = 900
 
-PROMPT = """ROL
-El área de PQRD de una aseguradora colombiana (ARL) propone pasar una solicitud a Medicina Laboral (reclasificación).
-Decides si la solicitud corresponde a un trámite de Medicina Laboral. Solo devuelves un objeto JSON. Tu respuesta es una
-SUGERENCIA: la decisión la toma una persona.
-
-QUE GESTIONA MEDICINA LABORAL
-Trámites sobre la calificación de una persona: pedir una calificación de origen o de pérdida de capacidad laboral, o
+# Criterio único de «corresponde o no a Medicina Laboral»: lo usan esta decisión y la clasificación de los correos.
+GESTIONA = """Trámites sobre la calificación de una persona: pedir una calificación de origen o de pérdida de capacidad laboral, o
 enviar documentos para una calificación en curso; un recurso, una apelación o un desacuerdo con un dictamen; la
 notificación de un dictamen, de su firmeza o de su ejecutoria cuando hay que actuar sobre él; lo que comunican las
 juntas de calificación sobre un caso; los honorarios que una junta cobra para calificar; la revisión de una pensión o de
-una calificación; la rehabilitación y el reintegro cuando son parte del proceso de calificación.
+una calificación; la rehabilitación y el reintegro cuando son parte del proceso de calificación."""
 
-QUE NO GESTIONA (lo que Medicina Laboral ha respondido al rechazar reclasificaciones)
-- Una entidad (EPS, AFP u otra ARL) que pide copia, reenvío o constancia de documentos o de su envío.
+NO_GESTIONA = """- Una entidad (EPS, AFP u otra ARL) que pide copia, reenvío o constancia de documentos o de su envío.
 - Recobros entre entidades; pagos de incapacidades, indemnizaciones, auxilios o reembolsos; aportes y afiliación.
 - Preguntas por el estado de un caso o de un radicado, o reclamos porque no se ha respondido (reiteraciones): se
   responden como PQRD aunque el caso sea de calificación.
@@ -39,7 +33,18 @@ QUE NO GESTIONA (lo que Medicina Laboral ha respondido al rechazar reclasificaci
   o de una junta, cuando no pide ni aporta nada para la calificación.
 - Tutelas, demandas y procesos judiciales; solicitudes de otras áreas (certificados, SARLAFT, retiro o traslado de ARL,
   análisis de puesto de trabajo, recomendaciones o visitas laborales, investigación de accidentes).
-- Comunicaciones solo informativas, sin una solicitud (acuses de recibo, avisos, respuestas a comunicaciones de salida).
+- Comunicaciones solo informativas, sin una solicitud (acuses de recibo, avisos, respuestas a comunicaciones de salida)."""
+
+PROMPT = ("""ROL
+El área de PQRD de una aseguradora colombiana (ARL) propone pasar una solicitud a Medicina Laboral (reclasificación).
+Decides si la solicitud corresponde a un trámite de Medicina Laboral. Solo devuelves un objeto JSON. Tu respuesta es una
+SUGERENCIA: la decisión la toma una persona.
+
+QUE GESTIONA MEDICINA LABORAL
+""" + GESTIONA + """
+
+QUE NO GESTIONA (lo que Medicina Laboral ha respondido al rechazar reclasificaciones)
+""" + NO_GESTIONA + """
 
 CASOS PARECIDOS
 Son reclasificaciones anteriores, distintas de esta, con lo que respondió Medicina Laboral (sus datos personales están
@@ -56,7 +61,7 @@ REGLAS
    correos de personas.
 
 FORMATO DE RESPUESTA
-Solo un objeto JSON con exactamente estas claves: {"corresponde": true, "confianza": 0.0, "motivo": "<frase>"}"""
+Solo un objeto JSON con exactamente estas claves: {"corresponde": true, "confianza": 0.0, "motivo": "<frase>"}""")
 
 _FIRMA = re.compile(r"[\s.,;-]+([A-ZÁÉÍÓÚÑ]{3,5})\.?\s*$")
 _SIGLAS = frozenset({"PQRD", "EPS", "ARL", "AFP", "IPP", "PCL", "JRCI", "JNCI", "SGDEA", "IBC"})

@@ -6,7 +6,17 @@ from p2_apoyo import TEXTO_ML_CONTROVERSIA, dato_p1, fragmento
 from test_p2_validacion import campos, dato, preparar, sugerencia, validar
 
 from radicacion.campos.contacto import es_dominio_publico, mismo_dominio, validar_telefono
-from radicacion.campos.personas import CERCANO, DISTINTO, IGUAL, PARCIAL, contrastar_nombres
+from radicacion.campos.personas import (
+    CERCANO,
+    DISTINTO,
+    FINAL_PERDIDO,
+    IGUAL,
+    OTRA_ESCRITURA,
+    PALABRA_PARTIDA,
+    PARCIAL,
+    contrastar_nombres,
+    variacion_de_nombre,
+)
 from radicacion.dominio.modelos import TipoDocumento, TipoFragmento, TipoGestion
 
 CITA = "controversia del dictamen junta regional"
@@ -572,3 +582,61 @@ def test_junta_sin_departamento_tiene_su_propio_motivo():
     assert "fuente:nombre_junta_incompleto:remitente" in r.observaciones
     assert "discrepancia_nit:remitente:junta" not in r.observaciones
     assert "nombre_junta_incompleto" in campos(r)["nombre_remitente"].advertencias
+
+
+@pytest.mark.parametrize("leido, registrado, esperado", [
+    ("Laura Sinté tica Uno", "Laura Sintética Uno", PALABRA_PARTIDA),
+    ("LauraSintética Uno", "Laura Sintética Uno", PALABRA_PARTIDA),
+    ("Yuli Sintética Uno", "Yuly Sintética Uno", OTRA_ESCRITURA),
+    ("Laura Zintética Uno", "Laura Sintética Uno", OTRA_ESCRITURA),
+    ("Laura Sintétlca Uno", "Laura Sintética Uno", OTRA_ESCRITURA),
+    ("Laura Sinthética Unno", "Laura Sintética Uno", OTRA_ESCRITURA),
+    ("Laura Sintética Gonzale", "Laura Sintética Gonzalez", FINAL_PERDIDO),
+    ("Laura Sintética Uno", "Laura Sintética Uno", None),
+    ("Daniel Sintético Uno", "Daniela Sintético Uno", None),
+    ("Mario Sintético Uno", "Maria Sintético Uno", None),
+    ("Laura Gonzale Uno", "Laura Gonzalez Uno", None),
+    ("Laura Sintétxca Uno", "Laura Sintética Uno", None),
+    ("Laura", "Laura Sintética Uno", None),
+])
+def test_variacion_de_nombre(leido, registrado, esperado):
+    assert variacion_de_nombre(leido, registrado) == esperado
+
+
+def _afectado_con_nombre(texto, nombre, cita, cita_documento="cédula 1012345678"):
+    kb, sid, f = preparar([texto + " " + CITA])
+    s = sugerencia(f.id, cita=CITA, datos=[dato("documento_afectado", "1012345678", f.id, cita_documento),
+                                           dato("nombre_afectado", nombre, f.id, cita)])
+    r = validar(kb, sid, s)
+    return r, campos(r)
+
+
+def test_nombre_con_otra_escritura_identifica_y_el_nombre_queda_en_revision():
+    r, c = _afectado_con_nombre("Afectada Laura Zintética Uno, cédula 1012345678,", "Laura Zintética Uno",
+                                "Afectada Laura Zintética Uno")
+    assert not any(o.startswith("fuente:identidad_no_confirmada") for o in r.observaciones), r.observaciones
+    assert c["telefono_afectado"].fuente == "institucional"
+    assert c["nombre_afectado"].valor == "Laura Sintética Uno"
+    assert "nombre_difiere_institucional" in c["nombre_afectado"].advertencias
+
+
+def test_documento_sin_tipo_y_nombre_con_otra_escritura_identifica():
+    r, c = _afectado_con_nombre("Afectada Laura Sintétlca Uno No. 1012345678", "Laura Sintétlca Uno",
+                                "Afectada Laura Sintétlca Uno", "No. 1012345678")
+    assert "fuente:identidad_no_confirmada:afectado" not in r.observaciones, r.observaciones
+    assert c["tipo_documento_afectado"].valor == "CC" and c["telefono_afectado"].fuente == "institucional"
+
+
+def test_nombre_partido_en_dos_lineas_identifica_con_el_nombre_completo():
+    r, c = _afectado_con_nombre("Afectada Laura Sintética\nUno, cédula 1012345678,", "Laura Sintética",
+                                "Afectada Laura Sintética")
+    assert "fuente:identidad_no_confirmada:afectado" not in r.observaciones, r.observaciones
+    assert (c["nombre_afectado"].valor, c["telefono_afectado"].fuente) == ("Laura Sintética Uno", "institucional")
+    assert "fuente:nombre_de_la_fuente:nombre_afectado:nombre_en_dos_lineas" in r.observaciones
+
+
+def test_otra_letra_final_no_es_una_variacion_de_la_misma_persona():
+    r, c = _afectado_con_nombre("Afectada Laura Sintética Una, cédula 1012345678,", "Laura Sintética Una",
+                                "Afectada Laura Sintética Una")
+    assert "fuente:identidad_no_confirmada:afectado" in r.observaciones
+    assert c["telefono_afectado"].fuente != "institucional"

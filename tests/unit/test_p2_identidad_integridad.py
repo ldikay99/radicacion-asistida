@@ -5,7 +5,7 @@ import io
 from datetime import date
 
 import pytest
-from p2_apoyo import CATALOGO, KBMemoria, entorno, fragmento, registrar
+from p2_apoyo import CATALOGO, TEXTO_ML_CONTROVERSIA, KBMemoria, entorno, fragmento, registrar
 from reportlab.pdfgen import canvas
 
 from radicacion.adaptadores.fuente_institucional_local import FuenteInstitucionalLocal
@@ -237,11 +237,9 @@ def _complemento(e, sid, nombre, texto, numero):
 
 def test_complemento_de_radicado_con_documento_de_otra_persona_se_retiene(tmp_path):
     e = entorno(tmp_path)
-    sid = registrar(e.kb, ["Juzgado Tercero Laboral. Acción de tutela, afectada Marta Sintética Dos, accionante con "
-                           "cédula 52123456 contra la aseguradora accionado.\nRadicado 11001310500320250012300. Se "
-                           "ordena auto admisorio por vulneración de derecho fundamental."])
+    sid = registrar(e.kb, [TEXTO_ML_CONTROVERSIA])
     assert e.p2.analizar(sid).estado == EstadoSolicitud.RADICADA
-    propio = _complemento(e, sid, "soporte.pdf", "Cédula 52123456 de la accionante", "52123456")
+    propio = _complemento(e, sid, "soporte.pdf", "Cédula 1012345678 de la afectada", "1012345678")
     ajeno = _complemento(e, sid, "otro.pdf", "Cédula 80999888 de otra persona", "80999888")
     r = e.p2.analizar(sid).radicacion
     assert e.sgdea.radicados[sid]["adjuntos"] == [propio.id]

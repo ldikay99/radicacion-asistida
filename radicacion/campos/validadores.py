@@ -202,7 +202,8 @@ _GENERO_EN_TEXTO = {
     "MUJER": re.compile(r"(?<!\w)(?:senora|sra|senorita|identificada|trabajadora|afectada|domiciliada)(?!\w|\()"),
     "HOMBRE": re.compile(r"(?<!\w)(?:senor|sr|identificado|domiciliado)(?!\w|\(|/)")}
 _ROTULO_SEXO = re.compile(r"(?<!\w)(?:sexo|genero)(?!\w)")
-_LETRA_SEXO = re.compile(r"(?<!\w)([mfh])(?!\w|[/.]?\s*(?:de\s+)?nac)")
+# el borde de una casilla se lee a veces como una letra pegada a la marca ('60a/íM')
+_LETRA_SEXO = re.compile(r"(?:(?<!\w)|(?<=(?<!\w)[il1]))([mfh])(?!\w|[/.]?\s*(?:de\s+)?nac)")
 _OPCIONES_SEXO = re.compile(r"(?:sexo|genero)\W*([mfh])\W*(x?)\W*(?:/|o\s)?\W*([mfh])\W*(x?)(?!\w)")
 _TELEFONO_EN_TEXTO = re.compile(r"(?<!\d)\(?\+?\d(?:[\s.()\-]{0,3}\d){6,13}(?!\d)")
 

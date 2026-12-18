@@ -6,7 +6,7 @@ import threading
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from p2_apoyo import PEDIDOS_IA, TEXTO_ML_CONTROVERSIA, TEXTO_TUTELA, entorno, registrar
+from p2_apoyo import PEDIDOS_IA, TEXTO_ML_CONTROVERSIA, entorno, registrar
 
 from radicacion.adaptadores.embeddings_local import EmbeddingsLocal
 from radicacion.base_conocimiento.sqlite_local import BaseConocimientoSQLite
@@ -82,7 +82,7 @@ def test_radicado_humano_por_referencia_concilia_y_compara_campo_por_campo(tmp_p
 
 def test_radicacion_automatica_queda_conciliada_con_la_respuesta_sin_consultar(tmp_path):
     e = entorno(tmp_path)
-    caso = e.p2.analizar(registrar(e.kb, [TEXTO_TUTELA]), 1)
+    caso = e.p2.analizar(registrar(e.kb, [TEXTO_ML_CONTROVERSIA]), 1)
     c = caso.conciliacion
     assert caso.estado == EstadoSolicitud.RADICADA
     assert (c.estado, c.metodo, c.origen) == (EstadoConciliacion.CONCILIADA, "respuesta_radicacion",
@@ -94,7 +94,7 @@ def test_radicacion_automatica_queda_conciliada_con_la_respuesta_sin_consultar(t
 
 def test_radicacion_automatica_con_lectura_del_radicado_final_por_numero(tmp_path):
     e = entorno(tmp_path, leer_radicado_final=True)
-    caso = e.p2.analizar(registrar(e.kb, [TEXTO_TUTELA]), 1)
+    caso = e.p2.analizar(registrar(e.kb, [TEXTO_ML_CONTROVERSIA]), 1)
     assert caso.conciliacion.estado == EstadoConciliacion.PENDIENTE
     numero = caso.radicacion.numero_radicado
     finales = {**valores_sugeridos(caso), "radicado_judicial": "11001310500320250099999"}
@@ -231,7 +231,7 @@ def test_acierto_por_campo_es_agregable():
 
 def test_dos_corridas_traslapadas_no_trabajan_el_mismo_caso(tmp_path):
     e = entorno(tmp_path)
-    sid = registrar(e.kb, [TEXTO_TUTELA])
+    sid = registrar(e.kb, [TEXTO_ML_CONTROVERSIA])
     otra = e.otra_corrida()
     vistos = []
     generar = e.ia.generar
@@ -255,7 +255,7 @@ def test_dos_corridas_traslapadas_no_trabajan_el_mismo_caso(tmp_path):
 
 def test_corridas_traslapadas_sobre_la_cola_omiten_el_caso_reclamado(tmp_path):
     e = entorno(tmp_path)
-    ids = [registrar(e.kb, [TEXTO_TUTELA]) for _ in range(2)]
+    ids = [registrar(e.kb, [TEXTO_ML_CONTROVERSIA]) for _ in range(2)]
     otra_corrida = e.corrida()
     otra_corrida.p2 = e.otra_corrida()
     resumenes, en_curso = [], []
@@ -496,7 +496,7 @@ def test_fecha_del_radicado_sin_hora_se_compara_por_fecha():
 
 def test_codigo_no_comparable_no_cuenta_como_correccion_y_el_origen_viene_de_sgdea(tmp_path):
     e = entorno(tmp_path, leer_radicado_final=True)
-    caso = e.p2.analizar(registrar(e.kb, [TEXTO_TUTELA]), 1)
+    caso = e.p2.analizar(registrar(e.kb, [TEXTO_ML_CONTROVERSIA]), 1)
     finales = {k: v for k, v in valores_sugeridos(caso).items() if k != "nombre_afectado"}
     e.conciliacion.registrar(RadicadoExistente(numero_radicado=caso.radicacion.numero_radicado, valores=finales,
                                                no_comparables=("nombre_afectado",), origen=OrigenDecision.RADICADOR))

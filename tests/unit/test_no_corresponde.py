@@ -1,0 +1,134 @@
+from __future__ import annotations
+
+import json
+
+import pytest
+from p2_apoyo import CATALOGO, TEXTO_ML_CONTROVERSIA, entorno, registrar
+
+from radicacion.dominio.modelos import (
+    EstadoSolicitud,
+    MotivoRevision,
+    OrigenDecision,
+    ResultadoValidacion,
+    SugerenciaIA,
+    TipoGestion,
+)
+from radicacion.p2_analisis import pertinencia
+from radicacion.p2_analisis.clasificacion import (
+    DISCREPANCIA_CLASIFICACION,
+    combinar,
+    prompt_clasificacion,
+)
+from radicacion.p2_analisis.confianza import (
+    SIN_ESPERA,
+    motivos_radicador,
+    no_corresponde_al_area,
+)
+from radicacion.p2_analisis.radicador import armar_resumen
+from radicacion.p2_analisis.sugerencia import prompt_sistema
+from radicacion.parametros import Parametros, ParametrosFijos
+from radicacion.reglas.catalogo import Catalogo
+
+CFG = Parametros(ParametrosFijos({"umbral_confianza": 0.9}))
+NO_ML = MotivoRevision.NO_CORRESPONDE_AL_AREA.value
+TEXTO_DESPLAZAMIENTO = (
+    "Asunto: reporte de desplazamiento ARL\n"
+    "Remito el formato de desplazamiento de la trabajadora Ana Sintética Cuatro, cédula 1019876543, que viaja a otra "
+    "ciudad del 3 al 5 de diciembre, para su cobertura. Empresa Sintética B S.A.S., NIT 900.123.456-7."
+)
+
+
+def sug(tipo, subtipo=None, confianza=0.99):
+    return SugerenciaIA(tipo_gestion=tipo, subtipo=subtipo, confianza=confianza, justificacion="j")
+
+
+def val(confianza=0.99):
+    return ResultadoValidacion(valido=True, confianza_ajustada=confianza)
+
+
+def test_el_catalogo_trae_las_categorias_fuera_de_los_tipos():
+    definicion = CATALOGO.tipo(TipoGestion.NO_CORRESPONDE)
+    assert definicion is not None and TipoGestion.NO_CORRESPONDE not in CATALOGO.tipos
+    assert {"reporte_desplazamiento", "reembolso_gastos", "cuenta_cobro", "reporte_accidente",
+            "prestacion_economica", "informativo"} <= set(definicion.subtipos)
+    assert CATALOGO.subtipo_valido(TipoGestion.NO_CORRESPONDE, "reporte_desplazamiento")
+    assert not CATALOGO.subtipo_valido(TipoGestion.NO_CORRESPONDE, "determinacion_origen")
+    assert all(s.codigo_sgdea is None for s in definicion.subtipos.values())
+
+
+def test_no_corresponde_no_se_define_como_un_tipo_mas():
+    datos = CATALOGO.model_dump()
+    datos["tipos"][TipoGestion.NO_CORRESPONDE] = datos["no_corresponde"]
+    with pytest.raises(ValueError, match="no_corresponde"):
+        Catalogo.model_validate(datos)
+
+
+def test_la_clasificacion_ofrece_las_categorias_y_la_extraccion_no_cambia():
+    clasificacion = prompt_clasificacion(CATALOGO)
+    assert "- no_corresponde:" in clasificacion and "reporte_desplazamiento" in clasificacion
+    assert pertinencia.GESTIONA in clasificacion and pertinencia.NO_GESTIONA in clasificacion
+    assert "honorarios que cobra una junta" in clasificacion
+    assert "no_corresponde" not in prompt_sistema(CATALOGO)
+
+
+def test_un_solo_criterio_con_la_reclasificacion():
+    assert pertinencia.GESTIONA in pertinencia.PROMPT and pertinencia.NO_GESTIONA in pertinencia.PROMPT
+
+
+@pytest.mark.parametrize("sugerencia, frena", [
+    (sug(TipoGestion.NO_CORRESPONDE, "reporte_desplazamiento"), True),
+    (sug(TipoGestion.NO_CORRESPONDE, None), True),
+    (sug(TipoGestion.PQRD), True),
+    (sug(TipoGestion.TUTELA), True),
+    (sug(TipoGestion.MEDICINA_LABORAL, "otro"), True),
+    (sug(TipoGestion.MEDICINA_LABORAL, "controversia"), False),
+    (sug(TipoGestion.NO_DETERMINADO), False),
+    (None, False),
+])
+def test_cuando_no_corresponde_al_area(sugerencia, frena):
+    assert no_corresponde_al_area(sugerencia) is frena
+
+
+def test_va_al_radicador_con_ese_motivo_primero_aunque_todo_este_completo():
+    apagado = Parametros(ParametrosFijos({"umbral_confianza": 0.9, "asignacion_automatica_activa": False}))
+    for parametros in (CFG, apagado):
+        motivos = motivos_radicador(val(1.0), sug(TipoGestion.NO_CORRESPONDE, "cuenta_cobro", 1.0), parametros)
+        assert motivos[0] == NO_ML
+    assert motivos_radicador(val(1.0), sug(TipoGestion.MEDICINA_LABORAL, "controversia", 1.0), CFG) == []
+    assert NO_ML in SIN_ESPERA
+
+
+def test_sin_la_clasificacion_el_area_queda_en_duda():
+    extraccion = sug(TipoGestion.MEDICINA_LABORAL, "determinacion_origen")
+    assert DISCREPANCIA_CLASIFICACION in combinar(extraccion, None).discrepancias
+    combinada = combinar(extraccion, sug(TipoGestion.NO_CORRESPONDE, "reporte_desplazamiento", 0.95))
+    assert combinada.tipo_gestion == TipoGestion.NO_CORRESPONDE and combinada.subtipo == "reporte_desplazamiento"
+    assert DISCREPANCIA_CLASIFICACION in combinada.discrepancias
+
+
+def _respuesta(tipo, subtipo, cita):
+    return json.dumps({"tipo_gestion": tipo, "subtipo": subtipo, "confianza": 0.99, "justificacion": "Aviso de viaje.",
+                       "evidencias_clasificacion": [{"fragmento_id": "{F0}", "cita": cita}], "datos": []})
+
+
+def test_un_reporte_de_desplazamiento_nunca_se_radica_y_no_espera_documentos(tmp_path):
+    e = entorno(tmp_path)
+    sid = registrar(e.kb, [TEXTO_DESPLAZAMIENTO])
+    frag = e.kb.fragmentos(sid)[0]
+    e.ia.respuesta_fija = _respuesta("no_corresponde", "reporte_desplazamiento",
+                                     "Remito el formato de desplazamiento").replace("{F0}", frag.id)
+    caso = e.p2.analizar(sid)
+    assert caso.sugerencia.tipo_gestion == TipoGestion.NO_CORRESPONDE
+    assert caso.origen_decision == OrigenDecision.RADICADOR and caso.motivos_revision[0] == NO_ML
+    assert caso.estado == EstadoSolicitud.ENVIADA_FORMULARIO and e.sgdea.llamadas == 0
+    resumen = armar_resumen(caso, e.kb.obtener_solicitud(sid), CATALOGO, "ref")
+    assert resumen["tipo_gestion"]["nombre"] == "No corresponde a Medicina Laboral"
+    assert resumen["subtipo"]["nombre"] == "Reporte de desplazamiento de trabajadores"
+    assert "no_corresponde" in resumen["opciones"]["tipos_gestion"]
+
+
+def test_un_tramite_de_medicina_laboral_sigue_radicandose_solo(tmp_path):
+    e = entorno(tmp_path)
+    caso = e.p2.analizar(registrar(e.kb, [TEXTO_ML_CONTROVERSIA]))
+    assert caso.origen_decision == OrigenDecision.AUTOMATICA and caso.estado == EstadoSolicitud.RADICADA
+    assert NO_ML not in caso.motivos_revision

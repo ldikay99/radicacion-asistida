@@ -24,7 +24,9 @@ _DOCUMENTO_POR_LECTURA = (
     (EstadoLecturaAnexo.NO_SOPORTADO, MotivoRevision.DOCUMENTO_ILEGIBLE),
 )
 _LEGIBLES = frozenset({EstadoLecturaAnexo.LEIDO, EstadoLecturaAnexo.INCOMPLETO})
-SIN_ESPERA = frozenset({MotivoRevision.HALLAZGO_SEGURIDAD.value, MotivoRevision.DUPLICADO.value})
+SIN_ESPERA = frozenset({MotivoRevision.HALLAZGO_SEGURIDAD.value, MotivoRevision.DUPLICADO.value,
+                        MotivoRevision.NO_CORRESPONDE_AL_AREA.value})
+SUBTIPO_SIN_USO = "otro"
 _OBLIGAN_REVISION = (
     ("fuente:identidad_no_confirmada", MotivoRevision.IDENTIDAD_NO_CONFIRMADA),
     ("identidad_en_conflicto", MotivoRevision.IDENTIDAD_EN_CONFLICTO),
@@ -43,6 +45,8 @@ def motivos_radicador(validacion: ResultadoValidacion, sugerencia: SugerenciaIA 
                       hallazgos_seguridad: bool = False, *, duplicado: bool = False,
                       ia_no_disponible: bool = False) -> list[str]:
     motivos: list[MotivoRevision] = []
+    if no_corresponde_al_area(sugerencia):
+        motivos.append(MotivoRevision.NO_CORRESPONDE_AL_AREA)
     if not parametros.asignacion_automatica_activa:
         motivos.append(MotivoRevision.ASIGNACION_AUTOMATICA_DESACTIVADA)
     if hallazgos_seguridad:
@@ -72,6 +76,12 @@ def motivos_radicador(validacion: ResultadoValidacion, sugerencia: SugerenciaIA 
         motivos.append(MotivoRevision.FUENTE_NO_DISPONIBLE)
     motivos += [motivo for prefijo, motivo in _OBLIGAN_REVISION if _con_prefijo(validacion, prefijo)]
     return [m.value for m in motivos]
+
+
+def no_corresponde_al_area(sugerencia: SugerenciaIA | None) -> bool:
+    if sugerencia is None or sugerencia.tipo_gestion == TipoGestion.NO_DETERMINADO:
+        return False
+    return sugerencia.tipo_gestion != TipoGestion.MEDICINA_LABORAL or sugerencia.subtipo == SUBTIPO_SIN_USO
 
 
 def causa_documento(validacion: ResultadoValidacion, sugerencia: SugerenciaIA | None, solicitud: Solicitud,

@@ -126,6 +126,18 @@ def test_separar_nit():
     assert separar_nit("NIT 900.123.456-7") == ("900123456", "7")
 
 
+def test_el_dv_pegado_se_separa_por_su_calculo_y_no_por_la_longitud():
+    cedula = "1012345678"
+    dv = str(digito_verificacion_nit(cedula))
+    assert separar_nit(cedula + dv) == (cedula, dv)
+    juridica = "86006980"
+    coincide = juridica + str(digito_verificacion_nit(juridica))
+    assert separar_nit(coincide) == (coincide, None)
+    base = "860069804"
+    errado = str((digito_verificacion_nit(base) + 1) % 10)
+    assert separar_nit(base + errado) == (base + errado, None)
+
+
 @pytest.mark.parametrize("texto, tipo, numero", [
     ("C.C. 52.123.456", "CC", "52123456"), ("CC#1012345678", "CC", "1012345678"), ("cc. 80123456", "CC", "80123456"),
     ("cédula de ciudadanía No. 52.345.678", "CC", "52345678"), ("CÉDULA DE CIUDADANÍA NÚMERO 79123456", "CC", "79123456"),

@@ -75,9 +75,11 @@ def test_otro_tipo_de_gestion_en_la_extraccion_queda_en_revision():
     assert DISCREPANCIA_CLASIFICACION in r.discrepancias and DISCREPANCIA_CLASIFICACION.startswith(PREFIJO_VOTO)
 
 
-def test_sin_clasificacion_queda_la_de_la_extraccion_y_sin_extraccion_no_hay_sugerencia():
+def test_sin_clasificacion_queda_la_de_la_extraccion_en_duda_y_sin_extraccion_no_hay_sugerencia():
     extraccion = _s(subtipo="aporte_pruebas")
-    assert combinar(extraccion, None) is extraccion
+    queda = combinar(extraccion, None)
+    assert (queda.tipo_gestion, queda.subtipo) == (extraccion.tipo_gestion, extraccion.subtipo)
+    assert queda.discrepancias == [DISCREPANCIA_CLASIFICACION]
     assert combinar(None, _s()) is None
 
 

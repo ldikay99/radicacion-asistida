@@ -658,20 +658,20 @@ class _SGDEASecuencia:
 
 
 def test_rechazo_de_dato_va_al_formulario_y_no_se_reintenta_por_api(tmp_path):
-    from p2_apoyo import TEXTO_TUTELA, entorno, registrar
+    from p2_apoyo import TEXTO_ML_CONTROVERSIA, entorno, registrar
 
     from radicacion.dominio.modelos import CampoRechazado, EstadoConciliacion, OrigenDecision
     e = entorno(tmp_path)
     sgdea = _SGDEASecuencia(
         ResultadoRadicacion(exitoso=False, desenlace=Desenlace.RECHAZO_DATO, motivo="rechazo_dato",
-                            rechazos=[CampoRechazado(campo="radicado_judicial", motivo="ML-VALIDATION-0002")]))
+                            rechazos=[CampoRechazado(campo="numero_siniestro", motivo="ML-VALIDATION-0002")]))
     e.p2._sgdea = sgdea
-    sid = registrar(e.kb, [TEXTO_TUTELA])
+    sid = registrar(e.kb, [TEXTO_ML_CONTROVERSIA])
     caso_p2 = e.p2.analizar(sid)
     assert caso_p2.estado == EstadoSolicitud.ENVIADA_FORMULARIO
     resumen = e.formulario.resumen(sid)["resumen"]
     assert resumen["motivos_revision"] == ["rechazo_dato_sgdea"]
-    assert resumen["campos_senalados"] == [{"campo": "radicado_judicial", "motivo": "ML-VALIDATION-0002"}]
+    assert resumen["campos_senalados"] == [{"campo": "numero_siniestro", "motivo": "ML-VALIDATION-0002"}]
     assert caso_p2.conciliacion.estado == EstadoConciliacion.PENDIENTE
     assert caso_p2.conciliacion.origen == OrigenDecision.RADICADOR
     e.p2.analizar(sid)

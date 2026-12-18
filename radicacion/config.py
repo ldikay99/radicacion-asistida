@@ -108,6 +108,8 @@ class Config(BaseSettings):
     ruta_ejemplos_reclasificacion: Path | None = None
     replica_sgdea_proyecto: str | None = None
     replica_sgdea_dataset: str = "bronce_gcpprolinktic"
+    formulario_web_dias: int = 3
+    formulario_web_usuario: int | None = None
 
     fallas_para_abrir_circuito: int = 5
     segundos_reapertura_circuito: float = 60.0

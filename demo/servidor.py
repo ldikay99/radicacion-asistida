@@ -59,6 +59,11 @@ def pendientes_pqrd(motor: Motor) -> dict | None:
                                      "pqrd": reclasificaciones.resumen(motor.casos[c])} for c in r.lista()]}
 
 
+def formulario_web(motor: Motor) -> dict | None:
+    f = getattr(motor, "formulario_web", None)
+    return f.estado() if f is not None else None
+
+
 def radicacion(motor: Motor, caso_id: str) -> dict | None:
     """Lo radicado de un correo del buzón y dónde está el correo. None en los casos del histórico."""
     if motor.casos[caso_id].origen != ORIGEN:
@@ -207,6 +212,7 @@ def crear_manejador(motor: Motor, umbral: float, ia_real: bool, aviso: str | Non
                                 "aviso": aviso, "bandeja": visibles, "coinciden": coinciden,
                                 "buzon": motor.buzon.estado() if motor.buzon else None, "llaves": motor.llaves.estado(),
                                 "automatico": motor.automatico.estado(), "reclasificaciones": pendientes_pqrd(motor),
+                                "formulario_web": formulario_web(motor),
                                 "resumen": presentacion.resumen_bandeja(items)})
                 elif partes == ["api", "llaves"]:
                     self._json(motor.llaves.estado())

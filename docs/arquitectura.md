@@ -105,6 +105,16 @@ Cuando PQRD pide pasar un radicado a Medicina Laboral, la solicitud entra como u
 - **Propuesta, nunca radicación:** P2 no asigna, no radica y no publica el formulario. El caso queda en `propuesta` con la decisión sugerida, aprobar o rechazar porque no corresponde a Medicina Laboral, y con su motivo. El radicador aprueba o rechaza en SGDEA.
 - **Documentos:** la réplica no trae el contenido de los documentos del radicado de PQRD (están en el almacenamiento de SGDEA) y la tabla `archivos_temporales` no está replicada. La lista se muestra y los documentos se abren en SGDEA.
 
+## Formulario web
+
+El formulario web radica en el momento del envío: el radicado ya existe en SGDEA y no pasa por aprobación. Por eso no entra a P1 ni a P2. Solo se revisa, sin radicar ni escribir nada. La fuente es la réplica de SGDEA en BigQuery, en solo lectura (`FuenteFormularioWebSGDEA`), con el mismo tope de bytes que las demás consultas. Se activa con `RAD_REPLICA_SGDEA_PROYECTO`.
+
+- **Qué se toma:** los radicados de Medicina Laboral cuyo remitente tiene canal de radicación «WEB» (id 4), de los últimos `RAD_FORMULARIO_WEB_DIAS` días, con el tipo de solicitud, el remitente, el afectado y la solicitud. Si se da `RAD_FORMULARIO_WEB_USUARIO` (el usuario de sistema del formulario), se marca lo que cargó una persona en ese canal.
+- **Datos obligatorios:** tipo de solicitud, tipo de evento, tipo y número de documento del afectado, nombre y municipio del afectado, nombre de quien radica, un correo o teléfono de contacto y la descripción.
+- **Datos que no cuadran:** correo sin forma de correo, teléfono fuera de 7 a 12 dígitos, documento con signos o longitud poco usual, nombre con números, descripción de menos de 15 caracteres (salvo en los cargues automáticos de dictámenes, de tipo «Juntas de calificación», que la traen fija) y fecha de dictamen posterior a la radicación.
+- **Posibles repetidos:** otro radicado de Medicina Laboral del mismo afectado (mismo tipo y número de documento), por cualquier canal, hasta 72 horas antes o después. En la demostración, además, un correo del buzón del mismo remitente o afectado en esas 72 horas. Es un aviso: el radicado no cambia.
+- **En la demostración:** la pestaña «Formulario web» de la bandeja se actualiza cada 5 minutos.
+
 ## Lectura
 
 Cada anexo pasa primero la validación de seguridad ([`seguridad.md`](seguridad.md#3-validación-de-anexos-paso-1)); solo los bloqueados no se leen (los aptos, con advertencia o en cuarentena sí, estos últimos sin su contenido activo). La lectura tiene dos fases: la prioritaria (cuerpo, campos del formulario y las primeras `RAD_PAGINAS_PRIORITARIAS` páginas de cada anexo) y la completa (el resto). Un anexo sin partes separables (un DOCX, un texto, un CSV o una imagen de un solo cuadro) se lee entero en la fase prioritaria. Los PDF, los libros de hojas de cálculo, las presentaciones y las imágenes de varios cuadros se extraen por bloques de `RAD_PAGINAS_POR_BLOQUE` páginas. Al terminar, la solicitud queda marcada con lectura completa y entra a la cola de análisis.

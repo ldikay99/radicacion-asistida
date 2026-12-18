@@ -220,6 +220,14 @@ def construir_reclasificaciones(cfg: Config):
                                         max_bytes_facturados=cfg.bigquery_max_bytes)
 
 
+def construir_formulario_web(cfg: Config):
+    if not cfg.replica_sgdea_proyecto:
+        return None
+    from radicacion.adaptadores.fuente_formulario_web import FuenteFormularioWebSGDEA
+    return FuenteFormularioWebSGDEA(cfg.replica_sgdea_proyecto, cfg.replica_sgdea_dataset, cfg.proyecto_gcp,
+                                    max_bytes_facturados=cfg.bigquery_max_bytes)
+
+
 def _ensamblar_p2(cfg: Config, kb, almacen, auditoria, *, formulario, sgdea, fuente_institucional, conciliacion,
                   parametros) -> ContenedorP2:
     from radicacion.adaptadores.protegidos import RadicacionProtegida

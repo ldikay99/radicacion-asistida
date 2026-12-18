@@ -263,7 +263,8 @@ async function refrescarBandeja(siempre = false) {
     const ruta = rutaEstado(), nuevo = await api(ruta);
     if (ruta !== rutaEstado()) return;
     const firma = x => JSON.stringify([x.buzon, x.automatico, x.coinciden, x.resumen, x.bandeja.map(m => [m.id, !!m.escaneados, m.radicado, m.adjuntos.length, m.en_curso, m.vista]),
-      x.reclasificaciones && [x.reclasificaciones.cargando, x.reclasificaciones.error, x.reclasificaciones.lista.map(m => [m.id, m.en_curso, m.vista, m.corrida])]]);
+      x.reclasificaciones && [x.reclasificaciones.cargando, x.reclasificaciones.error, x.reclasificaciones.lista.map(m => [m.id, m.en_curso, m.vista, m.corrida])],
+      x.formulario_web && [x.formulario_web.cargando, x.formulario_web.error, x.formulario_web.lista.map(m => [m.numero, m.correos.length])]]);
     const cambio = firma(nuevo) !== firma(estado.general);
     estado.general = nuevo;
     if (cambio && !elegirAbierto && location.hash.replace(/^#\/?/, "") === "") vistaBandeja();
@@ -335,6 +336,7 @@ function horaCorreo(texto) {
 function vistaBandeja() {
   const g = estado.general, b = g.buzon, real = !!(b && b.conectado && !buzon.guardados), guardados = !b || buzon.guardados;
   const enPqrd = !!g.reclasificaciones && buzon.vista === "pqrd";
+  const enWeb = !!g.formulario_web && buzon.vista === "web";
   const foco = document.activeElement && document.activeElement.id === "buzon-buscar" ? document.activeElement.selectionStart : null;
   const items = g.bandeja.map(m => {
     const de = m.de || {};
@@ -373,7 +375,7 @@ function vistaBandeja() {
     <div class="encabezado"><div><h1>Bandeja de entrada</h1>
       ${!real && !guardados ? "<p>Conecte un buzón para ver los correos que llegan.</p>" : b && guardados ? "<p>Casos guardados, ya radicados.</p>" : reales ? "" : "<p>Correos de ejemplo, con datos ficticios.</p>"}</div></div>
     ${avisoAutomatico(g.automatico)}${b ? panelBuzones(b) : ""}${selectorBandeja(g)}
-    ${enPqrd ? listaPqrd(g.reclasificaciones) : `${real ? barraBuzon(g) : ""}
+    ${enWeb ? listaWeb(g.formulario_web) : enPqrd ? listaPqrd(g.reclasificaciones) : `${real ? barraBuzon(g) : ""}
     ${!real && !guardados ? "" : `<div class="cifras">
       ${cifra("bandeja", real ? "Correos en la carpeta" : "Correos recibidos", total)}
       ${cifra("clip", "Con anexos", conAnexos, total ? `${Math.round(100 * conAnexos / total)} % de los correos` : "")}
@@ -387,14 +389,56 @@ function vistaBandeja() {
 }
 
 function selectorBandeja(g) {
-  const r = g.reclasificaciones;
-  if (!r) return "";
-  const pqrd = buzon.vista === "pqrd", n = r.lista.length;
+  const r = g.reclasificaciones, w = g.formulario_web;
+  if (!r && !w) return "";
+  const pqrd = !!r && buzon.vista === "pqrd", web = !!w && buzon.vista === "web", n = r ? r.lista.length : 0;
   return `<div class="vista-bandeja" role="tablist" aria-label="Qué ver en la bandeja">
-    <button type="button" role="tab" class="vista-bandeja__op ${pqrd ? "" : "vista-bandeja__op--activa"}" aria-selected="${!pqrd}" onclick="verBandeja('')">${icono("correo")}Correos</button>
-    <button type="button" role="tab" class="vista-bandeja__op ${pqrd ? "vista-bandeja__op--activa" : ""}" aria-selected="${pqrd}" onclick="verBandeja('pqrd')">${icono("formulario")}Reclasificaciones de PQRD pendientes${n ? `<span class="vista-bandeja__cuenta">${n}</span>` : ""}</button></div>`;
+    <button type="button" role="tab" class="vista-bandeja__op ${pqrd || web ? "" : "vista-bandeja__op--activa"}" aria-selected="${!pqrd && !web}" onclick="verBandeja('')">${icono("correo")}Correos</button>
+    ${r ? `<button type="button" role="tab" class="vista-bandeja__op ${pqrd ? "vista-bandeja__op--activa" : ""}" aria-selected="${pqrd}" onclick="verBandeja('pqrd')">${icono("formulario")}Reclasificaciones de PQRD pendientes${n ? `<span class="vista-bandeja__cuenta">${n}</span>` : ""}</button>` : ""}
+    ${pestanaWeb(w, web)}</div>`;
 }
 function verBandeja(vista) { buzon.vista = vista; vistaBandeja(); }
+function pestanaWeb(w, activa) {
+  if (!w) return "";
+  const n = w.lista.filter(m => m.faltantes.length + m.incoherencias.length + m.duplicados.length + m.correos.length).length;
+  return `<button type="button" role="tab" class="vista-bandeja__op ${activa ? "vista-bandeja__op--activa" : ""}" aria-selected="${activa}" onclick="verBandeja('web')">${icono("formulario")}Formulario web${n ? `<span class="vista-bandeja__cuenta">${n}</span>` : ""}</button>`;
+}
+function listaWeb(w) {
+  const items = w.lista.map(itemWeb).join("");
+  const vacio = w.error ? w.error : w.cargando || !w.al_dia ? `<span class="cargando">Consultando el gestor documental…</span>` : `No hay radicados del formulario web en los últimos ${plural(w.dias, "día")}.`;
+  const cuenta = f => w.lista.filter(f).length, faltan = cuenta(m => m.faltantes.length), dudas = cuenta(m => m.incoherencias.length);
+  const repetidos = cuenta(m => m.duplicados.length + m.correos.length);
+  return `${w.error && items ? `<div class="aviso aviso--alerta">${icono("alerta")}${esc(w.error)}</div>` : ""}
+    <div class="aviso aviso--info">${icono("info")}<span>Estas solicitudes ya quedaron radicadas en el gestor documental cuando la persona envió el formulario web. Aquí solo se revisan: no se radica ni se cambia nada.</span></div>
+    <div class="cifras">${cifra("formulario", `Radicados en los últimos ${plural(w.dias, "día")}`, w.lista.length)}
+      ${cifra("alerta", "Les falta un dato obligatorio", faltan, "", faltan ? "falta" : "")}
+      ${cifra("info", "Con un dato que no cuadra", dudas, "", dudas ? "aviso" : "")}
+      ${cifra("correo", "Posible solicitud repetida", repetidos, "", repetidos ? "aviso" : "")}</div>
+    <div class="tarjeta tarjeta--lista">${items ? `<ul class="correos">${items}</ul>` : `<p class="vacio" style="padding:1.25rem">${vacio}</p>`}</div>`;
+}
+function itemWeb(m) {
+  const dato = (nombre, valor) => valor ? `<span class="etiqueta etiqueta--neutra">${esc(nombre)}: ${esc(valor)}</span>` : "";
+  const avisos = [...m.faltantes.map(f => `<span class="etiqueta etiqueta--falta">${icono("alerta")}Falta: ${esc(f)}</span>`),
+    ...m.incoherencias.map(i => `<span class="etiqueta etiqueta--aviso">${icono("info")}${esc(i)}</span>`),
+    ...m.duplicados.map(d => `<span class="etiqueta etiqueta--aviso" title="Mismo afectado, ${esc(String(d.horas))} horas de diferencia">${icono("correo")}Mismo afectado en el radicado ${esc(d.numero)} (${esc(d.canal)})</span>`),
+    ...m.correos.map(c => `<span class="etiqueta etiqueta--aviso" title="${esc(c.asunto || "")}">${icono("correo")}También escribió al buzón: «${esc(c.asunto || "Sin asunto")}»</span>`)];
+  const limpio = !avisos.length;
+  return `<li class="correo-item correo-item--visto">
+    <span class="avatar avatar--pqrd" aria-hidden="true">${icono("formulario")}</span>
+    <div class="correo-item__cuerpo">
+      <div class="correo-item__linea"><span class="correo-item__de">Radicado ${esc(m.numero)}</span>
+        <span class="correo-item__tipo">${m.tipo_solicitud ? esc(m.tipo_solicitud) : '<span class="vacio">Sin tipo de solicitud</span>'}</span></div>
+      <div class="correo-item__asunto">${esc(m.nombre_afectado || "Afectado sin nombre")}${m.documento_afectado ? ` · documento ${esc(m.documento_afectado)}` : ""}</div>
+      ${m.descripcion ? `<div class="correo-item__extracto">${esc(m.descripcion)}</div>` : ""}
+      <div class="correo-item__marcas">
+        ${dato("Radica", m.nombre_remitente)}${dato("Correo", m.correo_remitente || m.correo_afectado)}${dato("Teléfono", m.telefono_remitente || m.telefono_afectado)}${dato("Siniestro", m.siniestro)}
+        ${m.del_formulario ? "" : `<span class="etiqueta etiqueta--neutra">Cargado por una persona en el canal web</span>`}
+      </div>
+      <div class="correo-item__marcas">${limpio ? `<span class="etiqueta etiqueta--ok">${icono("check")}Datos completos y sin repetidos</span>` : avisos.join("")}</div>
+    </div>
+    <div class="correo-item__lado"><div class="correo-fecha">${horaCorreo(m.fecha)}</div></div>
+  </li>`;
+}
 const PROPUESTA = { aprobar: ["ok", "check"], rechazar_no_ml: ["falta", "cruz"] };
 const yaRecibida = p => p.duplicados.length + p.correos.length > 0;
 function listaPqrd(r) {

@@ -113,6 +113,7 @@ class MotivoRevision(str, Enum):
     RADICACION_AMBIGUA = "radicacion_ambigua"
     ERROR_ANALISIS = "error_analisis"
     IDENTIDAD_NO_CONFIRMADA = "identidad_no_confirmada"
+    IDENTIDAD_EN_CONFLICTO = "identidad_en_conflicto"
     DISCREPANCIA_DOCUMENTO = "discrepancia_documento"
     DISCREPANCIA_NIT = "discrepancia_nit"
     LECTURA_SIN_CONFIRMAR = "lectura_ocr_sin_confirmar"
@@ -155,6 +156,7 @@ class Anexo(Modelo):
     id_sgdea: str | None = None            # documento que ya existe en SGDEA: se referencia, no se vuelve a subir
     lectura: EstadoLecturaAnexo | None = None  # None: aún no leído
     hallazgo_firma: bool = False           # hallazgo de firma (firmas.HALLAZGOS): se lee; revisión humana
+    texto_oculto: bool = False             # texto invisible con datos o instrucciones: no se lee; revisión humana
     relectura: RelecturaAnexo | None = None  # partes sin leer por tiempo; None: ninguna
 
 

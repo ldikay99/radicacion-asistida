@@ -8,6 +8,9 @@ import re
 from datetime import timedelta
 from typing import Any
 
+from radicacion.campos import clave_documento, separar_tipo
+from radicacion.campos.documentos import NIT
+from radicacion.campos.personas import a_una_edicion
 from radicacion.config import Config
 from radicacion.dominio.modelos import (
     Caso,
@@ -65,6 +68,8 @@ log = logging.getLogger(__name__)
 ALERTA_ERROR_CASO = "RAD-P2-ERROR-CASO"
 ALERTA_FORMULARIO = "RAD-FORMULARIO-NO-ENVIADO"
 ALERTA_FORMULARIO_AGOTADO = "RAD-FORMULARIO-AGOTADO"
+OBSERVACION_OTRA_PERSONA = "complemento_de_otra_persona"
+_CAMPOS_DE_IDENTIDAD = frozenset({"documento_afectado", "documento_remitente"})
 _CLAVES_SIN_ENMASCARAR = {"numero_radicado", "regla_aplicada", "codigo_oficina"}
 EN_FORMULARIO = frozenset({EstadoSolicitud.ENVIADA_FORMULARIO, EstadoSolicitud.ESPERANDO_DOCUMENTO})
 _MOTIVO_POR_DESENLACE = {Desenlace.RECHAZO_DATO: MotivoRevision.RECHAZO_DATO_SGDEA,
@@ -407,6 +412,13 @@ class ProyectoAnalisis:
         subir = [a.id for a in nuevos if not a.bloqueado and not a.id_sgdea]
         cuarentena = [a.id for a in nuevos if a.bloqueado]
         observaciones = [*r.observaciones, f"complemento:{len(nuevos)}"]
+        de_otra_persona = self._de_otra_persona(caso, set(subir))
+        if de_otra_persona:
+            subir = [a for a in subir if a not in de_otra_persona]
+            observaciones.append(f"{OBSERVACION_OTRA_PERSONA}:{len(de_otra_persona)}")
+            log.warning("complemento retenido: trae el documento de otra persona solicitud=%s anexos=%d",
+                        caso.solicitud_id, len(de_otra_persona),
+                        extra={"alerta": conciliacion.ALERTA_RETENIDOS, "solicitud_id": caso.solicitud_id})
         if subir and conciliacion.asociacion_sin_marca(caso):
             observaciones.append(f"{conciliacion.OBSERVACION_RETENIDO}:{len(subir)}")
             log.warning("complemento retenido: radicado asociado sin marca solicitud=%s anexos=%d", caso.solicitud_id,
@@ -421,8 +433,30 @@ class ProyectoAnalisis:
             "motivo": "adjuntos_pendientes" if pendientes else r.motivo, "observaciones": observaciones})
         self.casos.guardar(caso)
         self._auditar(caso.solicitud_id, "p2.radicacion", "complemento_registrado", numero_radicado=r.numero_radicado,
-                      anexos=[a.id for a in nuevos], por_subir=len(subir), en_cuarentena=cuarentena)
+                      anexos=[a.id for a in nuevos], por_subir=len(subir), en_cuarentena=cuarentena,
+                      de_otra_persona=sorted(de_otra_persona))
         return caso
+
+    def _de_otra_persona(self, caso: Caso, anexos: set[str]) -> set[str]:
+        """Anexos nuevos con el documento de alguien que no es el afectado ni quien envía: los confirma una persona."""
+        if not anexos:
+            return set()
+        valores = [c.valor for c in (caso.validacion.campos if caso.validacion else [])
+                   if c.campo in _CAMPOS_DE_IDENTIDAD and c.valor]
+        if caso.conciliacion is not None:
+            valores += [v for k, v in caso.conciliacion.valores_finales.items() if k in _CAMPOS_DE_IDENTIDAD and v]
+        propios = {clave_documento(v) for v in valores}
+        documento_de = {f.id: f.documento_id.split(":", 1)[0] for f in self._kb.fragmentos(caso.solicitud_id)}
+        otros: set[str] = set()
+        for dato in self._kb.datos(caso.solicitud_id):
+            anexo = documento_de.get(dato.evidencia.fragmento_id)
+            tipo, numero = separar_tipo(dato.valor)
+            clave = clave_documento(numero)
+            if anexo not in anexos or dato.campo != "documento_identidad" or tipo == NIT or len(clave) < 5:
+                continue
+            if not any(clave == p or a_una_edicion(clave, p) for p in propios):
+                otros.add(anexo)
+        return otros
 
     def _tras_conflicto(self, solicitud_id: str, caso: Caso) -> Caso:
         self._auditar(solicitud_id, "p2.analisis", "conflicto_version", version=caso.version)
@@ -510,7 +544,8 @@ def _conciliada(caso: Caso) -> bool:
 
 def _hallazgos_seguridad(solicitud: Solicitud, fragmentos: list[Fragmento]) -> bool:
     """Anexos bloqueados o con hallazgo de firma, o fragmentos con instrucciones ocultas en la solicitud."""
-    return any(a.bloqueado or a.hallazgo_firma for a in solicitud.anexos) or any(f.sospechoso for f in fragmentos)
+    return any(a.bloqueado or a.hallazgo_firma or a.texto_oculto for a in solicitud.anexos) \
+        or any(f.sospechoso for f in fragmentos)
 
 
 def _huella(solicitud: Solicitud, fragmentos: list[Fragmento], datos: list[DatoExtraido], completa: bool) -> str:
@@ -518,8 +553,8 @@ def _huella(solicitud: Solicitud, fragmentos: list[Fragmento], datos: list[DatoE
     partes = {
         "fragmentos": sorted(f.id for f in fragmentos),
         "datos": sorted([d.campo, d.valor, d.evidencia.fragmento_id] for d in datos),
-        "anexos": sorted([a.id, a.bloqueado, a.lectura.value if a.lectura else "", a.hallazgo_firma]
-                         for a in solicitud.anexos),
+        "anexos": sorted([a.id, a.bloqueado, a.lectura.value if a.lectura else "", a.hallazgo_firma,
+                          *([True] if a.texto_oculto else [])] for a in solicitud.anexos),
         "completa": completa, "duplicado_de": solicitud.duplicado_de,
     }
     return hashlib.sha256(json.dumps(partes, ensure_ascii=False).encode("utf-8")).hexdigest()

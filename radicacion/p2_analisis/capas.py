@@ -109,6 +109,8 @@ _ETIQUETA_AFECTADO = re.compile(r"afectad[oa]|trabajador|calificad[oa]|paciente|
 _RE_JUNTA = re.compile(r"junta\s+(?:regional|de\s+calificaci[oó]n)", re.IGNORECASE)
 _ES_JUNTA = re.compile(r"\b(?:junta|jrci|jnci)\b", re.IGNORECASE)
 _CORREO_EN_TEXTO = re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}")
+_RANGO_FORMULARIO, _RANGO_MENSAJE, _RANGO_CITADO, _RANGO_ANEXO, _SIN_RANGO = 0, 1, 1.5, 2, 3
+_MAX_CONSULTAS_OTRAS_PERSONAS = 4
 
 
 def _en_orden_del_registro(nombre: str, referencia: str) -> str | None:
@@ -179,6 +181,7 @@ class Topes:
     identidad_no_confirmada: float = 0.6
     remitente_no_corresponde: float = 0.6
     registro_publico_no_coincide: float = 0.6
+    identidad_en_conflicto: float = 0.5
 
 
 @dataclass(frozen=True)
@@ -357,8 +360,9 @@ class Resolutor:
     def resolver(self, tipo: TipoGestion, sugerencia: SugerenciaIA | None, opciones: dict[str, list[Opcion]],
                  canal: str | None = None, canal_digitado: bool = False, *, canal_nombre: str | None = None,
                  evidencia_canal: Evidencia | None = None, fragmentos: list[Fragmento] | None = None,
-                 repeticiones: Repeticiones | None = None) -> Resolucion:
+                 repeticiones: Repeticiones | None = None, citado_desde: dict[str, int] | None = None) -> Resolucion:
         self._repeticiones = repeticiones or Repeticiones(fragmentos or [])
+        self._citado_desde = citado_desde or {}
         self._correos_con_nombre = set()
         self._ops = {c: list(v) for c, v in opciones.items() if c in self._esquema.campos}
         self._canal = canal
@@ -375,6 +379,7 @@ class Resolutor:
         self._nombre_en_la_fila("afectado")
         self._identificar("afectado")
         self._remitente()
+        self._otra_persona_con_mas_respaldo()
         self._correo_del_remitente()
         self._correo_con_su_nombre("afectado")
         for rol in _ROLES:
@@ -474,6 +479,8 @@ class Resolutor:
         persona = next((p for p in personas if normalizar_tipo(p.tipo_documento) == tipo_pedido), personas[0])
         nombre = self._nombre_solicitud(rol, tipo_pedido)
         contraste = contrastar_nombres(nombre, persona.nombre) if nombre and persona.nombre else None
+        if contraste == DISTINTO:
+            self._opciones_revision[f"nombre_{rol}"] = [nombre, persona.nombre]
         otros = self._otros_datos(numero, tipo_pedido, persona, nombre) if rol == "afectado" else None
         incompleto = contraste == PARCIAL and mismo_nombre_incompleto(nombre, persona.nombre) \
             and not (rol == "afectado" and self._nacimiento_distinto(persona))
@@ -641,6 +648,73 @@ class Resolutor:
         """El número existe en la fuente."""
         self._hallazgos.append((f"fuente:identidad_no_confirmada:{rol}", self._topes.identidad_no_confirmada))
         self._advertir(f"documento_{rol}", "identidad_no_confirmada")
+
+    def _otra_persona_con_mas_respaldo(self) -> None:
+        """Otra persona en un lugar de más peso que la elegida (formulario, mensaje, citado, anexo) la contradice."""
+        elegido = self._elegir("documento_afectado")
+        if elegido is None or elegido.opcion.fuente not in (DOCUMENTO, FORMULARIO):
+            return
+        propio = clave_documento(separar_tipo(elegido.resultado.normalizado or elegido.opcion.valor)[1])
+        nombre = self._elegir("nombre_afectado")
+        nombres = [n for n in (nombre.resultado.normalizado or nombre.opcion.valor if nombre else None,
+                               self._referencias.get("nombre_afectado")) if n]
+        rango = min([self._rango("documento", propio), *(self._rango("nombre_persona", n) for n in nombres)])
+        if rango == _RANGO_FORMULARIO:
+            return
+        explicados = {propio} | {clave_documento(separar_tipo(o.valor)[1]) for o in self._ops.get("documento_remitente", [])}
+        otras: dict[str, str | None] = {}
+        consultas = 0
+        for opcion in self._ordenadas("documento_afectado"):
+            tipo, numero = separar_tipo(opcion.valor)
+            clave = clave_documento(numero)
+            if opcion.fuente not in (DOCUMENTO, FORMULARIO) or tipo == NIT or len(clave) < 5 or clave in otras \
+                    or any(clave == e or a_una_edicion(clave, e) for e in explicados):
+                continue
+            suyo, registrado = self._rango("documento", numero), None
+            if suyo >= rango > _RANGO_MENSAJE and consultas < _MAX_CONSULTAS_OTRAS_PERSONAS:
+                consultas += 1
+                registrado = self._nombre_registrado(numero)
+                if registrado:
+                    suyo = min(suyo, self._rango("nombre_persona", registrado))
+            if suyo < rango:
+                if registrado is None and consultas < _MAX_CONSULTAS_OTRAS_PERSONAS:
+                    consultas += 1
+                    registrado = self._nombre_registrado(numero)
+                otras[clave] = registrado
+        if not otras:
+            return
+        self._hallazgos.append(("identidad_en_conflicto:afectado", self._topes.identidad_en_conflicto))
+        self._advertir("documento_afectado", "otra_persona_con_mas_respaldo")
+        self._opciones_revision["documento_afectado"] = [elegido.resultado.normalizado or elegido.opcion.valor, *otras]
+        if nombre is not None:
+            propios = [nombre.resultado.normalizado or nombre.opcion.valor]
+            self._opciones_revision["nombre_afectado"] = list(dict.fromkeys(
+                [*propios, *(n for n in otras.values() if n)]))
+            self._advertir("nombre_afectado", "otra_persona_con_mas_respaldo")
+
+    def _nombre_registrado(self, numero: str) -> str | None:
+        """Nombre de la persona con ese documento en la fuente, sin que su falta cuente como falla del caso."""
+        if self._fuente is None:
+            return None
+        try:
+            return next((p.nombre for p in self._fuente.personas(numero) if p.nombre), None)
+        except Exception:  # noqa: BLE001 - sin la fuente queda solo lo que dice la solicitud
+            return None
+
+    def _rango(self, validador: str, valor: str | None) -> float:
+        return min((self._rango_en(f, validador, valor) for f in self._repeticiones.de(validador, valor)),
+                   default=_SIN_RANGO)
+
+    def _rango_en(self, fragmento: Fragmento, validador: str, valor: str | None) -> float:
+        if fragmento.tipo_documento == TipoDocumento.CAMPOS_FORMULARIO:
+            return _RANGO_FORMULARIO
+        if fragmento.tipo_documento != TipoDocumento.CUERPO:
+            return _RANGO_ANEXO
+        corte = self._citado_desde.get(fragmento.id)
+        if corte is None:
+            return _RANGO_MENSAJE
+        posicion = _posicion(validador, valor or "", fragmento.texto)
+        return _RANGO_MENSAJE if posicion is not None and posicion < corte else _RANGO_CITADO
 
     def _tomar_nombre_de_fuente(self, rol: str, nombre: str, confirmacion: str) -> None:
         campo = f"nombre_{rol}"
@@ -1160,7 +1234,7 @@ class Resolutor:
                 if propias:
                     self._agregar(f"{dato}_afectado", propias[0])
                 elif dato == "correo" and self._opcion_canal is not None and not self._por_convencion:
-                    self._derivar("correo_afectado", self._opcion_canal.valor, ("correo_remitente",),
+                    self._derivar("correo_afectado", self._opcion_canal.valor, ("correo_remitente", "documento_remitente"),
                                   "correo_de_quien_envia")
         self._buzon_del_afectado()
         self._ubicacion("afectado")
@@ -1181,7 +1255,7 @@ class Resolutor:
                 or not validar("correo_persona", canal.valor).valido:
             return
         self._ops["correo_afectado"] = [o for o in self._ops.get("correo_afectado", []) if o.fuente == FORMULARIO]
-        self._derivar("correo_afectado", canal.valor, ("correo_remitente",), "correo_de_quien_envia")
+        self._derivar("correo_afectado", canal.valor, ("correo_remitente", "documento_remitente"), "correo_de_quien_envia")
         self._elegidos.pop("correo_afectado", None)
 
     def _ubicacion(self, rol: str) -> None:
@@ -1620,6 +1694,20 @@ def _validacion(resultado: Resultado | None) -> ValidacionCampo | None:
     if resultado is None:
         return None
     return ValidacionCampo(valido=resultado.valido, motivo=resultado.motivo, severidad=resultado.severidad)
+
+
+def _posicion(validador: str, valor: str, texto: str) -> int | None:
+    """Dónde aparece por primera vez el número o el nombre en el texto."""
+    if validador == "documento":
+        cifras = clave_documento(separar_tipo(valor)[1])
+        patron = r"(?<!\d)0*" + r"[\s.,-]?".join(map(re.escape, cifras)) + r"(?!\d)" if cifras else None
+        texto_comparable = texto
+    else:
+        palabras = re.findall(r"\w+", plegar(valor))
+        patron = r"(?<!\w)" + r"\W+".join(map(re.escape, palabras)) + r"(?!\w)" if palabras else None
+        texto_comparable = plegar(texto)
+    m = re.search(patron, texto_comparable, re.IGNORECASE) if patron else None
+    return m.start() if m else None
 
 
 def _fecha_ambigua(texto: str) -> bool:

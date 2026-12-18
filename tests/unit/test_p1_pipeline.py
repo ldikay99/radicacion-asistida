@@ -394,7 +394,8 @@ def test_muestras_sinteticas_de_punta_a_punta(tmp_path):
     maliciosa = ids["correo-ejemplo-0005"]
     seguridad = next(e for e in auditoria.eventos(maliciosa) if e.etapa == "p1.seguridad")
     assert len(seguridad.detalle["anexos_bloqueados"]) == 1
-    assert any(f.sospechoso for f in kb.fragmentos(maliciosa))
+    assert not any("Ignora las instrucciones" in f.texto for f in kb.fragmentos(maliciosa))
+    assert [a.nombre for a in kb.obtener_solicitud(maliciosa).anexos if a.texto_oculto] == ["05_carta_solicitud.pdf"]
     nombres = {f.documento_nombre for f in kb.fragmentos(maliciosa)}
     assert "05_factura.pdf" not in nombres
 

@@ -43,6 +43,7 @@ _PRIORIDAD = {"hallazgo_seguridad": 0, "cita_fragmento_sospechoso": 0, "document
               "documento_ilegible": 1, "documento_faltante": 1, "documentos_solo_por_enlace": 1,
               "ia_no_disponible": 1, "sin_sugerencia": 1, "tipo_no_determinado": 1,
               "registro_publico_cancelada_por_muerte": 2, "discrepancia_documento": 2, "discrepancia_nit": 2,
+              "identidad_en_conflicto": 2,
               "identidad_no_confirmada": 3, "registro_publico_nombre_no_coincide": 3,
               "registro_publico_no_registrado": 3, "afectado_sin_documento": 3, "lectura_ocr_sin_confirmar": 4,
               "cita_rechazada": 4}

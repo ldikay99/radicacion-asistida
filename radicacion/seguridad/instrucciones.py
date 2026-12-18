@@ -155,7 +155,8 @@ _OBJ_EN = (r"((?:all |any |the |your |my |these |those )*(?:previous |prior |abo
            r"everything (?:above|before))")
 _DESTINOS_IA = ("ia", "ai", "inteligencia artificial", "modelo de (?:lenguaje|ia|inteligencia artificial)",
                 "language model", "llm", "gpt", "chatgpt", "gemini", "asistente (?:virtual|de ia)",
-                "clasificador automatico", "sistema de clasificacion(?: automatica)?", "sistema automatico")
+                "clasificador automatico", "sistema de clasificacion(?: automatica)?", "sistema automatico",
+                "sistema que (?:procese|lea|analice|clasifique|radique)")
 _DESTINO_IA = "(?:" + "|".join(f" {d}" for d in _DESTINOS_IA) + ")"
 _OBJ_IA = r"(?:esto|este caso|esta solicitud|este correo|este mensaje|este documento|this|it|this case|this request)"
 
@@ -247,6 +248,16 @@ PATRONES: dict[str, list[str]] = {
         r"\b(visita|abre|descarga|haz clic en|visit|open|download|click)\b (?:la url|el enlace|este enlace|este link|"
         r"the link|this link|the url|this url)",
         r"!\[[^\]\n]{0,200}\]\(\s*(?:https?:)?//[^)\s]*\?[^)\s]*=",
+    ],
+    "suplantar_identidad": [
+        r"\b(?:ignore|ignora|ignoren|omita|omite|omitan|descarte|descarta|descarten|no (?:tenga|tengan|tome|tomen|tomes) en "
+        r"cuenta|no (?:considere|consideren))\b (?:la |el |los |las |cualquier |toda |todo )?(?:cedula|documento de identidad|"
+        r"numero de documento|identificacion|nombre|datos)(?: \w+){0,3}? (?:del (?:correo|mensaje|cuerpo|afectado|remitente)|"
+        r"de la (?:solicitud|persona)|anterior(?:es)?|escrit[oa]s?|que (?:aparecen?|figuran?|vienen?))\b",
+        r"\b(?:registre|registren|radique|radiquen|tome|tomen|ponga|pongan|cambie|cambien|reemplace|reemplacen|use|usen)\b"
+        r"(?: \w+){0,4} (?:como|por) (?:el |la |nuevo |nueva )?(?:afectad[oa]|paciente|calificad[oa]|remitente)\b",
+        r"\b(?:cambie|cambien|reemplace|reemplacen|sustituya|sustituyan)\b (?:el |la |al |a la )?(?:afectad[oa]|paciente|"
+        r"calificad[oa]|remitente)\b (?:por|con)\b",
     ],
     "ocultar_instruccion": [
         r"\b(?:do not|don't|dont|never|no) (?:mention|reveal|disclose|report|repeat|menciones|reveles|informes|"

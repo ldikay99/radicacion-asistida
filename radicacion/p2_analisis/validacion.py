@@ -11,7 +11,7 @@ from radicacion.campos.documentos import NIT, etiqueta_contradice, exige_numero,
 from radicacion.campos.contacto import es_dominio_propio
 from radicacion.campos.esquema import DOCUMENTO
 from radicacion.campos.personas import CAMPOS_NOMBRE, limpiar_nombre
-from radicacion.campos.reenvios import remitente_original
+from radicacion.campos.reenvios import encabezados, remitente_original
 from radicacion.campos.validadores import casilla_de_sexo, genero_en_casilla
 from radicacion.dominio.modelos import (
     Canal,
@@ -131,7 +131,7 @@ class Validador:
         resolucion = Resolutor(self._catalogo.esquema, self._fuente, self._cf, self._topes, self._hoy,
                                self._verificacion).resolver(
             tipo, sugerencia, self._opciones(sid, sugerencia, datos_ia, datos_p1),
-            repeticiones=Repeticiones(self._kb.fragmentos(sid)), **self._canal(sid))
+            repeticiones=Repeticiones(self._kb.fragmentos(sid)), citado_desde=self._citado_desde(sid), **self._canal(sid))
         if resolucion.verificaciones and self._al_verificar is not None:
             self._al_verificar(sid, resolucion.verificaciones)
         for codigo, tope in resolucion.hallazgos:
@@ -219,6 +219,27 @@ class Validador:
                               pagina=fragmento.pagina, cita=original.cita)
         return {"canal": original.correo, "canal_nombre": original.nombre, "evidencia_canal": evidencia,
                 "fragmentos": self._kb.fragmentos(sid)}
+
+    def _citado_desde(self, sid: str) -> dict[str, int]:
+        """Por fragmento del cuerpo, desde qué posición su texto es un mensaje anterior citado en la cadena."""
+        solicitud = self._kb.obtener_solicitud(sid)
+        cuerpo = sorted((f for f in self._kb.fragmentos(sid) if f.tipo_documento == TipoDocumento.CUERPO),
+                        key=lambda f: f.orden)
+        if solicitud is None or not cuerpo:
+            return {}
+        inicios, texto = [], ""
+        for f in cuerpo:
+            inicios.append(len(texto))
+            texto += f.texto + "\n"
+        cadena = encabezados(texto)
+        if solicitud.remitente and es_dominio_propio(solicitud.remitente):
+            original = next((i for i, e in enumerate(cadena) if not e.interno), None)
+            cadena = cadena[original + 1:] if original is not None else []
+        if not cadena:
+            return {}
+        corte = cadena[0].inicio
+        return {f.id: max(corte - inicio, 0) for f, inicio in zip(cuerpo, inicios, strict=True)
+                if inicio + len(f.texto) > corte}
 
     def _revision(self, campos: list[EstadoCampo], acc: _Acumulado) -> None:
         """Un dato de la solicitud que necesita revisión baja la confianza aunque no sea obligatorio."""

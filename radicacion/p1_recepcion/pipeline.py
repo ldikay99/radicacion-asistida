@@ -23,6 +23,7 @@ from radicacion.p1_recepcion.extraccion import extraer_datos
 from radicacion.p1_recepcion.formatos.base import CONTENIDO_NEUTRALIZADO
 from radicacion.p1_recepcion.formatos.despacho import es_paginado
 from radicacion.p1_recepcion.formatos.firmas import HALLAZGOS as HALLAZGOS_FIRMA
+from radicacion.p1_recepcion.formatos.pdf import TEXTO_OCULTO_CON_DATOS
 from radicacion.p1_recepcion.fragmentacion import Fragmentador
 from radicacion.p1_recepcion.lectura import (
     Lector,
@@ -394,7 +395,8 @@ class ProyectoRecepcion:
             solicitud.id, sin_tiempo, partes.por_anexo, {relectura.anexo_de(d) for d, _ in despues},
             {e.documento_id.split(":", 1)[0] for e in lectura.errores if e.codigo in HALLAZGOS_FIRMA},
             {e.documento_id.split(":", 1)[0] for e in lectura.errores if e.codigo == CONTENIDO_NEUTRALIZADO},
-            lectura.reabiertos, lectura.liberados)
+            lectura.reabiertos, lectura.liberados,
+            {e.documento_id.split(":", 1)[0] for e in lectura.errores if e.codigo == TEXTO_OCULTO_CON_DATOS})
         self._auditar_fase(solicitud.id, fase, lectura, fragmentos, datos, partes.por_anexo)
         return bool(fragmentos) or cambio
 
@@ -420,9 +422,10 @@ class ProyectoRecepcion:
     def _registrar_lectura_anexos(self, solicitud_id: str, estados: dict[str, EstadoLecturaAnexo],
                                   partes: dict[str, list], con_texto: set[str], hallazgos_firma: set[str],
                                   neutralizados: set[str] = frozenset(), reabiertos: set[str] = frozenset(),
-                                  liberados: set[str] = frozenset()) -> bool:
+                                  liberados: set[str] = frozenset(), con_texto_oculto: set[str] = frozenset()) -> bool:
         """Guarda el estado de lectura de cada anexo y sus partes sin leer por tiempo."""
-        if not estados and not partes and not hallazgos_firma and not neutralizados and not liberados:
+        if not estados and not partes and not hallazgos_firma and not neutralizados and not liberados \
+                and not con_texto_oculto:
             return False
         maximo = self.cfg.max_intentos_lectura
         with self._lock_complementos:
@@ -433,6 +436,8 @@ class ProyectoRecepcion:
             for anexo in actual.anexos:
                 if anexo.id in hallazgos_firma and not anexo.hallazgo_firma:
                     anexo.hallazgo_firma = cambios = evaluables = True
+                if anexo.id in con_texto_oculto and not anexo.texto_oculto:
+                    anexo.texto_oculto = cambios = evaluables = True
                 if anexo.id in liberados - neutralizados and anexo.bloqueado:
                     anexo.bloqueado, cambios, evaluables = False, True, True
                 if anexo.id in neutralizados and not anexo.bloqueado:

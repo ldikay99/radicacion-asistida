@@ -41,6 +41,9 @@ log = logging.getLogger(__name__)
 
 MIME_PDF = "application/pdf"
 MIN_TRAZOS_TEXTO_VECTORIAL = 50
+TEXTO_OCULTO_CON_DATOS = "texto_oculto_con_datos"
+TEXTO_OCULTO_OMITIDO = "texto_oculto_omitido"
+_DATOS_EN_OCULTO = re.compile(r"\d(?:[\s.,-]?\d){4,}|[\w.+-]+@[\w-]+\.\w")
 _CANDADO = threading.RLock()
 _ERROR_CLAVE = 4
 
@@ -72,6 +75,7 @@ class PaginaPDF(Protocol):
     def trazos(self, maximo: int) -> int: ...
     def renderizar(self, ppp: int, max_pixeles: int) -> Image.Image: ...
     def texto_oculto(self) -> str: ...
+    def ocultos(self) -> list[str]: ...
 
 
 class DocumentoPDF(Protocol):
@@ -187,6 +191,52 @@ class _PaginaPdfium:
         if actual:
             partes.append("".join(actual))
         return " ".join(p.strip() for p in partes if p.strip())
+
+    def ocultos(self) -> list[str]:
+        """Tramos que una persona no ve: menos de 2 pt, o blancos sin un relleno de color o una imagen debajo."""
+        import pypdfium2.raw as pdfium_c
+
+        tramos: list[str] = []
+        actual: list[str] = []
+        r, g, b, a = (ctypes.c_uint(), ctypes.c_uint(), ctypes.c_uint(), ctypes.c_uint())
+        caja = (ctypes.c_double(), ctypes.c_double(), ctypes.c_double(), ctypes.c_double())
+        fondos: list[CajaPDF] | None = None
+        with _CANDADO:
+            tp = self._textpage()
+            for i in range(tp.count_chars()):
+                if pdfium_c.FPDFText_IsGenerated(tp.raw, i) == 1:
+                    continue
+                oculto = pdfium_c.FPDFText_GetFontSize(tp.raw, i) < 2
+                if not oculto and pdfium_c.FPDFText_GetFillColor(tp.raw, i, r, g, b, a) \
+                        and min(r.value, g.value, b.value) > 240:
+                    fondos = self._fondos() if fondos is None else fondos
+                    pdfium_c.FPDFText_GetCharBox(tp.raw, i, *caja)
+                    x, y = (caja[0].value + caja[1].value) / 2, (caja[2].value + caja[3].value) / 2
+                    oculto = not any(x0 <= x <= x1 and y0 <= y <= y1 for x0, y0, x1, y1 in fondos)
+                if oculto:
+                    actual.append(chr(pdfium_c.FPDFText_GetUnicode(tp.raw, i)))
+                elif actual:
+                    tramos.append("".join(actual))
+                    actual = []
+        tramos.append("".join(actual))
+        return [t for t in tramos if t.strip()]
+
+    def _fondos(self) -> list[CajaPDF]:
+        """Imágenes y rellenos de color de la página (debajo de ellos un texto blanco sí se ve)."""
+        import pypdfium2.raw as pdfium_c
+
+        cajas: list[CajaPDF] = []
+        r, g, b, a = (ctypes.c_uint(), ctypes.c_uint(), ctypes.c_uint(), ctypes.c_uint())
+        relleno, trazo = ctypes.c_int(), ctypes.c_int()
+        for objeto in self._pagina.get_objects(filter=[pdfium_c.FPDF_PAGEOBJ_IMAGE, pdfium_c.FPDF_PAGEOBJ_PATH],
+                                               max_depth=3):
+            if objeto.type == pdfium_c.FPDF_PAGEOBJ_PATH:
+                pdfium_c.FPDFPath_GetDrawMode(objeto.raw, relleno, trazo)
+                if not relleno.value or not pdfium_c.FPDFPageObj_GetFillColor(objeto.raw, r, g, b, a) \
+                        or min(r.value, g.value, b.value) > 240 or a.value < 16:
+                    continue
+            cajas.append(objeto.get_bounds())
+        return cajas
 
 
 class _DocumentoPdfium:
@@ -778,7 +828,11 @@ def extraer_pdf(contenido: bytes, ctx: Contexto) -> DocumentoExtraido:
         resultado.total_paginas = limite
         rango = ctx.rango(limite)
         for i in rango:
-            resultado.paginas.append(_extraer_pagina(documento.pagina(i), i + 1, ctx))
+            pagina, quitado = _extraer_pagina(documento.pagina(i), i + 1, ctx)
+            resultado.paginas.append(pagina)
+            if quitado:
+                codigo = TEXTO_OCULTO_CON_DATOS if _con_datos(quitado) else TEXTO_OCULTO_OMITIDO
+                resultado.avisos.append(Aviso(codigo, f"pagina {i + 1}: {len(quitado)} caracteres"))
         if documento.paginas > ctx.cfg.max_paginas_pdf and len(rango) and rango.stop == limite:
             resultado.avisos.append(Aviso("paginas_truncadas", f"max_paginas_pdf={ctx.cfg.max_paginas_pdf}"))
         clave = documento.clave if documento.desbloqueado else ""
@@ -850,8 +904,8 @@ def _pixeles_para_leer(imagenes: list[ImagenPDF], area: float) -> int:
     return int(min(MAX_PIXELES_OCR, max(PIXELES_HOJA_A_300, AMPLIACION_DE_ESCANEO ** 2 * propios)))
 
 
-def _extraer_pagina(pagina: PaginaPDF, numero: int, ctx: Contexto) -> PaginaExtraida:
-    texto = pagina.texto()
+def _extraer_pagina(pagina: PaginaPDF, numero: int, ctx: Contexto) -> tuple[PaginaExtraida, str]:
+    texto, quitado = sin_ocultos(pagina.texto(), pagina.ocultos())
     area = max(pagina.ancho * pagina.alto, 1.0)
     problema = evaluar_texto(texto)
     imagenes = pagina.imagenes()
@@ -869,7 +923,50 @@ def _extraer_pagina(pagina: PaginaPDF, numero: int, ctx: Contexto) -> PaginaExtr
                               "image/png" if requiere_ocr else None, mixta, ctx.clave(numero))
     for imagen in regiones:
         extraida.regiones.append(_region(render, imagen, pagina))
-    return extraida
+    return extraida, quitado
+
+
+def sin_ocultos(texto: str, ocultos: list[str]) -> tuple[str, str]:
+    """El texto que una persona no ve no es dato; un tramo intercalado con otro texto se quita por partes."""
+    quitados: list[str] = []
+    desde = 0
+    for tramo in ocultos:
+        letras = [c for c in _limpiar(tramo) if not c.isspace()]
+        while letras:
+            largo, m = _parte_mas_larga(texto, letras, desde)
+            if m is None:
+                break
+            quitados.append(m.group(0))
+            texto = texto[:m.start()] + " " + texto[m.end():]
+            desde = m.start() + 1
+            letras = letras[largo:]
+    return texto, " ".join(quitados)
+
+
+_MIN_PARTE_OCULTA = 4
+
+
+def _parte_mas_larga(texto: str, letras: list[str], desde: int) -> tuple[int, re.Match | None]:
+    """El tramo entero (después del anterior); si la página lo parte, su comienzo más largo de al menos 4 letras."""
+    def buscar(n: int, en_todo: bool) -> re.Match | None:
+        patron = re.compile(r"\s*".join(map(re.escape, letras[:n])))
+        return patron.search(texto, desde) or (patron.search(texto) if en_todo else None)
+
+    completo = buscar(len(letras), len(letras) >= _MIN_PARTE_OCULTA)
+    if completo is not None or len(letras) <= _MIN_PARTE_OCULTA:
+        return len(letras), completo
+    bajo, alto = 0, len(letras) - 1
+    while bajo < alto:
+        medio = (bajo + alto + 1) // 2
+        bajo, alto = (medio, alto) if buscar(medio, True) else (bajo, medio - 1)
+    return (bajo, buscar(bajo, True)) if bajo >= _MIN_PARTE_OCULTA else (0, None)
+
+
+def _con_datos(texto: str) -> bool:
+    """Un número, un correo o una instrucción escondidos: alguien quiso que la máquina los leyera."""
+    from radicacion.seguridad.instrucciones import detectar_instrucciones_ocultas
+
+    return bool(_DATOS_EN_OCULTO.search(texto) or detectar_instrucciones_ocultas(texto))
 
 
 def _area(caja: CajaPDF) -> float:

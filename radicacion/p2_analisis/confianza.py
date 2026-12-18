@@ -28,6 +28,7 @@ _LEGIBLES = frozenset({EstadoLecturaAnexo.LEIDO, EstadoLecturaAnexo.INCOMPLETO})
 SIN_ESPERA = frozenset({MotivoRevision.HALLAZGO_SEGURIDAD.value, MotivoRevision.DUPLICADO.value})
 _OBLIGAN_REVISION = (
     ("fuente:identidad_no_confirmada", MotivoRevision.IDENTIDAD_NO_CONFIRMADA),
+    ("identidad_en_conflicto", MotivoRevision.IDENTIDAD_EN_CONFLICTO),
     ("discrepancia_documento", MotivoRevision.DISCREPANCIA_DOCUMENTO),
     ("discrepancia_nit", MotivoRevision.DISCREPANCIA_NIT),
     ("lectura_sin_confirmar", MotivoRevision.LECTURA_SIN_CONFIRMAR),
@@ -90,7 +91,7 @@ def causa_documento(validacion: ResultadoValidacion, sugerencia: SugerenciaIA | 
     return None
 
 
-_PENDIENTE_POR_IDENTIDAD = ("fuente:identidad_no_confirmada", "discrepancia_nit", "verificacion:nombre_no_coincide",
+_PENDIENTE_POR_IDENTIDAD = ("fuente:identidad_no_confirmada", "identidad_en_conflicto", "discrepancia_nit", "verificacion:nombre_no_coincide",
                             "verificacion:no_registrada")
 
 

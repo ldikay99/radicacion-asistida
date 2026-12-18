@@ -106,7 +106,7 @@ def test_nit_de_la_empresa_que_envia_desde_su_dominio_se_identifica():
     _con_remitente(kb, sid, "radicacion@empresa-sintetica-a.example")
     r = validar(kb, sid, sugerencia(f.id))
     assert not any(o.startswith("discrepancia_nit") for o in r.observaciones), r.observaciones
-    assert r.confianza_ajustada == 0.95
+    assert r.confianza_ajustada == 0.9354
 
 
 def _sin_nombre_remitente(f):
@@ -130,7 +130,7 @@ def test_razon_social_igual_desde_otro_dominio_se_identifica():
     _con_remitente(kb, sid, "juridica@otra-empresa-sintetica.example")
     r = validar(kb, sid, sugerencia(f.id))
     assert not any(o.startswith("discrepancia_nit") for o in r.observaciones), r.observaciones
-    assert r.confianza_ajustada == 0.95
+    assert r.confianza_ajustada == 0.9333
 
 
 def test_el_dominio_solo_no_identifica_a_la_empresa():
@@ -313,7 +313,7 @@ def test_calidad_de_tercero_citada_mal_pero_derivada_por_la_regla_no_castiga():
     r = validar(kb, sid, sugerencia(f.id, datos=datos))
     assert "ia:valor_no_esta_en_cita:tipo_remitente" in r.observaciones
     assert campos(r)["tipo_remitente"].valor == "tercero" and campos(r)["tipo_remitente"].fuente == "derivado"
-    assert r.confianza_ajustada == 0.95 and "tipo_remitente" not in r.datos_pendientes
+    assert r.confianza_ajustada == 0.9333 and "tipo_remitente" not in r.datos_pendientes
 
 
 def test_calidad_citada_mal_con_otro_valor_si_castiga():
@@ -384,7 +384,7 @@ def test_carta_con_la_cedula_de_quien_firma_por_la_empresa_sigue_automatica():
     s = sugerencia(f.id)
     r = validar(kb, sid, s, p1=p1)
     assert not any(o.startswith("discrepancia") for o in r.observaciones), r.observaciones
-    assert r.confianza_ajustada == 0.95 and _motivos(r, s) == []
+    assert r.confianza_ajustada == 0.9333 and _motivos(r, s) == []
 
 
 def test_numero_a_un_digito_que_la_fuente_identifica_como_otra_persona_se_ignora(fuente):

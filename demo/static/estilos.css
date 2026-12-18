@@ -60,7 +60,6 @@ dd, .campo__valor { overflow-wrap: anywhere; min-width: 0; }
 .barra__logo { height: clamp(30px, 2.4vw, 42px); width: auto; flex-shrink: 0; }
 .barra__separador { width: 1px; height: 34px; background: rgba(255, 255, 255, .35); flex-shrink: 0; }
 .barra__titulo { font-weight: 600; font-size: clamp(15px, .5vw + 12px, 18px); }
-.barra__subtitulo { font-size: 12px; opacity: .85; }
 .barra__estado { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 12.5px; }
 .barra__ia { font-weight: 500; text-shadow: 0 1px 2px rgba(120, 50, 0, .35); }
 .sello { display: inline-block; border-radius: 999px; padding: 3px 12px; font-size: 12px; font-weight: 600; white-space: nowrap; }
@@ -433,7 +432,7 @@ mark.marca-valor { background: #FFB877; color: var(--texto); font-weight: 600; b
   .contenido, .pasos { max-width: 1840px; }
 }
 @media (max-width: 1366px) { body { font-size: 14px; } }
-@media (max-width: 1023px) { .barra__subtitulo { display: none; } .caso-titulo { display: none; } }
+@media (max-width: 1023px) { .caso-titulo { display: none; } }
 @media (max-width: 768px) {
   .barra__separador { display: none; }
   .pasos__lista { margin-left: 0; width: 100%; border-radius: 14px; }
@@ -656,14 +655,13 @@ mark.marca-valor { background: #FFB877; color: var(--texto); font-weight: 600; b
 .registro__fila--elegida dt { color: var(--texto); }
 
 .siguiente { display: flex; justify-content: flex-end; }
-.pasos__cuando { margin-left: auto; color: var(--gris); font-size: 12.5px; white-space: nowrap; }
-.pasos__cuando ~ .pasos__docs { margin-left: 0; }
+.pasos__reprocesar { margin-left: auto; }
+.pasos__reprocesar ~ .pasos__docs { margin-left: 0; }
 @media (min-width: 1200px) {
   .pasos > * { flex-shrink: 0; } .pasos > .caso-titulo { flex: 0 1 260px; }
   .pasos__docs--alado { display: none; }
 }
 @media (min-width: 1200px) and (max-width: 1839px) { .caso-titulo { display: none; } }
-@media (max-width: 1535px) { .pasos__cuando { display: none; } .pasos__cuando + .boton { margin-left: auto; } }
 .correo-item__botones { display: flex; flex-wrap: wrap; gap: 8px; }
 .correo-item__marcas { align-items: center; }
 .docs__cabeza .docs__buscar { flex: 1; min-width: 0; }
@@ -689,6 +687,8 @@ mark.marca-valor { background: #FFB877; color: var(--texto); font-weight: 600; b
                  font-size: 12.5px; font-weight: 500; cursor: pointer; text-align: left; }
 .pendiente-btn--falta { border-color: var(--falta-borde); background: var(--falta-suave); color: var(--falta); }
 .pendiente-btn:hover { border-color: currentColor; }
+.pendientes__grupo { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-right: 8px; font-size: 12.5px; }
+.campo__origen { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .porque { padding: 14px 18px; }
 .porque > * + * { margin-top: 8px; }

@@ -1,10 +1,13 @@
 """Configuración de la demostración y su candado de ambiente."""
 from __future__ import annotations
 
+import logging
 import os
 from pathlib import Path
 
 from radicacion.config import Config, cargar
+
+log = logging.getLogger(__name__)
 
 AMBIENTE_PERMITIDO = "local"
 DIR_TRABAJO_DEFECTO = Path("/tmp/radicacion-demo")
@@ -46,11 +49,12 @@ def ia_real(cfg: Config | None = None, *, casos_externos: bool = False) -> bool:
 
 
 def aviso_ia(cfg: Config, *, casos_externos: bool) -> str | None:
-    """Con correos reales, la IA de prueba no analiza: hay que decirlo."""
+    """Con correos reales, la IA de prueba no analiza: hay que decirlo. La causa va al registro."""
     if not casos_externos or ia_real(cfg, casos_externos=True):
         return None
-    falta = f"Falta {VARIABLE_DATOS_REALES}=si" if cfg.ia_configurada else "Falta elegir el proveedor en RAD_PROVEEDOR_IA"
-    return f"La IA está apagada: los datos que se muestran son de prueba, no un análisis del correo. {falta}."
+    falta = f"falta {VARIABLE_DATOS_REALES}=si" if cfg.ia_configurada else "falta elegir el proveedor en RAD_PROVEEDOR_IA"
+    log.warning("IA apagada con correos reales: %s", falta)
+    return "IA apagada: los resultados son de prueba."
 
 
 VARIABLE_FUENTE = "RAD_DEMO_FUENTE"

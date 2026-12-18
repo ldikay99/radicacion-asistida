@@ -36,7 +36,7 @@ def test_cada_dato_tiene_un_estado_y_una_linea_simple():
     assert estados["direccion_afectado"]["nivel"] == "registro"
     assert estados["tipo_documento_afectado"] == {**estados["tipo_documento_afectado"], "codigo": "deducido",
                                                   "linea": "Se toma de la cita"}
-    assert estados["tipo_tramite"]["linea"] == "Respaldado por 1 frase de la solicitud"
+    assert estados["tipo_tramite"]["linea"] == "1 frase lo respalda"
     assert estados["telefono_remitente"]["codigo"] == "falta"
     assert not estados["numero_siniestro"]["codigo"] and not a["campos"][-1]["visible"]
     assert datos["faltan"] == ["Telefono remitente"] and datos["revisar"] == [] and datos["atencion"] == 1
@@ -63,10 +63,10 @@ def test_para_revisar_dice_por_que():
     datos = presentacion.resumen_datos(a)
     lineas = {f["campo"]: f["estado"]["linea"] for f in a["campos"]}
     assert [f["estado"]["codigo"] for f in a["campos"]] == ["revisar"] * 4
-    assert lineas["nombre_remitente"] == "La frase que se citó no se pudo verificar en el documento"
+    assert lineas["nombre_remitente"] == "Frase no encontrada"
     assert lineas["fecha_dictamen"] == "La fecha está en el futuro"
-    assert "no está en los documentos" in lineas["numero_siniestro"]
-    assert "formato" in lineas["documento_remitente"]
+    assert lineas["numero_siniestro"] == "La IA lo propuso sin respaldo: se descartó"
+    assert lineas["documento_remitente"] == "Formato raro"
     assert datos["atencion"] == 4 and datos["frase"] == "Hay 4 datos por confirmar"
 
 
@@ -105,7 +105,7 @@ def test_razones_seguridad_primero_y_como_maximo_tres():
 def test_radicacion_automatica_explica_la_confianza():
     r = presentacion.razones({"ruta": "automatica", "confianza": 0.96, "umbral": 0.9}, {"faltan": [], "revisar": []},
                              None)
-    assert r["principales"][1]["texto"] == "La confianza del caso (96 %) alcanza el mínimo de 90 %"
+    assert r["principales"][1]["texto"] == "Seguridad 96 %, meta 90 %"
 
 
 def test_seguridad_agrupa_por_tipo_con_sus_documentos():
@@ -116,8 +116,8 @@ def test_seguridad_agrupa_por_tipo_con_sus_documentos():
     s = presentacion.seguridad({"seguridad": {"hallazgos": hallazgos}})
     assert [g["codigo"] for g in s["grupos"]] == ["pdf_texto_oculto", "enlace_externo"]
     assert s["grupos"][0]["documentos"] == ["doc1.pdf", "doc2.pdf"] and len(s["grupos"][1]["documentos"]) == 4
-    assert (s["nivel"], s["titulo"]) == ("aviso", "1 aviso")
-    assert all(g["explicacion"] for g in s["grupos"])
+    assert (s["nivel"], s["titulo"]) == ("aviso", "2 anexos con aviso")
+    assert s["grupos"][0]["explicacion"] and not s["grupos"][1]["explicacion"]
     assert presentacion.seguridad({})["titulo"] == "Sin riesgos"
     bloqueo = presentacion.seguridad({"seguridad": {"hallazgos": [{"codigo": "x", "texto": "x", "nivel": "alerta"}]}})
     assert bloqueo["nivel"] == "alerta"
@@ -137,8 +137,8 @@ def test_corrida_no_modifica_el_resultado_guardado_y_alinea_pasos():
     assert p["datos"]["frase"] == "Falta 1 dato obligatorio"
     assert p["recibido"] == "2026-09-09T07:53:00-05:00" and p["asunto"] == ""
     assert salida["resultado"]["decision"]["formulario"]["campos"][0]["estado"]["codigo"] == "falta"
-    assert salida["pasos"][0]["detalle"].endswith("Falta 1 dato obligatorio")
-    assert salida["pasos"][1]["detalle"] == "Falta 1 dato obligatorio"
+    assert salida["pasos"][0]["detalle"] == "falta 1"
+    assert salida["pasos"][1]["detalle"] == "viejo"
 
 
 def test_bandeja_resume_con_las_mismas_cifras():
@@ -188,17 +188,16 @@ def test_ningun_codigo_interno_llega_a_la_pantalla():
     d = {"ruta": "radicador", "incompleto": True, "motivos_codigos": ["confianza_bajo_umbral", "cita_rechazada"],
          "motivos": ["Hay datos sin evidencia verificable"]}
     r = presentacion.razones(d, {"faltan": [], "revisar": []}, None)
-    assert [x["texto"] for x in r["principales"]] == ["Una cita de la IA no se pudo verificar"]
+    assert [x["texto"] for x in r["principales"]] == ["Frase de la IA no encontrada"]
     assert presentacion.legible("lectura_ocr_sin_confirmar") == \
-        "Un dato clave se leyó de una imagen y no se pudo confirmar"
+        "Un dato leído de un escaneo: compárelo"
     assert presentacion.legible("Tipo de trámite: Ia sin mayoria") == "Tipo de trámite: IA sin mayoria"
     a = _analisis(_campo("nombre_remitente", "LUIS"),
                   codigos=["cita_rechazada:nombre_remitente", "revision:tipo_tramite:ia_sin_mayoria"],
                   observaciones=[{"tipo": "otro", "texto": "Cita rechazada:nombre remitente"},
                                  {"tipo": "revision", "texto": "Tipo de trámite: Ia sin mayoria"}])
     textos = [o["texto"] for o in presentacion.observaciones_legibles(a)]
-    assert textos[0].endswith("la frase citada no se encontró en el documento y se descartó")
-    assert textos[1].endswith("las lecturas independientes no coincidieron")
+    assert textos == ["Nombre de quien envía: frase no encontrada", "Tipo de trámite: lecturas distintas"]
     assert not any("_" in t or "Ia " in t for t in textos)
 
 
@@ -212,11 +211,10 @@ def test_razonamiento_sale_solo_de_lo_registrado():
     a["tipo"]["justificacion"] = "x" * 700
     presentacion.resumen_datos(a)
     rz = presentacion.razonamiento({"analisis": a}, [{"clave": "verificacion", "consultas": [
-        {"quien": "Persona afectada", "fuente": "ADRES", "resultado": "Registrada", "nivel": "neutra"}]}])
+        {"quien": "Afectado", "fuente": "ADRES", "resultado": "Registrada", "nivel": "neutra"}]}])
     assert rz["explicacion"].startswith("xxx") and len(rz["explicacion"]) <= 601
-    assert rz["descartes"] == [{"etiqueta": "Nombre o razón social de quien envía",
-                                "motivo": "la frase que citó no está en la solicitud"}]
-    assert rz["consultas"] == [{"texto": "Persona afectada en ADRES", "resultado": "Registrada", "nivel": "ok"}]
+    assert rz["descartes"] == [{"etiqueta": "Nombre de quien envía", "motivo": "frase no encontrada"}]
+    assert rz["consultas"] == [{"texto": "Afectado en ADRES", "resultado": "Registrada", "nivel": "ok"}]
 
 
 def test_un_dato_pendiente_dice_que_le_pasa():
@@ -229,7 +227,7 @@ def test_un_dato_pendiente_dice_que_le_pasa():
     linea = {f["campo"]: (f["estado"]["codigo"], f["estado"]["linea"]) for f in a["campos"]}
     assert linea["telefono_remitente"][0] == "institucional"
     assert linea["genero_afectado"][0] == "falta" and "radicados anteriores" in linea["genero_afectado"][1]
-    assert linea["correo_remitente"] == ("revisar", "El valor no tiene el formato esperado")
+    assert linea["correo_remitente"] == ("revisar", "Formato raro")
 
 
 def test_los_nombres_de_las_pantallas_tambien_valen_para_lo_ya_guardado():
@@ -276,7 +274,7 @@ def test_un_dato_del_registro_no_se_hace_pasar_por_leido():
         f["respaldo"] = r[f["campo"]]
     presentacion.resumen_datos(a)
     e = {f["campo"]: f["estado"] for f in a["campos"]}
-    assert e["telefono_afectado"]["rotulo"] == "De radicados anteriores" and "No está en la solicitud" in e["telefono_afectado"]["linea"]
+    assert e["telefono_afectado"]["rotulo"] == "Radicados anteriores" and e["telefono_afectado"]["linea"] == "De radicados anteriores"
     assert e["telefono_remitente"]["codigo"] == "institucional"
 
 
@@ -344,7 +342,7 @@ def test_una_frase_rechazada_no_se_le_atribuye_a_un_dato_deducido():
                   codigos=["cita_rechazada:nombre_remitente"])
     presentacion.resumen_datos(a)
     e = a["campos"][1]["estado"]
-    assert e["codigo"] == "revisar" and e["linea"] == "La solicitud no lo dice con claridad; se propuso a partir de otro dato"
+    assert e["codigo"] == "revisar" and e["linea"] == "Deducido de otro dato"
 
 
 def test_los_porcentajes_del_caso_salen_siempre_y_el_total_solo_cuando_se_puede_calcular():

@@ -13,13 +13,15 @@ from radicacion.reglas.catalogo import Catalogo
 from radicacion.seguridad import delimitar_como_datos
 
 DISCREPANCIA_CLASIFICACION = PREFIJO_VOTO + "tipo_tramite"
-_DE_CLASIFICACION = frozenset({PREFIJO_VOTO + "clasificacion", PREFIJO_VOTO + "tipo_solicitud"})
+DISCREPANCIA_SUBTIPO = PREFIJO_VOTO + "tipo_solicitud"
+CONFIANZA_SUBTIPO_EN_DUDA = 0.6
+_DE_CLASIFICACION = frozenset({PREFIJO_VOTO + "clasificacion", DISCREPANCIA_SUBTIPO})
 
 _EJEMPLO = {
     "tipo_gestion": "<tipo o no_determinado>",
     "subtipo": "<subtipo del tipo elegido o null>",
     "confianza": 0.0,
-    "justificacion": "<máximo 600 caracteres, sin datos personales>",
+    "justificacion": "<una o dos frases cortas y sencillas>",
     "evidencias_clasificacion": [{"fragmento_id": "<id>", "cita": "<texto literal del fragmento>"}],
 }
 
@@ -49,6 +51,12 @@ CRITERIO = """COMO DECIDIR
   y por su asunto.
 - Si la solicitud encaja en dos subtipos, elige el que describe lo que se pide o se comunica y baja la confianza."""
 
+JUSTIFICACION = """JUSTIFICACION
+La lee una persona que no conoce el sistema. Una o dos frases cortas (máximo 40 palabras): qué pide o comunica la
+solicitud y qué documento lo muestra. Palabras de uso común: sin códigos con guion bajo, sin siglas (escribe "pérdida
+de capacidad laboral", "junta regional"), sin nombrar el tipo de gestión ni el área, y sin nombres, documentos ni
+correos de personas."""
+
 CRITERIO_EJEMPLOS = """- Los CASOS HISTORICOS son radicados anteriores, distintos de esta solicitud, parecidos en su texto, con el tipo de
   solicitud con que los registró SGDEA (sus datos personales están reemplazados por marcas). Muestran cómo registra
   la entidad las solicitudes de esa clase. Primero lee ESTA solicitud: si lo que pide o comunica corresponde
@@ -76,6 +84,7 @@ def prompt_clasificacion(catalogo: Catalogo, con_ejemplos: bool = False) -> str:
          "4. Sin evidencia suficiente: tipo_gestion \"no_determinado\" y confianza menor a 0.3. La confianza refleja "
          "solo la evidencia encontrada (0 a 1)."),
         "TIPOS DE GESTION\n" + texto_tipos(catalogo),
+        JUSTIFICACION,
         "FORMATO DE RESPUESTA\nSolo un objeto JSON con exactamente estas claves (sin texto ni claves extra):\n"
         + json.dumps(_EJEMPLO, ensure_ascii=False),
     ])
@@ -147,9 +156,15 @@ def combinar(extraccion: SugerenciaIA | None, clasificacion: SugerenciaIA | None
     leida = PREFIJO_VOTO + "clasificacion" not in extraccion.discrepancias
     if leida and extraccion.tipo_gestion != clasificacion.tipo_gestion and DISCREPANCIA_CLASIFICACION not in discrepancias:
         discrepancias.append(DISCREPANCIA_CLASIFICACION)
+    confianza = min(extraccion.confianza, clasificacion.confianza) if leida else clasificacion.confianza
+    if leida and extraccion.tipo_gestion == clasificacion.tipo_gestion and extraccion.subtipo and \
+            extraccion.subtipo != clasificacion.subtipo:
+        if DISCREPANCIA_SUBTIPO not in discrepancias:
+            discrepancias.append(DISCREPANCIA_SUBTIPO)
+        confianza = min(confianza, CONFIANZA_SUBTIPO_EN_DUDA)
     return extraccion.model_copy(update={
         "tipo_gestion": clasificacion.tipo_gestion, "subtipo": clasificacion.subtipo,
-        "confianza": min(extraccion.confianza, clasificacion.confianza) if leida else clasificacion.confianza,
+        "confianza": confianza,
         "justificacion": clasificacion.justificacion,
         "evidencias_clasificacion": list(clasificacion.evidencias_clasificacion),
         "discrepancias": discrepancias})

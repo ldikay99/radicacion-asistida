@@ -58,14 +58,15 @@ function anillo(v, texto, clase = "") {
 function indicadores(c) {
   const p = (c.resultado && c.resultado.presentacion) || {}, q = p.porcentajes, l = p.lectura || {}, d = p.datos || {};
   if (!q) return "";
-  const digital = (l.paginas || 0) - (l.imagen || 0);
   const uno = (v, nombre, detalle) => `<div class="indicador">${anillo(v, nombre)}<div><b>${nombre}</b><span class="nota">${detalle}</span></div></div>`;
   return `<div class="indicadores">
-    ${uno(q.datos, "Datos listos", `${Math.max(0, d.total - d.atencion)} de ${d.total} con valor y respaldo`)}
-    ${uno(q.tramite, "Confianza en el trámite", "De la IA al clasificar la solicitud")}
-    ${uno(q.lectura, "Calidad de la lectura", !l.paginas ? "El mensaje del correo" : `${plural(l.paginas, "página")}: ${[l.imagen ? `${l.imagen} como imagen` : "", digital ? `${digital} con texto digital` : ""].filter(Boolean).join(" y ")}`)}
-    ${uno(q.caso, "Confianza del caso", q.caso == null ? "Se calcula al completar los datos" : `Mínimo para radicar sin revisión: ${pct(q.umbral)}`)}</div>`;
+    ${uno(q.datos, "Datos listos", `${Math.max(0, d.total - d.atencion)} de ${d.total}`)}
+    ${uno(q.tramite, "Tipo de trámite", iaDePrueba(c) ? "Prueba" : "Seguridad de la IA")}
+    ${uno(q.lectura, "Lectura", !l.paginas ? "Solo el mensaje" : `${pags(l.paginas)}${l.imagen ? `, ${l.imagen} ${l.imagen === 1 ? "escaneada" : "escaneadas"}` : ""}`)}
+    ${uno(q.caso, "Seguridad del caso", q.caso == null ? "Falta completar datos" : `Meta ${pct(q.umbral)}`)}</div>`;
 }
+function iaDePrueba(c) { return !!(c && c.resultado && c.resultado.ia && c.resultado.ia.real === false); }
+function pags(n) { return plural(n, "pág.", "págs."); }
 function plural(n, uno, varios) { return `${n} ${n === 1 ? uno : (varios || uno + "s")}`; }
 async function api(ruta, opciones) {
   const r = await fetch(ruta, opciones);
@@ -145,9 +146,9 @@ async function iniciar() {
 }
 
 const LLAVES = {
-  automatico: ["Encender «Proceso automático»", "Cada correo que llegue a la bandeja de entrada se lee y se analiza con la IA sin que nadie lo pida, de a uno. Queda listo para revisar: nada se radica ni se mueve solo. Al apagarlo, el que se esté leyendo se detiene antes de pasar a la IA."],
-  radicar: ["Encender «Radicar»", "Desde este momento, el botón «Radicar» de cada correo crea un radicado real en el gestor documental. Nada se radica solo: cada caso lo confirma una persona."],
-  mover: ["Encender «Mover correos»", () => `Desde este momento, al radicar un correo se mueve a «${((estado.general.buzon || {}).destino || {}).nombre || ""}» en el buzón real. También se puede mover desde cada caso y devolver a su carpeta.`],
+  automatico: ["Encender «Proceso automático»", "La IA analiza cada correo que llegue. Nada se radica ni se mueve solo."],
+  radicar: ["Encender «Radicar»", "El botón Radicar crea radicados reales. Cada caso lo confirma una Persona."],
+  mover: ["Encender «Mover correos»", () => `Al radicar, el correo pasa a «${((estado.general.buzon || {}).destino || {}).nombre || ""}».`],
 };
 async function refrescarLlaves() {
   try { pintarLlaves(await api("/api/llaves")); } catch (e) { /* se reintenta en el siguiente ciclo */ }
@@ -248,8 +249,13 @@ function avisoAutomatico(a) {
   if (!a || !a.activo) return "";
   const d = new Date(a.desde), hoy = d.toDateString() === new Date().toDateString();
   const desde = `${hoy ? "" : d.toLocaleDateString("es-CO", { day: "numeric", month: "short" }) + ", "}${d.toLocaleTimeString("es-CO", { hour: "numeric", minute: "2-digit" })}`;
-  const partes = [plural(a.hechos, "correo listo", "correos listos"), a.caso ? "1 en proceso" : "", a.en_espera ? `${a.en_espera} en espera` : "", a.sin_terminar ? `${a.sin_terminar} sin terminar: ábralo${a.sin_terminar > 1 ? "s" : ""} para reintentar` : ""];
-  return `<div class="aviso aviso--${a.error ? "alerta" : "info"}" role="status">${icono(a.error ? "alerta" : "chispa")}<span><b>Proceso automático encendido.</b> ${a.error ? esc(a.error) : `Correos recibidos desde las ${desde}: ${partes.filter(Boolean).join(" · ")}.`}</span></div>`;
+  const partes = [`${a.hechos} ${a.hechos === 1 ? "listo" : "listos"}`, a.caso ? "1 en proceso" : "", a.en_espera ? `${a.en_espera} en espera` : "",
+    a.sin_terminar ? `<button type="button" class="enlace-btn" onclick="irSinTerminar()">${a.sin_terminar} sin terminar</button>` : ""];
+  return `<div class="aviso aviso--${a.error ? "alerta" : "info"}" role="status" title="Desde las ${esc(desde)}">${icono(a.error ? "alerta" : "chispa")}<span><b>Automático:</b> ${a.error ? esc(a.error) : partes.filter(Boolean).join(" · ")}</span></div>`;
+}
+function irSinTerminar() {
+  const fila = [...document.querySelectorAll(".correo-item")].find(x => x.querySelector(".etiqueta--falta"));
+  if (fila) fila.scrollIntoView({ block: "center" });
 }
 
 async function refrescarBandeja(siempre = false) {
@@ -276,7 +282,7 @@ function pintar() {
     window.scrollTo(0, 0);
     if (c.estado === "en_curso" || vivo.id === c.id && vista === "recepcion") { vistaEnVivo(c); return; }
     cerrarVivo();
-    if (vista !== "recepcion" && c.estado === "error") app.innerHTML = `<div class="aviso aviso--alerta">${icono("alerta")}El procesamiento de este correo se detuvo por un error (${esc(c.error || "")}). El detalle está en Recepción y lectura.</div>`;
+    if (vista !== "recepcion" && c.estado === "error") app.innerHTML = `<div class="aviso aviso--alerta">${icono("alerta")}No se pudo terminar. Use Reprocesar.</div>`;
     else ({ recepcion: vistaRecepcion, analisis: vistaAnalisis, decision: vistaDecision, despues: vistaDespues }[vista] || vistaRecepcion)(c);
     return;
   }
@@ -286,7 +292,7 @@ function pintar() {
   window.scrollTo(0, 0);
 }
 
-const PASOS = [["recepcion", "Lectura y análisis"], ["analisis", "Datos"], ["decision", "Recomendación"], ["despues", "Comparación"]];
+const PASOS = [["recepcion", "Lectura y análisis"], ["analisis", "Datos"], ["decision", "Radicar"], ["despues", "Comparación"]];
 function sinComparar(c) { return !!(c && c.mensaje && c.mensaje.origen === "buzon"); }
 function pintarPasos(id, vista) {
   const c = estado.corridas[id];
@@ -302,16 +308,14 @@ function pintarPasos(id, vista) {
     <div class="pasos__lista">` + pasos.map(([clave, nombre], i) => `${i ? '<span class="paso-sep" aria-hidden="true"></span>' : ""}
       <button class="paso ${i === actual ? "paso--activo" : ""} ${i < actual && listo ? "paso--hecho" : ""}" ${i > 0 && !listo ? "disabled" : ""}
         ${i === actual ? 'aria-current="step"' : ""} onclick="ir('#/caso/${id}/${clave}')"><b>${i < actual && listo ? icono("check") : i + 1}</b>${nombre}</button>`).join("") + `</div>
-    ${listo && r ? `<span class="pasos__cuando" title="Cuándo se leyó y analizó este correo">${esc(cuandoProceso(c))}</span>
-    <button class="boton boton--secundario boton--chico" onclick="procesar('${c.caso}', this, '${c.id}')" title="${esc(cuandoProceso(c))}. Vuelve a leer el correo y sus anexos y a analizarlos con la IA">${icono("reloj")}Reprocesar</button>
+    ${listo && r ? `<button class="boton boton--secundario boton--chico pasos__reprocesar" onclick="procesar('${c.caso}', this, '${c.id}')" title="${esc(cuandoProceso(c))}. Vuelve a leer y analizar el correo">${icono("reloj")}Reprocesar</button>
     <button class="boton boton--secundario boton--chico pasos__docs ${vista === "analisis" ? "pasos__docs--alado" : ""}" onclick="abrirVisor('${id}')">${icono("clip")}Documentos (${documentosDe(c).length})</button>` : ""}`;
 }
 
 function cuandoProceso(x) {
   const d = new Date(x.procesado_en || "");
   const dia = isNaN(d) ? "" : d.toLocaleDateString("es-CO", { day: "numeric", month: "short" }) + ", " + d.toLocaleTimeString("es-CO", { hour: "numeric", minute: "2-digit" });
-  const s = x.duracion_s == null ? "" : x.duracion_s < 90 ? `${Math.max(1, Math.round(x.duracion_s))} s` : `${Math.round(x.duracion_s / 60)} min`;
-  return [dia ? `Procesado ${dia}` : "Procesado", s].filter(Boolean).join(" · ");
+  return dia ? `Procesado ${dia}` : "Procesado";
 }
 
 function limpio(t) {
@@ -346,15 +350,15 @@ function vistaBandeja() {
           ${m.canal_codigo !== "correo" ? `<span class="etiqueta etiqueta--neutra">${esc(m.canal)}</span>` : ""}
           ${!m.adjuntos.length && m.con_adjuntos ? `<span class="etiqueta etiqueta--neutra">${icono("clip")}Con adjuntos</span>` : ""}
           ${m.adjuntos.length ? `<span class="etiqueta etiqueta--neutra" title="${esc(m.adjuntos.map(a => a.nombre).join(", "))}">${icono("clip")}${plural(m.adjuntos.length, "adjunto")} · ${tipos.join(", ")}</span>` : ""}
-          ${m.en_curso ? `<span class="etiqueta etiqueta--info">Procesando…</span>` : visto ? `<span class="etiqueta etiqueta--${r.faltan || r.revisar ? "aviso" : "ok"}">${icono(r.faltan || r.revisar ? "alerta" : "check")}${r.ruta === "automatica" ? "Lista para radicar" : r.faltan || r.revisar ? [r.faltan ? `Falta${r.faltan > 1 ? "n" : ""} ${r.faltan}` : "", r.revisar ? `${r.revisar} por confirmar` : ""].filter(Boolean).join(" · ") : "Lista para revisión"}</span>
-            ${r.tipo ? `<span class="correo-item__tipo">${esc(r.tipo)}${r.subtipo ? ` · ${esc(r.subtipo)}` : ""}</span>` : ""}<span class="nota">${esc(cuandoProceso(m))}</span>` : m.fallo ? "" : `<span class="etiqueta etiqueta--neutra">Sin procesar</span>`}
+          ${m.en_curso ? `<span class="etiqueta etiqueta--info">Procesando…</span>` : visto ? `<span class="etiqueta etiqueta--${r.faltan || r.revisar ? "aviso" : "ok"}">${icono(r.faltan || r.revisar ? "alerta" : "check")}${r.ruta === "automatica" ? "Lista para radicar" : r.faltan || r.revisar ? [r.faltan ? `Falta${r.faltan > 1 ? "n" : ""} ${r.faltan}` : "", r.revisar ? `${r.revisar} por confirmar` : ""].filter(Boolean).join(" · ") : "Confirme y radique"}</span>
+            ${r.tramite ? `<span class="correo-item__tipo">${esc(r.tramite)}</span>` : ""}<span class="nota">${esc(cuandoProceso(m))}</span>` : m.fallo ? "" : `<span class="etiqueta etiqueta--neutra">Sin procesar</span>`}
           ${m.radicado ? `<span class="etiqueta etiqueta--ok">${icono("check")}Radicado ${esc(m.radicado)}</span>` : ""}
           ${m.fallo && !m.en_curso ? `<span class="etiqueta etiqueta--falta">El último intento no terminó</span>` : ""}
         </div>
       </div>
       <div class="correo-item__lado"><div class="correo-fecha">${horaCorreo(m.recibido)}</div>
-        <div class="correo-item__botones">${visto && !m.en_curso && r.listos != null ? `<span class="correo-item__listos" title="Datos con valor y respaldo">${anillo(r.listos, "Datos listos", "anillo--chico")}</span>` : ""}${m.en_curso ? `<button class="boton boton--secundario boton--chico" onclick="procesar('${m.id}', this)">Ver avance</button>`
-          : visto ? `<button class="boton boton--secundario boton--chico" onclick="procesar('${m.id}', this, '${m.vista || ""}')" title="Vuelve a leer el correo y sus anexos y a analizarlos con la IA">${icono("reloj")}Reprocesar</button><button class="boton boton--primario boton--chico" onclick="ir('#/caso/${m.corrida}/analisis')">Abrir</button>`
+        <div class="correo-item__botones">${visto && !m.en_curso && r.listos != null ? `<span class="correo-item__listos" title="Datos listos">${anillo(r.listos, "Datos listos", "anillo--chico")}</span>` : ""}${m.en_curso ? `<button class="boton boton--secundario boton--chico" onclick="procesar('${m.id}', this)">Ver avance</button>`
+          : visto ? `<button class="boton boton--secundario boton--chico" onclick="procesar('${m.id}', this, '${m.vista || ""}')" title="Vuelve a leer y analizar el correo">${icono("reloj")}Reprocesar</button><button class="boton boton--primario boton--chico" onclick="ir('#/caso/${m.corrida}/analisis')">Abrir</button>`
           : `<button class="boton boton--primario boton--chico" onclick="procesar('${m.id}', this, '${m.vista || ""}')">${icono("chispa")}Procesar</button>`}</div></div>
     </li>`;
   }).join("");
@@ -363,12 +367,12 @@ function vistaBandeja() {
   app.innerHTML = `
     ${g.aviso ? `<div class="aviso aviso--aviso aviso--grande">${esc(g.aviso)}</div>` : ""}
     <div class="encabezado"><div><h1>Bandeja de entrada</h1>
-      <p>${!real && !guardados ? "Conecte un buzón para ver los correos que llegan." : b && guardados ? "Casos guardados, ya radicados." : reales ? "Correos recibidos en el buzón de radicación." : "Correos de ejemplo, con datos ficticios."}</p></div></div>
+      ${!real && !guardados ? "<p>Conecte un buzón para ver los correos que llegan.</p>" : b && guardados ? "<p>Casos guardados, ya radicados.</p>" : reales ? "" : "<p>Correos de ejemplo, con datos ficticios.</p>"}</div></div>
     ${avisoAutomatico(g.automatico)}${b ? panelBuzones(b) : ""}${real ? barraBuzon(g) : ""}
     ${!real && !guardados ? "" : `<div class="cifras">
       ${cifra("bandeja", real ? "Correos en la carpeta" : "Correos recibidos", total)}
       ${cifra("clip", "Con anexos", conAnexos, total ? `${Math.round(100 * conAnexos / total)} % de los correos` : "")}
-      ${cifra("documento", "Con anexos escaneados", escaneados, real ? "Entre los procesados" : "Se leen como imagen")}
+      ${hechos ? cifra("documento", "Escaneados", escaneados) : ""}
       ${cifra("check", "Procesados", `${hechos} de ${total}`)}
     </div>
     <div class="tarjeta tarjeta--lista">${items ? `<ul class="correos">${items}</ul>` : `<p class="vacio" style="padding:20px">${real && !b.activo.completa ? "Trayendo los correos del buzón…" : buzon.buscar ? "Ningún correo coincide con la búsqueda." : "No hay mensajes."}</p>`}</div>
@@ -413,16 +417,6 @@ function vistaDe(id) {
   return partes[0] === "caso" && partes[1] === id ? (partes[2] || "recepcion") : null;
 }
 
-const ICONO_PASO = { ok: "check", aviso: "alerta", alerta: "alerta", demo: "pausa" };
-function itemLinea(nivel, cuerpo) {
-  const li = document.createElement("li");
-  const punto = nivel === "curso" ? `<span class="punto punto--curso"></span>`
-    : nivel === "discreto" ? `<span class="punto punto--discreto"></span>`
-    : `<span class="punto ${nivel !== "ok" ? "punto--" + nivel : ""}">${icono(ICONO_PASO[nivel] || "check")}</span>`;
-  li.innerHTML = `<div class="linea__eje">${punto}</div><div class="linea__cuerpo">${cuerpo}</div>`;
-  return li;
-}
-
 function leido(c) { return c.resultado || null; }
 function documentosLeidos(c) {
   return Object.values((leido(c) || {}).documentos || {}).filter(d => d.id !== "cuerpo" && d.id !== "campos");
@@ -437,7 +431,7 @@ function htmlTextoPagina(p) {
 function vistaRecepcion(c) {
   const r = leido(c);
   if (c.estado === "error") {
-    app.innerHTML = `<div class="aviso aviso--alerta">${icono("alerta")}El procesamiento se detuvo por un error (${esc(c.error)}).</div>`;
+    app.innerHTML = `<div class="aviso aviso--alerta">${icono("alerta")}No se pudo terminar. Use Reprocesar.</div>`;
     return;
   }
   const docs = documentosLeidos(c);
@@ -447,10 +441,7 @@ function vistaRecepcion(c) {
     <div class="rejilla rejilla--recepcion">
       <div class="pila">${tarjetaCorreo(c.id, r, null, false, true)}${tarjetaSeguridadAnexos(c)}</div>
       <div class="pila">${tarjetaLector(c, docs)}</div>
-    </div>
-    ${c.resultado ? `
-    <div class="tarjeta"><details class="plegable"><summary>Ver el registro de cada paso${c.duracion_s != null ? ` (procesado en ${String(c.duracion_s).replace(".", ",")} s)` : ""}</summary>
-      <ol class="linea" style="margin-top:12px">${c.pasos.map((p, i) => itemLinea(p.nivel, cuerpoPaso(p, !i || c.pasos[i - 1].fase !== p.fase)).outerHTML).join("")}</ol></details></div>` : ""}`;
+    </div>`;
   prepararCuerpo(app);
   const vista = estado.lector && estado.lector.id === c.id && docs.some(d => d.id === estado.lector.doc) ? estado.lector : null;
   const principal = docPrincipal(docs);
@@ -473,15 +464,17 @@ function tarjetaSeguridadAnexos(c) {
   const s = (r.presentacion || {}).seguridad || { grupos: [], nivel: "ok", titulo: "Sin riesgos" };
   const adj = (r.correo && r.correo.adjuntos) || [];
   const conAviso = nombre => s.grupos.find(g => g.nivel !== "info" && g.documentos.includes(nombre));
+  const conInfo = nombre => s.grupos.find(g => g.nivel === "info" && g.documentos.includes(nombre));
   const filas = adj.length ? adj.map((a, i) => {
     const g = a.bloqueado ? { nivel: "alerta", texto: "Bloqueado por seguridad" } : conAviso(a.nombre);
     const nivel = g ? (g.nivel === "alerta" ? "falta" : "aviso") : "ok";
+    const nota = g ? g.texto : (conInfo(a.nombre) || {}).texto || "Sin riesgos";
     return `<li class="chequeo chequeo--${nivel}" data-chequeo="${i}"><span class="chequeo__icono">${icono(nivel === "ok" ? "check" : "alerta")}</span>
       <div class="chequeo__texto"><div class="chequeo__nombre">${esc(a.nombre)}</div>
-      <div class="nota">${g ? esc(g.texto) : "Tipo de archivo, tamaño y contenido activo revisados"}</div></div></li>`;
-  }).join("") : `<li class="chequeo chequeo--ok"><span class="chequeo__icono">${icono("check")}</span><div class="chequeo__texto"><div class="chequeo__nombre">Mensaje del correo</div><div class="nota">Sin anexos que revisar</div></div></li>`;
-  const avisos = s.grupos.filter(g => g.nivel !== "info").map(g => `<div class="aviso aviso--${g.nivel === "alerta" ? "falta" : "aviso"}">${icono("info")}<span>${esc(g.texto)}${g.explicacion ? ` · ${esc(g.explicacion)}` : ""}</span></div>`).join("");
-  const info = s.grupos.filter(g => g.nivel === "info").map(g => `<div class="nota">${icono("info")} ${esc(g.texto)}${g.explicacion ? ` · ${esc(g.explicacion)}` : ""}</div>`).join("");
+      <div class="nota">${esc(nota)}</div></div></li>`;
+  }).join("") : `<li class="chequeo chequeo--ok"><span class="chequeo__icono">${icono("check")}</span><div class="chequeo__texto"><div class="chequeo__nombre">Mensaje del correo</div><div class="nota">Sin anexos</div></div></li>`;
+  const avisos = s.grupos.filter(g => g.nivel !== "info").map(g => `<div class="aviso aviso--${g.nivel === "alerta" ? "falta" : "aviso"}">${icono("info")}<span>${esc(g.resumen || g.texto)}${g.explicacion ? ` · ${esc(g.explicacion)}` : ""}</span></div>`).join("");
+  const info = s.grupos.filter(g => g.nivel === "info" && !g.documentos.length).map(g => `<div class="nota">${icono("info")} ${esc(g.resumen || g.texto)}</div>`).join("");
   return `<div class="tarjeta"><div class="tarjeta__cabeza"><h2><span class="circulo">${icono("escudo")}</span>Revisión de seguridad</h2>
       <span class="etiqueta etiqueta--${s.nivel === "ok" ? "ok" : s.nivel === "alerta" ? "falta" : "aviso"}" id="seguridad-estado">${esc(s.titulo)}</span></div>
     <ul class="chequeos">${filas}</ul>${avisos ? `<div class="avisos">${avisos}</div>` : ""}${info}</div>`;
@@ -495,8 +488,8 @@ function tarjetaLector(c, docs) {
   const l = (leido(c).presentacion || {}).lectura || {};
   const seguir = c.resultado ? botonPaso(c.id, "analisis", "Ver los datos") : "";
   if (!docs.length) {
-    return `<div class="tarjeta"><div class="tarjeta__cabeza"><h2><span class="circulo">${icono("documento")}</span>Lectura</h2></div>
-      <div class="aviso aviso--info">${icono("info")}<span>El correo no trae anexos: se lee solo el mensaje.</span></div>
+    return `<div class="tarjeta"><div class="tarjeta__cabeza"><h2><span class="circulo">${icono("documento")}</span>Anexos</h2></div>
+      <div class="aviso aviso--info">${icono("info")}<span>Sin anexos.</span></div>
       ${seguir}</div>`;
   }
   const pestanas = docs.map(d => {
@@ -506,20 +499,19 @@ function tarjetaLector(c, docs) {
     return `<button class="pestana" data-doc="${d.id}" onclick="mostrarPaginaLector('${c.id}','${d.id}',1)">
       <span class="pestana__mini">${mini ? `<img src="/api/corridas/${c.id}/imagen/${mini.miniatura}" alt="">` : tipoAdjunto(d.mime)}</span>
       <span class="pestana__texto"><span class="pestana__nombre">${esc(d.nombre)}</span>
-        <span class="pestana__estado"><span class="pestana__hecho">${icono("check")}${dentro && !d.paginas.length ? `${plural(dentro, "documento", "documentos")} adentro` : plural(d.paginas.length, "página")}${escaneadas ? ` · ${escaneadas === d.paginas.length ? "escaneado" : plural(escaneadas, "escaneada", "escaneadas")}` : ""}${calidadDe(d.paginas) == null ? "" : ` · <b>${pct(calidadDe(d.paginas))}</b>`}</span></span></span></button>`;
+        <span class="pestana__estado"><span class="pestana__hecho">${icono("check")}${dentro && !d.paginas.length ? `${plural(dentro, "documento", "documentos")} adentro` : pags(d.paginas.length)}${escaneadas ? ` · ${plural(escaneadas, "escaneada", "escaneadas")}` : ""}${calidadDe(d.paginas) == null ? "" : ` · lectura <b>${pct(calidadDe(d.paginas))}</b>`}</span></span></span></button>`;
   }).join("");
   const avisos = [];
-  if (l.dudosas) avisos.push(`${plural(l.dudosas, "página con lectura de baja calidad", "páginas con lectura de baja calidad")}: el sistema lo tiene en cuenta`);
-  if ((l.no_leidos || []).length) avisos.push(`${plural(l.no_leidos.length, "anexo no se leyó completo", "anexos no se leyeron completos")}`);
-  if (l.firma) avisos.push(esc(l.firma.texto));
-  return `<div class="tarjeta lector"><div class="tarjeta__cabeza"><h2><span class="circulo">${icono("documento")}</span>Lectura de los anexos</h2>
+  if (l.dudosas) avisos.push(`${l.dudosas} ${l.dudosas === 1 ? "pág. borrosa" : "págs. borrosas"}: compare los datos con el documento`);
+  if ((l.no_leidos || []).length) avisos.push(`${esc(l.no_leidos.join(", "))}: no se ${l.no_leidos.length === 1 ? "leyó completo" : "leyeron completos"}`);
+  if (l.firma) avisos.push(esc(l.firma.documento ? `${l.firma.texto} en ${l.firma.documento}` : l.firma.texto));
+  return `<div class="tarjeta lector"><div class="tarjeta__cabeza"><h2><span class="circulo">${icono("documento")}</span>Anexos</h2>
       ${seguir}</div>
     <div class="pestanas">${pestanas}</div>
     <div class="lector__cuerpo" id="lector"></div>
     <div class="lector__pie">
-      <div class="lector__cifras"><span class="lector__cifra"><strong>${l.paginas || 0}</strong> ${l.paginas === 1 ? "página leída" : "páginas leídas"}</span>
-        <span class="lector__cifra"><strong>${l.imagen || 0}</strong> leída${l.imagen === 1 ? "" : "s"} como imagen (OCR)</span>
-        <span class="lector__cifra"><strong>${(l.paginas || 0) - (l.imagen || 0)}</strong> con texto digital</span></div>
+      <div class="lector__cifras"><span class="lector__cifra"><strong>${l.paginas || 0}</strong> ${l.paginas === 1 ? "pág." : "págs."}</span>
+        <span class="lector__cifra"><strong>${l.imagen || 0}</strong> ${l.imagen === 1 ? "escaneada" : "escaneadas"}</span></div>
       ${avisos.length ? `<div class="nota">${avisos.join(" · ")}</div>` : ""}</div></div>`;
 }
 
@@ -537,25 +529,15 @@ function mostrarPaginaLector(id, docId, numero) {
     const a = abierta.getBoundingClientRect(), f = fila.getBoundingClientRect();
     if (a.left < f.left || a.right > f.right) fila.scrollLeft += a.left - f.left - 8;
   }
-  const metodo = p.es_imagen ? `<span class="metodo metodo--ocr">${icono("lupa")}Leída como imagen (OCR)</span>` : `<span class="metodo">${icono("documento")}Texto digital</span>`;
+  const metodo = p.es_imagen ? `<span class="metodo metodo--ocr">${icono("lupa")}Escaneada</span>` : `<span class="metodo">${icono("documento")}Texto</span>`;
   const tiras = d.paginas.length > 1 ? `<div class="tira">${d.paginas.map(x => `<button class="tira__pag ${x.numero === p.numero ? "tira__pag--activa" : ""}" onclick="mostrarPaginaLector('${id}','${docId}',${x.numero})">${x.miniatura ? `<img loading="lazy" src="/api/corridas/${id}/imagen/${x.miniatura}" alt="">` : ""}<span>${x.numero}</span></button>`).join("")}</div>` : "";
   caja.innerHTML = `<div class="lector__hoja">
-      <div class="lector__meta">${metodo}<span class="nota">Página ${p.numero} de ${d.paginas.length}${p.calidad != null ? ` · calidad de lectura ${pct(p.calidad)}` : ""}</span></div>
+      <div class="lector__meta">${metodo}<span class="nota">Pág. ${p.numero} de ${d.paginas.length}${p.calidad != null ? ` · lectura ${pct(p.calidad)}` : ""}</span></div>
       <div class="escaner">${p.imagen ? `<img src="/api/corridas/${id}/imagen/${p.imagen}" alt="Página ${p.numero} de ${esc(d.nombre)}" onclick="abrirVisor('${id}','${docId}',${p.numero})">` : `${tablaHoja(textoPagina(p)) ? `<div class="hoja-tabla">${tablaHoja(textoPagina(p))}</div>` : `<div class="escaner__sin">${tipoAdjunto(d.mime)}</div>`}`}</div>
       ${tiras}</div>
-    <div class="lector__texto"><div class="rotulo">Texto leído de esta página</div>
+    <div class="lector__texto"><div class="rotulo">Texto de la página</div>
       <div class="texto-leido texto-leido--lector" id="lector-texto">${htmlTextoPagina(p) || '<span class="vacio">La página no tiene texto</span>'}</div></div>`;
   return p;
-}
-
-function cuerpoPaso(p, conFase = true) {
-  if (p.nivel === "discreto") return `<div class="linea__discreto">${esc(p.titulo)}${p.detalle ? ` · ${esc(p.detalle)}` : ""}</div>`;
-  const consultas = (p.consultas || []).map(q => `<div class="consulta">
-      <span class="consulta__quien">${esc(q.quien)} <span class="nota">· ${esc(q.fuente)}${q.guardada ? " · consulta reciente guardada" : ""}</span></span>
-      <span class="etiqueta etiqueta--${q.nivel}">${esc(q.resultado)}</span></div>`).join("");
-  return `${conFase ? `<div class="linea__fase">${p.fase === "P1" ? "Recepción y lectura" : "Análisis y decisión"}</div>` : ""}
-    <div class="linea__titulo">${esc(p.titulo)}</div>${consultas ? `<div class="consultas">${consultas}</div>` : ""}
-    ${p.detalle ? `<div class="linea__detalle">${esc(p.detalle)}</div>` : ""}`;
 }
 
 function tarjetaEnLectura(m) {
@@ -586,13 +568,13 @@ function tarjetaCorreo(id, r, marcas = null, evidencia = false, compacto = false
   const adjuntos = co.adjuntos.map(a => `<button class="adjunto-vista" onclick="abrirVisor('${id}','${a.id}',1)" ${a.bloqueado ? "disabled" : ""} title="Abrir ${esc(a.nombre)}">
       ${a.miniatura ? `<img loading="lazy" src="/api/corridas/${id}/imagen/${a.miniatura}" alt="">` : `<span class="adjunto-vista__sin">${tipoAdjunto(a.mime)}</span>`}
       <span class="adjunto-vista__nombre">${esc(a.nombre)}</span>
-      <span class="adjunto-vista__meta">${esc(a.tipo || "")}${a.paginas ? ` · ${plural(a.paginas, "pág.", "págs.")}` : ""} · ${a.tamano_kb} KB</span>
+      <span class="adjunto-vista__meta">${esc(a.tipo || "")}${a.paginas ? ` · ${pags(a.paginas)}` : ""}</span>
       ${a.bloqueado ? `<span class="etiqueta etiqueta--alerta">Bloqueado por seguridad</span>` : a.escaneado ? `<span class="etiqueta etiqueta--info">Escaneado</span>` : ""}
     </button>`).join("");
   const campos = co.campos && co.campos.length ? `<h3>Campos del formulario</h3><dl class="ficha">${co.campos.map(f => `<dt>${esc(f.etiqueta)}</dt><dd>${esc(f.valor)}</dd>`).join("")}</dl>` : "";
   return `<article class="${evidencia ? "correo correo--evidencia" : `tarjeta correo aparece${compacto ? " correo--compacto" : ""}`}" aria-label="Correo recibido">
     ${evidencia ? "" : `<div class="tarjeta__cabeza"><h2>${icono("correo")}${co.formato === "formulario" ? "Solicitud recibida" : "Correo recibido"}</h2>
-      <span class="tarjeta__nota">${fecha(co.fecha)}${co.tiene_html ? " · mostrado como texto" : ""}</span></div>`}
+      <span class="tarjeta__nota">${fecha(co.fecha)}</span></div>`}
     ${asunto}
     <div class="correo__cabecera">
       <span class="avatar" aria-hidden="true">${iniciales(de.nombre || de.correo)}</span>
@@ -603,7 +585,7 @@ function tarjetaCorreo(id, r, marcas = null, evidencia = false, compacto = false
         ${evidencia ? `<dt>Fecha</dt><dd>${fecha(co.fecha)}</dd>` : ""}</dl></div>
     ${cuerpo ? `<div class="correo__cuerpo">${cuerpo}</div>${evidencia ? "" : `<button class="enlace-btn correo__mas" hidden onclick="abrirCuerpo(this)">${icono("abajo")}Ver todo el mensaje</button>`}` : `<p class="vacio">Sin texto en el cuerpo.</p>`}
     ${campos}
-    ${!evidencia && compacto && co.adjuntos.length ? `<p class="nota">${icono("clip")} ${plural(co.adjuntos.length, "adjunto")}: se revisan y se leen a la derecha</p>` : ""}
+    ${!evidencia && compacto && co.adjuntos.length ? `<p class="nota">${icono("clip")} ${plural(co.adjuntos.length, "adjunto")} →</p>` : ""}
     ${!evidencia && !compacto && co.adjuntos.length ? `<div><h3>${plural(co.adjuntos.length, "adjunto")}</h3><div class="adjuntos-vista">${adjuntos}</div></div>` : ""}
   </article>`;
 }
@@ -654,8 +636,8 @@ function datosDelRegistro(c, fuente) {
 function htmlRegistro(id, c, d, v) {
   const a = c.resultado.analisis, ub = v.dato && v.dato.ub, elegido = ub && ub.documento === d.id ? ub.fila : null;
   const datos = datosDelRegistro(c, d.id), rol = f => /_remitente$/.test(f.campo) ? "remitente" : "afectado";
-  return `<div class="registro"><div class="registro__aviso">${icono("info")}<span>Esto <b>no viene en el correo ni en los anexos</b>. ${d.id === "institucional" ? "Son los datos de sus radicados anteriores, buscados" : "Es lo que respondió el registro público, buscado"} por el número de documento. Pueden estar desactualizados.</span></div>` +
-    [["afectado", "Persona afectada"], ["remitente", "Quien envía"]].map(([r, titulo]) => {
+  return `<div class="registro"><div class="registro__aviso">${icono("info")}<span><b>No viene en el correo</b>: sale ${d.id === "institucional" ? "de radicados anteriores" : "del registro público"} y puede estar desactualizado.</span></div>` +
+    [["afectado", "Afectado"], ["remitente", "Quien envía"]].map(([r, titulo]) => {
       const filas = datos.filter(f => rol(f) === r);
       if (!filas.length) return "";
       const [doc, k] = campoPorNombre(a, `documento_${r}`);
@@ -793,10 +775,10 @@ function pintarDocs(raiz, id) {
     if (lado) lado.innerHTML = "";
     enfocarTexto(hoja);
   } else if (d.bloqueado) {
-    hoja.innerHTML = `<div class="docs__vacio">${icono("escudo")}<span>Este anexo se bloqueó por seguridad: no se abre ni se lee.</span></div>`;
+    hoja.innerHTML = `<div class="docs__vacio">${icono("escudo")}<span>Bloqueado por seguridad.</span></div>`;
     if (lado) lado.innerHTML = "";
   } else if (!p) {
-    hoja.innerHTML = `<div class="docs__vacio">${tipoAdjunto(d.mime)}<span>${d.dentro ? `Trae ${plural(d.dentro, "documento", "documentos")} adentro: ${d.dentro === 1 ? "está" : "están"} en la lista de documentos, enseguida de este.` : "Este anexo no tiene una vista para mostrar."}</span></div>`;
+    hoja.innerHTML = `<div class="docs__vacio">${tipoAdjunto(d.mime)}<span>${d.dentro ? `Trae ${plural(d.dentro, "documento", "documentos")} (${d.dentro === 1 ? "sigue" : "siguen"} en la lista).` : "Sin vista previa."}</span></div>`;
     if (lado) lado.innerHTML = "";
   } else if (conImagen && modo === "pagina") {
     if (hoja.dataset.clave !== clave || !hoja.querySelector("img")) {
@@ -805,7 +787,7 @@ function pintarDocs(raiz, id) {
     const lienzo = hoja.querySelector(".hoja__lienzo");
     lienzo.style.width = `${v.zoom * 100}%`;
     dibujarMarcas(lienzo, marcas);
-    if (lado) { lado.innerHTML = `<div class="rotulo">Texto leído de esta página</div>${textoLeido()}`; enfocarTexto(lado); }
+    if (lado) { lado.innerHTML = `<div class="rotulo">Texto de la página</div>${textoLeido()}`; enfocarTexto(lado); }
   } else {
     hoja.innerHTML = textoLeido();
     if (lado) lado.innerHTML = "";
@@ -820,7 +802,7 @@ function pintarListaDocs(raiz, id, docs, actual, v) {
     lista.classList.add("docs__lista--busqueda");
     lista.innerHTML = v.resultados.length ? v.resultados.map((x, k) => `<button class="docs__hallado" onclick="docsIrHallado('${id}',${k})"><strong>${esc(x.nombre)}${x.paginas > 1 ? ` · página ${x.pagina}` : ""}</strong>
         ${x.texto ? `<span>${esc(x.antes)}<mark class="marca-valor">${esc(x.texto)}</mark>${esc(x.despues)}</span>` : ""}</button>`).join("")
-      : `<span class="vacio">No aparece en el correo ni en los anexos</span>`;
+      : `<span class="vacio">Sin resultados</span>`;
     return;
   }
   lista.classList.remove("docs__lista--busqueda");
@@ -852,19 +834,18 @@ function htmlDatoDocs(id, v, docs) {
     <div class="docs__dato-valor">${x.valor ? esc(x.valor) : '<span class="vacio">Sin valor</span>'}</div>`;
   if (!ub) return cabeza + `<div class="docs__dato-donde docs__dato-donde--sin">${icono("info")}<span>${esc(x.nota)}</span></div>`;
   const d = docs.find(y => y.id === ub.documento) || {};
-  const archivo = d.correo ? "el <b>correo recibido</b>" : d.id === "campos" ? "el <b>formulario web</b>" : `<b>${esc(d.nombre || ub.nombre || "")}</b>${d.paginas && d.paginas.length > 1 ? `, página <b>${ub.pagina}</b>` : ""}`;
-  const lugar = ub.tipo === "registro" ? `<b>No está escrito en el correo ni en los anexos.</b> Viene del <b>${esc((d.nombre || ub.nombre || "").replace(/^R/, "r"))}</b>`
-    : ub.tipo === "deducido" ? "<b>No está escrito tal cual</b> en la solicitud"
-    : ub.tipo === "entendido" ? `No está escrito tal cual: se entiende de la frase resaltada en ${archivo}` : `Está escrito en ${archivo}`;
-  const relacion = ub.tipo === "deducido" ? ` Lo resaltado es «${esc(ub.resaltado)}», en ${archivo}.` : "";
+  const archivo = d.correo ? "el <b>correo</b>" : d.id === "campos" ? "el <b>formulario web</b>" : `<b>${esc(d.nombre || ub.nombre || "")}</b>${d.paginas && d.paginas.length > 1 ? `, pág. <b>${ub.pagina}</b>` : ""}`;
+  const lugar = ub.tipo === "registro" ? `Viene de <b>${esc((d.nombre || ub.nombre || "").replace(/^R/, "r"))}</b>`
+    : ub.tipo === "deducido" ? `Deducido de «${esc(ub.resaltado)}»`
+    : ub.tipo === "entendido" ? "Se entiende de la frase resaltada" : `En ${archivo}`;
   const fuera = v.doc !== ub.documento || v.pagina !== ub.pagina;
   const sinMarca = !fuera && v.marcas && v.marcas.estado === "no_ubicada" && ub.cita;
-  return cabeza + `<div class="docs__dato-donde">${icono(ub.tipo === "registro" ? "base" : ub.tipo === "deducido" ? "regla" : "marcador")}<span>${lugar}.${x.nota ? ` ${esc(x.nota)}` : ""}${relacion}</span>
+  return cabeza + `<div class="docs__dato-donde">${icono(ub.tipo === "registro" ? "base" : ub.tipo === "deducido" ? "regla" : "marcador")}<span>${lugar}.${x.nota ? ` ${esc(x.nota)}` : ""}</span>
       ${fuera ? `<button class="enlace-btn" onclick="docsAlDato('${id}')">Ir al dato</button>` : ""}</div>
     ${ub.cita && !x.busqueda ? `<div class="docs__dato-frase">${fraseConValor(ub.cita, ub.valor)}</div>` : ""}
-    ${x.revisar ? `<div class="docs__dato-revisar">${icono("alerta")}<span>Para confirmar: ${esc(minuscula(x.revisar))}</span></div>` : ""}
-    ${!fuera && !v.marcas && ub.cita ? `<div class="nota"><span class="cargando">Señalando el dato en la página…</span></div>` : ""}
-    ${sinMarca ? `<div class="nota">${Object.keys(v.marcas.textos || {}).length ? "Página escaneada: la frase se resalta en el texto leído." : "La frase une varios renglones del documento: no se puede señalar en un solo punto."}</div>` : ""}`;
+    ${x.revisar ? `<div class="docs__dato-revisar">${icono("alerta")}<span>Confirme: ${esc(minuscula(x.revisar))}</span></div>` : ""}
+    ${!fuera && !v.marcas && ub.cita ? `<div class="nota"><span class="cargando">Buscando…</span></div>` : ""}
+    ${sinMarca ? `<div class="nota">${Object.keys(v.marcas.textos || {}).length ? "Resaltado en el texto de la página." : "No se pudo resaltar: está en varias líneas."}</div>` : ""}`;
 }
 function docsAlDato(id) { const ub = vistaDocs(id).dato.ub; moverDocs(id, { doc: ub.documento, pagina: ub.pagina }, false); }
 
@@ -972,12 +953,12 @@ function datoDeClave(c, clave) {
   if (clave.startsWith("clasificacion-")) {
     const e = a.tipo.evidencias[k];
     return { clave, etiqueta: "Tipo de trámite", valor: `${a.tipo.nombre}${a.tipo.subtipo ? ` · ${a.tipo.subtipo}` : ""}`,
-      nota: e.ubicacion ? "" : "La frase que lo respalda no se ubicó en los documentos.",
+      nota: e.ubicacion ? "" : "Frase no ubicada.",
       ub: e.ubicacion ? { ...e.ubicacion, pagina: e.ubicacion.pagina || 1, cita: e.cita, tipo: "entendido" } : null };
   }
   const f = a.campos[k], e = f.estado || {}, r = f.respaldo;
   const dato = { clave, etiqueta: f.etiqueta, valor: f.valor ? f.valor_mostrar || f.valor : "", estado: e, revisar: e.codigo === "revisar" && f.valor ? e.linea : "" };
-  if (!r) return { ...dato, ub: null, nota: f.valor ? "Este dato no está escrito en el correo ni en los anexos." : e.codigo === "revisar" ? `${e.linea}. Este dato es opcional.` : "No aparece en el correo ni en los anexos: lo completa una persona." };
+  if (!r) return { ...dato, ub: null, nota: f.valor ? "No está en el correo." : e.codigo === "revisar" ? `${e.linea}. Opcional.` : "Complételo." };
   const ub = { ...r };
   if (r.marca === "campos" && (c.resultado.documentos || {}).campos) ub.documento = "campos";
   return { ...dato, nota: r.nota, ub };
@@ -1065,11 +1046,12 @@ function juntarCeldas(lista) {
   }
   return lista.filter(([, i]) => !fuera.has(i)).map(([f, i]) => [cambio.has(i) ? { ...f, ...cambio.get(i) } : f, i]);
 }
+const NO_ESTA = "No está en la solicitud";
 function celdaDato(id, f, i) {
   const e = f.estado || {}, [icon, texto] = origenDato(f);
-  const motivo = e.codigo === "revisar" || e.codigo === "falta" ? e.linea : "";
-  const confianza = f.valor && f.confianza != null ? `<b class="porciento ${f.confianza < .9 ? "porciento--bajo" : ""}" title="Confianza del dato">${pct(f.confianza)}</b>` : "";
-  return `<button type="button" class="celda celda--${e.nivel}" data-campo="${i}" onclick="verCita('${id}', ${i})" ${f.valor ? `title="${esc(limpio(e.linea || texto))}"` : ""}>
+  const motivo = e.codigo === "revisar" || e.codigo === "falta" && e.linea !== NO_ESTA ? e.linea : "";
+  const confianza = f.valor && f.confianza != null ? `<b class="porciento ${f.confianza < .9 ? "porciento--bajo" : ""}" title="Seguridad del dato">${pct(f.confianza)}</b>` : "";
+  return `<button type="button" class="celda celda--${e.nivel}" data-campo="${i}" onclick="verCita('${id}', ${i})" ${f.valor || e.linea ? `title="${esc(limpio(e.linea || texto))}"` : ""}>
     <span class="celda__nombre">${esc(etiquetaCorta(f))}${f.obligatorio ? '<span class="ob" title="Obligatorio">*</span>' : ""}</span>
     <span class="celda__valor">${f.valor ? esc(f.valor_mostrar).replace("@", "<wbr>@") : e.codigo === "falta" ? "Falta" : "Sin dato"}</span>
     ${f.valor ? `<span class="celda__origen">${icono(icon)}<span>${esc(texto)}</span>${confianza}</span>` : ""}
@@ -1087,17 +1069,25 @@ function resumenCaso(c, datos, boton) {
   };
   const pendientes = a.campos.map((f, i) => [f, i]).filter(([f]) => ["falta", "revisar"].includes((f.estado || {}).codigo));
   const listos = Math.max(0, datos.total - datos.atencion);
+  const tramite = (c.resultado.presentacion || {}).tramite || (t && [t.nombre, t.subtipo].filter(Boolean).join(" · "));
   return `<section class="tarjeta resumen" aria-label="Resumen del caso">
-    ${bloque("Trámite", t && t.nombre, t && t.subtipo, t && t.evidencias.length ? a.campos.findIndex(f => f.campo === "tipo_tramite" && f.respaldo) : -1)}
-    ${persona("Quién envía", "remitente")}
-    ${persona("Persona afectada", "afectado")}
-    <div class="resumen__bloque resumen__estado"><span class="resumen__cuenta"><b>${listos} de ${datos.total}</b> datos listos</span>
+    ${bloque("Trámite", tramite, "", t && t.evidencias.length ? a.campos.findIndex(f => f.campo === "tipo_tramite" && f.respaldo) : -1)}
+    ${persona("Quien envía", "remitente")}
+    ${persona("Afectado", "afectado")}
+    <div class="resumen__bloque resumen__estado"><span class="resumen__cuenta"><b>${listos} de ${datos.total}</b> listos</span>
       ${barraCategorias(datos.categorias, false)}
       ${boton}</div>
     ${indicadores(c)}
-    ${pendientes.length ? `<div class="resumen__pendientes"><span class="rotulo">Pendiente</span>${pendientes.map(([f, i]) =>
-      `<button type="button" class="pendiente-btn pendiente-btn--${f.estado.nivel}" onclick="irADato('${id}', ${i})" title="${esc(limpio(f.estado.linea))}">${f.estado.codigo === "falta" ? "Falta" : f.valor ? "Confirmar" : "Sin dato"}: ${esc(f.etiqueta[0].toLowerCase() + f.etiqueta.slice(1))}</button>`).join("")}</div>` : ""}
+    ${pendientesPorPersona(id, a, pendientes)}
   </section>`;
+}
+function pendientesPorPersona(id, a, pendientes) {
+  const fila = (titulo, lista) => {
+    const grupos = ["remitente", "afectado", "tramite"].map(g => [g, lista.filter(([f]) => f.grupo === g)]).filter(([, l]) => l.length);
+    return grupos.length ? `<div class="resumen__pendientes"><span class="rotulo">${titulo}</span>${grupos.map(([g, l]) => `<span class="pendientes__grupo"><b>${esc(a.grupos[g] || "")}:</b>${l.map(([f, i]) =>
+      `<button type="button" class="pendiente-btn pendiente-btn--${f.estado.nivel}" onclick="irADato('${id}', ${i})" title="${esc(limpio(f.estado.linea))}">${esc(etiquetaCorta(f))}</button>`).join("")}</span>`).join("")}</div>` : "";
+  };
+  return fila("Faltan", pendientes.filter(([f]) => f.estado.codigo === "falta")) + fila("Confirmar", pendientes.filter(([f]) => f.estado.codigo !== "falta"));
 }
 function irADato(id, i) {
   verCita(id, i);
@@ -1116,9 +1106,9 @@ function vistaAnalisis(c) {
 
   const frases = ((t && t.evidencias) || []).map((e, j) => `<button type="button" class="frase" data-boton="clasificacion-${j}" onclick="seleccionar('${id}', 'clasificacion-${j}')" title="${esc(e.cita)}">
       ${icono("comillas")}<span class="frase__texto">${esc(e.cita.replace(/\s+/g, " "))}</span><span class="frase__lugar">${e.ubicacion ? esc(["cuerpo", "campos"].includes(e.ubicacion.documento) ? "Correo" : e.ubicacion.nombre) : "Sin ubicar"}</span></button>`).join("");
-  const porque = `<section class="tarjeta porque"><div class="tarjeta__cabeza"><h2>${icono("chispa")}Por qué la IA propone este trámite</h2>${t && t.confianza != null ? `<span class="porciento ${t.confianza < .9 ? "porciento--bajo" : ""}" title="Confianza de la IA al clasificar">${pct(t.confianza)}</span>` : ""}</div>
+  const porque = `<section class="tarjeta porque"><div class="tarjeta__cabeza"><h2>${icono("chispa")}${iaDePrueba(c) ? "Trámite (prueba)" : "Por qué este trámite"}</h2>${t && t.confianza != null ? `<span class="porciento ${t.confianza < .9 ? "porciento--bajo" : ""}" title="Seguridad de la IA">${pct(t.confianza)}</span>` : ""}</div>
       ${rz.explicacion ? `<p>${esc(rz.explicacion)}</p>` : ""}
-      ${frases ? `<div class="frases">${frases}</div>` : `<div class="aviso aviso--aviso">${icono("alerta")}<span>La IA no citó una frase que lo respalde: confirme el trámite.</span></div>`}
+      ${frases ? `<div class="frases">${frases}</div>` : `<div class="aviso aviso--aviso">${icono("alerta")}<span>Sin frase que lo respalde: confirme el trámite.</span></div>`}
       ${duda ? `<div class="aviso aviso--aviso">${icono("alerta")}<span>${esc(limpio(duda))}</span></div>` : ""}</section>`;
 
   const grupos = { remitente: [], afectado: [], tramite: [] };
@@ -1126,14 +1116,14 @@ function vistaAnalisis(c) {
   const tabla = Object.entries(grupos).filter(([, l]) => l.length).map(([g, lista]) => `<div class="grupo"><h2>${icono(g === "tramite" ? "documento" : "persona")}${esc(a.grupos[g])}</h2>
       <div class="celdas">${juntarCeldas(lista).map(([f, i]) => celdaDato(id, f, i)).join("")}</div></div>`).join("");
 
-  const extra = rz.descartes.length + rz.consultas.length ? `<details class="tarjeta plegable"><summary>${[rz.descartes.length ? `${plural(rz.descartes.length, "respuesta")} de la IA que no se usó${rz.descartes.length > 1 ? "aron" : ""}`.replace("usóaron", "usaron") : "", rz.consultas.length ? plural(rz.consultas.length, "consulta a registros públicos", "consultas a registros públicos") : ""].filter(Boolean).join(" · ")}</summary>
+  const extra = rz.descartes.length + rz.consultas.length ? `<details class="tarjeta plegable"><summary>${[rz.descartes.length ? `${plural(rz.descartes.length, "dato de la IA descartado", "datos de la IA descartados")}` : "", rz.consultas.length ? plural(rz.consultas.length, "consulta") : ""].filter(Boolean).join(" · ")}</summary>
       <ul class="extra">${rz.descartes.map(x => `<li>${icono("cruz")}<span><b>${esc(x.etiqueta)}</b>: ${esc(x.motivo)}</span></li>`).join("")}
         ${rz.consultas.map(x => `<li class="extra--${x.nivel}">${icono(x.nivel === "ok" ? "check" : "alerta")}<span><b>${esc(x.texto)}</b>: ${esc(minuscula(x.resultado))}</span></li>`).join("")}</ul></details>` : "";
 
-  app.innerHTML = `${resumenCaso(c, datos, botonPaso(id, "decision", "Ver la recomendación"))}
+  app.innerHTML = `${resumenCaso(c, datos, botonPaso(id, "decision", "Ir a Radicar"))}
     <div class="rejilla rejilla--razon">
       <aside class="evidencia"><div class="tarjeta docs" data-docs="${id}"></div></aside>
-      <div class="pila pila--junta">${porque}<section class="tarjeta datos-tarjeta">${tabla}</section>${extra}</div>
+      <div class="pila pila--junta">${porque}<section class="tarjeta datos-tarjeta"><p class="nota">% = seguridad del dato</p>${tabla}</section>${extra}</div>
     </div>`;
 
   const inicial = estado.seleccion[id] || (() => {
@@ -1196,7 +1186,7 @@ function eventosGuardados(c) {
     vistas.add(`${u.documento}|${u.pagina}`);
     ia.push({ tipo: "ia_lee", documento: u.documento, nombre: (r.documentos[u.documento] || {}).nombre || "", pagina: u.pagina });
   }
-  ia.push({ tipo: "ia_respuesta", valida: true, pedido: "clasificacion", tipo_nombre: t.nombre, subtipo_nombre: t.subtipo, datos: [] });
+  ia.push({ tipo: "ia_respuesta", valida: true, pedido: "clasificacion", tipo_nombre: t.nombre, subtipo_nombre: t.subtipo, tramite: (r.presentacion || {}).tramite, datos: [] });
   const datos = { tipo: "datos", campos: campos.map(f => ({ etiqueta: f.etiqueta, valor: f.valor_mostrar, confianza: f.confianza, documento: f.ubicacion && (f.ubicacion.documento === "cuerpo" ? "Mensaje del correo" : nombreCorto(f.ubicacion.nombre || "")), pagina: f.ubicacion && f.ubicacion.pagina })) };
   const lista = [], poner = { lectura_completa: lectura, sugerencia: ia, validacion: [datos] };
   for (const p of c.pasos) {
@@ -1249,7 +1239,7 @@ const APLICAR = {
     d.leyendo.delete(n);
     d.paginas.set(n, previa ? { ...previa, texto: [previa.texto, e.texto].filter(x => x.trim()).join("\n\n"), imagen: previa.imagen || e.como_imagen } : { texto: e.texto, calidad: e.calidad, imagen: e.como_imagen });
     if (m.seguir) m.vista = { doc: e.documento, pagina: n, ia: false };
-    anotarVivo(m, e, "documento", `${e.documento === "cuerpo" ? "Leído" : e.como_imagen ? "Leída como imagen" : "Leída"}: ${nombrePagina(e)}${e.calidad == null ? "" : ` · calidad ${pct(e.calidad)}`}`);
+    anotarVivo(m, e, "documento", `${e.documento === "cuerpo" ? "Leído" : e.como_imagen ? "Escaneada" : "Leída"}: ${nombrePagina(e)}${e.calidad == null ? "" : ` · lectura ${pct(e.calidad)}`}`);
   },
   ia_pregunta(m) { m.ia.pedidas++; m.enCurso = "La IA está leyendo la solicitud"; },
   ia_lee(m, e) {
@@ -1261,18 +1251,19 @@ const APLICAR = {
     m.enCurso = `La IA busca «${e.texto}»`;
     anotarVivo(m, e, "lupa", `${m.enCurso}: ${e.hallados ? plural(e.hallados, "coincidencia") : "sin coincidencias"}`);
   },
-  ia_reintento(m, e) { anotarVivo(m, e, "reloj", "La IA no respondió a tiempo: se repite la consulta", "aviso"); },
-  ia_respaldo(m, e) { anotarVivo(m, e, "reloj", "La IA principal no respondió: sigue la de respaldo", "aviso"); },
+  ia_reintento(m, e) { anotarVivo(m, e, "reloj", "La IA tardó: se reintenta", "aviso"); },
+  ia_respaldo(m, e) { anotarVivo(m, e, "reloj", "La IA tardó: se reintenta", "aviso"); },
   ia_respuesta(m, e) {
     m.ia.recibidas++;
-    if (!e.valida) { m.ia.sinRespuesta++; anotarVivo(m, e, "alerta", "Una respuesta de la IA llegó incompleta y no se usa", "aviso"); return; }
-    if (e.tipo_nombre) m.ia.tramites.push([e.tipo_nombre, e.subtipo_nombre].filter(Boolean).join(" · "));
+    if (!e.valida) { m.ia.sinRespuesta++; return; }
+    const tramite = e.tramite || [e.tipo_nombre, e.subtipo_nombre].filter(Boolean).join(" · ");
+    if (tramite) m.ia.tramites.push(tramite);
     for (const d of e.datos) {
       const p = m.propuestas.get(d.campo) || { etiqueta: d.etiqueta, valores: new Map(), documento: d.documento, pagina: d.pagina };
       p.valores.set(d.valor, (p.valores.get(d.valor) || 0) + 1);
       m.propuestas.set(d.campo, p);
     }
-    anotarVivo(m, e, "chispa", e.pedido === "clasificacion" ? `La IA propuso el trámite: ${m.ia.tramites.at(-1) || "sin determinar"}` : `La IA entregó ${plural(e.datos.length, "dato")} con la frase de donde sale cada uno`);
+    anotarVivo(m, e, "chispa", e.pedido === "clasificacion" ? `La IA propone: ${m.ia.tramites.at(-1) || "sin definir"}` : `La IA encontró ${plural(e.datos.length, "dato")}, cada uno con su frase`);
   },
   consulta(m, e) { m.enCurso = e.titulo; anotarVivo(m, e, "base", e.titulo); },
   datos(m, e) { m.datos = e.campos; m.enCurso = "Comprobando cada dato contra los documentos"; },
@@ -1291,7 +1282,7 @@ function vistaEnVivo(c) {
     <div class="vivo">
       <div class="pila">${tarjetaEnLectura(mensajeBandeja(c.caso))}
         <section class="tarjeta"><div class="tarjeta__cabeza"><h2>${icono("clip")}Anexos</h2><span class="tarjeta__nota" id="vivo-total"></span></div><div id="vivo-docs" class="vivo__docs"></div></section>
-        <section class="tarjeta"><div class="tarjeta__cabeza"><h2>${icono("reloj")}Lo que va pasando</h2></div><ol id="vivo-actividad" class="vivo__actividad"></ol></section></div>
+        <section class="tarjeta"><div class="tarjeta__cabeza"><h2>${icono("reloj")}Avance</h2></div><ol id="vivo-actividad" class="vivo__actividad"></ol></section></div>
       <div class="pila"><section class="tarjeta" id="vivo-pagina"></section><section class="tarjeta" id="vivo-datos" hidden></section></div>
     </div>`;
   vivo.m.mostrada = "";
@@ -1350,15 +1341,15 @@ function pintarCabezaVivo() {
     "-1": ["El proceso se detuvo por un error", "Puede volver a intentarlo."],
     0: ["En turno", antes ? `Hay ${plural(antes, "solicitud", "solicitudes")} antes` : "Empieza apenas se libere un lugar"],
     1: ["Leyendo el correo y sus anexos", total ? `${leidas} de ${plural(total, "página")}` : "Revisando los archivos"],
-    2: ["La IA analiza la solicitud", `${m.ia.recibidas} de ${plural(m.ia.pedidas, "lectura")} de la IA`],
-    3: ["Comprobando los datos", "Contra los documentos y los registros"],
-    4: ["Listo", `${plural(total, "página leída", "páginas leídas")} · ${tiempo}`],
+    2: ["La IA analiza la solicitud", ""],
+    3: ["Comprobando los datos", ""],
+    4: ["Listo", plural(total, "página leída", "páginas leídas")],
   }[fase];
   const fases = ["Lectura", "Análisis con IA", "Comprobación"].map((n, i) => `<span class="vivo__fase ${fase > i + 1 ? "vivo__fase--hecha" : fase === i + 1 ? "vivo__fase--actual" : ""}">${fase > i + 1 ? icono("check") : `<b>${i + 1}</b>`}${n}</span>`).join("");
   const boton = fase === 4 ? `<button class="boton boton--primario" onclick="ir('#/caso/${vivo.id}/analisis')">Ver los datos ${icono("flecha")}</button>${vivo.cola ? `<button class="boton boton--secundario" onclick="cerrarRepaso()">Volver a la lectura</button>` : ""}`
     : vivo.cola ? `<button class="boton boton--secundario" onclick="avanzarRepaso(Infinity)">Ir al final</button>`
     : fase === -1 ? `<button class="boton boton--primario" onclick="procesar('${m.fin.caso}', this, '${vivo.id}')">${icono("reloj")}Reintentar</button>` : `<span class="nota">${m.inicio ? tiempo : ""}</span>`;
-  const html = `<div class="vivo__linea"><div class="vivo__avance">${anillo(parte, "Avance", "anillo--grande")}<div><div class="vivo__titulo">${titulo}</div><div class="nota">${vivo.cola ? "Repaso de lo que ya se analizó · " : ""}${detalle}</div></div></div><div class="vivo__fases">${fases}</div><div class="vivo__botones">${boton}</div></div>
+  const html = `<div class="vivo__linea"><div class="vivo__avance">${anillo(parte, "Avance", "anillo--grande")}<div><div class="vivo__titulo">${titulo}</div><div class="nota">${[vivo.cola ? "Repaso" : "", detalle].filter(Boolean).join(" · ")}</div></div></div><div class="vivo__fases">${fases}</div><div class="vivo__botones">${boton}</div></div>
     ${fase === 4 ? "" : `<div class="vivo__barra" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(parte * 100)}"><span style="width:${(parte * 100).toFixed(1)}%"></span></div>`}
     ${m.fin || !m.enCurso ? "" : `<div class="vivo__ahora"><span class="cargando">${esc(m.enCurso)}</span></div>`}${fase === 4 ? indicadores(m.fin) : ""}`;
   if (caja.dataset.html !== html) { caja.dataset.html = html; caja.innerHTML = html; }
@@ -1373,11 +1364,11 @@ function pintarDocsVivo() {
     const total = Math.max(d.total, d.paginas.size), leyendo = [...d.leyendo].sort((a, b) => a - b);
     const listo = lectura || total > 0 && d.paginas.size >= total && !leyendo.length;
     const calidad = calidadDe([...d.paginas.values()]);
-    const texto = d.id === "cuerpo" ? "Texto del mensaje" : listo ? d.paginas.size ? plural(d.paginas.size, "página leída", "páginas leídas") : "Sin texto que leer" : leyendo.length ? `Leyendo página ${leyendo.slice(0, 4).join(", ")}${leyendo.length > 4 ? "…" : ""} · ${d.paginas.size} de ${total || "?"}` : `${d.paginas.size} de ${total || "?"}`;
+    const texto = d.id === "cuerpo" ? "Texto del mensaje" : listo ? d.paginas.size ? plural(d.paginas.size, "página leída", "páginas leídas") : "Sin texto que leer" : leyendo.length ? `Leyendo pág. ${leyendo.slice(0, 4).join(", ")}${leyendo.length > 4 ? "…" : ""} · ${d.paginas.size} de ${total || "?"}` : `${d.paginas.size} de ${total || "?"}`;
     return `<button type="button" title="${esc(d.nombre)}" class="vivo__doc ${m.vista && m.vista.doc === d.id ? "vivo__doc--activo" : ""}" onclick="fijarVivo('${d.id}')">
-      <span class="vivo__doc-nombre">${listo ? icono(m.avisos.has(d.id) ? "alerta" : "check") : ""}${esc(nombreCorto(d.nombre))}</span><span class="nota vivo__doc-nota"><span>${esc(texto)}${calidad == null ? "" : ` · calidad ${pct(calidad)}`}</span><b>${pct(listo ? 1 : total ? d.paginas.size / total : 0)}</b></span>
+      <span class="vivo__doc-nombre">${listo ? icono(m.avisos.has(d.id) ? "alerta" : "check") : ""}${esc(nombreCorto(d.nombre))}</span><span class="nota vivo__doc-nota"><span>${esc(texto)}${calidad == null ? "" : ` · lectura ${pct(calidad)}`}</span><b>${pct(listo ? 1 : total ? d.paginas.size / total : 0)}</b></span>
       <span class="vivo__barra vivo__barra--fina"><span style="width:${listo ? 100 : total ? (100 * d.paginas.size / total).toFixed(1) : 0}%"></span></span></button>`;
-  }).join("") + (lectura ? "" : pendientes.map(a => `<div class="vivo__doc vivo__doc--espera"><span class="vivo__doc-nombre">${esc(a.nombre)}</span><span class="nota">En espera</span></div>`).join("")) + (sinAnexos ? `<p class="vacio">El correo no trae anexos: se lee solo el mensaje.</p>` : "");
+  }).join("") + (lectura ? "" : pendientes.map(a => `<div class="vivo__doc vivo__doc--espera"><span class="vivo__doc-nombre">${esc(a.nombre)}</span><span class="nota">En espera</span></div>`).join("")) + (sinAnexos ? `<p class="vacio">Sin anexos.</p>` : "");
 }
 function pintarActividadVivo() {
   const caja = document.getElementById("vivo-actividad"), lista = vivo.m.actividad;
@@ -1409,7 +1400,7 @@ function pintarPaginaVivo() {
   if (!caja) return;
   mirarLaQueSeLee(m);
   const v = m.vista;
-  if (!v) { if (!m.mostrada) caja.innerHTML = `<div class="vacio">Aquí aparece cada página apenas el sistema la lee.</div>`; return; }
+  if (!v) { if (!m.mostrada) caja.innerHTML = `<div class="vacio">Aquí aparece cada página leída.</div>`; return; }
   const d = m.docs.get(v.doc), p = d.paginas.get(v.pagina) || (v.leyendo ? { texto: "", imagen: true } : null);
   if (!p) return;
   const mensaje = v.doc === "cuerpo", leyendo = v.leyendo && !d.paginas.has(v.pagina);
@@ -1424,7 +1415,7 @@ function pintarPaginaVivo() {
       <div class="vivo__mover" ${mensaje ? "hidden" : ""}><button class="boton boton--secundario boton--chico" aria-label="Página anterior" onclick="moverVivo(-1)">${icono("atras")}</button><span class="nota">Página ${v.pagina} de ${total}</span><button class="boton boton--secundario boton--chico" aria-label="Página siguiente" onclick="moverVivo(1)">${icono("adelante")}</button>
       ${m.seguir || m.fin ? "" : `<button class="boton boton--primario boton--chico" onclick="seguirVivo()">Seguir el avance</button>`}</div></div>
     ${d.nombre.includes(" > ") ? `<p class="nota">Dentro de ${esc(d.nombre.split(" > ").slice(0, -1).join(" > "))}</p>` : ""}
-    <div class="lector__meta">${v.ia && !m.fin ? `<span class="metodo metodo--ocr">${icono("chispa")}La IA revisa ${mensaje ? "el mensaje" : "esta página"}</span>` : leyendo ? `<span class="metodo metodo--ocr">${icono("lupa")}Leyendo esta página</span>` : p.imagen ? `<span class="metodo metodo--ocr">${icono("lupa")}Leída como imagen (OCR)</span>` : `<span class="metodo">${icono("documento")}Texto digital</span>`}${p.imagen && p.calidad != null ? `<span class="porciento ${p.calidad < .9 ? "porciento--bajo" : ""}">Calidad ${pct(p.calidad)}</span>` : ""}</div>
+    <div class="lector__meta">${v.ia && !m.fin ? `<span class="metodo metodo--ocr">${icono("chispa")}La IA revisa ${mensaje ? "el mensaje" : "esta página"}</span>` : leyendo ? `<span class="metodo metodo--ocr">${icono("lupa")}Leyendo esta página</span>` : p.imagen ? `<span class="metodo metodo--ocr">${icono("lupa")}Escaneada</span>` : `<span class="metodo">${icono("documento")}Texto</span>`}${p.imagen && p.calidad != null ? `<span class="porciento ${p.calidad < .9 ? "porciento--bajo" : ""}">Lectura ${pct(p.calidad)}</span>` : ""}</div>
     <div class="lector__cuerpo ${mensaje ? "lector__cuerpo--solo" : ""}"><div class="escaner ${leyendo ? "escaner--leyendo" : ""}" ${mensaje ? "hidden" : ""}><img ${mensaje ? "hidden " : ""}src="${mensaje ? "data:," : `/api/corridas/${vivo.id}/pagina?documento=${encodeURIComponent(v.doc)}&numero=${v.pagina}`}" alt="Página ${v.pagina} de ${esc(d.nombre)}" onerror="sinImagenVivo(this)"><div class="hoja-tabla" hidden>${mensaje || leyendo ? "" : tablaHoja(p.texto)}</div></div>
       <div class="texto-leido texto-leido--lector">${leyendo ? '<span class="cargando">Leyendo el texto de la página</span>' : esc(p.texto) || '<span class="vacio">La página no tiene texto</span>'}</div></div>`;
 }
@@ -1458,12 +1449,12 @@ function pintarDatosVivo() {
   const caja = document.getElementById("vivo-datos"), m = vivo.m;
   const filas = m.datos ? m.datos.map(d => [d.etiqueta, d.valor, d.documento ? `${d.documento}${d.pagina ? `, pág. ${d.pagina}` : ""}` : "", "check", d.confianza])
     : [...m.propuestas.values()].map(p => {
-      const [[valor, veces], ...otros] = [...p.valores].sort((a, b) => b[1] - a[1]);
-      return [p.etiqueta, valor, otros.length ? `${plural(veces, "lectura coincide", "lecturas coinciden")}, ${otros.reduce((n, o) => n + o[1], 0)} distinta` : `${plural(veces, "lectura coincide", "lecturas coinciden")}`, "chispa"];
+      const [[valor], ...otros] = [...p.valores].sort((a, b) => b[1] - a[1]);
+      return [p.etiqueta, valor, otros.length ? "hay diferencias" : "coincide", "chispa"];
     });
   const tramite = m.ia.tramites.at(-1);
   caja.hidden = !filas.length && !tramite;
-  const html = `<div class="tarjeta__cabeza"><h2>${icono(m.datos ? "check" : "chispa")}${m.datos ? "Datos comprobados" : "Lo que la IA va encontrando"}</h2><span class="tarjeta__nota">${plural(filas.length, "dato")}</span></div>
+  const html = `<div class="tarjeta__cabeza"><h2>${icono(m.datos ? "check" : "chispa")}${m.datos ? "Datos comprobados" : "La IA encontró"}</h2><span class="tarjeta__nota">${plural(filas.length, "dato")}</span></div>
     ${tramite ? `<p class="vivo__tramite">${esc(tramite)}</p>` : ""}<dl class="vivo__datos">${filas.map(([e, v, n, i, seguro]) => `<div><dt>${esc(e)}${seguro == null ? "" : ` <b class="porciento ${seguro < .9 ? "porciento--bajo" : ""}">${pct(seguro)}</b>`}</dt><dd>${esc(v)}</dd><span class="nota">${icono(i)}${esc(n || "Deducido de otros datos")}</span></div>`).join("")}</dl>`;
   if (caja.dataset.html !== html) { caja.dataset.html = html; caja.innerHTML = html; }
 }
@@ -1472,18 +1463,17 @@ function minuscula(t) { t = limpio(t); return t ? t[0].toLowerCase() + t.slice(1
 
 function vistaDecision(c) {
   const d = c.resultado && c.resultado.decision;
-  if (!d) { app.innerHTML = `<div class="tarjeta">Sin recomendación.</div>`; return; }
+  if (!d) { app.innerHTML = `<div class="tarjeta">Sin datos para radicar.</div>`; return; }
   const p = c.resultado.presentacion || {};
   const datos = { ...(p.datos || { total: 0, atencion: 0, revisar: [], categorias: [] }), faltan: faltantes(c) };
   const raz = p.razones || { principales: [], resto: [] };
   const auto = d.ruta === "automatica";
-  const otras = auto ? [] : [...raz.principales, ...raz.resto].filter(x => !/^Faltan? \d+ dato|^\d+ datos? por confirmar$/.test(x.texto));
-  const confianza = !d.incompleto && d.confianza != null ? ` Confianza del caso: ${pct(d.confianza)}${d.umbral != null ? ` (mínimo para radicar sin revisión: ${pct(d.umbral)})` : ""}.` : "";
-  const estadoCaso = auto ? ["ok", "check", "Lista para radicar sin revisión.", ""]
-    : datos.faltan.length ? ["aviso", "alerta", "Va a revisión de una persona.", " Completa lo que falta, confirma y radica."]
-    : ["aviso", "persona", "Va a revisión de una persona.", " Confirma y radica."];
+  const otras = auto ? [] : [...raz.principales, ...raz.resto].filter(x => !/^Faltan? \d+ dato|^\d+ datos? por confirmar$/.test(x.texto)).slice(0, 3);
+  const pendiente = [datos.faltan.length ? `falta${datos.faltan.length > 1 ? "n" : ""} ${plural(datos.faltan.length, "dato")}` : "",
+    (datos.revisar || []).length ? `${datos.revisar.length} por confirmar` : ""].filter(Boolean).join(" y ");
+  const estadoCaso = auto ? ["ok", "check", "Lista para radicar."] : ["aviso", "alerta", `Revise antes de radicar${pendiente ? `: ${pendiente}` : ""}.`];
   app.innerHTML = `${c.resultado.analisis ? resumenCaso(c, datos, sinComparar(c) ? "" : botonPaso(c.id, "despues", "Comparar con lo radicado")) : ""}
-    <div class="aviso aviso--${estadoCaso[0]} aviso--grande">${icono(estadoCaso[1])}<span><b>${estadoCaso[2]}</b>${estadoCaso[3]}${confianza}${otras.length ? ` ${otras.map(x => esc(limpio(x.texto)) + (x.detalle ? ` (${esc(x.detalle)})` : "")).join(". ")}.` : ""}</span></div>
+    <div class="aviso aviso--${estadoCaso[0]} aviso--grande">${icono(estadoCaso[1])}<span><b>${estadoCaso[2]}</b>${otras.map(x => `<br>${esc(limpio(x.texto))}`).join("")}</span></div>
     ${panelRadicacion(c, auto, datos)}${panelFormulario(d, c)}${auto ? panelEnvio(d, c) : ""}`;
 }
 
@@ -1500,17 +1490,16 @@ function filaEnvio(f, area = "") {
   let principal, codigo = "";
   if (f.nombre === "descripcion") {
     const texto = crudo.replace(/\[RAD-IA:[^\]]*\]\s*/g, "").trim();
-    principal = texto ? `<details class="envio__desc"><summary><span class="envio__desc-corta">${esc(texto)}</span><span class="envio__ver">Ver descripción completa</span></summary><div class="envio__desc-larga">${esc(texto)}</div></details>` : `<span class="vacio">Vacío — el gestor documental lo acepta así</span>`;
+    principal = texto ? `<details class="envio__desc"><summary><span class="envio__desc-corta">${esc(texto)}</span><span class="envio__ver">Ver todo</span></summary><div class="envio__desc-larga">${esc(texto)}</div></details>` : `<span class="vacio">—</span>`;
     return `<div class="envio__fila"><span class="envio__dato">${esc(f.etiqueta)}</span><span class="envio__valor">${principal}</span></div>`;
   }
   if (crudo === "true" || crudo === "false") principal = crudo === "true" ? "Sí" : "No";
-  else if (!crudo) principal = `<span class="vacio">Vacío — el gestor documental lo acepta así</span>`;
+  else if (!crudo) principal = `<span class="vacio">—</span>`;
   else if (sig && !porDefecto && sig.toLowerCase() !== crudo.toLowerCase()) { principal = esc(sig); codigo = crudo; }
   else if (sig && !porDefecto) principal = esc(sig);
   else if (f.nombre === "oficina" && area) { principal = esc(area); codigo = crudo; }
-  else if (/^\d{1,3}$/.test(crudo)) { principal = esc(crudo); codigo = "código interno del gestor documental"; }
   else principal = esc(crudo);
-  if (crudo && porDefecto) codigo = "valor por defecto del gestor documental";
+  if (crudo && porDefecto) codigo = "por defecto";
   return `<div class="envio__fila"><span class="envio__dato">${esc(f.etiqueta)}</span>
     <span class="envio__valor">${principal}${codigo ? `<span class="envio__codigo">${/^\d+$/.test(codigo) ? `código ${esc(codigo)}` : esc(codigo)}</span>` : ""}</span></div>`;
 }
@@ -1531,8 +1520,8 @@ function panelRadicacion(c, auto, datos) {
   } else {
     const faltan = !auto && datos.faltan.length;
     aviso = r.estado ? ["falta", "alerta", "No se radicó.", ` ${r.motivos.map(esc).join(". ")}`]
-      : faltan ? ["neutra", "pausa", "Todavía no se puede radicar.", ` ${datos.faltan.length > 1 ? "Faltan" : "Falta"} ${plural(datos.faltan.length, "dato obligatorio", "datos obligatorios")}.`]
-      : encendida ? ["aviso", "enviar", "Se puede radicar de verdad.", " Revise los datos de abajo."] : ["neutra", "pausa", "Radicar está apagado.", " No sale nada al gestor documental."];
+      : faltan ? ["neutra", "pausa", `${datos.faltan.length > 1 ? "Faltan" : "Falta"} ${plural(datos.faltan.length, "dato")} para radicar.`, ""]
+      : encendida ? ["aviso", "enviar", "Listo para radicar.", ""] : ["neutra", "pausa", "Radicar está apagado.", ""];
     if (!faltan) botones = encendida ? boton(`${icono("check")}Radicar`, `confirmarRadicar('${c.id}')`) : boton("Encender", "tocarLlave('radicar')", "secundario");
   }
   if (r.estado === "enviando") botones = "";
@@ -1544,7 +1533,7 @@ function panelRadicacion(c, auto, datos) {
 }
 function confirmarRadicar(id) {
   const mueve = estado.llaves.mover.activa && ((estado.corridas[id].radicacion || {}).correo || {}).se_puede;
-  preguntar("¿Radicar este correo de verdad?", `Se crea un radicado real en el gestor documental con los datos de esta pantalla${mueve ? " y el correo se mueve de carpeta" : ""}. No se puede deshacer. Confirme que nadie del equipo lo haya radicado ya.`, "Sí, radicar", () => enviarCaso("radicar", id));
+  preguntar("¿Radicar este correo de verdad?", `Se crea un radicado real${mueve ? ", el correo cambia de carpeta" : ""} y no se puede deshacer. ¿Nadie lo ha radicado ya?`, "Sí, radicar", () => enviarCaso("radicar", id));
 }
 async function enviarCaso(accion, id) {
   const c = estado.corridas[id], antes = c.radicacion;
@@ -1559,7 +1548,7 @@ async function enviarCaso(accion, id) {
 
 function panelEnvio(d, c) {
   if (!d.envio || (c.ediciones && Object.keys(c.ediciones).length)) return "";
-  const grupos = [["remitente", "Quién envía"], ["afectado", "Persona afectada"], ["tramite", "Trámite"], ["radicacion", "Datos de la radicación"]];
+  const grupos = [["remitente", "Quien envía"], ["afectado", "Afectado"], ["tramite", "Trámite"], ["radicacion", "Otros"]];
   const filas = g => d.envio.campos.filter(f => grupoEnvio(f.nombre) === g).map(f => filaEnvio(f, d.asignacion && d.asignacion.area)).join("");
   const secciones = grupos.map(([g, titulo]) => { const f = filas(g); return f ? `<div class="envio__grupo"><h3>${titulo}</h3><div class="envio__filas">${f}</div></div>` : ""; }).join("");
   return `<details class="tarjeta lista-tarjeta"><summary>${icono("enviar")}Ver lo que recibe el gestor documental</summary><div class="envio">${secciones}</div></details>`;
@@ -1580,18 +1569,23 @@ function faltantes(c) {
 function campoEditable(c, f, i, activo) {
   const v = valorDe(c, f), e = f.estado || {}, lista = LISTAS.has(f.validador_ui);
   const clase = !v.valor && f.obligatorio ? "campo__caja--falta" : v.corregido ? "campo__caja--corregido" : e.codigo === "revisar" ? "campo__caja--aviso" : "";
-  const nivel = v.corregido ? `<span class="estado estado--ok">${icono("persona")}Corregido</span>` : chipEstado(e);
+  const origen = !v.corregido && f.respaldo ? botonOrigen(c.id, f, i) : "";
+  const nivel = v.corregido ? `<span class="estado estado--ok">${icono("persona")}Corregido</span>`
+    : !origen || ["revisar", "falta", "clasificado"].includes(e.codigo) ? chipEstado(e) : "";
   const porc = !v.corregido && v.valor && f.confianza != null ? `<span class="campo__pct">${pct(f.confianza)}</span>` : "";
   const entrada = lista
     ? `<select class="campo__entrada" data-campo="${f.campo}" ${activo ? "" : "disabled"} onfocus="cargarOpciones('${c.id}', this)" onchange="guardarCampo('${c.id}', '${f.campo}', this.value)">
         <option value="">${v.valor ? "" : "Elegir…"}</option>${v.valor ? `<option value="${esc(v.valor)}" selected>${esc(v.mostrar)}</option>` : ""}</select>`
-    : `<input class="campo__entrada" data-campo="${f.campo}" value="${esc(v.mostrar || "")}" ${activo ? "" : "readonly"} placeholder="${f.obligatorio ? "Por completar" : ""}"
+    : `<input class="campo__entrada" data-campo="${f.campo}" value="${esc(v.mostrar || "")}" ${activo ? "" : "readonly"}
         onkeydown="if(event.key==='Enter')this.blur()" onchange="guardarCampo('${c.id}', '${f.campo}', this.value)">`;
   const volver = v.corregido && activo ? `<button class="enlace-btn" onclick="guardarCampo('${c.id}', '${f.campo}', null)">${icono("atras")}Volver a lo sugerido</button>` : "";
-  const ver = !v.corregido && f.respaldo ? botonDato(c.id, f, i) : "";
-  return `<div class="campo"><label>${esc(f.etiqueta)}${f.obligatorio ? '<span class="ob">*</span>' : ""}</label>
+  return `<div class="campo"><label title="${esc(f.etiqueta)}">${esc(etiquetaCorta(f))}${f.obligatorio ? '<span class="ob">*</span>' : ""}</label>
     <div class="campo__caja ${clase}">${entrada}${porc}</div>
-    <div class="campo__pie">${nivel}${ver}${volver}<span class="campo__error" data-error="${f.campo}"></span></div></div>`;
+    <div class="campo__pie">${nivel}${origen}${volver}<span class="campo__error" data-error="${f.campo}"></span></div></div>`;
+}
+function botonOrigen(id, f, i) {
+  const [icon, texto] = origenDato(f);
+  return `<button class="enlace-btn campo__origen" data-boton="campo-${i}" onclick="verCita('${id}', ${i})" title="Ver de dónde sale">${icono(icon)}${esc(texto)} ›</button>`;
 }
 const LISTAS = new Set(["tipo_documento", "genero", "tipo_remitente", "tipo_evento", "si_no", "pais", "departamento", "municipio"]);
 async function cargarOpciones(id, sel) {
@@ -1614,7 +1608,7 @@ async function guardarCampo(id, campo, valor) {
 }
 function panelFormulario(d, c) {
   const a = c.resultado.analisis, ed = new Set(c.editables || []), activo = editable(c);
-  const grupos = { remitente: "Quien envía", afectado: "Persona afectada", tramite: "Trámite" };
+  const grupos = { remitente: "Quien envía", afectado: "Afectado", tramite: "Trámite" };
   const indice = new Map(a.campos.map((f, i) => [f.campo, i]));
   const visibles = a.campos.filter(f => ed.has(f.campo));
   const seccion = (g, lista) => lista.length ? `<div class="formulario__seccion"><h3>${grupos[g]}</h3><div class="campos">${lista.map(f => campoEditable(c, f, indice.get(f.campo), activo)).join("")}</div></div>` : "";
@@ -1626,8 +1620,13 @@ function panelFormulario(d, c) {
     <div class="formulario__cuerpo">
       ${["remitente", "afectado", "tramite"].map(g => seccion(g, principales(g))).join("")}
       ${opcionales.length && activo ? `<details class="formulario__seccion"><summary>Otros datos (opcionales): ${opcionales.length}</summary><div class="campos">${opcionales.map(f => campoEditable(c, f, indice.get(f.campo), activo)).join("")}</div></details>` : ""}
-      ${anexos.length ? `<div class="formulario__seccion"><h3>Anexos</h3><div class="adjuntos">${anexos.map(x => adjuntoAbre(c, x.nombre, x.tipo, `${x.tamano_kb} KB · ${x.lectura}`)).join("")}</div></div>` : ""}
+      ${anexos.length ? `<div class="formulario__seccion"><h3>Anexos</h3><div class="adjuntos">${anexos.map(x => adjuntoAbre(c, x.nombre, x.tipo, detalleAnexo(c, x))).join("")}</div></div>` : ""}
     </div></div>`;
+}
+function detalleAnexo(c, x) {
+  const d = documentosDe(c).find(y => y.anexo && y.nombre === x.nombre);
+  const n = d ? d.paginas.length : 0;
+  return [n ? pags(n) : "", x.lectura && x.lectura !== "Leído" ? x.lectura : ""].filter(Boolean).join(" · ");
 }
 function cerrarModal() { const m = document.getElementById("modal"); if (m) m.hidden = true; }
 
@@ -1637,12 +1636,11 @@ function vistaDespues(c) {
   const real = r && r.caso && r.caso.con_verdad;
   const cabeza = real ? "" : `<div class="encabezado"><div><h1>Comparación con lo radicado</h1></div></div>`;
   if (d && d.ruta === "automatica" && !real) {
-    app.innerHTML = cabeza + `<div class="cifras">${cifra("enviar", "Ruta", "Radicación automática", "Cumplió el nivel de confianza y no tuvo motivos de revisión", "ok", true)}
-      ${cifra("check", "Lo que sigue", "Radicado y conciliado", "El gestor documental respondería con el número de radicado y el caso quedaría conciliado de inmediato", "", true)}</div>
-      <div class="aviso aviso--demo">${icono("pausa")}<span>El envío al gestor documental está apagado: todavía no hay radicado para comparar.</span></div>`;
+    app.innerHTML = cabeza + `<div class="cifras">${cifra("enviar", "Ruta", "Radicación automática", "", "ok", true)}</div>
+      <div class="aviso aviso--demo">${icono("pausa")}<span>Radicar está apagado: aún no hay radicado para comparar.</span></div>`;
     return;
   }
-  app.innerHTML = cabeza + `<div id="despues"><div class="tarjeta"><span class="cargando">${real ? "Comparando con el radicado real…" : "Simulando la revisión de una persona y conciliando…"}</span></div></div>`;
+  app.innerHTML = cabeza + `<div id="despues"><div class="tarjeta"><span class="cargando">Comparando…</span></div></div>`;
   if (c.despues) pintarDespues(c, c.despues); else cargarDespues(c.id);
 }
 
@@ -1694,23 +1692,22 @@ function despuesReal(c, r) {
   const comparados = k.coincide + k.difiere;
   const categorias = [
     { nivel: "ok", rotulo: "Coinciden", cantidad: k.coincide }, { nivel: "aviso", rotulo: "Distintos", cantidad: k.difiere },
-    { nivel: "falta", rotulo: "Agregados por la persona", cantidad: k.falto }, { nivel: "neutra", rotulo: "Sin comparar", cantidad: k.sobra + k.no_comparable },
+    { nivel: "falta", rotulo: "Agregados por la Persona", cantidad: k.falto }, { nivel: "neutra", rotulo: "Sin comparar", cantidad: k.sobra + k.no_comparable },
   ].filter(x => x.cantidad);
   const por = e => r.campos.filter(x => x.estado === e);
-  const titulo = comparados ? `${k.coincide} de ${comparados} datos propuestos son iguales a lo que se radicó` : "No hubo datos que comparar";
-  const texto = [k.difiere ? `${plural(k.difiere, "dato se radicó distinto", "datos se radicaron distinto")}` : "Ningún dato se radicó distinto",
-    k.falto ? `${plural(k.falto, "dato lo agregó", "datos los agregó")} la persona al radicar` : ""].filter(Boolean).join(" y ") + ".";
-  const otros = [...por("sobra").map(x => ({ ...x, nota: "El sistema lo propuso y en el gestor documental quedó vacío" })), ...por("no_comparable").map(x => ({ ...x, nota: "El código del gestor documental no tiene equivalencia en los catálogos" }))];
+  const titulo = comparados ? `${k.coincide} de ${comparados} iguales` : "No hubo datos que comparar";
+  const texto = [plural(k.difiere, "distinto", "distintos"), k.falto ? `${k.falto} ${k.falto === 1 ? "agregado" : "agregados"} por la Persona` : ""].filter(Boolean).join(" · ");
+  const otros = [...por("sobra").map(x => ({ ...x, nota: "Vacío al radicar" })), ...por("no_comparable").map(x => ({ ...x, nota: "No se pudo comparar" }))];
   return `<div class="pila">
     <section class="tarjeta aparece"><div class="marcador">${dona(r.acierto, titulo)}
       <div><div class="marcador__titulo">${esc(titulo)}</div><p class="marcador__texto">${esc(texto)}</p>
         <div style="margin-top:14px">${barraCategorias(categorias)}</div></div></div></section>
     ${k.difiere ? `<section class="tarjeta lista-tarjeta aparece"><div class="tarjeta__cabeza"><h2>${icono("persona")}Se radicó distinto</h2><span class="tarjeta__nota">propuesto → radicado</span></div>
       <div class="comparacion">${por("difiere").map(x => cambioHtml(x)).join("")}</div></section>` : ""}
-    ${k.falto ? `<section class="tarjeta lista-tarjeta aparece"><div class="tarjeta__cabeza"><h2>${icono("cruz")}Lo agregó la persona</h2></div>
+    ${k.falto ? `<section class="tarjeta lista-tarjeta aparece"><div class="tarjeta__cabeza"><h2>${icono("cruz")}Lo agregó la Persona</h2></div>
       <div class="comparacion">${por("falto").map(x => cambioHtml(x)).join("")}</div></section>` : ""}
     ${k.coincide ? `<section class="tarjeta aparece"><div class="tarjeta__cabeza"><h2>${icono("check")}Iguales a lo radicado</h2><span class="tarjeta__nota">${plural(k.coincide, "dato")}</span></div>${aciertosHtml(por("coincide"))}</section>` : ""}
-    ${otros.length ? `<div class="tarjeta"><details class="plegable"><summary>Ver ${plural(otros.length, "dato más", "datos más")} sin comparación (vacíos en el gestor documental o sin equivalencia)</summary>
+    ${otros.length ? `<div class="tarjeta"><details class="plegable"><summary>${plural(otros.length, "dato sin comparar", "datos sin comparar")}</summary>
       <div class="comparacion" style="margin-top:10px">${otros.map(x => `<div class="cambio"><span class="cambio__nombre">${esc(x.etiqueta)}</span><span class="cambio__valores">${esc(x.sugerido ?? x.final ?? "")} <span class="nota">· ${esc(x.nota)}</span></span></div>`).join("")}</div></details></div>` : ""}
     ${volverBandeja()}
   </div>`;
@@ -1721,13 +1718,13 @@ function despuesSimulado(c, r) {
   const aciertos = r.campos.filter(x => x.coincide);
   const titulo = `${aciertos.length} de ${r.campos.length} datos sugeridos se confirmaron`;
   return `<div class="pila">
-    <div class="aviso aviso--demo">${icono("info")}<span>Caso de ejemplo, sin radicado real: se supone que una persona confirma lo propuesto, corrige lo que haga falta y radica.</span></div>
+    <div class="aviso aviso--demo">${icono("info")}<span>Ejemplo: simula que una Persona revisa y radica.</span></div>
     <section class="tarjeta aparece"><div class="marcador">${dona(r.acierto, titulo)}
       <div><div class="marcador__titulo">${esc(titulo)}</div>
-        <p class="marcador__texto">Radicado ${esc(r.numero)} · ${r.conciliada ? "conciliado" : "conciliación pendiente"} (${esc(r.metodo.toLowerCase())}).</p></div></div></section>
-    ${corregidos.length ? `<section class="tarjeta lista-tarjeta aparece"><div class="tarjeta__cabeza"><h2>${icono("persona")}Lo que corrigió la persona</h2><span class="tarjeta__nota">sugerido → final en el gestor documental</span></div>
+        <p class="marcador__texto">Radicado ${esc(r.numero)}</p></div></div></section>
+    ${corregidos.length ? `<section class="tarjeta lista-tarjeta aparece"><div class="tarjeta__cabeza"><h2>${icono("persona")}Lo que corrigió la Persona</h2><span class="tarjeta__nota">sugerido → final</span></div>
       <div class="comparacion">${corregidos.map(x => cambioHtml(x, true)).join("")}</div></section>` : ""}
-    ${aciertos.length ? `<section class="tarjeta aparece"><div class="tarjeta__cabeza"><h2>${icono("check")}Confirmados por la persona</h2><span class="tarjeta__nota">${plural(aciertos.length, "dato")}</span></div>${aciertosHtml(aciertos)}</section>` : ""}
+    ${aciertos.length ? `<section class="tarjeta aparece"><div class="tarjeta__cabeza"><h2>${icono("check")}Confirmados por la Persona</h2><span class="tarjeta__nota">${plural(aciertos.length, "dato")}</span></div>${aciertosHtml(aciertos)}</section>` : ""}
     ${volverBandeja()}
   </div>`;
 }

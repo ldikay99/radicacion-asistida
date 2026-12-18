@@ -49,7 +49,7 @@ def campos(r):
 def test_sugerencia_correcta_conserva_confianza_y_corrige_evidencia():
     kb, sid, f = preparar()
     r = validar(kb, sid, sugerencia(f.id))
-    assert r.valido and r.confianza_ajustada == 0.95 and not r.datos_pendientes, r.observaciones
+    assert r.valido and r.confianza_ajustada == 0.9333 and not r.datos_pendientes, r.observaciones
     del_documento = [d for d in r.datos_verificados if d.metodo == "ia"]
     assert del_documento and all(d.verificado and d.evidencia.documento_nombre == "cuerpo" for d in del_documento)
 

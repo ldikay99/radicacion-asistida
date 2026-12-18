@@ -90,6 +90,8 @@ _IDENTIDAD = {"documento", "nit", "tipo_documento", "siniestro", "radicado", "ra
 _NOMBRES = {"nombre_persona", "nombre_o_razon_social"}
 _CONTACTO = ("pais", "departamento", "municipio", "direccion", "correo", "telefono")
 _CONTACTO_DEL_TEXTO = ("telefono", "correo")
+_CONTACTO_QUE_CAMBIA = frozenset({"municipio", "direccion", "correo", "telefono"})
+_AVISOS = frozenset({"evento_sin_siniestro_confirmado"})
 _DOCUMENTOS_COLOMBIANOS = frozenset({"CC", "TI", "RC", "CE", "PE", "PT"})
 _ROLES = ("afectado", "remitente")
 _RADICADOS_PARA_COSTUMBRE = 5
@@ -196,7 +198,9 @@ class ConfianzaFuentes:
     documento_regla: float = 0.85
     confirmado_institucional: float = 0.95
     registro_publico: float = 0.95
+    contacto_registrado: float = 0.9
     revision: float = 0.6
+    aviso: float = 0.85
     no_confirmado: float = 0.6
     lectura_sin_confirmar: float = 0.85
 
@@ -650,7 +654,7 @@ class Resolutor:
         self._advertir(f"documento_{rol}", "identidad_no_confirmada")
 
     def _otra_persona_con_mas_respaldo(self) -> None:
-        """Otra persona en un lugar de más peso que la elegida (formulario, mensaje, citado, anexo) la contradice."""
+        """Otra persona en un lugar de más peso la contradice; si la elegida solo está en anexos, otra con casos propios."""
         elegido = self._elegir("documento_afectado")
         if elegido is None or elegido.opcion.fuente not in (DOCUMENTO, FORMULARIO):
             return
@@ -663,6 +667,7 @@ class Resolutor:
             return
         explicados = {propio} | {clave_documento(separar_tipo(o.valor)[1]) for o in self._ops.get("documento_remitente", [])}
         otras: dict[str, str | None] = {}
+        al_mismo_nivel: dict[str, tuple[str, str]] = {}
         consultas = 0
         for opcion in self._ordenadas("documento_afectado"):
             tipo, numero = separar_tipo(opcion.valor)
@@ -681,6 +686,10 @@ class Resolutor:
                     consultas += 1
                     registrado = self._nombre_registrado(numero)
                 otras[clave] = registrado
+            elif registrado and suyo == rango >= _RANGO_ANEXO:
+                al_mismo_nivel[clave] = (numero, registrado)
+        if not otras and al_mismo_nivel and not self._atado_a_la_solicitud():
+            otras = {c: nombre for c, (numero, nombre) in al_mismo_nivel.items() if self._con_siniestros(numero)}
         if not otras:
             return
         self._hallazgos.append(("identidad_en_conflicto:afectado", self._topes.identidad_en_conflicto))
@@ -691,6 +700,21 @@ class Resolutor:
             self._opciones_revision["nombre_afectado"] = list(dict.fromkeys(
                 [*propios, *(n for n in otras.values() if n)]))
             self._advertir("nombre_afectado", "otra_persona_con_mas_respaldo")
+
+    def _atado_a_la_solicitud(self) -> bool:
+        """El siniestro escrito en el mensaje o el formulario es del afectado elegido."""
+        siniestro = self._elegir("numero_siniestro")
+        return "numero_siniestro" in self._confirmados and siniestro is not None \
+            and self._rango("siniestro", siniestro.resultado.normalizado or siniestro.opcion.valor) < _RANGO_ANEXO
+
+    def _con_siniestros(self, numero: str) -> bool:
+        """Tiene casos propios en la fuente: puede ser el afectado (un médico o un abogado no los tiene)."""
+        if self._fuente is None:
+            return False
+        try:
+            return bool(self._fuente.siniestros(numero))
+        except Exception:  # noqa: BLE001 - sin la fuente no hay a quién contraponer
+            return False
 
     def _nombre_registrado(self, numero: str) -> str | None:
         """Nombre de la persona con ese documento en la fuente, sin que su falta cuente como falla del caso."""
@@ -980,7 +1004,8 @@ class Resolutor:
             else:
                 elegido = (self._correo_citado(lambda c: mismo_dominio(c, registro) is True)
                            or Opcion(str(registro), INSTITUCIONAL, INSTITUCIONAL,
-                                     evidencia_sistema(FRAGMENTO_INSTITUCIONAL, str(registro)), self._cf.institucional))
+                                     evidencia_sistema(FRAGMENTO_INSTITUCIONAL, str(registro)),
+                                     self._registrada("correo_remitente")))
                 if canal is not None:
                     self._hallazgos.append(("correo_del_canal_es_de_un_tercero", None))
         elif canal is not None and not self._canal_digitado:
@@ -1029,7 +1054,7 @@ class Resolutor:
             elegido = canal
         else:
             elegido = Opcion(correo, INSTITUCIONAL, INSTITUCIONAL, evidencia_sistema(FRAGMENTO_INSTITUCIONAL, correo),
-                             self._cf.institucional)
+                             self._registrada("correo_remitente"))
             self._hallazgos.append(("correo_habitual_de_la_entidad", None))
         if veces < _COSTUMBRE_FIRME * total:
             elegido = replace(elegido, advertencia="varios_correos_registrados")
@@ -1050,7 +1075,7 @@ class Resolutor:
             return []
         propio = canal.valor.strip().lower()
         return [Opcion(c, INSTITUCIONAL, INSTITUCIONAL, evidencia_sistema(FRAGMENTO_INSTITUCIONAL, c),
-                       self._cf.institucional) for c in registrados if c != propio]
+                       self._registrada("correo_remitente")) for c in registrados if c != propio]
 
     def _correo_citado(self, condicion) -> Opcion | None:
         """Primer correo escrito en la solicitud (en el orden del mapa) que cumple `condicion`, con su cita."""
@@ -1559,7 +1584,8 @@ class Resolutor:
                     and consulta.encontrado:
                 confianza = min(confianza, self._cf.no_confirmado)
         if eleccion.advertencias:
-            confianza = min(confianza, self._cf.revision)
+            confianza = min(confianza, *(self._cf.aviso if a in _AVISOS else self._cf.revision
+                                         for a in eleccion.advertencias))
         self._confianzas[campo] = round(confianza, 4)
         return self._confianzas[campo]
 
@@ -1624,7 +1650,12 @@ class Resolutor:
 
     def _agregar_institucional(self, campo: str, valor: str) -> None:
         self._agregar(campo, Opcion(str(valor), INSTITUCIONAL, INSTITUCIONAL,
-                                    evidencia_sistema(FRAGMENTO_INSTITUCIONAL, str(valor)), self._cf.institucional))
+                                    evidencia_sistema(FRAGMENTO_INSTITUCIONAL, str(valor)), self._registrada(campo)))
+
+    def _registrada(self, campo: str) -> float:
+        """Teléfono, correo y dirección registrados envejecen: la solicitud puede traer unos más recientes."""
+        dato = campo.rpartition("_")[0]
+        return self._cf.contacto_registrado if dato in _CONTACTO_QUE_CAMBIA else self._cf.institucional
 
     def _agregar_registro(self, campo: str, valor: str) -> None:
         self._agregar(campo, Opcion(str(valor), REGISTRO_PUBLICO, REGISTRO_PUBLICO,

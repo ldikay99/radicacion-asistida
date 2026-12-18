@@ -50,7 +50,7 @@ def _paso(eventos: list[dict], tiempos=(2.43,)) -> dict:
     claves = [p["clave"] for p in pasos]
     assert claves.index("verificacion") == claves.index("validacion") - 1
     paso = next(p for p in pasos if p["clave"] == "verificacion")
-    assert paso["titulo"] == "Verificación en registros públicos"
+    assert paso["titulo"] == "Registros públicos"
     return paso
 
 
@@ -60,9 +60,9 @@ def test_paso_con_cada_resultado_su_fuente_y_su_tiempo():
                       _consulta("remitente", "registrada", "datos_abiertos", clase="empresa", origen="cache")),
         _validacion(["verificacion:identidad_confirmada:afectado", "verificacion:nombre_no_coincide:remitente"]),
     ])
-    assert paso["detalle"] == "Tomó 2,4 s" and paso["nivel"] == "aviso"
+    assert paso["detalle"] == "" and paso["nivel"] == "aviso"
     afectado, remitente = paso["consultas"]
-    assert afectado == {"quien": "Persona afectada", "fuente": "ADRES", "resultado": "Confirmada", "nivel": "ok",
+    assert afectado == {"quien": "Afectado", "fuente": "ADRES", "resultado": "Confirmada", "nivel": "ok",
                         "guardada": False}
     assert remitente["quien"] == "Quien envía (empresa)"
     assert remitente["fuente"] == "datos abiertos de cámaras de comercio"
@@ -87,12 +87,12 @@ def test_fuente_sin_respuesta_nombra_los_registros_configurados():
                   _validacion(["verificacion:no_disponible"])], tiempos=(0.01,))
     consulta = paso["consultas"][0]
     assert consulta["resultado"] == "La fuente no respondió" and consulta["fuente"] == "ADRES y Registraduría"
-    assert paso["detalle"] == "Tomó menos de 0,1 s"
+    assert paso["detalle"] == ""
 
 
 @pytest.mark.parametrize(("validacion", "detalle"), [
-    (_validacion([]), "La fuente institucional ya confirmó la identidad"),
-    (_validacion([], fuentes={"tipo_tramite": "clasificacion"}), "La solicitud no trae un documento de identidad que consultar"),
+    (_validacion([]), "Ya confirmada en radicados anteriores"),
+    (_validacion([], fuentes={"tipo_tramite": "clasificacion"}), "Sin documento para consultar"),
 ])
 def test_sin_consulta_una_linea_discreta(validacion, detalle):
     pasos = vista.linea_de_tiempo([validacion], verificacion=FUENTES)
@@ -151,10 +151,10 @@ def test_cada_caso_muestra_la_verificacion_o_por_que_no(con_verificacion):
         claves = [p["clave"] for p in pasos]
         paso = pasos[claves.index("validacion") - 1]
         assert paso["clave"] == "verificacion", caso_id
-        if paso["titulo"] == "Verificación en registros públicos":
+        if paso["titulo"] == "Registros públicos":
             consultados += 1
             assert paso["consultas"] and all(c["fuente"] == "registro simulado" for c in paso["consultas"])
-            assert re.fullmatch(r"Tomó (menos de 0,1|\d+,\d) s", paso["detalle"])
+            assert paso["detalle"] == ""
     assert consultados >= 1
 
 

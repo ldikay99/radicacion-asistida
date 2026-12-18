@@ -190,8 +190,8 @@ La visión usa `RAD_MODELO_IA`, `RAD_REGION_GCP` y `RAD_TIMEOUT_IA_S`.
 | `GEMINI_API_KEY` (o `RAD_GEMINI_API_KEY`) | Clave de la API de Gemini. Si está definida, la IA, la visión y los vectores usan la API de Gemini en vez de Vertex AI y no hace falta `RAD_PROYECTO_GCP`. Con clave, usar `RAD_MODELO_IA=gemini-3.5-flash` | — |
 | `RAD_TIMEOUT_IA_S` | Tiempo máximo por llamada a Gemini | `30` |
 | `RAD_INTENTOS_IA` | Intentos de cada llamada a la IA ante una falla pasajera (conexión cortada, tiempo agotado, cuota) | `4` |
-| `RAD_VOTOS_IA` | Respuestas independientes de la IA por solicitud (semillas distintas, en paralelo): cada campo toma el valor de la mayoría; sin mayoría queda sin valor y en revisión (`ia_sin_mayoria`). `1` desactiva la votación | `3` |
-| `RAD_VOTOS_IA_DESEMPATE` | Respuestas más que se piden solo si las primeras no son unánimes en la clasificación o en un campo de identidad (documentos, NIT, nombres); se vota con todas | `2` |
+| `RAD_VOTOS_IA` | Respuestas independientes de la IA por solicitud (semillas distintas, en paralelo): cada campo toma el valor de la mayoría; sin mayoría queda sin valor y en revisión (`ia_sin_mayoria`). Con temperatura 0 las respuestas salen idénticas aunque cambie la semilla: votar solo multiplica el costo | `1` |
+| `RAD_VOTOS_IA_DESEMPATE` | Respuestas más que se piden solo si las primeras no son unánimes en la clasificación o en un campo de identidad (documentos, NIT, nombres); se vota con todas | `0` |
 
 #### Cadena de proveedores
 

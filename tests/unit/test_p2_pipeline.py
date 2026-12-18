@@ -233,5 +233,5 @@ def test_resumen_muestra_cada_campo_con_fuente_cita_validacion_y_confianza(tmp_p
     assert (documento["fuente"], documento["cita"], documento["confianza"]) == ("documento", "cédula 1012345678", 0.95)
     assert campos["telefono_afectado"]["fuente"] == "institucional" and campos["telefono_afectado"]["cita"]
     assert all({"valor", "fuente", "pagina", "validacion", "confianza"} <= set(c) for c in campos.values())
-    cuentan = [c["confianza"] for c in campos.values() if c["obligatorio"]]
+    cuentan = [c["confianza"] for c in campos.values() if c["obligatorio"] or (c["valor"] and c["sgdea"])]
     assert caso.validacion.confianza_ajustada == pytest.approx(sum(cuentan) / len(cuentan), abs=1e-4)

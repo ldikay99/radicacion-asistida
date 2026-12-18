@@ -159,8 +159,8 @@ class Config(BaseSettings):
     timeout_ia_s: float = 30.0
     timeout_ia_respaldo_s: float = 180.0
     intentos_ia: int = 4
-    votos_ia: int = 3
-    votos_ia_desempate: int = 2
+    votos_ia: int = 1
+    votos_ia_desempate: int = 0
     ejemplos_clasificacion: bool = False
     ejemplos_clasificacion_k: int = 5
     ruta_ejemplos: Path | None = None

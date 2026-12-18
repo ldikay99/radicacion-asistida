@@ -197,3 +197,45 @@ def test_complemento_de_radicado_con_documento_de_otra_persona_se_retiene(tmp_pa
     r = e.p2.analizar(sid).radicacion
     assert e.sgdea.radicados[sid]["adjuntos"] == [propio.id]
     assert ajeno.id not in r.adjuntos_pendientes and "complemento_de_otra_persona:1" in r.observaciones
+
+
+SIN_IDENTIDAD = (f"Asunto: controversia contra el dictamen de calificación\n{CLASIF} de calificación.\n"
+                 f"Adjunto los soportes.\n{REMITE}")
+CEDULA_LAURA = "REPÚBLICA DE COLOMBIA\nCÉDULA DE CIUDADANÍA\nNÚMERO 1.012.345.678\nLAURA SINTÉTICA UNO"
+LAURA_ANEXO = [("documento_afectado", "1012345678", "NÚMERO 1.012.345.678"),
+               ("nombre_afectado", "Laura Sintética Uno", "LAURA SINTÉTICA UNO")]
+PODER = "PODER ESPECIAL\nOtorgo poder a la abogada Rosa Sintética Siete, C.C. 1234567, T.P. 99999"
+MEDICO = "Firma del médico tratante: Dr. Sintético Ocho, C.C. 79111222, registro médico 4455"
+
+
+@pytest.mark.parametrize("ia", [MARTA, LAURA_ANEXO])
+def test_dos_personas_con_casos_solo_en_anexos_van_a_revision_con_las_dos(ia):
+    campos, motivos = validar([("cuerpo", C, SIN_IDENTIDAD), ("cedula1.pdf", A, CEDULA_LAURA),
+                               ("cedula2.pdf", A, CEDULA_MARTA)], ia + REM)
+    documento = campos["documento_afectado"]
+    assert CONFLICTO in motivos and "otra_persona_con_mas_respaldo" in documento.advertencias
+    assert set(documento.opciones) == {"1012345678", "52123456"}
+    assert set(campos["nombre_afectado"].opciones) == {"Laura Sintética Uno", "Marta Sintética Dos"}
+
+
+@pytest.mark.parametrize("tercero", [PODER, MEDICO])
+def test_abogado_o_medico_en_anexos_no_es_conflicto(tercero):
+    campos, motivos = validar([("cuerpo", C, SIN_IDENTIDAD), ("cedula.pdf", A, CEDULA_LAURA),
+                               ("tercero.pdf", A, tercero)], LAURA_ANEXO + REM)
+    assert CONFLICTO not in motivos and not campos["documento_afectado"].opciones
+
+
+def test_siniestro_del_mensaje_ata_al_afectado_aunque_haya_otra_persona_en_anexos():
+    cuerpo = SIN_IDENTIDAD.replace("Adjunto los soportes.", "Siniestro 501234563. Adjunto los soportes.")
+    campos, motivos = validar([("cuerpo", C, cuerpo), ("cedula1.pdf", A, CEDULA_LAURA),
+                               ("cedula2.pdf", A, CEDULA_MARTA)],
+                              LAURA_ANEXO + [("numero_siniestro", "501234563", "Siniestro 501234563")] + REM)
+    assert campos["documento_afectado"].valor == "1012345678" and CONFLICTO not in motivos
+
+
+def test_siniestro_de_la_otra_persona_solo_en_su_anexo_no_ata():
+    cedula = CEDULA_MARTA + "\nSiniestro 502345670"
+    campos, motivos = validar([("cuerpo", C, SIN_IDENTIDAD), ("cedula1.pdf", A, CEDULA_LAURA),
+                               ("cedula2.pdf", A, cedula)],
+                              MARTA + [("numero_siniestro", "502345670", "Siniestro 502345670")] + REM)
+    assert CONFLICTO in motivos and "1012345678" in campos["documento_afectado"].opciones

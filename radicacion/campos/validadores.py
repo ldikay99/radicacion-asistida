@@ -255,7 +255,7 @@ def nombrado_en_cita(validador: str, valor: str, cita: str) -> bool:
         return False
     resultado = validar_valor_catalogo(_CATALOGOS[validador], valor)
     alias = valores_catalogo()[_CATALOGOS[validador]].get(resultado.normalizado or "", [])
-    plano = colapsar_espacios(plegar(cita or ""))
+    plano = colapsar_espacios(plegar(cita or "").replace("_", " "))
     return any(re.search(rf"(?<!\w){re.escape(a)}(?!\w)", plano) for a in alias
                if validador != "genero" or len(a) > 1)
 
@@ -280,6 +280,9 @@ def valor_en_cita(validador: str, valor: str, cita: str) -> bool:
         return bool(set(fechas_en(valor)) & set(fechas_en(cita)))
     if validador == "si_no":
         return True
+    if validador == "correo":
+        partido = r"\s*".join(map(re.escape, re.sub(r"\s+", "", plegar(valor))))
+        return re.search(rf"(?<![\w.+-]){partido}(?![\w-]|\.\w)", plegar(cita)) is not None
     plano = colapsar_espacios(plegar(cita))
     if validador in ("nombre_persona", "nombre_o_razon_social"):
         palabras = set(re.findall(r"[a-z0-9ñ]+", plano))

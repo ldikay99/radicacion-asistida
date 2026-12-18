@@ -183,7 +183,7 @@ def crear_manejador(motor: Motor, umbral: float, ia_real: bool, aviso: str | Non
                     items = bandeja(motor, _ve_buzon(motor, consulta))
                     visibles, coinciden = _pagina(motor, items, consulta)
                     self._json({"ia": {"real": ia_real, "rotulo": "IA activa" if ia_real
-                                       else "IA apagada: respuestas de prueba"},
+                                       else "IA apagada (prueba)"},
                                 "umbral": umbral, "origen": "externo" if motor.externos else "ficticio",
                                 "aviso": aviso, "bandeja": visibles, "coinciden": coinciden,
                                 "buzon": motor.buzon.estado() if motor.buzon else None, "llaves": motor.llaves.estado(),

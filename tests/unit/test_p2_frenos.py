@@ -38,9 +38,9 @@ def test_fijo_de_7_digitos_y_direccion_sin_nomenclatura_de_la_fuente_se_envian_s
     assert (c["telefono_afectado"].fuente, c["telefono_afectado"].valor) == ("institucional", "5550101")
     assert c["direccion_afectado"].valor == "Barrio El Centro"
     for campo in ("telefono_afectado", "direccion_afectado"):
-        assert not c[campo].advertencias and c[campo].confianza == 0.95, (campo, c[campo])
+        assert not c[campo].advertencias and c[campo].confianza == 0.9, (campo, c[campo])
     assert "fuente:forma_registrada:telefono_afectado:fijo_sin_indicativo" in r.observaciones
-    assert r.confianza_ajustada == 0.95, r.observaciones
+    assert r.confianza_ajustada == 0.9292, r.observaciones
 
 
 def test_fijo_de_7_digitos_de_la_fuente_copiado_al_remitente_que_es_el_afectado_no_va_a_revision(tmp_path):
@@ -51,7 +51,7 @@ def test_fijo_de_7_digitos_de_la_fuente_copiado_al_remitente_que_es_el_afectado_
     s = s.model_copy(update={"datos": [*datos, dato("documento_remitente", "1012345678", f.id, "cédula 1012345678")]})
     c = campos(validar(kb, sid, s, fuente=fuente))
     assert (c["telefono_remitente"].valor, c["telefono_remitente"].regla) == ("5550101", "copiado_del_afectado")
-    assert not c["telefono_remitente"].advertencias and c["telefono_remitente"].confianza == 0.95
+    assert not c["telefono_remitente"].advertencias and c["telefono_remitente"].confianza == 0.9
 
 
 def test_fijo_de_7_digitos_sin_departamento_conocido_sigue_en_revision(tmp_path):
@@ -127,7 +127,7 @@ def test_cita_de_clasificacion_con_el_puntero_de_un_documento_se_ubica_por_su_te
     kb, sid, f, s = _clasificacion_con("D1")
     r = validar(kb, sid, s)
     assert not any(o.endswith(":clasificacion") for o in r.observaciones), r.observaciones
-    assert r.confianza_ajustada == 0.95 and r.valido
+    assert r.confianza_ajustada == 0.9333 and r.valido
 
 
 def test_cita_de_clasificacion_apuntando_a_otro_fragmento_del_caso_se_corrige():
@@ -199,7 +199,7 @@ def test_campo_en_revision_que_no_se_envia_a_sgdea_no_limita_la_confianza():
     r = _fecha_en_lectura_dudosa("fecha_nacimiento_afectado")
     assert "lectura_dudosa" in campos(r)["fecha_nacimiento_afectado"].advertencias
     assert "revision:fecha_nacimiento_afectado:lectura_dudosa" in r.observaciones
-    assert r.confianza_ajustada == 0.95, r.observaciones
+    assert r.confianza_ajustada == 0.9333, r.observaciones
 
 
 def test_campo_en_revision_que_se_envia_a_sgdea_sigue_limitando():
@@ -250,7 +250,7 @@ def test_el_afectado_que_escribe_con_su_documento_confirmado_conserva_lo_copiado
     s = s.model_copy(update={"datos": [*datos, dato("documento_remitente", "1012345678", f.id, "cédula 1012345678")]})
     c = campos(validar(kb, sid, s))
     assert c["tipo_remitente"].valor == "afectado" and c["documento_remitente"].confianza == 0.95
-    assert c["telefono_remitente"].regla == "copiado_del_afectado" and c["telefono_remitente"].confianza == 0.95
+    assert c["telefono_remitente"].regla == "copiado_del_afectado" and c["telefono_remitente"].confianza == 0.9
 
 
 def _evento(cita: str, con_siniestro: bool = False, valor: str = "accidente"):
@@ -269,7 +269,7 @@ def _evento(cita: str, con_siniestro: bool = False, valor: str = "accidente"):
 def test_tipo_de_evento_del_texto_sin_siniestro_confirmado_va_a_revision_con_opciones():
     for cita in ("Diagnóstico S62.3 de la mano derecha", "Origen: accidente de trabajo"):
         c = _evento(cita)
-        assert (c.valor, c.fuente) == ("accidente", "documento") and c.confianza <= 0.6, cita
+        assert (c.valor, c.fuente) == ("accidente", "documento") and c.confianza == 0.85, cita
         assert "evento_sin_siniestro_confirmado" in c.advertencias and c.opciones == ["accidente", "enfermedad"]
 
 
@@ -341,7 +341,7 @@ def _con_telefono(tmp_path, escrito: str, registrado: str):
 def test_telefono_escrito_distinto_del_registrado_no_va_a_revision_y_queda_como_opcion(tmp_path):
     c = _con_telefono(tmp_path, "311 222 3344", "3005550101")
     assert (c.valor, c.fuente, c.opciones) == ("3005550101", "institucional", ["3005550101", "3112223344"])
-    assert not c.advertencias and c.confianza >= 0.95
+    assert not c.advertencias and c.confianza == 0.9
 
 
 def test_telefono_escrito_completa_el_que_no_esta_registrado(tmp_path):

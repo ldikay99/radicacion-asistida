@@ -8,7 +8,7 @@ from p2_apoyo import CATALOGO, KBMemoria, entorno, registrar
 from radicacion.config import Config
 from radicacion.dominio.modelos import DatoExtraido, Evidencia, SugerenciaIA, TipoGestion
 from radicacion.p2_analisis.clasificacion import (
-    DISCREPANCIA_CLASIFICACION, combinar, contenido_clasificacion, prompt_clasificacion,
+    DISCREPANCIA_CLASIFICACION, DISCREPANCIA_SUBTIPO, combinar, contenido_clasificacion, prompt_clasificacion,
 )
 from radicacion.p2_analisis.recuperacion import armar_contexto
 from radicacion.p2_analisis.sugerencia import PREFIJO_VOTO, prompt_sistema, sugerir
@@ -59,8 +59,13 @@ def test_combinar_toma_la_clasificacion_de_su_pedido_y_los_datos_de_la_extraccio
     r = combinar(extraccion, clasificacion)
     assert (r.tipo_gestion, r.subtipo, r.justificacion) == (TipoGestion.MEDICINA_LABORAL, "controversia", "controversia")
     assert r.evidencias_clasificacion[0].cita == "controversia"
-    assert [d.campo for d in r.datos] == ["documento_afectado"] and r.confianza == 0.7
-    assert DISCREPANCIA_CLASIFICACION not in r.discrepancias
+    assert [d.campo for d in r.datos] == ["documento_afectado"] and r.confianza == 0.6
+    assert r.discrepancias == [DISCREPANCIA_SUBTIPO]
+
+
+def test_el_mismo_subtipo_en_los_dos_pedidos_no_queda_en_revision():
+    r = combinar(_s(subtipo="controversia", confianza=0.9), _s(subtipo="controversia", confianza=0.8))
+    assert r.confianza == 0.8 and r.discrepancias == []
 
 
 def test_otro_tipo_de_gestion_en_la_extraccion_queda_en_revision():

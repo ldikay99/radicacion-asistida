@@ -153,13 +153,15 @@ def test_con_datos_reales_la_ia_real_exige_permiso(monkeypatch):
     assert entorno.ia_real(casos_externos=True) is True
 
 
-def test_con_datos_reales_y_la_ia_apagada_se_avisa(monkeypatch):
+def test_con_datos_reales_y_la_ia_apagada_se_avisa(monkeypatch, caplog):
     monkeypatch.setenv("RAD_AMBIENTE", "local")
     monkeypatch.delenv(entorno.VARIABLE_DATOS_REALES, raising=False)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "clave")
     for proveedor, falta in (("simulado", "RAD_PROVEEDOR_IA"), ("anthropic", entorno.VARIABLE_DATOS_REALES)):
         monkeypatch.setenv("RAD_PROVEEDOR_IA", proveedor)
-        assert falta in entorno.aviso_ia(entorno.exigir_local(), casos_externos=True)
+        caplog.clear()
+        assert entorno.aviso_ia(entorno.exigir_local(), casos_externos=True) == "IA apagada: los resultados son de prueba."
+        assert falta in caplog.text
         assert entorno.aviso_ia(entorno.exigir_local(), casos_externos=False) is None
     monkeypatch.setenv(entorno.VARIABLE_DATOS_REALES, "si")
     assert entorno.aviso_ia(entorno.exigir_local(), casos_externos=True) is None
@@ -176,10 +178,11 @@ def test_una_ia_mal_configurada_no_arranca(monkeypatch, capsys, proveedor, falta
     assert falta in capsys.readouterr().err
 
 
-def test_la_pantalla_dice_por_que_no_respondio_la_ia():
+def test_la_pantalla_no_muestra_la_causa_tecnica_de_la_falla_de_ia():
     from demo import vista
-    assert vista.causa_ia("clave_rechazada") == "La clave de la IA no fue aceptada"
-    assert vista.causa_ia(None) == "La IA no respondió"
+    paso = vista._paso({"etapa": "p2.sugerencia", "accion": "falla_ia", "detalle": {"causa": "clave_rechazada"}})
+    assert (paso["titulo"], paso["detalle"]) == ("La IA no respondió", "reprocese más tarde")
+    assert "clave" not in paso["titulo"] + paso["detalle"]
 
 
 def test_carpeta_inexistente(tmp_path, monkeypatch):

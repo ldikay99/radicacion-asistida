@@ -150,6 +150,9 @@ def test_valor_en_cita_por_validador():
     assert valor_en_cita("radicado", "ENT20260001234567", "radicado ENT-2026-0001234567")
     assert valor_en_cita("tipo_evento", "accidente", "por el accidente de trabajo del 3 de marzo")
     assert not valor_en_cita("tipo_evento", "enfermedad", "por el accidente de trabajo")
+    assert valor_en_cita("tipo_evento", "accidente", "Causa externa: Accidente_de_trabajo")
+    assert valor_en_cita("correo", "laura.uno@correo.example", "Correo: laura.uno@\ncorreo.example")
+    assert not valor_en_cita("correo", "laura.dos@correo.example", "Correo: laura.uno@\ncorreo.example")
     assert valor_en_cita("nombre_persona", "Laura Sintética Uno", "Afectada LAURA SINTETICA UNO, con cédula")
 
 
@@ -210,3 +213,9 @@ def test_genero_por_la_casilla_o_el_trato_nunca_por_una_plantilla():
     for valor, cita in (("HOMBRE", "identificado(a) con CC 1"), ("HOMBRE", "Luis Ficticio"), ("HOMBRE", "Señores Aseguradora"),
                         ("HOMBRE", "la señora Ana Ficticia"), ("MUJER", "el señor o la señora que firma")):
         assert not valor_en_cita("genero", valor, cita), (valor, cita)
+
+
+def test_un_correo_dentro_de_otro_no_cuenta_como_citado():
+    assert valor_en_cita("correo", "ana@x.co", "Escribir a: ana@x.\nco por favor")
+    assert not valor_en_cita("correo", "ana@x.co", "Escribir a juana@x.com")
+    assert not valor_en_cita("correo", "ana@x.co", "Escribir a ana@x.com.co")

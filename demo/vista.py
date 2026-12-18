@@ -15,8 +15,8 @@ CANALES = {"correo": "Correo electrónico", "formulario_web": "Formulario web", 
            "otro": "Otro canal"}
 
 ETIQUETAS = {
-    "tipo_remitente": "Calidad de quien envía", "tipo_documento_remitente": "Tipo de documento de quien envía",
-    "documento_remitente": "Documento de quien envía", "nombre_remitente": "Nombre o razón social de quien envía",
+    "tipo_remitente": "Actúa como", "tipo_documento_remitente": "Tipo de documento de quien envía",
+    "documento_remitente": "Documento de quien envía", "nombre_remitente": "Nombre de quien envía",
     "pais_remitente": "País de quien envía", "departamento_remitente": "Departamento de quien envía",
     "municipio_remitente": "Municipio de quien envía", "direccion_remitente": "Dirección de quien envía",
     "correo_remitente": "Correo de quien envía", "telefono_remitente": "Teléfono de quien envía",
@@ -30,7 +30,7 @@ ETIQUETAS = {
     "fecha_dictamen": "Fecha del dictamen", "radicado_referenciado": "Radicado relacionado",
     "constancia_ejecutoria": "Constancia de ejecutoria", "numero_siniestro": "Número de siniestro",
 }
-GRUPOS = {"remitente": "Quien envía", "afectado": "Persona afectada", "tramite": "Trámite"}
+GRUPOS = {"remitente": "Quien envía", "afectado": "Afectado", "tramite": "Trámite"}
 ORIGENES = {
     "formulario": "Formulario", "canal": "Canal de recepción", "institucional": "Fuente institucional",
     "documento": "Documento", "clasificacion": "Clasificación", "derivado": "Deducido de otros datos",
@@ -40,152 +40,141 @@ METODOS = {"ia": "IA", "regla": "Reglas de lectura", "formulario": "Campo del fo
            "canal": "Dirección del remitente", "institucional": "Registro institucional",
            "clasificacion": "Clasificación", "derivado": "Regla de negocio", "registro_publico": "Registro público"}
 VALORES = {
-    "tipo_remitente": {"afectado": "La persona afectada", "apoderado": "Apoderado", "familiar": "Familiar",
+    "tipo_remitente": {"afectado": "El afectado", "apoderado": "Apoderado", "familiar": "Familiar",
                        "tercero": "Empresa o entidad"},
     "tipo_evento": {"accidente": "Accidente de trabajo", "enfermedad": "Enfermedad laboral"},
     "constancia_ejecutoria": {"si": "Sí", "no": "No"},
     "pais_remitente": {"CO": "Colombia"}, "pais_afectado": {"CO": "Colombia"},
 }
-_CAUSAS_IA = {
-    "clave_rechazada": "La clave de la IA no fue aceptada",
-    "sin_saldo": "La cuenta de la IA no tiene saldo",
-    "sin_cupo": "La cuenta de la IA llegó a su tope de consultas por minuto",
-    "modelo_no_disponible": "La IA configurada no existe o la cuenta no tiene acceso a ella",
-    "pedido_rechazado": "La IA rechazó la consulta",
-    "solicitud_muy_larga": "La solicitud es más larga de lo que admite la IA",
-    "servicio_caido": "El servicio de la IA está caído",
-    "sin_respuesta": "La IA no respondió a tiempo",
-    "sin_conexion": "No hay conexión con la IA",
-    "en_pausa": "La IA falló varias veces seguidas y quedó en pausa un momento",
-    "respuesta_inutil": "La IA respondió sin los datos pedidos",
-    "falta_instalar": "Falta instalar el componente de la IA",
-}
-
-
-def causa_ia(codigo: object) -> str:
-    return _CAUSAS_IA.get(str(codigo), "La IA no respondió")
-
-
 MOTIVOS = {
-    "asignacion_automatica_desactivada": "La radicación automática está desactivada por parámetro",
-    "hallazgo_seguridad": "Se detectó un riesgo de seguridad en la solicitud",
+    "asignacion_automatica_desactivada": "Radicación automática apagada",
+    "hallazgo_seguridad": "Un anexo tiene un riesgo de seguridad",
     "duplicado": "Es igual a una solicitud ya recibida",
-    "ia_no_disponible": "La IA no respondió",
-    "sin_sugerencia": "No hay una propuesta válida de la IA",
-    "tipo_no_determinado": "No se pudo determinar el tipo de gestión",
-    "confianza_bajo_umbral": "La confianza no alcanza el umbral",
-    "hallazgos_por_revisar": "Hay hallazgos que debe revisar una persona",
-    "dato_bajo_el_minimo": "Un dato no alcanza el mínimo para radicar sin revisión",
-    "datos_pendientes": "Hay datos sin evidencia verificable",
-    "obligatorio_sin_evidencia": "Falta al menos un dato obligatorio",
-    "cita_fragmento_sospechoso": "Una cita apunta a texto con instrucciones ocultas",
-    "fuente_no_disponible": "La fuente institucional no respondió",
-    "documento_protegido": "Un anexo tiene contraseña", "documento_danado": "Un anexo está dañado",
+    "ia_no_disponible": "La IA no respondió: reprocese más tarde",
+    "sin_sugerencia": "La IA no dio una propuesta",
+    "tipo_no_determinado": "Trámite sin definir: elíjalo",
+    "confianza_bajo_umbral": "Seguridad del caso bajo la meta",
+    "hallazgos_por_revisar": "Hay datos por revisar",
+    "dato_bajo_el_minimo": "Un dato con seguridad baja",
+    "datos_pendientes": "Datos sin respaldo",
+    "identidad_en_conflicto": "Otra persona aparece en la solicitud: elija quién es",
+    "obligatorio_sin_evidencia": "Falta un dato obligatorio",
+    "cita_fragmento_sospechoso": "Un anexo trae órdenes ocultas: revíselo",
+    "fuente_no_disponible": "Radicados anteriores no disponibles",
+    "documento_protegido": "Un anexo tiene clave", "documento_danado": "Un anexo está dañado",
     "documento_ilegible": "Un anexo no se puede leer", "documento_faltante": "Falta el documento soporte",
-    "rechazo_dato_sgdea": "El gestor documental no admite uno de los datos", "radicacion_ambigua": "Posible radicado duplicado",
-    "error_analisis": "Error durante el análisis",
-    "documentos_solo_por_enlace": "Los documentos solo están disponibles por un enlace",
-    "identidad_no_confirmada": "No se pudo confirmar la identidad de la persona o empresa",
-    "identidad_en_conflicto": "La solicitud identifica a otra persona en una parte de más peso: elija quién es",
-    "discrepancia_documento": "El documento de identidad no coincide entre las fuentes",
-    "discrepancia_nit": "El NIT no corresponde a quien envía",
-    "lectura_ocr_sin_confirmar": "Un dato clave se leyó de una imagen y no se pudo confirmar",
-    "cita_rechazada": "Una cita de la IA no se pudo verificar",
-    "afectado_sin_documento": "La persona afectada no tiene documento de identidad",
-    "registro_publico_nombre_no_coincide": "El nombre no coincide con el del registro público",
-    "registro_publico_no_registrado": "El documento no aparece en el registro público",
+    "rechazo_dato_sgdea": "El gestor documental no acepta un dato", "radicacion_ambigua": "Posible radicado duplicado",
+    "error_analisis": "No se pudo terminar el análisis",
+    "documentos_solo_por_enlace": "Los documentos vienen solo por enlace: pídalos",
+    "identidad_no_confirmada": "Documento: no está en radicados anteriores",
+    "discrepancia_documento": "El documento de identidad no coincide",
+    "discrepancia_nit": "El NIT no es de quien envía",
+    "lectura_ocr_sin_confirmar": "Un dato leído de un escaneo: compárelo",
+    "cita_rechazada": "Frase de la IA no encontrada",
+    "afectado_sin_documento": "El afectado no tiene documento",
+    "registro_publico_nombre_no_coincide": "El nombre no coincide con el registro público",
+    "registro_publico_no_registrado": "El documento no está en el registro público",
     "registro_publico_cancelada_por_muerte": "El registro público reporta la cédula cancelada por fallecimiento",
-    "anexo_sin_lectura_completa": "Un anexo no se leyó entero",
+    "anexo_sin_lectura_completa": "Un anexo no se leyó completo",
 }
 HALLAZGOS = {
-    "pdf_texto_oculto": "Texto invisible dentro del PDF",
-    "instruccion_oculta": "Instrucción oculta dirigida a la IA",
-    "extension_corregida": "La extensión del archivo no correspondía a su contenido (se corrigió)",
+    "pdf_texto_oculto": "Texto oculto en el PDF",
+    "instruccion_oculta": "Órdenes ocultas para la IA",
     "tipo_no_permitido": "Tipo de archivo no permitido",
-    "enlace_externo": "El correo menciona un enlace externo (no se abre)",
-    "documentos_solo_por_enlace": "Los documentos solo están disponibles por un enlace (no se abre)",
-    "anexo_sin_lectura_completa": "Un anexo no se leyó entero (en parte, protegido, dañado o en un formato que no se lee)",
+    "enlace_externo": "Trae un enlace: no se abre",
+    "documentos_solo_por_enlace": "Los documentos vienen solo por enlace: pídalos",
+    "anexo_sin_lectura_completa": "No se leyó completo",
 }
+_SIN_MOSTRAR = {"extension_corregida"}
 AVISOS = {
-    "documento_desbloqueado": ("Tenía contraseña: se abrió con uno de los documentos o NIT del caso", "ok"),
-    "firma_valida": ("Firma digital válida: el documento está íntegro y el certificado es de confianza", "ok"),
-    "firma_integra_sin_confianza": ("Firma digital íntegra, pero el certificado no es de una entidad de confianza",
-                                    "aviso"),
-    "firma_alterada": ("Firma digital alterada: el documento cambió después de firmarse", "alerta"),
-    "firma_algoritmo_debil": ("Firma digital con un algoritmo débil", "alerta"),
-    "firma_certificado_vencido": ("Firma digital con certificado vencido", "aviso"),
-    "firma_certificado_revocado": ("Firma digital con certificado revocado", "alerta"),
-    "firma_cobertura_parcial": ("El documento se modificó después de la última firma", "alerta"),
+    "texto_oculto_con_datos": ("Texto oculto con datos u órdenes: no se usa", "alerta"),
+    "texto_oculto_omitido": ("Texto oculto: no se usa", "info"),
+    "documento_desbloqueado": ("Tenía clave: se abrió", "ok"),
+    "firma_valida": ("Firma válida", "ok"),
+    "firma_integra_sin_confianza": ("Firma de entidad no reconocida", "aviso"),
+    "firma_alterada": ("Firma alterada", "alerta"),
+    "firma_algoritmo_debil": ("Firma débil", "alerta"),
+    "firma_certificado_vencido": ("Firma vencida", "aviso"),
+    "firma_certificado_revocado": ("Firma revocada", "alerta"),
+    "firma_cobertura_parcial": ("Cambió después de la última firma", "alerta"),
     "pagina_en_blanco": ("Página en blanco", "info"),
-    "texto_oculto_con_datos": ("Texto invisible con números, correos o instrucciones: no se usa como dato", "alerta"),
-    "texto_oculto_omitido": ("Texto invisible en la página: no se usa como dato", "info"),
-    "campo_ocr_dudoso": ("Un número leído de la imagen quedó dudoso", "aviso"),
-    "campo_ocr_propuesto": ("Un número leído de la imagen tiene una corrección propuesta", "aviso"),
-    "texto_omitido": ("La lectura de la imagen omitió texto", "aviso"),
-    "baja_calidad": ("Lectura de baja calidad", "aviso"),
+    "campo_ocr_dudoso": ("Número dudoso", "aviso"),
+    "campo_ocr_propuesto": ("Número corregido", "aviso"),
+    "texto_omitido": ("Faltó texto", "aviso"),
+    "baja_calidad": ("Borrosa", "aviso"),
 }
 ADVERTENCIAS = {
-    "contacto_distinto_al_registrado": "La solicitud trae uno y los radicados anteriores tienen otro: elija cuál va",
-    "contacto_solo_en_la_solicitud": "Está en un solo documento y no en los radicados anteriores: confírmelo",
+    "otra_persona_con_mas_respaldo": "Otra persona con más respaldo: elija quién es",
+    "contacto_distinto_al_registrado": "Distinto en radicados anteriores: elija",
+    "contacto_solo_en_la_solicitud": "No está en radicados anteriores: confírmelo",
     "dv_invalido": "El dígito de verificación no coincide",
-    "longitud_no_confirmada": "El formato no se pudo confirmar",
-    "lectura_dudosa": "Sale de una página con lectura de baja calidad",
-    "genero_ambiguo_sin_catalogo_de_origen": "El género en la fuente es ambiguo",
-    "nombre_no_coincide_institucional": "El nombre no coincide con el registro institucional",
-    "otra_persona_con_mas_respaldo": "Otra persona aparece en una parte de más peso de la solicitud: elija quién es",
-    "siniestro_no_corresponde_al_afectado": "El siniestro no pertenece a la persona afectada",
-    "correo_con_parte_del_nombre": "El correo lleva solo parte del nombre: puede ser de otra persona",
-    "razon_social_junto_al_nit": "Razón social tomada junto al NIT, sin confirmar en la fuente",
-    "parece_razon_social": "El nombre contiene una palabra de entidad",
-    "contiene_tipo_documento": "El nombre contiene lo que parece una sigla de documento",
-    "cita_sin_palabra_guia": "La cita no dice que el dictamen esté en firme",
-    "valor_por_presencia_de_palabras": "El valor sale solo de la presencia de palabras; falta confirmarlo",
-    "nombre_difiere_registro_publico": "El nombre está escrito distinto en el registro público",
-    "nombre_incompleto_registro_publico": "El nombre está incompleto frente al registro público",
-    "nombre_no_coincide_registro_publico": "El nombre no coincide con el del registro público",
-    "no_registrado_registro_publico": "El documento no aparece en el registro público",
-    "evento_sin_siniestro_confirmado": "No hay un siniestro confirmado que respalde el tipo de evento",
-    "discrepancia_documento": "La solicitud trae más de un valor para este dato",
-    "discrepancia_formulario": "No coincide con lo escrito en el formulario",
-    "discrepancia_canal": "No coincide con el remitente del correo",
-    "discrepancia_institucional": "No coincide con los radicados anteriores",
-    "nombre_no_coincide_documento": "El nombre no coincide con el de la solicitud",
-    "nombre_no_coincide_formulario": "El nombre no coincide con el del formulario",
-    "nombre_no_coincide_canal": "El nombre no coincide con el del remitente del correo",
-    "ubicacion_de_quien_envia": "Tomado de quien envía: confirme dónde vive la persona",
-    "contacto_de_quien_envia": "Tomado de quien envía: confirme el teléfono de la persona",
+    "longitud_no_confirmada": "Formato sin confirmar",
+    "lectura_dudosa": "Página borrosa: compárelo",
+    "genero_ambiguo_sin_catalogo_de_origen": "Género dudoso",
+    "nombre_no_coincide_institucional": "Nombre distinto en radicados anteriores",
+    "siniestro_no_corresponde_al_afectado": "El siniestro no es del afectado",
+    "correo_con_parte_del_nombre": "El correo no lleva el nombre completo",
+    "razon_social_junto_al_nit": "Razón social tomada junto al NIT",
+    "parece_razon_social": "Parece nombre de una entidad",
+    "contiene_tipo_documento": "El nombre trae una sigla de documento",
+    "cita_sin_palabra_guia": "No dice que el dictamen esté en firme",
+    "valor_por_presencia_de_palabras": "Solo por palabras sueltas: confírmelo",
+    "nombre_difiere_registro_publico": "Escrito distinto en el registro público",
+    "nombre_incompleto_registro_publico": "Incompleto frente al registro público",
+    "nombre_no_coincide_registro_publico": "Distinto al registro público",
+    "no_registrado_registro_publico": "No está en el registro público",
+    "evento_sin_siniestro_confirmado": "Sin siniestro que lo confirme",
+    "discrepancia_documento": "La solicitud trae varios valores",
+    "discrepancia_formulario": "Distinto al formulario web",
+    "discrepancia_canal": "Distinto al remitente del correo",
+    "discrepancia_institucional": "Distinto a radicados anteriores",
+    "nombre_no_coincide_documento": "Distinto al de la solicitud",
+    "nombre_no_coincide_formulario": "Distinto al del formulario web",
+    "nombre_no_coincide_canal": "Distinto al del remitente del correo",
+    "ubicacion_de_quien_envia": "Copiado de quien envía",
+    "contacto_de_quien_envia": "Copiado de quien envía",
+    "identidad_no_confirmada": "No está en radicados anteriores",
+    "parece_nit": "Parece un NIT, no una cédula",
+    "tipo_documento_inferido": "Tipo deducido del número",
+    "varios_correos_registrados": "Tiene otros correos: elija",
+    "nit_no_corresponde": "El NIT no corresponde",
+    "nit_no_corresponde_al_remitente": "El NIT no es de quien envía",
+    "nombre_junta_incompleto": "Nombre de la junta incompleto",
+    "remitente_registrado_como_afectado": "Se usa el documento del afectado",
+    "remitente_sin_documento": "Quien envía no da documento",
+    "siniestro_con_varios_tipos_de_evento": "El siniestro tiene varios tipos: elija",
 }
 REGLAS = {
-    "correo_de_quien_envia": "Quien envía es la misma persona afectada: su correo es el buzón desde el que escribió.",
-    "tipo_escrito_con_el_numero": "El tipo de documento está escrito junto al número (por ejemplo «C.C.» o «NIT»).",
-    "tipo_por_la_forma_del_numero": "El tipo de documento se deduce de la forma del número (cantidad de dígitos y dígito de verificación).",
-    "nit_de_la_entidad_que_remite": "El documento de quien envía es el NIT de la entidad que remite, citado en la solicitud.",
-    "mismo_documento_que_el_afectado": "Quien envía tiene el mismo documento que la persona afectada: es la misma persona.",
-    "documento_distinto_al_afectado": "Quien envía tiene un documento distinto al de la persona afectada y no se presenta como apoderado: es un tercero.",
-    "registrado_como_afectado": "Escribe una persona que no da su documento: se registra con los datos de la persona afectada, como se radican estas solicitudes. Queda para revisión.",
-    "entidad_que_no_es_apoderada": "Quien envía es una entidad (por su nombre) y no se presenta como apoderada: es un tercero.",
-    "entidad_se_identifica_con_nit": "Quien envía es una entidad (por su nombre): se identifica con NIT.",
-    "junta_del_catalogo": "El nombre de quien envía es el de una junta de calificación del catálogo: se toma su NIT.",
-    "entidad_registrada_con_ese_nombre": "El nombre de quien envía coincide con una sola entidad del registro institucional: se toma su NIT.",
-    "buzon_de_la_entidad": "Lo que llega desde este buzón se ha radicado casi siempre a nombre de esta entidad: se toma su NIT.",
-    "entidad_del_buzon": "El buzón que envió es de una entidad del registro institucional nombrada en la solicitud: se toma su NIT.",
-    "buzon_del_afectado": "El nombre del buzón que envió es el de la persona afectada: escribe ella misma.",
-    "copiado_del_afectado": "Quien envía es la persona afectada: el dato se copia de los datos de la persona afectada.",
-    "departamento_del_municipio": "El municipio existe en un solo departamento: es ese.",
-    "pais_por_la_ubicacion": "Hay municipio o departamento de Colombia: el país es Colombia.",
-    "pais_del_remitente": "La persona vive en Colombia: quien envía está en Colombia.",
-    "pais_por_el_documento": "El documento de la persona es colombiano.",
-    "ubicacion_de_quien_envia": "Tomado de quien envía: confirme dónde vive la persona.",
-    "contacto_de_quien_envia": "Tomado de quien envía: confirme el teléfono de la persona.",
-    "municipio_unico_del_departamento": "Es el único municipio del departamento.",
+    "correo_de_quien_envia": "Es el afectado: escribe desde su correo",
+    "tipo_escrito_con_el_numero": "Escrito junto al número",
+    "tipo_por_la_forma_del_numero": "Deducido por la forma del número",
+    "nit_de_la_entidad_que_remite": "NIT de la entidad que envía",
+    "mismo_documento_que_el_afectado": "Mismo documento: es el afectado",
+    "documento_distinto_al_afectado": "No es el afectado ni su apoderado",
+    "registrado_como_afectado": "Sin documento propio: se usa el del afectado",
+    "entidad_que_no_es_apoderada": "Entidad que no es apoderada",
+    "entidad_se_identifica_con_nit": "Es una entidad: va con NIT",
+    "junta_del_catalogo": "Junta de calificación conocida: su NIT",
+    "entidad_registrada_con_ese_nombre": "Entidad conocida por su nombre: su NIT",
+    "buzon_de_la_entidad": "NIT habitual de este buzón",
+    "entidad_del_buzon": "Buzón de una entidad conocida: su NIT",
+    "buzon_del_afectado": "Escribe el afectado desde su buzón",
+    "copiado_del_afectado": "Es el afectado: copiado de sus datos",
+    "departamento_del_municipio": "Departamento del municipio",
+    "pais_por_la_ubicacion": "Municipio de Colombia",
+    "pais_del_remitente": "Mismo país del afectado",
+    "pais_por_el_documento": "Documento colombiano",
+    "ubicacion_de_quien_envia": "Copiado de quien envía",
+    "contacto_de_quien_envia": "Copiado de quien envía",
+    "municipio_unico_del_departamento": "Único municipio del departamento",
 }
 FUENTES_OBS = {
-    "persona_no_encontrada": "Persona no encontrada en los radicados anteriores",
-    "empresa_no_encontrada": "Empresa o entidad no encontrada en los radicados anteriores",
-    "siniestro_no_corresponde": "El siniestro no corresponde a la persona afectada",
-    "no_disponible": "La fuente institucional no respondió",
+    "persona_no_encontrada": "No está en radicados anteriores",
+    "empresa_no_encontrada": "La entidad no está en radicados anteriores",
+    "siniestro_no_corresponde": "El siniestro no es del afectado",
+    "no_disponible": "Radicados anteriores no disponibles",
 }
-QUIEN = {"afectado": "Persona afectada", "remitente": "Quien envía"}
+QUIEN = {"afectado": "Afectado", "remitente": "Quien envía"}
 FUENTES_REGISTRO = {"adres": "ADRES", "registraduria": "Registraduría",
                     "datos_abiertos": "datos abiertos de cámaras de comercio", "simulado": "registro simulado"}
 RESULTADOS_REGISTRO = (
@@ -194,11 +183,11 @@ RESULTADOS_REGISTRO = (
     ("no_registrada", "No registrada", "aviso"),
     ("documento_no_vigente", "Documento no vigente", "aviso"),
     ("empresa_no_activa", "Empresa no activa", "aviso"),
-    ("razon_social_distinta", "Razón social distinta en el registro mercantil", "neutra"),
+    ("razon_social_distinta", "Razón social distinta", "neutra"),
     ("empresa_no_registrada", "No figura en el registro mercantil", "neutra"),
-    ("registro_difiere_de_la_fuente", "El registro público difiere de la fuente institucional", "neutra"),
+    ("registro_difiere_de_la_fuente", "Distinto a radicados anteriores", "neutra"),
     ("identidad_confirmada", "Confirmada", "ok"),
-    ("sin_contraste", "Documento registrado; sin nombre para comparar", "neutra"),
+    ("sin_contraste", "Registrado", "neutra"),
 )
 OBS_REGISTRO = {
     "identidad_confirmada": ("identidad confirmada en el registro público", "ok"),
@@ -249,7 +238,7 @@ def armar(e, solicitud_id: str | None, eventos: list[dict], caso: dict,
     documentos = _documentos(e, solicitud, fragmentos, eventos)
     return {
         "caso": datos_del_caso,
-        "ia": {"real": ia_real, "rotulo": "IA activa" if ia_real else "IA apagada: respuestas de prueba"},
+        "ia": {"real": ia_real, "rotulo": "IA activa" if ia_real else "IA apagada (prueba)"},
         "mensaje": _mensaje(solicitud),
         "correo": _correo(correo, solicitud, documentos),
         "recepcion": _recepcion(solicitud, eventos, documentos),
@@ -369,7 +358,7 @@ def _hallazgos(eventos: list[dict]) -> list[dict]:
         for h in ev["detalle"].get("hallazgos") or []:
             if h.get("anexo_id") in abiertos and h.get("codigo") in _DE_CLAVE:
                 continue
-            if (h.get("codigo"), h.get("anexo_id")) in vistos or (
+            if (h.get("codigo"), h.get("anexo_id")) in vistos or h.get("codigo") in _SIN_MOSTRAR or (
                     h.get("severidad") == "informativo" and h.get("codigo") != "enlace_externo"):
                 continue
             vistos.add((h.get("codigo"), h.get("anexo_id")))
@@ -503,6 +492,10 @@ def _valor(campo: str, valor: str | None, catalogo) -> str | None:
         return None
     if campo in VALORES and valor in VALORES[campo]:
         return VALORES[campo][valor]
+    if campo.startswith("tipo_documento"):
+        from radicacion.campos.documentos import catalogo_tipos
+        definicion = catalogo_tipos().tipos.get(valor)
+        return definicion.nombre if definicion else valor
     if campo == "tipo_tramite":
         definicion = next((d for t, d in catalogo.tipos.items() if t.value == valor), None)
         return definicion.nombre if definicion else valor
@@ -529,10 +522,6 @@ def _valor(campo: str, valor: str | None, catalogo) -> str | None:
 
 
 def valor_legible(campo: str, valor: str, catalogo=None) -> str:
-    if campo.startswith("tipo_documento"):
-        from radicacion.campos.documentos import catalogo_tipos
-        definicion = catalogo_tipos().tipos.get(valor)
-        return definicion.nombre if definicion else valor
     if catalogo is None and campo in ("tipo_tramite", "tipo_solicitud"):
         return valor
     return _valor(campo, valor, catalogo) or valor
@@ -673,6 +662,10 @@ def incompleto(confianza: float | None, faltantes: list[str], sin_evidencia: lis
     return {"cantidad": n, "titulo": titulo, "datos": datos}
 
 
+def area(nombre: str | None) -> str:
+    return str(nombre or "").removeprefix("Medicina Laboral - ")
+
+
 def _decision(e, caso, solicitud) -> dict:
     umbral = e.parametros.umbral_confianza
     v = caso.validacion
@@ -689,7 +682,7 @@ def _decision(e, caso, solicitud) -> dict:
     if salida["incompleto"]:
         salida["motivos"] = [m for m in salida["motivos"] if m != MOTIVOS["confianza_bajo_umbral"]]
     if caso.asignacion:
-        salida["asignacion"] = {"area": caso.asignacion.area, "oficina": caso.asignacion.codigo_oficina,
+        salida["asignacion"] = {"area": area(caso.asignacion.area), "oficina": caso.asignacion.codigo_oficina,
                                 "regla": caso.asignacion.regla_aplicada}
     r = caso.radicacion
     salida["detenida"] = bool(r and r.motivo == MOTIVO_DEMO)
@@ -706,7 +699,7 @@ def _decision(e, caso, solicitud) -> dict:
             if campo is None:
                 return None
             if campo not in sugeridos:
-                return "Sin dato: valor por defecto del gestor documental"
+                return "Sin dato: por defecto"
             legible = _valor(campo, sugeridos[campo], e.catalogo)
             return legible if legible and legible != valor else None
 
@@ -718,8 +711,8 @@ def _decision(e, caso, solicitud) -> dict:
         }
     if not automatica and r and r.rechazos:
         sin_servicio = any(x.motivo == "tramite_sin_radicacion_sgdea" for x in r.rechazos)
-        salida["motivos"].append("El gestor documental no tiene servicio de radicación automática para este tipo de gestión"
-                                 if sin_servicio else "Un dato no tiene código en el gestor documental")
+        salida["motivos"].append("Este trámite se radica a mano" if sin_servicio
+                                 else "Un dato no existe en el gestor documental")
         salida["motivos_codigos"].append("tramite_sin_radicacion_sgdea" if sin_servicio else "dato_sin_codigo_sgdea")
     resumen = e.formulario.resumen(solicitud.id)
     if resumen:
@@ -777,10 +770,6 @@ def linea_de_tiempo(eventos: list[dict], *, verificacion: dict | None = None,
     return pasos
 
 
-def _segundos(valor: float) -> str:
-    return "menos de 0,1 s" if valor < 0.05 else f"{valor:.1f} s".replace(".", ",")
-
-
 def _nombre_fuentes(codigos) -> str:
     nombres = [FUENTES_REGISTRO.get(c, _humano(c)) for c in codigos]
     return " y ".join([", ".join(nombres[:-1]), nombres[-1]] if len(nombres) > 1 else nombres)
@@ -809,8 +798,7 @@ def paso_verificacion(ev: dict, observaciones: list[str], tiempo: float | None,
                           "resultado": texto, "nivel": nivel, "guardada": c.get("origen") == "cache"})
         niveles.append(nivel)
     nivel = "alerta" if "alerta" in niveles else "aviso" if "aviso" in niveles else "ok"
-    detalle = f"Tomó {_segundos(tiempo)}" if tiempo is not None else ""
-    return {"clave": "verificacion", "fase": "P2", "titulo": "Verificación en registros públicos", "detalle": detalle,
+    return {"clave": "verificacion", "fase": "P2", "titulo": "Registros públicos", "detalle": "",
             "nivel": nivel,
             "consultas": consultas, "momento": ev.get("momento")}
 
@@ -820,11 +808,11 @@ def _sin_verificacion(validacion: dict) -> dict:
     fuentes = validacion.get("fuentes") or {}
     con_documento = any(c.startswith("documento_") or c == "nit_remitente" for c in fuentes)
     if not con_documento:
-        detalle = "La solicitud no trae un documento de identidad que consultar"
+        detalle = "Sin documento para consultar"
     elif _NO_CONFIRMADA & set(validacion.get("observaciones") or []):
-        detalle = "La identidad queda para el radicador"
+        detalle = "La identidad la confirma la Persona"
     else:
-        detalle = "La fuente institucional ya confirmó la identidad"
+        detalle = "Ya confirmada en radicados anteriores"
     return {"clave": "verificacion", "fase": "P2", "titulo": "Registros públicos: no se consultaron", "detalle": detalle,
             "nivel": "discreto"}
 
@@ -837,77 +825,59 @@ def _paso(ev: dict) -> dict | None:
     """Un paso del historial en palabras de negocio."""
     etapa, accion, d = ev["etapa"], ev["accion"], ev.get("detalle") or {}
     if etapa == "p1.registro" and accion == "registrada":
-        canal = CANALES.get(d.get("canal"), d.get("canal") or "")
         n = d.get("anexos", 0)
-        return {"clave": "recibido", "fase": "P1", "titulo": "Solicitud recibida",
-                "detalle": f"Llegó por {str(canal).lower()} con {_plural(n, 'anexo')}" if n else
-                           f"Llegó por {str(canal).lower()}, sin anexos", "nivel": "ok"}
+        return {"clave": "recibido", "fase": "P1", "titulo": "Recibido",
+                "detalle": _plural(n, "anexo") if n else "sin anexos", "nivel": "ok"}
     if etapa == "p1.seguridad":
-        hallazgos = [h for h in d.get("hallazgos") or [] if h.get("severidad") != "informativo"]
+        hallazgos = [h for h in d.get("hallazgos") or [] if h.get("severidad") != "informativo"
+                     and h.get("codigo") not in _SIN_MOSTRAR]
         if hallazgos:
             conteo = Counter(HALLAZGOS.get(h["codigo"], _humano(h["codigo"])) for h in hallazgos)
             bloqueo = any(h.get("severidad") in ("bloqueante", "cuarentena") for h in hallazgos)
-            return {"clave": "seguridad", "fase": "P1", "titulo": "Revisión de seguridad: " + _plural(
-                        len(conteo), "aviso"), "nivel": "alerta" if bloqueo else "aviso",
+            return {"clave": "seguridad", "fase": "P1", "titulo": "Seguridad", "nivel": "alerta" if bloqueo else "aviso",
                     "detalle": "; ".join(f"{t} ({n} anexos)" if n > 1 else t for t, n in conteo.items())}
-        return {"clave": "seguridad", "fase": "P1", "titulo": "Revisión de seguridad",
-                "detalle": "Ningún anexo trae riesgos", "nivel": "ok"}
+        return {"clave": "seguridad", "fase": "P1", "titulo": "Seguridad", "detalle": "sin riesgos", "nivel": "ok"}
     if etapa == "p1.lectura" and accion.startswith("fase_"):
         if not d.get("textos"):
             return None
         avisos = [AVISOS.get(x.get("codigo"), (_humano(str(x.get("codigo"))), "aviso")) for x in d.get("errores") or []]
         partes = []
         if d.get("fragmentos_sospechosos"):
-            partes.append("Encontró texto con instrucciones ocultas: se muestra como evidencia, nunca se obedece")
+            partes.append("Texto oculto con órdenes: se ignora")
         conteo = Counter(a[0] for a in avisos)
         resumidos = [f"{texto} ({n})" if n > 1 else texto for texto, n in conteo.most_common()]
         partes += resumidos[:2] + ([f"y {_plural(len(resumidos) - 2, 'aviso')} más"] if len(resumidos) > 2 else [])
+        if not partes:
+            return None
         nivel = "alerta" if d.get("fragmentos_sospechosos") or any(a[1] == "alerta" for a in avisos) else \
             "aviso" if any(a[1] == "aviso" for a in avisos) else "ok"
-        primera = accion == "fase_prioritaria"
-        return {"clave": "lectura_prioritaria" if primera else "lectura_resto", "fase": "P1",
-                "titulo": "Lectura del mensaje y de las primeras páginas" if primera else "Lectura del resto de los anexos",
-                "detalle": " · ".join(partes) or "Sin novedades", "nivel": nivel}
+        return {"clave": "lectura_prioritaria" if accion == "fase_prioritaria" else "lectura_resto", "fase": "P1",
+                "titulo": "Lectura", "detalle": " · ".join(partes), "nivel": nivel}
     if etapa == "p1.lectura" and accion == "lectura_completa":
-        return {"clave": "lectura_completa", "fase": "P1", "titulo": "Lectura terminada",
-                "detalle": "Cada página queda con su texto, listo para el análisis", "nivel": "ok"}
-    if etapa == "p2.recuperacion":
-        return {"clave": "contexto", "fase": "P2", "titulo": "Texto de la solicitud reunido para el análisis",
-                "detalle": "", "nivel": "discreto"}
+        return {"clave": "lectura_completa", "fase": "P1", "titulo": "Lectura terminada", "detalle": "", "nivel": "ok"}
     if etapa == "p2.sugerencia":
         if accion == "recibida":
             n = len(d.get("datos") or [])
-            return {"clave": "sugerencia", "fase": "P2", "titulo": "La IA leyó la solicitud",
-                    "detalle": f"Propuso el tipo de trámite y {_plural(n, 'dato')}, cada uno con la frase de donde sale",
-                    "nivel": "ok"}
+            return {"clave": "sugerencia", "fase": "P2", "titulo": "IA",
+                    "detalle": f"trámite y {_plural(n, 'dato')}, cada uno con su frase", "nivel": "ok"}
         if accion == "falla_ia":
-            return {"clave": "sugerencia", "fase": "P2", "titulo": "La IA no analizó esta solicitud",
-                    "detalle": f"{causa_ia(d.get('causa'))}. Los datos que falten no se buscaron: reprocese el correo",
-                    "nivel": "alerta"}
+            return {"clave": "sugerencia", "fase": "P2", "titulo": "La IA no respondió",
+                    "detalle": "reprocese más tarde", "nivel": "alerta"}
         return {"clave": "sugerencia", "fase": "P2", "titulo": "La IA no dio una propuesta",
-                "detalle": _humano(accion), "nivel": "aviso"}
+                "detalle": "reprocese más tarde", "nivel": "aviso"}
     if etapa == "p2.validacion":
         incompleto = float(d.get("confianza_ajustada") or 0) == 0 and d.get("datos_pendientes")
-        return {"clave": "validacion", "fase": "P2", "titulo": "Comprobación de cada dato",
-                "detalle": "Cada frase se buscó en el documento y cada dato se contrastó con las fuentes"
-                           + ("; quedan datos por completar o revisar" if incompleto else ""),
-                "nivel": "aviso" if incompleto else "ok"}
+        return {"clave": "validacion", "fase": "P2", "titulo": "Datos revisados",
+                "detalle": "hay datos por completar" if incompleto else "", "nivel": "aviso" if incompleto else "ok"}
     if etapa == "p2.confianza":
         if accion == "automatica":
-            return {"clave": "decision", "fase": "P2", "titulo": "Decisión: radicación automática",
-                    "detalle": "Cumple el nivel de confianza y no tiene motivos de revisión", "nivel": "ok"}
-        return {"clave": "decision", "fase": "P2", "titulo": "Decisión: revisión de una persona",
-                "detalle": "; ".join(MOTIVOS.get(m, _humano(m)) for m in d.get("motivos") or []), "nivel": "aviso"}
+            return {"clave": "decision", "fase": "P2", "titulo": "Lista para radicar sola", "detalle": "", "nivel": "ok"}
+        return {"clave": "decision", "fase": "P2", "titulo": "Va a una Persona", "detalle": "", "nivel": "aviso"}
     if etapa == "p2.asignacion":
-        return {"clave": "asignacion", "fase": "P2", "titulo": "Área asignada por reglas", "detalle": str(d.get("area") or ""),
-                "nivel": "ok"}
-    if etapa == "p2.radicacion" and accion == "fallo_radicacion":
-        if d.get("motivo") == MOTIVO_DEMO:
-            return {"clave": "radicacion", "fase": "P2", "titulo": "Radicación lista y detenida antes de enviarla",
-                    "detalle": "El envío al gestor documental está apagado", "nivel": "demo"}
-        return {"clave": "radicacion", "fase": "P2", "titulo": "La radicación automática no aplica",
-                "detalle": "Pasa al formulario para que una persona lo revise", "nivel": "aviso"}
+        return {"clave": "asignacion", "fase": "P2", "titulo": "Área", "detalle": area(d.get("area")), "nivel": "ok"}
+    if etapa == "p2.radicacion" and accion == "fallo_radicacion" and d.get("motivo") == MOTIVO_DEMO:
+        return {"clave": "radicacion", "fase": "P2", "titulo": "Lista, sin enviar (Radicar apagado)", "detalle": "",
+                "nivel": "demo"}
     if etapa == "p2.radicador" and accion == "enviado_formulario":
-        return {"clave": "formulario", "fase": "P2", "titulo": "Formulario prellenado",
-                "detalle": "Listo para que una persona lo confirme", "nivel": "ok"}
+        return {"clave": "formulario", "fase": "P2", "titulo": "Formulario listo", "detalle": "", "nivel": "ok"}
     return None

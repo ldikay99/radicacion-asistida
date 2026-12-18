@@ -14,6 +14,7 @@ from radicacion.p2_analisis.fuentes import (
     HistorialCorreos,
     PersonaInstitucional,
     SiniestroInstitucional,
+    UsoContacto,
     UsoCorreo,
 )
 
@@ -26,7 +27,11 @@ def _origenes(registro: dict) -> frozenset[str]:
 
 
 class HistorialDelArchivo:
-    def __init__(self, empresas: Iterable[dict], fechas: dict[str, str]) -> None:
+    def __init__(self, empresas: Iterable[dict], fechas: dict[str, str],
+                 contactos: dict[str, list[dict]] | None = None) -> None:
+        self._contactos = {clave_nit(nit): sorted(((fechas.get(str(r.get("origen")), ""), str(r.get("origen")), r)
+                                                   for r in radicados), key=lambda u: u[:2], reverse=True)
+                           for nit, radicados in (contactos or {}).items()}
         self._usos: dict[str, list[tuple[str, str, str]]] = defaultdict(list)
         self._sin_origen: dict[str, list[str]] = defaultdict(list)
         for e in empresas:
@@ -59,6 +64,12 @@ class HistorialDelArchivo:
                   for c, n in sorted(total.items(), key=lambda u: (-recientes[u[0]], -u[1], u[0]))]
         return (*usados, *(UsoCorreo(correo=c) for c in dict.fromkeys(self._sin_origen.get(clave, []))
                            if c not in total))
+
+    def contacto_de(self, nit: str, hasta: str | None = None, excluir: str | None = None) -> tuple[UsoContacto, ...]:
+        from radicacion.adaptadores.historial_correos_sgdea import usos_de_contacto
+
+        usos = self._usos_visibles(self._contactos.get(clave_nit(nit), []), hasta, excluir)
+        return usos_de_contacto(r for dia, _, r in usos if dia)
 
     def entidades_del_correo(self, correo: str, hasta: str | None = None,
                              excluir: str | None = None) -> tuple[tuple[str, int], ...]:
@@ -94,7 +105,8 @@ class FuenteInstitucionalLocal:
         self._empresas = {clave_nit(e["nit"]): (EmpresaInstitucional(**{k: v for k, v in e.items()
                                                                        if k != "correos_registrados"}), _origenes(e))
                           for e in datos.get("empresas", [])}
-        self._historial = historial or HistorialDelArchivo(datos.get("empresas", []), self._fechas)
+        self._historial = historial or HistorialDelArchivo(datos.get("empresas", []), self._fechas,
+                                                           datos.get("contactos_radicados"))
         self._excluido: str | None = None
         self._hasta: str | None = None
         self._por_fecha = False
@@ -170,3 +182,7 @@ class FuenteInstitucionalLocal:
 
     def entidades_del_correo(self, correo: str) -> tuple[tuple[str, int], ...]:
         return self._historial.entidades_del_correo(correo, self._hasta, self._excluido)
+
+    def contacto_radicado(self, nit: str) -> tuple[UsoContacto, ...]:
+        consulta = getattr(self._historial, "contacto_de", None)
+        return consulta(nit, self._hasta, self._excluido) if consulta and clave_nit(nit) else ()

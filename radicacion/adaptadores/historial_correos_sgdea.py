@@ -3,15 +3,16 @@ from __future__ import annotations
 import threading
 import time
 from collections import Counter, OrderedDict
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import Any
 
 from radicacion.adaptadores.historico_sgdea import TIPO_DOCUMENTO_NIT
 from radicacion.base_conocimiento.consultas_bigquery import TOPE_BYTES_CONSULTA, EjecutorBigQuery, arreglo, escalar
 from radicacion.base_conocimiento.identificadores import TablasBigQuery
-from radicacion.campos import clave_nit
-from radicacion.p2_analisis.fuentes import RADICADOS_RECIENTES, UsoCorreo
-from radicacion.texto import colapsar_espacios
+from radicacion.campos import clave_nit, validar
+from radicacion.campos.divipola import pais_de_codigo_sgdea
+from radicacion.p2_analisis.fuentes import RADICADOS_RECIENTES, UsoContacto, UsoCorreo
+from radicacion.texto import colapsar_espacios, plegar, solo_digitos
 
 MAX_FILAS = 50
 _CORREO_SQL = r"LOWER(REGEXP_REPLACE(TRIM(r.email), r'\s+', ' '))"
@@ -56,6 +57,17 @@ class HistorialCorreosSGDEA:
             "CAST(MAX(dia) AS STRING) AS ultima FROM usos GROUP BY correo "
             "ORDER BY recientes DESC, total DESC, correo LIMIT @tope")
 
+    def sql_contacto_de(self) -> str:
+        dep, mun = self._tablas.sql("public_departamento"), self._tablas.sql("public_municipio")
+        return (
+            "SELECT CAST(d.codigodivipola AS STRING) AS departamento, "  # nosec B608 - tablas validadas; valores parametrizados
+            "CAST(mu.codigodivipola AS STRING) AS municipio, r.pais_id AS pais, r.direccion, r.telefono "
+            + self._desde()
+            + f"LEFT JOIN {dep} d ON d.iddepartamento = r.departamento_id "
+            f"LEFT JOIN {mun} mu ON mu.idmunicipio = r.municipio_id "
+            f"WHERE r.tipo_documento_id = @tipo_nit AND {_NIT_SQL} IN UNNEST(@claves) AND {_CORTE_SQL} "
+            "ORDER BY DATE(m.fecha_radicacion) DESC, m.id_radicado DESC LIMIT @recientes")
+
     def sql_entidades_del_correo(self) -> str:
         return (
             "SELECT r.numero_documento, COUNT(*) AS veces "  # nosec B608 - tablas validadas; valores parametrizados
@@ -68,6 +80,7 @@ class HistorialCorreosSGDEA:
         return [escalar("hasta", "DATE", hasta), escalar("excluir", "STRING", excluir),
                 escalar("tipo_nit", "INT64", TIPO_DOCUMENTO_NIT), escalar("tope", "INT64", MAX_FILAS)]
 
+    # La misma forma sirve a los correos y al contacto de la entidad.
     def parametros_correos_de(self, nit: str, hasta: str | None = None, excluir: str | None = None) -> list[Any]:
         return [arreglo("claves", "STRING", claves_de_nit(nit)), escalar("recientes", "INT64", RADICADOS_RECIENTES),
                 *self._corte(hasta, excluir)]
@@ -83,6 +96,14 @@ class HistorialCorreosSGDEA:
             UsoCorreo(correo=f["correo"], recientes=int(f["recientes"]), total=int(f["total"]), ultima=f["ultima"])
             for f in self._bq.consultar(self.sql_correos_de(), self.parametros_correos_de(nit, hasta, excluir),
                                         "historial_correos")))
+
+    def contacto_de(self, nit: str, hasta: str | None = None, excluir: str | None = None) -> tuple[UsoContacto, ...]:
+        if not clave_nit(nit):
+            return ()
+        return self._en_cache(("contacto", clave_nit(nit), hasta, excluir), lambda: usos_de_contacto(
+            dict(f.items()) for f in self._bq.consultar(self.sql_contacto_de(),
+                                                        self.parametros_correos_de(nit, hasta, excluir),
+                                                        "historial_contacto")))
 
     def entidades_del_correo(self, correo: str, hasta: str | None = None,
                              excluir: str | None = None) -> tuple[tuple[str, int], ...]:
@@ -113,6 +134,51 @@ class HistorialCorreosSGDEA:
             while len(self._cache) > self._max_cache:
                 self._cache.popitem(last=False)
         return valor
+
+
+def usos_de_contacto(radicados: Iterable[dict]) -> tuple[UsoContacto, ...]:
+    grupos: dict[str, dict[str, list[str]]] = {d: {} for d in _CLAVE_CONTACTO}
+    for radicado in list(radicados)[:RADICADOS_RECIENTES]:
+        for dato, clave in _CLAVE_CONTACTO.items():
+            valor = _valor_contacto(dato, radicado.get(dato))
+            if valor and (k := clave(valor)):
+                grupos[dato].setdefault(k, []).append(valor)
+    usos = []
+    for dato, por_clave in grupos.items():
+        if por_clave:
+            valores = max(por_clave.values(), key=len)  # empate: el que aparece primero, el más reciente
+            usos.append(UsoContacto(dato=dato, valor=valores[0], veces=len(valores),
+                                    con_dato=sum(len(v) for v in por_clave.values())))
+    return tuple(usos)
+
+
+def _valor_contacto(dato: str, valor: Any) -> str | None:
+    if valor in (None, ""):
+        return None
+    if dato == "pais":
+        try:
+            return pais_de_codigo_sgdea(int(valor))
+        except (TypeError, ValueError):
+            return None
+    texto = colapsar_espacios(str(valor))
+    if dato in ("departamento", "municipio"):
+        cifras = solo_digitos(texto)
+        largo = 2 if dato == "departamento" else 5
+        return cifras.zfill(largo) if cifras and len(cifras) <= largo else None
+    return texto or None
+
+
+def _normalizado(validador: str) -> Callable[[str], str]:
+    def clave(valor: str) -> str:
+        resultado = validar(validador, valor)
+        return colapsar_espacios(plegar(resultado.normalizado or valor)).upper() if resultado.utilizable else ""
+    return clave
+
+
+_CLAVE_CONTACTO: dict[str, Callable[[str], str]] = {
+    "pais": str, "departamento": str, "municipio": str,
+    "direccion": _normalizado("direccion"), "telefono": _normalizado("telefono"),
+}
 
 
 def _correo(correo: str) -> str:

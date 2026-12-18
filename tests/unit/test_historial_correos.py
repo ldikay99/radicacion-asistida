@@ -9,10 +9,10 @@ from sgdea_apoyo import SGDEAFalso, cliente, respuesta
 
 from radicacion.adaptadores.fuente_institucional_local import FuenteInstitucionalLocal, HistorialDelArchivo
 from radicacion.adaptadores.fuente_institucional_sgdea import FuenteInstitucionalSGDEA
-from radicacion.adaptadores.historial_correos_sgdea import HistorialCorreosSGDEA, claves_de_nit
+from radicacion.adaptadores.historial_correos_sgdea import HistorialCorreosSGDEA, claves_de_nit, usos_de_contacto
 from radicacion.app.contenedor import construir_historial_correos
 from radicacion.config import Config
-from radicacion.p2_analisis.fuentes import HistorialCorreos, UsoCorreo
+from radicacion.p2_analisis.fuentes import HistorialCorreos, UsoContacto, UsoCorreo
 
 NIT = "900111222"
 _ESCRITURA = ("INSERT ", "UPDATE ", "DELETE ", "MERGE ", "CREATE ", "DROP ", "TRUNCATE ")
@@ -70,6 +70,29 @@ def test_entidades_del_correo_juntan_el_nit_con_y_sin_dv(monkeypatch):
     assert parametros(config)["correo"] == "radicacion@eps-ficticia.example"
 
 
+def test_contacto_de_una_entidad_con_sus_radicados_recientes_por_nit_y_solo_lectura(monkeypatch):
+    fila = {"departamento": "5", "municipio": "5001", "pais": 425, "direccion": "Calle 10 # 20-30", "telefono": "6044440000"}
+    historial, bq = _historial(monkeypatch, [fila] * 4 + [{**fila, "telefono": "604 444 0000", "direccion": None}])
+    usos = {u.dato: u for u in historial.contacto_de("900.111.222-7", hasta="2026-12-01", excluir="ENT-CASO")}
+    assert usos["municipio"] == UsoContacto(dato="municipio", valor="05001", veces=5, con_dato=5)
+    assert (usos["departamento"].valor, usos["pais"].valor) == ("05", "CO")
+    assert (usos["telefono"].veces, usos["direccion"].veces, usos["direccion"].con_dato) == (5, 4, 4)
+    (sql, config), = bq.consultas
+    assert sql.lstrip().upper().startswith("SELECT") and not any(p in sql.upper() for p in _ESCRITURA)
+    assert "`proyecto-replica.replica_sgdea.public_municipio`" in sql and NIT not in sql
+    p = parametros(config)
+    assert (p["claves"], p["hasta"], p["excluir"], p["recientes"]) == (claves_de_nit(NIT), "2026-12-01", "ENT-CASO", 30)
+    assert config.maximum_bytes_billed == 123_000_000 and config.labels["consulta"] == "historial_contacto"
+    assert historial.contacto_de("") == () and len(bq.consultas) == 1
+
+
+def test_el_valor_mas_usado_y_en_empate_el_mas_reciente():
+    usos = {u.dato: u for u in usos_de_contacto([{"municipio": "11001"}, {"municipio": "5001"}, {"municipio": "05001"},
+                                                  {"municipio": "11001"}, {"municipio": "sin codigo"}])}
+    assert (usos["municipio"].valor, usos["municipio"].veces, usos["municipio"].con_dato) == ("11001", 2, 4)
+    assert set(usos) == {"municipio"}
+
+
 def test_claves_del_nit_como_las_lee_clave_nit():
     assert claves_de_nit("860.069.804-2")[0] == "860069804" and len(claves_de_nit("860069804")) == 11
     assert claves_de_nit("12345") == ["12345"] and claves_de_nit("") == []
@@ -84,6 +107,18 @@ def _archivo(tmp_path) -> FuenteInstitucionalLocal:
                                  {"correo": "b@eps-ficticia.example", "origenes": ["R8", "R9", "R10"]},
                                  "antiguo@eps-ficticia.example"]}]}), encoding="utf-8")
     return FuenteInstitucionalLocal(ruta)
+
+
+def test_la_fuente_local_da_el_contacto_radicado_antes_del_caso(tmp_path):
+    fechas = {f"R{n}": f"2026-01-{n:02d}" for n in range(1, 11)}
+    contactos = {NIT: [{"origen": f"R{n}", "municipio": "5001" if n < 8 else "11001"} for n in range(1, 11)]}
+    ruta = tmp_path / "fuente.json"
+    ruta.write_text(json.dumps({"fechas": {**fechas, "CASO": "2026-01-09"}, "empresas": [],
+                                "contactos_radicados": contactos}), encoding="utf-8")
+    fuente = FuenteInstitucionalLocal(ruta)
+    assert [(u.valor, u.veces, u.con_dato) for u in fuente.contacto_radicado(NIT)] == [("05001", 7, 10)]
+    assert [(u.valor, u.veces, u.con_dato) for u in fuente.antes_de("CASO").contacto_radicado(NIT)] == [("05001", 7, 8)]
+    assert fuente.contacto_radicado("") == () and FuenteInstitucionalLocal(ruta, historial=object()).contacto_radicado(NIT) == ()
 
 
 def test_la_fuente_local_entrega_la_misma_forma_que_la_replica(tmp_path):
@@ -155,7 +190,7 @@ def test_sin_replica_o_con_la_replica_caida_la_fuente_de_sgdea_es_la_de_siempre(
         fuente = _sgdea(historial)
         empresa = fuente.empresa(NIT)
         assert empresa.correos_radicados == () and empresa.razon_social == "EPS Ficticia S.A."
-        assert fuente.entidades_del_correo("r@eps-ficticia.example") == ()
+        assert fuente.entidades_del_correo("r@eps-ficticia.example") == () and fuente.contacto_radicado(NIT) == ()
     assert "r@eps" not in caplog.text
 
 

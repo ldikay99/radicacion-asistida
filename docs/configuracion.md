@@ -35,7 +35,7 @@ Validación al arrancar, fuera de `local`:
 | `RAD_REGION_GCP` | No | `us-east1` | Región de Vertex AI: IA, vectores y visión | `us-east1` |
 | `RAD_DATASET_BIGQUERY` | P1, P2 | — | Dataset de la base de conocimiento | `radicacion_prd` |
 | `RAD_BUCKET_DOCUMENTOS` | P1, P2 | — | Bucket de los documentos originales | `proyecto-prd-radicacion-documentos` |
-| `RAD_REPLICA_SGDEA_PROYECTO` | No | — | Proyecto de la réplica de SGDEA en BigQuery, en solo lectura. Con él, P2 y el servicio saben con qué correos se ha radicado a cada entidad ([`arquitectura.md`](arquitectura.md#resolución-de-campos)); sin él, deciden sin esa historia. También lo usa `cli cargar-ejemplos`. Permiso: [`despliegue.md`](despliegue.md#cuentas-de-servicio-permisos-mínimos) | `proyecto-replica` |
+| `RAD_REPLICA_SGDEA_PROYECTO` | No | — | Proyecto de la réplica de SGDEA en BigQuery, en solo lectura. Con él, P2 y el servicio saben con qué correos y con qué ubicación, dirección y teléfono se ha radicado a cada entidad ([`arquitectura.md`](arquitectura.md#resolución-de-campos)); sin él, deciden sin esa historia. También lo usa `cli cargar-ejemplos`. Permiso: [`despliegue.md`](despliegue.md#cuentas-de-servicio-permisos-mínimos) | `proyecto-replica` |
 | `RAD_REPLICA_SGDEA_DATASET` | No | `bronce_gcpprolinktic` | Dataset de la réplica | `bronce_gcpprolinktic` |
 | `RAD_BIGQUERY_MAX_BYTES` | No | `1073741824` (1 GiB) | Tope de bytes facturables por consulta; la que lo supera falla en lugar de cobrarse | `1073741824` |
 | `RAD_LLAVE_AUDITORIA` | P1, P2 | — | **Secreto.** Llave aleatoria de 32 bytes o más del sello HMAC-SHA256 de cada evento de auditoría | Secret Manager |

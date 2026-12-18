@@ -19,6 +19,7 @@ from radicacion.p2_analisis.fuentes import (
     HistorialCorreos,
     PersonaInstitucional,
     SiniestroInstitucional,
+    UsoContacto,
     UsoCorreo,
 )
 from radicacion.transversal.resiliencia import CortaCircuitos
@@ -109,6 +110,15 @@ class FuenteInstitucionalSGDEA:
             return self._historial.correos_de(nit)
         except Exception as error:  # noqa: BLE001
             log.warning("historial de correos no disponible operacion=correos_de error=%s", type(error).__name__)
+            return ()
+
+    def contacto_radicado(self, nit: str) -> tuple[UsoContacto, ...]:
+        if self._historial is None:
+            return ()
+        try:
+            return self._historial.contacto_de(nit)
+        except Exception as error:  # noqa: BLE001
+            log.warning("historial de contacto no disponible operacion=contacto_de error=%s", type(error).__name__)
             return ()
 
     def entidades_del_correo(self, correo: str) -> tuple[tuple[str, int], ...]:

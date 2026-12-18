@@ -45,6 +45,13 @@ class UsoCorreo(_Base):
     ultima: str | None = None               # AAAA-MM-DD
 
 
+class UsoContacto(_Base):
+    dato: str                               # pais | departamento | municipio | direccion | telefono
+    valor: str
+    veces: int                              # radicados recientes de la entidad con este valor
+    con_dato: int                           # radicados recientes de la entidad que traen el dato
+
+
 class EmpresaInstitucional(Contacto):
     nit: str
     razon_social: str | None = None
@@ -74,3 +81,4 @@ class HistorialCorreos(Protocol):
     def correos_de(self, nit: str, hasta: str | None = None, excluir: str | None = None) -> tuple[UsoCorreo, ...]: ...
     def entidades_del_correo(self, correo: str, hasta: str | None = None,
                              excluir: str | None = None) -> tuple[tuple[str, int], ...]: ...
+    def contacto_de(self, nit: str, hasta: str | None = None, excluir: str | None = None) -> tuple[UsoContacto, ...]: ...

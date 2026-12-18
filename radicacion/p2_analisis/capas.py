@@ -23,7 +23,6 @@ from radicacion.campos.contacto import (
     REVISIONES_DE_FORMA,
     _VARIOS as _VARIOS_TELEFONOS,
     completar_indicativo,
-    dominio,
     es_dominio_publico,
     misma_raiz,
     mismo_dominio,
@@ -555,6 +554,7 @@ class Resolutor:
         if empresa is None:
             self._hallazgos.append(("fuente:empresa_no_encontrada", None))
             self._sin_confirmar(rol, numero, "no_encontrada", empresa=True)
+            self._contacto_habitual(rol, numero)
             return
         positivos, contradicciones = self._contraste_empresa(rol, numero, empresa)
         incompleto = "nombre_junta_incompleto" in contradicciones
@@ -579,6 +579,7 @@ class Resolutor:
                 self._sin_confirmar(rol, numero, "no_identificada", empresa=True,
                                     efecto=lambda: self._no_identificada(rol))
             return
+        self._contacto_habitual(rol, numero)
         self._institucionales(rol, empresa)
         self._agregar_institucional(f"tipo_documento_{rol}", NIT)
         if empresa.razon_social:
@@ -587,6 +588,20 @@ class Resolutor:
             self._correo_registro = empresa.correo
         if rol == "remitente":
             self._correos_radicados = empresa.correos_radicados
+
+    # Lo que SGDEA registró en los radicados recientes de la entidad pesa más que su ficha y que la carta: cuando
+    # difiere de la ficha, en tres conjuntos reales acierta 18 veces y la ficha 1.
+    def _contacto_habitual(self, rol: str, numero: str) -> None:
+        consulta = getattr(self._fuente, "contacto_radicado", None) if self._fuente else None
+        if rol != "remitente" or consulta is None:
+            return
+        exito, usos = self._consultar(lambda: consulta(numero))
+        for uso in usos or () if exito else ():
+            if uso.con_dato >= _RADICADOS_PARA_COSTUMBRE and uso.veces >= _COSTUMBRE_FIRME * uso.con_dato:
+                campo = f"{uso.dato}_{rol}"
+                self._agregar(campo, Opcion(uso.valor, INSTITUCIONAL, INSTITUCIONAL,
+                                            evidencia_sistema(FRAGMENTO_INSTITUCIONAL, uso.valor), self._registrada(campo)))
+                self._hallazgos.append((f"contacto_habitual_de_la_entidad:{uso.dato}", None))
 
     def _contraste_empresa(self, rol: str, numero: str,
                            empresa: EmpresaInstitucional) -> tuple[list[str], list[str]]:
@@ -1061,14 +1076,16 @@ class Resolutor:
         elegido: Opcion | None = None
         if registro or habitual:
             referencia = registro or habitual[0]
-            if canal is not None and self._otro_buzon_del_mismo_dominio(canal.valor, habitual):
+            de_la_entidad = canal is not None and (mismo_dominio(canal.valor, referencia) is not False
+                                                   or misma_raiz(canal.valor, referencia))
+            # Con historia, el más usado acierta más que el canal en los cuatro conjuntos reales: 25 contra 5.
+            if canal is not None and habitual is not None and canal.valor.strip().lower() != habitual[0]:
                 elegido = self._por_costumbre(canal, *habitual)
-                opciones = self._opciones_revision.setdefault("correo_remitente", [elegido.valor])
-                if canal.valor not in opciones:
-                    opciones.append(canal.valor)
-            elif canal is not None and (mismo_dominio(canal.valor, referencia) is not False
-                                      or misma_raiz(canal.valor, referencia)
-                                      or habitual is not None and canal.valor.strip().lower() == habitual[0]):
+                if de_la_entidad:
+                    opciones = self._opciones_revision.setdefault("correo_remitente", [elegido.valor])
+                    if canal.valor not in opciones:
+                        opciones.append(canal.valor)
+            elif canal is not None and (de_la_entidad or habitual is not None):
                 elegido = canal
                 opciones = [canal.valor]
                 for otro in (habitual and habitual[0], registro):
@@ -1083,8 +1100,7 @@ class Resolutor:
                            or Opcion(str(registro), INSTITUCIONAL, INSTITUCIONAL,
                                      evidencia_sistema(FRAGMENTO_INSTITUCIONAL, str(registro)),
                                      self._registrada("correo_remitente")))
-            if canal is not None and elegido is not canal \
-                    and not self._otro_buzon_del_mismo_dominio(canal.valor, habitual):
+            if canal is not None and elegido is not canal and not de_la_entidad:
                 self._hallazgos.append(("correo_del_canal_es_de_un_tercero", None))
         elif canal is not None and not self._canal_digitado:
             palabras = self._palabras_del_nombre("remitente")
@@ -1112,12 +1128,6 @@ class Resolutor:
         buzon = (self._canal or "").strip().lower()
         correo, veces = max(uso, key=lambda u: (u[1], u[0] == buzon))
         return correo, veces, total
-
-    # SGDEA registra a la entidad con su buzón de siempre aunque escriba otra área del mismo dominio exacto.
-    @staticmethod
-    def _otro_buzon_del_mismo_dominio(canal: str, habitual: tuple[str, int, int] | None) -> bool:
-        return habitual is not None and canal.strip().lower() != habitual[0] \
-            and mismo_dominio(canal, habitual[0]) is True and dominio(canal) == dominio(habitual[0])
 
     def _por_costumbre(self, canal: Opcion | None, correo: str, veces: int, total: int) -> Opcion:
         buzon = canal.valor.strip().lower() if canal is not None else None

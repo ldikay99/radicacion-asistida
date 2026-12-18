@@ -695,12 +695,15 @@ El resumen de texto trae solo conteos: por campo (verdad, correctos, acierto, fa
                  "pais": "CO", "departamento": "11", "municipio": "11001", "origenes": ["…"]}],
  "siniestros": [{"numero": "…", "documento_afectado": "…", "tipo_evento": "accidente", "origenes": ["…"]}],
  "empresas":   [{"nit": "…", "razon_social": "…", "correo": "…", "telefono": "…", "direccion": "…",
-                 "departamento": "…", "municipio": "…"}]}
+                 "departamento": "…", "municipio": "…"}],
+ "contactos_radicados": {"<nit>": [{"origen": "…", "pais": 425, "departamento": "11", "municipio": "11001",
+                                    "direccion": "…", "telefono": "…"}]}}
 ```
 
 - Compara por la clave normalizada del documento (sin puntos, espacios ni ceros a la izquierda) y del NIT (sin dígito de verificación). Un documento puede tener varios registros.
 - `departamento` y `municipio` en DIVIPOLA; `genero` con su catálogo de origen (`valores.yaml` → `genero_por_fuente`).
 - `empresas` corresponde a la consulta de empresas de SGDEA (juntas, EPS y ARL): los empleadores no están.
+- `contactos_radicados` (opcional): por NIT remitente, lo que registró cada radicado (`pais` con el código de SGDEA). Da el contacto habitual de la entidad, como la réplica; con `--fuente-antes-del-caso`, solo con lo radicado antes del caso.
 - `origenes` (opcional): identificadores de las solicitudes de las que proviene cada registro. Al evaluar un caso, la fuente no trae los registros cuyo único origen es ese mismo caso: no se toma de la fuente la respuesta que se está midiendo. Con `--incluir-propio` se traen todos.
 - El archivo se carga una vez en memoria y nunca se modifica. Si contiene datos reales de personas, debe quedar fuera del repositorio y con el mismo tratamiento que los casos.
 

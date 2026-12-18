@@ -187,11 +187,11 @@ def test_bigquery_guarda_por_lotes_y_busca_en_memoria(monkeypatch):
     tabla, filas, ids = cliente.insertadas[0]
     assert tabla == "proyecto-ejemplo.radicacion.ejemplos_clasificacion" and len(filas) == 3 and len(ids) == 3
     cliente.filas = {"QUALIFY": [{**{k: f[k] for k in ("ejemplo_id", "texto", "tipo_gestion", "subtipo",
-                                                        "tipo_remitente", "embedding", "modelo_embedding")},
+                                                        "tipo_remitente", "vector", "modelo_vector")},
                                   "fecha": None} for f in filas]}
     r = IndiceEjemplos(almacen, emb).parecidos("recurso de apelación contra el dictamen", 1)
     assert r[0].subtipo == "controversia"
-    cliente.filas = {"modelo_embedding FROM": [{"modelo_embedding": emb.modelo}]}
+    cliente.filas = {"modelo_vector FROM": [{"modelo_vector": emb.modelo}]}
     with pytest.raises(ValueError):
         almacen.guardar(EJEMPLOS[:1], [[0.0] * 256], "otro-modelo")
 

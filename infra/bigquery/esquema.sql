@@ -1,4 +1,4 @@
--- Base de conocimiento en BigQuery. Reemplazar ${PROYECTO}, ${DATASET} y ${REGION} y ejecutar con
+-- Base de conocimiento en BigQuery, versión 1 del esquema. Reemplazar ${PROYECTO}, ${DATASET} y ${REGION} y ejecutar con
 -- `bq query --location=${REGION}`. Columnas, datos personales, costos y procedimiento: docs/modelo_datos.md.
 
 CREATE SCHEMA IF NOT EXISTS `${PROYECTO}.${DATASET}`
@@ -35,14 +35,37 @@ CREATE TABLE IF NOT EXISTS `${PROYECTO}.${DATASET}.fragmentos` (
   requiere_revision BOOL,                -- lectura dudosa: los datos citados no se dan por verificados
   texto_compacto    STRING    NOT NULL,  -- normalizado para búsqueda exacta (1.023.456 -> 1023456)
   palabras          ARRAY<STRING>,       -- palabras normalizadas para la búsqueda por palabras
-  embedding         ARRAY<FLOAT64>,      -- vector del fragmento
-  modelo_embedding  STRING,              -- modelo y versión que produjo el vector
+  vector            ARRAY<FLOAT64>,      -- vector del fragmento para la búsqueda por significado
+  modelo_vector     STRING,              -- modelo y versión que produjo el vector; si no es el vigente no se usa
   insertado_en      TIMESTAMP NOT NULL   -- la lectura toma la última versión por fragmento_id
 )
 PARTITION BY fecha_recepcion
 CLUSTER BY solicitud_id, documento_id
 OPTIONS (require_partition_filter = TRUE,
          description = 'Fragmentos con su origen y vector. Solo agregar.');
+
+-- ----------------------------------------------------------------------------- páginas leídas
+-- Cómo se leyó cada página de cada anexo y de cada documento dentro de él, también las que no dieron texto o
+-- quedaron sin leer. Solo agregar: la lectura toma la fila más reciente por documento_id y pagina.
+CREATE TABLE IF NOT EXISTS `${PROYECTO}.${DATASET}.paginas_leidas` (
+  solicitud_id      STRING    NOT NULL,
+  fecha_recepcion   DATE      NOT NULL,
+  documento_id      STRING    NOT NULL,  -- anexo, o documento dentro del anexo (anx_…:1)
+  documento_nombre  STRING    NOT NULL,
+  pagina            INT64,               -- desde 1; NULL en un documento sin páginas
+  total_paginas     INT64,               -- páginas del documento
+  origen_texto      STRING    NOT NULL,  -- nativo | ocr | ocr_reintento | vision
+  estado            STRING    NOT NULL,  -- aceptada | baja_calidad | vacia | sin_leer
+  motivo            STRING,              -- en_blanco, tiempo_ocr, error_lectura, causa de la baja calidad
+  confianza_lectura FLOAT64,             -- confianza media del OCR de la página
+  requiere_revision BOOL      NOT NULL,  -- lectura dudosa
+  giro              INT64     NOT NULL,  -- grados que se giró la página para leerla
+  insertado_en      TIMESTAMP NOT NULL
+)
+PARTITION BY fecha_recepcion
+CLUSTER BY solicitud_id, documento_id
+OPTIONS (require_partition_filter = TRUE,
+         description = 'Lectura de cada página de los anexos. Solo agregar.');
 
 -- ----------------------------------------------------------------------------- datos extraídos
 CREATE TABLE IF NOT EXISTS `${PROYECTO}.${DATASET}.datos_extraidos` (
@@ -197,22 +220,8 @@ CREATE TABLE IF NOT EXISTS `${PROYECTO}.${DATASET}.ejemplos_clasificacion` (
   subtipo           STRING,
   tipo_remitente    STRING,
   fecha_radicacion  DATE,
-  embedding         ARRAY<FLOAT64>,
-  modelo_embedding  STRING         NOT NULL,
+  vector            ARRAY<FLOAT64>,
+  modelo_vector     STRING         NOT NULL,
   cargado_en        TIMESTAMP      NOT NULL
 )
 OPTIONS (description = 'Ejemplos seudonimizados para la clasificación. Solo agregar.');
-
--- ----------------------------------------------------------------------------- migraciones aplicadas
--- Una fila por migración de infra/bigquery/migraciones/. Un ambiente creado con este esquema ya las incluye.
-CREATE TABLE IF NOT EXISTS `${PROYECTO}.${DATASET}.migraciones_aplicadas` (
-  id           STRING    NOT NULL,   -- número de la migración (001, 002, ...)
-  aplicada_en  TIMESTAMP NOT NULL,
-  checksum     STRING    NOT NULL    -- sha256 del archivo aplicado; 'esquema' si vino incluida en este esquema
-);
-
-MERGE `${PROYECTO}.${DATASET}.migraciones_aplicadas` AS T
-USING (SELECT id FROM UNNEST(['001', '002', '003', '004', '005']) AS id) AS S
-ON T.id = S.id
-WHEN NOT MATCHED THEN
-  INSERT (id, aplicada_en, checksum) VALUES (S.id, CURRENT_TIMESTAMP(), 'esquema');

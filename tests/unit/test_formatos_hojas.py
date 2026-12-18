@@ -171,6 +171,16 @@ def test_tsv_y_csv_en_utf16_con_marca(cfg):
     assert "NOMBRE: Ana | NÚMERO: 1000456123" in _extraer(csv_coma, "datos.csv", cfg).paginas[0].texto
 
 
+def test_un_csv_pequeno_no_baja_el_limite_de_campo_del_proceso(cfg):
+    import csv
+    antes = csv.field_size_limit()
+    _extraer("A;B\n1;2\n".encode(), "corto.csv", cfg)
+    assert csv.field_size_limit() == antes
+    largo = "X" * (antes + 10)
+    assert largo in _extraer(f"A;B\n{largo};2\n".encode(), "largo.csv", cfg).paginas[0].texto
+    assert csv.field_size_limit() > antes
+
+
 @pytest.mark.parametrize("valor,formato,esperado", [
     (1000999888.0, None, "1000999888"),
     (6.01248754e8, "General", "601248754"),

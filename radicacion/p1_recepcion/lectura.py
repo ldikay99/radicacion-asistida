@@ -15,7 +15,15 @@ from enum import IntEnum
 from radicacion.campos.contacto import es_dominio_propio, propios
 from radicacion.campos.documentos import digito_verificacion_nit, menciones
 from radicacion.config import Config
-from radicacion.dominio.modelos import Anexo, Canal, EstadoLecturaAnexo, HallazgoSeguridad, Solicitud, TipoDocumento
+from radicacion.dominio.modelos import (
+    Anexo,
+    Canal,
+    EstadoLecturaAnexo,
+    HallazgoSeguridad,
+    LecturaPagina,
+    Solicitud,
+    TipoDocumento,
+)
 from radicacion.p1_recepcion.formatos import aislamiento, firmas
 from radicacion.p1_recepcion.formatos.base import (
     DESBLOQUEADO,
@@ -42,6 +50,7 @@ from radicacion.puertos import OCR, AlmacenDocumentos, LectorRegiones
 from radicacion.seguridad import detectar_mime, validar_anexo
 from radicacion.texto import solo_digitos
 from radicacion.transversal import avance
+from radicacion.transversal.observabilidad import ALERTA_P1_ORIGINAL_ALTERADO
 
 log = logging.getLogger(__name__)
 
@@ -126,11 +135,13 @@ class ResultadoLectura:
     tramos: list[Tramo] = field(default_factory=list)
     reabiertos: set[str] = field(default_factory=set)
     liberados: set[str] = field(default_factory=set)
+    paginas: list[LecturaPagina] = field(default_factory=list)
 
     def agregar(self, otro: ResultadoLectura) -> None:
         self.textos += otro.textos
         self.errores += otro.errores
         self.tramos += otro.tramos
+        self.paginas += otro.paginas
 
 
 @dataclass
@@ -144,6 +155,7 @@ class _Abierto:
     extraido: bool = False
     empezo: bool = False
     total_paginas: int = 0
+    totales: dict[str, int | None] = field(default_factory=dict)
 
     def cancelar(self) -> None:
         for futuro in self.en_turno:
@@ -158,9 +170,9 @@ class OriginalAlterado(Exception):
     """El original del almacén no coincide con el sha256 registrado al recibirlo: no se lee."""
 
 
-ALERTA_ORIGINAL_ALTERADO = "RAD-P1-ORIGINAL-ALTERADO"
 CON_CLAVE = frozenset({"pdf_con_clave_usuario", "comprimido_con_clave", "office_con_clave"})
 TIEMPO_OCR = "tiempo_ocr"
+SIN_LEER = "sin_leer"
 
 
 @dataclass
@@ -316,6 +328,7 @@ class Lector:
             resultado.errores += [e for e in intento.errores if e not in resultado.errores and (
                 e.por_tiempo or e.documento_id == paso.documento_id or _dentro_de(e.documento_id, cerrados))]
             resultado.textos += intento.textos
+            resultado.paginas += intento.paginas
             if paso.documento_id in cerrados:
                 resultado.tramos += intento.tramos
             en_curso.cerrados[paso.documento_id] = siguen
@@ -367,7 +380,7 @@ class Lector:
             return
         except OriginalAlterado:
             log.error("Anexo %s no se lee: el original del almacén no coincide con el recibido", anexo.id,
-                      extra={"alerta": ALERTA_ORIGINAL_ALTERADO, "solicitud_id": solicitud.id, "anexo_id": anexo.id})
+                      extra={"alerta": ALERTA_P1_ORIGINAL_ALTERADO, "solicitud_id": solicitud.id, "anexo_id": anexo.id})
             resultado.errores.append(ErrorLectura(anexo.id, "error_lectura", "integridad_sha256"))
             return
         except Exception as e:  # noqa: BLE001 - el error de un anexo no detiene la solicitud
@@ -387,6 +400,7 @@ class Lector:
                 en_curso.clave_de[anexo.id] = documento.clave
             if documento.estado == Estado.LEIDO:
                 abierto.total_paginas = documento.total_paginas or 0
+                abierto.totales.update(_totales(anexo, documento))
             self._registrar_documento(anexo.id, documento, paso.desde, resultado.errores)
             _avisar_paginas(anexo, documento)
             for pagina in documento.paginas:
@@ -476,6 +490,9 @@ class Lector:
         if pagina.imagen is not None and not self._cupo_ocr(anexo.id, pagina.numero, en_curso, errores):
             if pagina.texto.strip():
                 con_su_texto()
+            else:
+                _registrar_pagina(abierto.resultado, anexo, pagina, abierto.totales.get(documento[0]),
+                                  Origen.OCR.value, SIN_LEER, motivo="max_paginas_ocr_anexo")
             return
         if pagina.imagen is None:
             con_su_texto()
@@ -513,6 +530,9 @@ class Lector:
             if not futuro.done():
                 abierto.cancelar()
                 resto = [p for p, _ in pendientes[i:]]
+                for p in resto:
+                    _registrar_pagina(resultado, anexo, p, abierto.totales.get(_documento_id(anexo, p)),
+                                      Origen.OCR.value, SIN_LEER, motivo="limite_tiempo_solicitud")
                 desde = 1 if any(p.sufijo for p in resto) else \
                     min((p.numero for p in resto if p.numero is not None), default=pagina.numero)
                 resultado.errores.append(ErrorLectura(anexo.id, Estado.EXCEDIDO.value, "limite_tiempo_solicitud",
@@ -522,7 +542,7 @@ class Lector:
                     resultado.errores.append(ErrorLectura(_documento_id(anexo, pagina), Estado.EXCEDIDO.value,
                                                           "limite_tiempo_solicitud", pagina.numero, por_tiempo=True))
                 return False
-            self._agregar_pagina(anexo, pagina, futuro, resultado)
+            self._agregar_pagina(anexo, pagina, futuro, resultado, abierto.totales.get(_documento_id(anexo, pagina)))
         return True
 
     def _extraer(self, contenido: bytes, mime: str, abierto: _Abierto, claves: tuple[str, ...], limite: float,
@@ -570,7 +590,7 @@ class Lector:
                                         aviso.codigo, aviso.detalle))
 
     def _agregar_pagina(self, anexo: Anexo, pagina: PaginaExtraida, futuro: Future[PaginaLeida],
-                        resultado: ResultadoLectura) -> None:
+                        resultado: ResultadoLectura, total: int | None = None) -> None:
         documento_id = _documento_id(anexo, pagina)
         try:
             leida = futuro.result()
@@ -579,10 +599,17 @@ class Lector:
                 log.warning("Anexo %s página %s: OCR sin terminar por tiempo", anexo.id, pagina.numero)
                 resultado.errores.append(ErrorLectura(documento_id, Estado.EXCEDIDO.value, TIEMPO_OCR, pagina.numero,
                                                       por_tiempo=True))
+                _registrar_pagina(resultado, anexo, pagina, total, Origen.OCR.value, SIN_LEER, motivo=TIEMPO_OCR)
                 return
             log.warning("Anexo %s página %s: OCR fallido (%s)", anexo.id, pagina.numero, type(e).__name__)
             resultado.errores.append(ErrorLectura(documento_id, "error_lectura", type(e).__name__, pagina.numero))
+            _registrar_pagina(resultado, anexo, pagina, total, Origen.OCR.value, SIN_LEER, motivo="error_lectura")
             return
+        _registrar_pagina(resultado, anexo, pagina, total, leida.origen.value,
+                          SIN_LEER if leida.tiempo_agotado else leida.estado.value,
+                          motivo=TIEMPO_OCR if leida.tiempo_agotado else leida.motivo,
+                          confianza_lectura=leida.confianza, requiere_revision=leida.requiere_revision,
+                          giro=leida.giro)
         log.info("Anexo %s página %s: origen=%s estado=%s confianza=%s intentos=%s", anexo.id, pagina.numero,
                  leida.origen.value, leida.estado.value, leida.confianza,
                  [(i.origen.value, i.motor, i.version, i.confianza, i.rechazo) for i in leida.intentos])
@@ -714,7 +741,23 @@ def _leer_avisando(documento_id: str, nombre: str, numero: int | None, texto: st
 
 def _pagina_de_region(pagina: PaginaExtraida, indice: int) -> PaginaExtraida:
     return PaginaExtraida(pagina.numero, clave=f"{pagina.clave}:r{indice}", sufijo=pagina.sufijo,
-                          nombre_interno=pagina.nombre_interno)
+                          nombre_interno=pagina.nombre_interno, region=True)
+
+
+def _registrar_pagina(resultado: ResultadoLectura, anexo: Anexo, pagina: PaginaExtraida, total: int | None,
+                      origen_texto: str, estado: str, **detalle) -> None:
+    # Una región incrustada no es una página: su texto queda en los fragmentos de la página.
+    if not pagina.region:
+        resultado.paginas.append(LecturaPagina(
+            documento_id=_documento_id(anexo, pagina), documento_nombre=_nombre(anexo, pagina),
+            origen_texto=origen_texto, estado=estado, pagina=pagina.numero, total_paginas=total, **detalle))
+
+
+def _totales(anexo: Anexo, documento: DocumentoExtraido) -> dict[str, int | None]:
+    totales: dict[str, int | None] = {f"{anexo.id}:{sufijo}": total for sufijo, (_, total) in documento.internos.items()}
+    if documento.paginas_propias:
+        totales[anexo.id] = documento.paginas_propias
+    return totales
 
 
 def claves_candidatas(solicitud: Solicitud, maximo: int, textos: Iterable[str] = ()) -> tuple[str, ...]:

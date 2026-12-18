@@ -7,7 +7,7 @@
 | `radicacion/` | Paquete de producción: los dos jobs, el servicio, la línea de comandos y toda la lógica |
 | `demo/` | Interfaz web local sobre la misma lógica. No va en la imagen ni en el paquete |
 | `docs/` | Documentación, diagramas (`diagramas/`) e imágenes |
-| `infra/bigquery/` | Esquema, migraciones y retención |
+| `infra/bigquery/` | Esquema y retención |
 | `infra/terraform/` | Infraestructura como código, opcional |
 | `infra/emuladores.sh` | Firestore y Cloud Storage emulados para las pruebas |
 | `infra/verificar_dependencias.py` | Comprueba que `requirements/*.txt` cubra lo declarado en `pyproject.toml` |
@@ -105,7 +105,7 @@ Dos excepciones al sentido de las flechas, ambas importaciones directas: `seguri
 | Formato de archivo | Extractor en `p1_recepcion/formatos/` y validación en `seguridad/archivos.py` |
 | Sistema externo o almacén | Puerto en `puertos.py`, adaptador en `adaptadores/` y ensamblado en `app/contenedor.py` |
 | Variable de entorno | `config.py` y [`configuracion.md`](configuracion.md) |
-| Tabla o columna | `infra/bigquery/esquema.sql`, una migración nueva, los dos adaptadores y [`modelo_datos.md`](modelo_datos.md) |
+| Tabla o columna | `infra/bigquery/esquema.sql`, `radicacion/base_conocimiento/tablas.py` (tabla nueva), los adaptadores de BigQuery y SQLite y [`modelo_datos.md`](modelo_datos.md); `tests/unit/test_esquema_coherente.py` falla si no coinciden |
 | Alerta o evento | `transversal/observabilidad.py` y [`operacion.md`](operacion.md) |
 | Endpoint del servicio | `servicio/api.py` y [`servicio.md`](servicio.md) |
 

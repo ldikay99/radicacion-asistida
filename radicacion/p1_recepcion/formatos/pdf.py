@@ -30,6 +30,13 @@ from radicacion.p1_recepcion.formatos.base import (
 )
 from radicacion.p1_recepcion.formatos.despacho import extraer_hijo, incorporar_hijo
 from radicacion.p1_recepcion.formatos.firmados import FirmasDeHijos
+from radicacion.p1_recepcion.formatos.ocultos import (  # noqa: F401 - los códigos se reexportan
+    TAMANO_MINIMO_VISIBLE_PT,
+    TEXTO_OCULTO_CON_DATOS,
+    TEXTO_OCULTO_OMITIDO,
+    aviso_oculto,
+    es_blanco,
+)
 from radicacion.p1_recepcion.ocr.metricas import UMBRALES, evaluar_texto
 from radicacion.p1_recepcion.ocr.preprocesamiento import MAX_PIXELES_OCR, a_png, ampliar, enderezar
 
@@ -42,9 +49,6 @@ log = logging.getLogger(__name__)
 MIME_PDF = "application/pdf"
 MIN_TRAZOS_TEXTO_VECTORIAL = 50
 PPP_OCR = 300
-TEXTO_OCULTO_CON_DATOS = "texto_oculto_con_datos"
-TEXTO_OCULTO_OMITIDO = "texto_oculto_omitido"
-_DATOS_EN_OCULTO = re.compile(r"\d(?:[\s.,-]?\d){4,}|[\w.+-]+@[\w-]+\.\w")
 _CANDADO = threading.RLock()
 _ERROR_CLAVE = 4
 
@@ -195,7 +199,7 @@ class _PaginaPdfium:
             for i in range(tp.count_chars()):
                 if pdfium_c.FPDFText_IsGenerated(tp.raw, i) == 1:
                     continue
-                oculto = pdfium_c.FPDFText_GetFontSize(tp.raw, i) < 2 \
+                oculto = pdfium_c.FPDFText_GetFontSize(tp.raw, i) < TAMANO_MINIMO_VISIBLE_PT \
                     and bool(pdfium_c.FPDFText_GetLooseCharBox(tp.raw, i, holgada)) \
                     and abs(holgada.top - holgada.bottom) < 2
                 objeto = pdfium_c.FPDFText_GetTextObject(tp.raw, i)
@@ -204,7 +208,7 @@ class _PaginaPdfium:
                     imagenes = self._fondos(solo_imagenes=True) if imagenes is None else imagenes
                     oculto = not debajo(i, imagenes)
                 elif not oculto and pdfium_c.FPDFText_GetFillColor(tp.raw, i, r, g, b, a) \
-                        and min(r.value, g.value, b.value) > 240:
+                        and es_blanco(r.value, g.value, b.value):
                     fondos = self._fondos() if fondos is None else fondos
                     oculto = not debajo(i, fondos)
                 if oculto:
@@ -816,8 +820,7 @@ def extraer_pdf(contenido: bytes, ctx: Contexto) -> DocumentoExtraido:
             pagina, quitado = _extraer_pagina(documento.pagina(i), i + 1, ctx)
             resultado.paginas.append(pagina)
             if quitado:
-                codigo = TEXTO_OCULTO_CON_DATOS if _con_datos(quitado) else TEXTO_OCULTO_OMITIDO
-                resultado.avisos.append(Aviso(codigo, f"pagina {i + 1}: {len(quitado)} caracteres"))
+                resultado.avisos.append(aviso_oculto(quitado, f"pagina {i + 1}"))
         if documento.paginas > ctx.cfg.max_paginas_pdf and len(rango) and rango.stop == limite:
             resultado.avisos.append(Aviso("paginas_truncadas", f"max_paginas_pdf={ctx.cfg.max_paginas_pdf}"))
         clave = documento.clave if documento.desbloqueado else ""
@@ -945,13 +948,6 @@ def _parte_mas_larga(texto: str, letras: list[str], desde: int) -> tuple[int, re
         medio = (bajo + alto + 1) // 2
         bajo, alto = (medio, alto) if buscar(medio, True) else (bajo, medio - 1)
     return (bajo, buscar(bajo, True)) if bajo >= _MIN_PARTE_OCULTA else (0, None)
-
-
-def _con_datos(texto: str) -> bool:
-    """Un número, un correo o una instrucción escondidos: alguien quiso que la máquina los leyera."""
-    from radicacion.seguridad.instrucciones import detectar_instrucciones_ocultas
-
-    return bool(_DATOS_EN_OCULTO.search(texto) or detectar_instrucciones_ocultas(texto))
 
 
 def _area(caja: CajaPDF) -> float:

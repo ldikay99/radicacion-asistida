@@ -20,6 +20,7 @@ from radicacion.p1_recepcion.formatos.base import (
     Protegido,
 )
 from radicacion.p1_recepcion.formatos.hojas import MAX_COLUMNAS_COMBINADA, Hoja, texto_hoja
+from radicacion.p1_recepcion.formatos.ocultos import TAMANO_MINIMO_VISIBLE_PT, avisar_ocultos, hex_blanco
 from radicacion.p1_recepcion.formatos.ofimatica import Segmentos, region
 
 MIME_ODT = "application/vnd.oasis.opendocument.text"
@@ -50,6 +51,10 @@ _ANIDADOS = frozenset({_q("draw", "frame"), _q("text", "note"), _q("office", "an
 _OMITIDOS = frozenset({_q("office", "annotation"), _q("text", "tracked-changes"), _q("office", "forms")})
 _ESPACIO, _TABULADOR, _SALTO = _q("text", "s"), _q("text", "tab"), _q("text", "line-break")
 _HREF = _q("xlink", "href")
+_CAMPO_TEXTO_OCULTO, _CAMPO_PARRAFO_OCULTO = _q("text", "hidden-text"), _q("text", "hidden-paragraph")
+_ESTA_OCULTO = _q("text", "is-hidden")
+_ESTILO_TEXTO, _ESTILO_TABLA = _q("text", "style-name"), _q("table", "style-name")
+_MOSTRAR = _q("text", "display")
 _ENCABEZADOS = etree.XPath("//style:master-page/style:header | //style:master-page/style:header-first", namespaces=_NS)
 _PIES = etree.XPath("//style:master-page/style:footer | //style:master-page/style:footer-first", namespaces=_NS)
 _DIAPOSITIVAS = etree.XPath("/office:document-content/office:body/office:presentation/draw:page", namespaces=_NS)
@@ -99,44 +104,111 @@ class _Paquete:
         self.zip.close()
 
 
-def _texto_propio(elemento) -> str:
+class _Ocultos:
+
+    def __init__(self, *raices) -> None:
+        crudos: dict[str, tuple[str | None, dict[str, bool]]] = {}
+        for raiz in raices:
+            for estilo in raiz.iter(_ESTILO) if raiz is not None else ():
+                crudos[estilo.get(_q("style", "name"))] = (estilo.get(_q("style", "parent-style-name")),
+                                                          _propiedades(estilo))
+        self.estilos = {nombre: self._resolver(crudos, nombre, frozenset()) for nombre in crudos}
+        self.activo = any(p.get("invisible") or p.get("blanco") for p in self.estilos.values())
+        self.quitado: list[str] = []
+
+    def _resolver(self, crudos, nombre: str | None, vistos: frozenset[str]) -> dict[str, bool]:
+        if nombre not in crudos or nombre in vistos:
+            return {}
+        padre, propias = crudos[nombre]
+        return {**self._resolver(crudos, padre, vistos | {nombre}), **propias}
+
+    def heredar(self, base: dict[str, bool], elemento) -> dict[str, bool]:
+        if not self.activo:
+            return base
+        return {**base, **self.estilos.get(elemento.get(_ESTILO_TEXTO) or elemento.get(_ESTILO_TABLA), {})}
+
+    def contexto(self, elemento) -> dict[str, bool]:
+        efectivas: dict[str, bool] = {}
+        if self.activo:
+            for nodo in (*reversed(list(elemento.iterancestors())), elemento):
+                efectivas = self.heredar(efectivas, nodo)
+        return efectivas
+
+    def oculto(self, elemento, efectivas: dict[str, bool]) -> bool:
+        return bool(efectivas.get("invisible") or (efectivas.get("blanco") and not efectivas.get("fondo"))
+                    or any(h.tag == _CAMPO_PARRAFO_OCULTO and h.get(_ESTA_OCULTO) == "true" for h in elemento))
+
+    def tomar(self) -> list[str]:
+        quitado, self.quitado = self.quitado, []
+        return quitado
+
+
+def _propiedades(estilo) -> dict[str, bool]:
+    propias: dict[str, bool] = {}
+    texto = estilo.find("style:text-properties", _NS)
+    if texto is not None:
+        tamano = _cm(texto.get(_q("fo", "font-size")))
+        if texto.get(_MOSTRAR) == "none" or (tamano is not None and tamano < TAMANO_MINIMO_VISIBLE_PT * 2.54 / 72):
+            propias["invisible"] = True
+        if texto.get(_q("fo", "color")):
+            propias["blanco"] = hex_blanco(texto.get(_q("fo", "color")).lstrip("#"))
+    for nombre in ("style:text-properties", "style:paragraph-properties", "style:table-cell-properties"):
+        propiedades = estilo.find(nombre, _NS)
+        color = propiedades.get(_q("fo", "background-color")) if propiedades is not None else None
+        if color and color != "transparent" and not hex_blanco(color.lstrip("#")):
+            propias["fondo"] = True
+    return propias
+
+
+def _texto_propio(elemento, ocultos: _Ocultos | None = None, efectivas: dict[str, bool] | None = None) -> str:
     """Texto de un párrafo sin el de los marcos, notas y comentarios anidados (se recorren aparte)."""
-    partes = [elemento.text or ""]
+    if ocultos is not None and efectivas is None:
+        efectivas = ocultos.contexto(elemento)
+    oculto = ocultos is not None and ocultos.oculto(elemento, efectivas)
+    partes: list[str] = []
+    propias = ocultos.quitado if oculto else partes
+    propias.append(elemento.text or "")
     for hijo in elemento:
         if hijo.tag == _ESPACIO:
-            partes.append(" " * min(int(hijo.get(_q("text", "c")) or 1), 100))
+            propias.append(" " * min(int(hijo.get(_q("text", "c")) or 1), 100))
         elif hijo.tag == _TABULADOR:
-            partes.append("\t")
+            propias.append("\t")
         elif hijo.tag == _SALTO:
-            partes.append("\n")
+            propias.append("\n")
+        elif hijo.tag == _CAMPO_TEXTO_OCULTO and ocultos is not None and hijo.get(_ESTA_OCULTO) == "true":
+            ocultos.quitado.append("".join(hijo.itertext()))
         elif isinstance(hijo.tag, str) and hijo.tag not in _ANIDADOS:
-            partes.append(_texto_propio(hijo))
-        partes.append(hijo.tail or "")
+            partes.append(_texto_propio(hijo, ocultos, ocultos.heredar(efectivas, hijo) if ocultos else None))
+        propias.append(hijo.tail or "")
     return "".join(partes)
 
 
-def _celda(celda) -> str:
-    return " ".join(" ".join(_texto_propio(p).split()) for p in celda.iter(*_PARRAFOS))
+def _celda(celda, ocultos: _Ocultos | None = None) -> str:
+    return " ".join(" ".join(_texto_propio(p, ocultos).split()) for p in celda.iter(*_PARRAFOS))
 
 
-def _fila(fila) -> str:
+def _fila(fila, ocultos: _Ocultos | None = None) -> str:
     celdas: list[str] = []
     for celda in fila.iter(_CELDA):
-        texto = _celda(celda)
+        texto = _celda(celda, ocultos)
         if texto and (not celdas or celdas[-1] != texto):
             celdas.append(texto)
     return " | ".join(celdas)
 
 
-def _recorrer(raiz, texto: Callable[[str], None], imagen: Callable[[etree._Element], None]) -> None:
+def _recorrer(raiz, texto: Callable[[str], None], imagen: Callable[[etree._Element], None],
+              ocultos: _Ocultos | None = None) -> None:
     caminante = etree.iterwalk(raiz, events=("start",))
     for _, elemento in caminante:
         if elemento.tag in _OMITIDOS:
             caminante.skip_subtree()
+        elif ocultos is not None and elemento.get(_MOSTRAR) == "none":
+            ocultos.quitado.append("".join(elemento.itertext()))
+            caminante.skip_subtree()
         elif elemento.tag in _PARRAFOS:
-            texto(_texto_propio(elemento))
+            texto(_texto_propio(elemento, ocultos))
         elif elemento.tag == _FILA:
-            texto(_fila(elemento))
+            texto(_fila(elemento, ocultos))
             caminante.skip_subtree()
         elif elemento.tag == _IMAGEN:
             imagen(elemento)
@@ -161,13 +233,15 @@ def extraer_odt(contenido: bytes, ctx: Contexto) -> DocumentoExtraido:
             if datos is not None:
                 segmentos.imagen(f"/{ruta}", datos)
 
-        estilos = paquete.xml("styles.xml", obligatorio=False)
+        estilos, contenido_xml = paquete.xml("styles.xml", obligatorio=False), paquete.xml("content.xml")
+        ocultos = _Ocultos(estilos, contenido_xml)
         for encabezado in _ENCABEZADOS(estilos) if estilos is not None else ():
-            _recorrer(encabezado, segmentos.texto, imagen)
-        for cuerpo in _CUERPO_TEXTO(paquete.xml("content.xml")):
-            _recorrer(cuerpo, segmentos.texto, imagen)
+            _recorrer(encabezado, segmentos.texto, imagen, ocultos)
+        for cuerpo in _CUERPO_TEXTO(contenido_xml):
+            _recorrer(cuerpo, segmentos.texto, imagen, ocultos)
         for pie in _PIES(estilos) if estilos is not None else ():
-            _recorrer(pie, segmentos.texto, imagen)
+            _recorrer(pie, segmentos.texto, imagen, ocultos)
+        avisar_ocultos(segmentos.avisos, ocultos.tomar())
         return segmentos.resultado()
     finally:
         paquete.cerrar()
@@ -322,8 +396,10 @@ def _fecha_ods(valor: str):
 def extraer_odp(contenido: bytes, ctx: Contexto) -> DocumentoExtraido:
     paquete = _Paquete(contenido, ctx)
     try:
-        diapositivas = _DIAPOSITIVAS(paquete.xml("content.xml"))
-        tamanos = _tamanos_pagina(paquete.xml("styles.xml", obligatorio=False))
+        contenido_xml, estilos = paquete.xml("content.xml"), paquete.xml("styles.xml", obligatorio=False)
+        diapositivas = _DIAPOSITIVAS(contenido_xml)
+        tamanos = _tamanos_pagina(estilos)
+        ocultos = _Ocultos(estilos, contenido_xml)
         limite = min(len(diapositivas), ctx.cfg.max_paginas_pdf)
         resultado = DocumentoExtraido(total_paginas=limite)
         rango = ctx.rango(limite)
@@ -333,7 +409,8 @@ def extraer_odp(contenido: bytes, ctx: Contexto) -> DocumentoExtraido:
             tamano = tamanos.get(diapositiva.get(_q("draw", "master-page-name")))
             textos: list[str] = []
             _recorrer(diapositiva, textos.append,
-                      lambda imagen: _region_odp(imagen, paquete, pagina, tamano, resultado.avisos))
+                      lambda imagen: _region_odp(imagen, paquete, pagina, tamano, resultado.avisos), ocultos)
+            avisar_ocultos(resultado.avisos, ocultos.tomar(), f"diapositiva {i + 1}")
             pagina.texto = "\n".join(t.strip() for t in textos if t.strip())
             resultado.paginas.append(pagina)
         if len(diapositivas) > limite and len(rango) and rango.stop == limite:

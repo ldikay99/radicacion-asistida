@@ -93,6 +93,14 @@ def test_pagina_sin_texto_llama_al_ocr():
     assert 0 < opciones.tiempo_maximo_s <= Motores(ocr).presupuesto_s
 
 
+def test_pagina_girada_por_el_motor_conserva_el_giro():
+    from dataclasses import replace
+
+    girada = replace(resultado_sintetico(LEIDO, 0.93), giro=270)
+    assert leer_pagina("", b"IMAGEN", "image/png", motores(OCRGuion(girada))).giro == 270
+    assert leer_pagina(NATIVO, b"IMAGEN", "image/png", motores(OCRGuion())).giro == 0
+
+
 def test_pagina_mixta_pasa_por_ocr_aunque_el_nativo_sea_bueno():
     ocr = OCRGuion(resultado_sintetico(NATIVO + "\n" + LEIDO, 0.9))
     pagina = leer_pagina(NATIVO, b"IMAGEN", "image/png", motores(ocr), mixta=True)

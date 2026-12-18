@@ -98,7 +98,7 @@ Los comandos de la línea de comandos local (`procesar`, `estado`, `bandeja`, `c
 
 ## Catálogo de eventos y alertas
 
-Definido en `radicacion/transversal/observabilidad.py` (`CATALOGO`), salvo `RAD-P1-ORIGINAL-ALTERADO`, que emite la lectura de P1 (`radicacion/p1_recepcion/lectura.py`), y `RAD-SERVICIO-ENTREGA-AGOTADA`, que emite el servicio (`radicacion/servicio/entregas.py`). Los códigos son estables.
+Definido en `radicacion/transversal/observabilidad.py` (`CATALOGO`); `RAD-P1-ORIGINAL-ALTERADO` lo emite la lectura de P1 (`radicacion/p1_recepcion/lectura.py`) y `RAD-SERVICIO-ENTREGA-AGOTADA`, el servicio (`radicacion/servicio/entregas.py`). Los códigos son estables.
 
 | Código | Job | Severidad | Significado | Acción |
 |---|---|---|---|---|
@@ -236,7 +236,7 @@ Se ajustan sin desplegar; P2 los relee cada 5 minutos en GCP (cada 5 segundos en
 
 ## Índice de ejemplos de clasificación
 
-Radicados históricos de SGDEA, seudonimizados, que orientan la clasificación ([`arquitectura.md`](arquitectura.md#base-de-conocimiento)). Se carga con `cli cargar-ejemplos`, que lee la réplica de SGDEA en BigQuery solo con consultas `SELECT` (`RAD_REPLICA_SGDEA_PROYECTO`, `RAD_REPLICA_SGDEA_DATASET`), seudonimiza cada descripción en memoria, descarta las que traen instrucciones ocultas o un tipo de solicitud fuera del catálogo, calcula los vectores con el modelo configurado (`RAD_PROYECTO_GCP`) y guarda en el índice: con `RAD_AMBIENTE=local`, un archivo SQLite (`--destino`, o `RAD_RUTA_EJEMPLOS`); en otro ambiente, la tabla `ejemplos_clasificacion` del dataset (migración `004`). La cuenta que la ejecuta necesita lectura en la réplica e inserción en la tabla; los jobs solo leen.
+Radicados históricos de SGDEA, seudonimizados, que orientan la clasificación ([`arquitectura.md`](arquitectura.md#base-de-conocimiento)). Se carga con `cli cargar-ejemplos`, que lee la réplica de SGDEA en BigQuery solo con consultas `SELECT` (`RAD_REPLICA_SGDEA_PROYECTO`, `RAD_REPLICA_SGDEA_DATASET`), seudonimiza cada descripción en memoria, descarta las que traen instrucciones ocultas o un tipo de solicitud fuera del catálogo, calcula los vectores con el modelo configurado (`RAD_PROYECTO_GCP`) y guarda en el índice: con `RAD_AMBIENTE=local`, un archivo SQLite (`--destino`, o `RAD_RUTA_EJEMPLOS`); en otro ambiente, la tabla `ejemplos_clasificacion` del dataset. La cuenta que la ejecuta necesita lectura en la réplica e inserción en la tabla; los jobs solo leen.
 
 ```bash
 python -m radicacion.app.cli cargar-ejemplos --desde AAAA-MM-DD --hasta AAAA-MM-DD \
@@ -292,22 +292,24 @@ Un candado vigente sin corrida en ejecución vence solo (`RAD_CANDADO_CORRIDA_S`
 
 ### Vectores por modelo
 
-Tras cambiar el modelo de embeddings, los fragmentos anteriores conservan sus vectores; la búsqueda descarta los de otra dimensión:
+Tras cambiar el modelo de vectores, los fragmentos anteriores conservan los suyos; la búsqueda por significado no usa los de otro modelo (esos fragmentos siguen en la búsqueda exacta y por palabras):
 
 ```sql
-SELECT modelo_embedding, ARRAY_LENGTH(embedding) AS dimension, COUNT(*) AS fragmentos, MAX(fecha_recepcion) AS ultima
+SELECT modelo_vector, ARRAY_LENGTH(vector) AS dimension, COUNT(*) AS fragmentos, MAX(fecha_recepcion) AS ultima
 FROM `PROYECTO.DATASET.fragmentos`
 WHERE fecha_recepcion >= DATE_SUB(CURRENT_DATE(), INTERVAL 30 DAY)
-GROUP BY modelo_embedding, dimension;
+GROUP BY modelo_vector, dimension;
 ```
 
-### Migraciones aplicadas
+### Lectura de una solicitud por página
 
 ```sql
-SELECT id, aplicada_en, checksum FROM `PROYECTO.DATASET.migraciones_aplicadas` ORDER BY id;
+SELECT documento_nombre, pagina, total_paginas, origen_texto, estado, motivo, confianza_lectura, requiere_revision, giro
+FROM `PROYECTO.DATASET.paginas_leidas`
+WHERE fecha_recepcion = DATE '2026-12-01' AND solicitud_id = 'sol_0123456789abcdef'
+QUALIFY ROW_NUMBER() OVER (PARTITION BY documento_id, pagina ORDER BY insertado_en DESC) = 1
+ORDER BY documento_id, pagina;
 ```
-
-El procedimiento para aplicar las pendientes está en [`modelo_datos.md`](modelo_datos.md#ambiente-existente).
 
 ## Supresión de los datos de una persona
 
@@ -367,6 +369,7 @@ SELECT JSON_VALUE(a.ruta_almacen) AS objeto
 FROM `PROYECTO.DATASET.solicitudes`, UNNEST(JSON_QUERY_ARRAY(datos.anexos)) AS a
 WHERE fecha_recepcion = fecha AND solicitud_id = solicitud;
 DELETE FROM `PROYECTO.DATASET.fragmentos` WHERE fecha_recepcion = fecha AND solicitud_id = solicitud;
+DELETE FROM `PROYECTO.DATASET.paginas_leidas` WHERE fecha_recepcion = fecha AND solicitud_id = solicitud;
 DELETE FROM `PROYECTO.DATASET.datos_extraidos` WHERE fecha_recepcion = fecha AND solicitud_id = solicitud;
 DELETE FROM `PROYECTO.DATASET.lecturas_completas` WHERE fecha_recepcion = fecha AND solicitud_id = solicitud;
 DELETE FROM `PROYECTO.DATASET.cola_analisis` WHERE fecha_recepcion = fecha AND solicitud_id = solicitud;

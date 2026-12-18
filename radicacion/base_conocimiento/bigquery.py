@@ -13,6 +13,7 @@ from typing import Any
 
 import numpy as np
 
+from radicacion.base_conocimiento import tablas
 from radicacion.base_conocimiento.consultas_bigquery import TOPE_BYTES_CONSULTA, EjecutorBigQuery, arreglo, escalar
 from radicacion.base_conocimiento.identificadores import TablasBigQuery
 from radicacion.base_conocimiento.recuperacion import Candidatos, RecuperadorHibrido
@@ -26,6 +27,7 @@ from radicacion.dominio.modelos import (
     EstadoSolicitud,
     Evidencia,
     Fragmento,
+    LecturaPagina,
     Solicitud,
     ahora,
 )
@@ -45,7 +47,7 @@ METODO_P1 = "regla"
 _COLUMNAS_FRAGMENTO = ("fragmento_id", "solicitud_id", "documento_id", "documento_nombre", "tipo_documento",
                        "pagina", "orden", "tipo", "texto", "padre_id", "sospechoso", "origen_texto",
                        "confianza_lectura", "requiere_revision")
-_COLUMNAS_INDICE = ("texto_compacto", "palabras", "embedding", "insertado_en")
+_COLUMNAS_INDICE = ("texto_compacto", "palabras", "vector", "modelo_vector", "insertado_en")
 
 _PARTICION_EXACTA = "fecha_recepcion = @fecha_recepcion"
 _PARTICION_VENTANA = "fecha_recepcion >= @desde"
@@ -58,18 +60,12 @@ _CONFLICTO_CONCURRENTE = "concurrent update"
 _COLUMNAS_CASO = ("solicitud_id", "fecha_recepcion", "estado", "datos", "lectura_evaluada", "conciliacion",
                   "proxima_conciliacion", "adjuntos_pendientes", "formulario_enviado", "numero_radicado",
                   "proximo_envio_formulario", "huella_documento")
-_COLUMNA_FALTANTE = ("unrecognized name", "not found inside", "not present in table", "no such field",
-                     "not found in table")
-MIGRACION_CASOS = "infra/bigquery/migraciones/001_casos_columnas_cola.sql"
-MIGRACION_RELECTURA = "infra/bigquery/migraciones/005_solicitudes_relectura.sql"
+_COLUMNAS_PAGINA = ("documento_id", "documento_nombre", "pagina", "total_paginas", "origen_texto", "estado", "motivo",
+                    "confianza_lectura", "requiere_revision", "giro")
 
 
 class SolicitudNoRegistrada(ValueError):
     """Se intentó escribir contenido de una solicitud que no existe en la tabla de solicitudes."""
-
-
-class EsquemaDesactualizado(RuntimeError):
-    pass
 
 
 class BaseConocimientoBigQuery:
@@ -104,7 +100,7 @@ class BaseConocimientoBigQuery:
             if solicitud_id in self._fechas:
                 return self._fechas[solicitud_id]
         filas = self._bq.consultar(
-            f"SELECT fecha_recepcion FROM {self._tabla('solicitudes')} "  # nosec B608
+            f"SELECT fecha_recepcion FROM {self._tabla(tablas.SOLICITUDES)} "  # nosec B608
             f"WHERE {_PARTICION_VENTANA} AND solicitud_id = @solicitud_id LIMIT 1",
             [escalar("solicitud_id", "STRING", solicitud_id), self._param_desde()], "fecha_solicitud")
         if not filas:
@@ -144,7 +140,7 @@ class BaseConocimientoBigQuery:
         [fila] = self._bq.consultar(self._sql_contenido(filtro, con_solicitud), parametros, "contenido")
         leida = VistaSolicitud(cargada=True, lectura_completa=int(fila["lecturas"] or 0) > 0)
         for f in fila["fragmentos"] or []:
-            leida.agregar_fragmento(_indexado(f))
+            leida.agregar_fragmento(_indexado(f, self._embeddings.modelo))
         for d in fila["datos"] or []:
             leida.agregar_dato(_dato(d), _como_momento(d["primero"]))
         with self._mutex:
@@ -161,19 +157,19 @@ class BaseConocimientoBigQuery:
             return vista
 
     def _sql_contenido(self, filtro: str, con_solicitud: bool) -> str:
-        solicitud = (f"(SELECT TO_JSON_STRING(datos) FROM {self._tabla('solicitudes')} WHERE {filtro} LIMIT 1)"  # nosec B608
+        solicitud = (f"(SELECT TO_JSON_STRING(datos) FROM {self._tabla(tablas.SOLICITUDES)} WHERE {filtro} LIMIT 1)"  # nosec B608
                      if con_solicitud else "CAST(NULL AS STRING)")
         columnas = ", ".join((*_COLUMNAS_FRAGMENTO, *_COLUMNAS_INDICE))
         return f"""
 SELECT {solicitud} AS solicitud,
-  ARRAY(SELECT AS STRUCT {columnas} FROM {self._tabla('fragmentos')} WHERE {filtro}
+  ARRAY(SELECT AS STRUCT {columnas} FROM {self._tabla(tablas.FRAGMENTOS)} WHERE {filtro}
         QUALIFY ROW_NUMBER() OVER (PARTITION BY fragmento_id ORDER BY insertado_en DESC) = 1) AS fragmentos,
   ARRAY(SELECT AS STRUCT campo, valor, fragmento_id, documento_nombre, pagina, cita, primero
         FROM (SELECT *, MIN(insertado_en) OVER (PARTITION BY campo, valor, fragmento_id) AS primero
-              FROM {self._tabla('datos_extraidos')} WHERE {filtro}
+              FROM {self._tabla(tablas.DATOS_EXTRAIDOS)} WHERE {filtro}
               QUALIFY ROW_NUMBER() OVER (PARTITION BY campo, valor, fragmento_id ORDER BY insertado_en DESC) = 1)
         ORDER BY primero) AS datos,
-  (SELECT COUNT(1) FROM {self._tabla('lecturas_completas')} WHERE {filtro}) AS lecturas
+  (SELECT COUNT(1) FROM {self._tabla(tablas.LECTURAS_COMPLETAS)} WHERE {filtro}) AS lecturas
 """  # nosec B608
 
     def _al_escribir(self, solicitud_id: str) -> VistaSolicitud | None:
@@ -187,25 +183,17 @@ SELECT {solicitud} AS solicitud,
     def guardar_solicitud(self, solicitud: Solicitud) -> None:
         fecha = fecha_particion(solicitud)
         pendiente = any(a.relectura is not None and a.relectura.pendiente for a in solicitud.anexos)
-        try:
-            self._bq.modificar(
-                f"MERGE {self._tabla('solicitudes')} AS T "  # nosec B608
-                "USING (SELECT @solicitud_id AS solicitud_id, @fecha_recepcion AS fecha_recepcion, "
-                "PARSE_JSON(@datos) AS datos, @relectura_pendiente AS relectura_pendiente) AS S "
-                "ON T.fecha_recepcion = @fecha_recepcion AND T.solicitud_id = S.solicitud_id "
-                "WHEN MATCHED THEN UPDATE SET datos = S.datos, relectura_pendiente = S.relectura_pendiente "
-                "WHEN NOT MATCHED THEN INSERT (solicitud_id, fecha_recepcion, datos, relectura_pendiente) "
-                "VALUES (S.solicitud_id, S.fecha_recepcion, S.datos, S.relectura_pendiente)",
-                [escalar("solicitud_id", "STRING", solicitud.id), escalar("fecha_recepcion", "DATE", fecha),
-                 escalar("datos", "STRING", solicitud.model_dump_json()),
-                 escalar("relectura_pendiente", "BOOL", pendiente)], "guardar_solicitud")
-        except Exception as error:
-            mensaje = str(error).casefold()
-            if any(m in mensaje for m in _COLUMNA_FALTANTE) and "relectura_pendiente" in mensaje:
-                raise EsquemaDesactualizado(
-                    f"la tabla solicitudes no tiene la columna relectura_pendiente; aplicar {MIGRACION_RELECTURA}"
-                ) from error
-            raise
+        self._bq.modificar(
+            f"MERGE {self._tabla(tablas.SOLICITUDES)} AS T "  # nosec B608
+            "USING (SELECT @solicitud_id AS solicitud_id, @fecha_recepcion AS fecha_recepcion, "
+            "PARSE_JSON(@datos) AS datos, @relectura_pendiente AS relectura_pendiente) AS S "
+            "ON T.fecha_recepcion = @fecha_recepcion AND T.solicitud_id = S.solicitud_id "
+            "WHEN MATCHED THEN UPDATE SET datos = S.datos, relectura_pendiente = S.relectura_pendiente "
+            "WHEN NOT MATCHED THEN INSERT (solicitud_id, fecha_recepcion, datos, relectura_pendiente) "
+            "VALUES (S.solicitud_id, S.fecha_recepcion, S.datos, S.relectura_pendiente)",
+            [escalar("solicitud_id", "STRING", solicitud.id), escalar("fecha_recepcion", "DATE", fecha),
+             escalar("datos", "STRING", solicitud.model_dump_json()),
+             escalar("relectura_pendiente", "BOOL", pendiente)], "guardar_solicitud")
         with self._mutex:
             self._fechas[solicitud.id] = fecha
             self._vistas.asegurar(solicitud.id).solicitud = solicitud.model_copy(deep=True)
@@ -215,7 +203,7 @@ SELECT {solicitud} AS solicitud,
         if limite <= 0:
             return []
         filas = self._bq.consultar(
-            f"SELECT solicitud_id, fecha_recepcion FROM {self._tabla('solicitudes')} "  # nosec B608
+            f"SELECT solicitud_id, fecha_recepcion FROM {self._tabla(tablas.SOLICITUDES)} "  # nosec B608
             f"WHERE {_PARTICION_VENTANA} AND relectura_pendiente "
             "ORDER BY fecha_recepcion, solicitud_id LIMIT @limite",
             [self._param_desde(), escalar("limite", "INT64", limite)], "por_releer")
@@ -230,7 +218,7 @@ SELECT {solicitud} AS solicitud,
         if not filtro:
             return None
         filas = self._bq.consultar(
-            f"SELECT TO_JSON_STRING(datos) AS datos FROM {self._tabla('solicitudes')} WHERE {filtro} LIMIT 1",  # nosec B608
+            f"SELECT TO_JSON_STRING(datos) AS datos FROM {self._tabla(tablas.SOLICITUDES)} WHERE {filtro} LIMIT 1",  # nosec B608
             parametros, "solicitud")
         if not filas:
             return None
@@ -250,7 +238,7 @@ SELECT {solicitud} AS solicitud,
                                        tuple(palabras(f.texto, limite=_MAX_PALABRAS_INDEXADAS)),
                                        np.asarray(v, dtype=np.float32)) for f, v in zip(unicos, vectores, strict=True)]
         filas = [self._fila_fragmento(i, fechas[i.fragmento.solicitud_id]) for i in indexados]
-        self._insertar("fragmentos", filas, [_huella(f.solicitud_id, f.id, f.texto) for f in unicos])
+        self._insertar(tablas.FRAGMENTOS, filas, [_huella(f.solicitud_id, f.id, f.texto) for f in unicos])
         with self._mutex:
             for indexado in indexados:
                 vista = self._al_escribir(indexado.fragmento.solicitud_id)
@@ -267,8 +255,8 @@ SELECT {solicitud} AS solicitud,
             "tipo": f.tipo.value, "texto": f.texto, "padre_id": f.padre_id, "sospechoso": f.sospechoso,
             "origen_texto": f.origen_texto, "confianza_lectura": f.confianza_lectura,
             "requiere_revision": f.requiere_revision, "texto_compacto": i.texto_compacto,
-            "palabras": list(i.palabras), "embedding": [float(x) for x in i.vector],
-            "modelo_embedding": self._embeddings.modelo, "insertado_en": i.insertado_en.isoformat(),
+            "palabras": list(i.palabras), "vector": [float(x) for x in i.vector],
+            "modelo_vector": self._embeddings.modelo, "insertado_en": i.insertado_en.isoformat(),
         }
 
     def fragmentos(self, solicitud_id: str) -> list[Fragmento]:
@@ -281,7 +269,7 @@ SELECT {solicitud} AS solicitud,
         if solicitud_id is not None:
             return self.por_ids(solicitud_id, [fragmento_id]).get(fragmento_id)
         filas = self._bq.consultar(
-            f"SELECT {', '.join(_COLUMNAS_FRAGMENTO)} FROM {self._tabla('fragmentos')} "  # nosec B608
+            f"SELECT {', '.join(_COLUMNAS_FRAGMENTO)} FROM {self._tabla(tablas.FRAGMENTOS)} "  # nosec B608
             f"WHERE {_PARTICION_VENTANA} AND fragmento_id = @fragmento_id "
             "ORDER BY insertado_en DESC LIMIT 1",
             [self._param_desde(), escalar("fragmento_id", "STRING", fragmento_id)], "fragmento_ventana")
@@ -315,7 +303,7 @@ SELECT {solicitud} AS solicitud,
         fecha = self._fecha_obligatoria(solicitud_id).isoformat()
         momento = ahora()
         filas = [_fila_dato(solicitud_id, fecha, d, momento.isoformat()) for d in unicos]
-        self._insertar("datos_extraidos", filas, [_huella(solicitud_id, d.model_dump_json()) for d in unicos])
+        self._insertar(tablas.DATOS_EXTRAIDOS, filas, [_huella(solicitud_id, d.model_dump_json()) for d in unicos])
         with self._mutex:
             vista = self._al_escribir(solicitud_id)
             if vista is not None:
@@ -333,7 +321,7 @@ SELECT {solicitud} AS solicitud,
 
     def marcar_lectura_completa(self, solicitud_id: str) -> None:
         fila = {"solicitud_id": solicitud_id, "fecha_recepcion": self._fecha_obligatoria(solicitud_id).isoformat()}
-        self._insertar("lecturas_completas", [fila], [_huella(solicitud_id, "lectura")])
+        self._insertar(tablas.LECTURAS_COMPLETAS, [fila], [_huella(solicitud_id, "lectura")])
         with self._mutex:
             vista = self._al_escribir(solicitud_id)
             if vista is not None:
@@ -351,7 +339,7 @@ SELECT {solicitud} AS solicitud,
         if not filtro:
             return None
         filas = self._bq.consultar(
-            f"SELECT TO_JSON_STRING(datos) AS datos FROM {self._tabla('casos')} WHERE {filtro} LIMIT 1",  # nosec B608
+            f"SELECT TO_JSON_STRING(datos) AS datos FROM {self._tabla(tablas.CASOS)} WHERE {filtro} LIMIT 1",  # nosec B608
             parametros, "caso")
         return Caso.model_validate_json(filas[0]["datos"]) if filas else None
 
@@ -370,7 +358,7 @@ SELECT {solicitud} AS solicitud,
         fuente = ", ".join("PARSE_JSON(@datos) AS datos" if c == "datos" else f"@{c} AS {c}" for c in _COLUMNAS_CASO)
         actualizar = ", ".join(f"{c} = S.{c}" for c in _COLUMNAS_CASO[2:])
         sql = (
-            f"MERGE {self._tabla('casos')} AS T USING (SELECT {fuente}) AS S "  # nosec B608
+            f"MERGE {self._tabla(tablas.CASOS)} AS T USING (SELECT {fuente}) AS S "  # nosec B608
             "ON T.fecha_recepcion = @fecha_recepcion AND T.solicitud_id = S.solicitud_id "
             f"WHEN MATCHED{condicion} THEN UPDATE SET {actualizar}, actualizado_en = CURRENT_TIMESTAMP() " + insertar
         )
@@ -395,14 +383,7 @@ SELECT {solicitud} AS solicitud,
             parametros.append(escalar("version_esperada", "INT64", version_esperada))
         with self._mutex:
             self._casos.pop(caso.solicitud_id, None)
-        try:
-            afectadas = self._bq.modificar(sql, parametros, "guardar_caso")
-        except Exception as error:
-            mensaje = str(error).casefold()
-            if any(m in mensaje for m in _COLUMNA_FALTANTE) and any(c in mensaje for c in _COLUMNAS_CASO[4:]):
-                raise EsquemaDesactualizado(
-                    f"la tabla casos no tiene las columnas de cola; aplicar {MIGRACION_CASOS}") from error
-            raise
+        afectadas = self._bq.modificar(sql, parametros, "guardar_caso")
         if afectadas == 1:
             with self._mutex:
                 self._casos[caso.solicitud_id] = datos
@@ -420,7 +401,7 @@ SELECT {solicitud} AS solicitud,
 
     def recalcular_huellas(self) -> int:
         filas = self._bq.consultar(
-            f"SELECT solicitud_id, fecha_recepcion, TO_JSON_STRING(datos) AS datos FROM {self._tabla('casos')} "  # nosec B608
+            f"SELECT solicitud_id, fecha_recepcion, TO_JSON_STRING(datos) AS datos FROM {self._tabla(tablas.CASOS)} "  # nosec B608
             f"WHERE {_PARTICION_VENTANA} AND conciliacion = @pendiente",
             [self._param_desde(), escalar("pendiente", "STRING", EstadoConciliacion.PENDIENTE.value)],
             "huellas_pendientes")
@@ -431,7 +412,7 @@ SELECT {solicitud} AS solicitud,
         for inicio in range(0, len(huellas), _LOTE_HUELLAS):
             lote = huellas[inicio:inicio + _LOTE_HUELLAS]
             self._bq.modificar(
-                f"UPDATE {self._tabla('casos')} AS T SET huella_documento = S.huella "  # nosec B608
+                f"UPDATE {self._tabla(tablas.CASOS)} AS T SET huella_documento = S.huella "  # nosec B608
                 "FROM (SELECT id AS solicitud_id, @huellas[OFFSET(i)] AS huella "
                 "FROM UNNEST(@ids) AS id WITH OFFSET AS i) AS S "
                 "WHERE T.fecha_recepcion IN UNNEST(@fechas) AND T.solicitud_id = S.solicitud_id",
@@ -449,7 +430,7 @@ SELECT {solicitud} AS solicitud,
         adicional = _FILTROS[FiltroCaso(filtro)] if filtro else ""
         valores = [EstadoSolicitud(e).value for e in estados]
         listados = self._bq.consultar(
-            f"SELECT solicitud_id, fecha_recepcion FROM {self._tabla('casos')} "  # nosec B608
+            f"SELECT solicitud_id, fecha_recepcion FROM {self._tabla(tablas.CASOS)} "  # nosec B608
             f"WHERE {_PARTICION_VENTANA} AND estado IN UNNEST(@estados){adicional} "
             "ORDER BY actualizado_en, solicitud_id LIMIT @limite",
             [self._param_desde(), arreglo("estados", "STRING", valores), escalar("limite", "INT64", limite)],
@@ -460,7 +441,7 @@ SELECT {solicitud} AS solicitud,
         with self._mutex:
             fechas = sorted({self._fechas[i] for i in ids})
         filas = self._bq.consultar(
-            f"SELECT TO_JSON_STRING(datos) AS datos FROM {self._tabla('casos')} "  # nosec B608
+            f"SELECT TO_JSON_STRING(datos) AS datos FROM {self._tabla(tablas.CASOS)} "  # nosec B608
             "WHERE fecha_recepcion IN UNNEST(@fechas) AND solicitud_id IN UNNEST(@ids) "
             "AND estado IN UNNEST(@estados)",
             [arreglo("fechas", "DATE", fechas), arreglo("ids", "STRING", ids), arreglo("estados", "STRING", valores)],
@@ -473,7 +454,7 @@ SELECT {solicitud} AS solicitud,
         if limite <= 0:
             return []
         filas = self._bq.consultar(
-            f"SELECT solicitud_id, fecha_recepcion FROM {self._tabla('casos')} "  # nosec B608
+            f"SELECT solicitud_id, fecha_recepcion FROM {self._tabla(tablas.CASOS)} "  # nosec B608
             f"WHERE {_PARTICION_VENTANA} AND conciliacion = @pendiente AND proxima_conciliacion <= @hasta "
             "ORDER BY proxima_conciliacion, solicitud_id LIMIT @limite",
             [self._param_desde(), escalar("pendiente", "STRING", EstadoConciliacion.PENDIENTE.value),
@@ -485,7 +466,7 @@ SELECT {solicitud} AS solicitud,
         if not numeros:
             return {}
         filas = self._bq.consultar(
-            f"SELECT numero_radicado, solicitud_id FROM {self._tabla('casos')} "  # nosec B608
+            f"SELECT numero_radicado, solicitud_id FROM {self._tabla(tablas.CASOS)} "  # nosec B608
             f"WHERE {_PARTICION_VENTANA} AND numero_radicado IN UNNEST(@numeros) ORDER BY solicitud_id",
             [self._param_desde(), arreglo("numeros", "STRING", list(numeros))], "radicados_asociados")
         return {f["numero_radicado"]: f["solicitud_id"] for f in reversed(filas)}
@@ -496,7 +477,7 @@ SELECT {solicitud} AS solicitud,
         if huella is None:
             return []
         filas = self._bq.consultar(
-            f"SELECT solicitud_id, fecha_recepcion FROM {self._tabla('casos')} "  # nosec B608
+            f"SELECT solicitud_id, fecha_recepcion FROM {self._tabla(tablas.CASOS)} "  # nosec B608
             "WHERE fecha_recepcion BETWEEN @desde AND @hasta AND conciliacion = @pendiente "
             "AND huella_documento = @huella ORDER BY solicitud_id",
             [escalar("desde", "DATE", desde), escalar("hasta", "DATE", hasta),
@@ -506,7 +487,7 @@ SELECT {solicitud} AS solicitud,
 
     def adquirir_candado(self, job: str, corrida_id: str, ttl_s: float) -> bool:
         """Toma el candado si venció o ya es de la corrida (solo actualiza la fila del job)."""
-        sql = (f"UPDATE {self._tabla('candados_corrida')} SET corrida_id = @corrida_id, "  # nosec B608
+        sql = (f"UPDATE {self._tabla(tablas.CANDADOS_CORRIDA)} SET corrida_id = @corrida_id, "  # nosec B608
                "vence_en = TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL @ttl_ms MILLISECOND), "
                "actualizado_en = CURRENT_TIMESTAMP() "
                "WHERE job = @job AND (vence_en <= CURRENT_TIMESTAMP() OR corrida_id = @corrida_id)")
@@ -514,22 +495,25 @@ SELECT {solicitud} AS solicitud,
         if afectadas is None or afectadas > 0:
             return bool(afectadas)
         filas = self._bq.consultar(
-            f"SELECT COUNT(1) AS n FROM {self._tabla('candados_corrida')} WHERE job = @job",  # nosec B608
+            f"SELECT corrida_id, vence_en, actualizado_en FROM {self._tabla(tablas.CANDADOS_CORRIDA)} "  # nosec B608
+            "WHERE job = @job",
             [escalar("job", "STRING", job)], "candado")
-        if not filas or int(filas[0]["n"]) == 0:
+        if not filas:
             raise CandadoNoInicializado(f"candados_corrida no tiene la fila del job {job}: ejecutar la carga inicial "
                                         "de infra/bigquery/esquema.sql")
+        log.info("kb.bq.candado ocupado job=%s corrida=%s desde=%s vence=%s", job, filas[0]["corrida_id"],
+                 filas[0]["actualizado_en"], filas[0]["vence_en"])
         return False
 
     def renovar_candado(self, job: str, corrida_id: str, ttl_s: float) -> bool:
-        sql = (f"UPDATE {self._tabla('candados_corrida')} SET "  # nosec B608
+        sql = (f"UPDATE {self._tabla(tablas.CANDADOS_CORRIDA)} SET "  # nosec B608
                "vence_en = TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL @ttl_ms MILLISECOND), "
                "actualizado_en = CURRENT_TIMESTAMP() WHERE job = @job AND corrida_id = @corrida_id")
         return bool(self._dml_candado(sql, job, corrida_id, ttl_s))
 
     def liberar_candado(self, job: str, corrida_id: str) -> None:
         self._bq.modificar(
-            f"UPDATE {self._tabla('candados_corrida')} SET vence_en = CURRENT_TIMESTAMP(), "  # nosec B608
+            f"UPDATE {self._tabla(tablas.CANDADOS_CORRIDA)} SET vence_en = CURRENT_TIMESTAMP(), "  # nosec B608
             "actualizado_en = CURRENT_TIMESTAMP() WHERE job = @job AND corrida_id = @corrida_id",
             [escalar("job", "STRING", job), escalar("corrida_id", "STRING", corrida_id)], "candado")
 
@@ -555,7 +539,7 @@ SELECT {solicitud} AS solicitud,
 
     def _marcar(self, solicitud_id: str) -> None:
         self._bq.modificar(
-            f"MERGE {self._tabla('cola_analisis')} AS T "  # nosec B608
+            f"MERGE {self._tabla(tablas.COLA_ANALISIS)} AS T "  # nosec B608
             "USING (SELECT @solicitud_id AS solicitud_id, @fecha_recepcion AS fecha_recepcion) AS S "
             "ON T.fecha_recepcion = @fecha_recepcion AND T.solicitud_id = S.solicitud_id "
             "WHEN MATCHED THEN UPDATE SET lectura_version = T.lectura_version + 1, "
@@ -569,8 +553,8 @@ SELECT {solicitud} AS solicitud,
         if limite <= 0:
             return []
         filas = self._bq.consultar(
-            f"SELECT q.solicitud_id, q.fecha_recepcion, q.lectura_version FROM {self._tabla('cola_analisis')} AS q "  # nosec B608
-            f"LEFT JOIN (SELECT solicitud_id, fecha_recepcion, lectura_evaluada FROM {self._tabla('casos')} "
+            f"SELECT q.solicitud_id, q.fecha_recepcion, q.lectura_version FROM {self._tabla(tablas.COLA_ANALISIS)} AS q "  # nosec B608
+            f"LEFT JOIN (SELECT solicitud_id, fecha_recepcion, lectura_evaluada FROM {self._tabla(tablas.CASOS)} "
             f"WHERE {_PARTICION_VENTANA}) AS c "
             "ON c.fecha_recepcion = q.fecha_recepcion AND c.solicitud_id = q.solicitud_id "
             f"WHERE q.{_PARTICION_VENTANA} "
@@ -592,7 +576,7 @@ SELECT {solicitud} AS solicitud,
         momento = ahora()
         filas = [{"huella": h, "solicitud_id": solicitud_id, "fecha_registro": momento.date().isoformat(),
                   "registrado_en": momento.isoformat()} for h in referencias.values()]
-        self._insertar("referencias_recepcion", filas,
+        self._insertar(tablas.REFERENCIAS_RECEPCION, filas,
                        [_huella("referencia", h, solicitud_id) for h in referencias.values()])
         ordenadas = self._solicitudes_por_huella(list(referencias.values()))
         resultado: dict[str, list[str]] = {}
@@ -611,7 +595,7 @@ SELECT {solicitud} AS solicitud,
 
     def _solicitudes_por_huella(self, huellas: list[str]) -> dict[str, list[str]]:
         filas = self._bq.consultar(
-            f"SELECT huella, solicitud_id FROM {self._tabla('referencias_recepcion')} "  # nosec B608
+            f"SELECT huella, solicitud_id FROM {self._tabla(tablas.REFERENCIAS_RECEPCION)} "  # nosec B608
             "WHERE fecha_registro >= @desde AND huella IN UNNEST(@huellas) "
             "QUALIFY ROW_NUMBER() OVER (PARTITION BY huella, solicitud_id ORDER BY registrado_en) = 1 "
             "ORDER BY huella, registrado_en, solicitud_id",
@@ -626,7 +610,7 @@ SELECT {solicitud} AS solicitud,
         if not huellas:
             return {}
         filas = self._bq.consultar(
-            f"SELECT huella, TO_JSON_STRING(datos) AS datos FROM {self._tabla('verificaciones_externas')} "  # nosec B608
+            f"SELECT huella, TO_JSON_STRING(datos) AS datos FROM {self._tabla(tablas.VERIFICACIONES_EXTERNAS)} "  # nosec B608
             "WHERE fecha_consulta >= @fecha_desde AND consultado_en >= @desde AND huella IN UNNEST(@huellas) "
             "QUALIFY ROW_NUMBER() OVER (PARTITION BY huella ORDER BY consultado_en DESC) = 1",
             [escalar("fecha_desde", "DATE", desde.astimezone(timezone.utc).date()),
@@ -639,8 +623,31 @@ SELECT {solicitud} AS solicitud,
         momento = ahora()
         filas = [{"huella": h, "fecha_consulta": momento.date().isoformat(), "consultado_en": momento.isoformat(),
                   "datos": json.dumps(d, ensure_ascii=False, sort_keys=True)} for h, d in registros.items()]
-        self._insertar("verificaciones_externas", filas,
+        self._insertar(tablas.VERIFICACIONES_EXTERNAS, filas,
                        [_huella("verificacion", h, momento.isoformat()) for h in registros])
+
+    def guardar_paginas(self, solicitud_id: str, paginas: list[LecturaPagina]) -> None:
+        """Solo agrega: la lectura toma la fila más reciente de cada documento y página."""
+        if not paginas:
+            return
+        fecha = self._fecha_obligatoria(solicitud_id).isoformat()
+        momento = ahora().isoformat()
+        filas = [{"solicitud_id": solicitud_id, "fecha_recepcion": fecha,
+                  **{c: getattr(p, c) for c in _COLUMNAS_PAGINA}, "insertado_en": momento} for p in paginas]
+        self._insertar(tablas.PAGINAS_LEIDAS, filas,
+                       [_huella(solicitud_id, p.model_dump_json(), momento) for p in paginas])
+
+    def paginas_leidas(self, solicitud_id: str) -> list[LecturaPagina]:
+        filtro, parametros = self._filtro(solicitud_id)
+        if not filtro:
+            return []
+        filas = self._bq.consultar(
+            f"SELECT {', '.join(_COLUMNAS_PAGINA)} FROM {self._tabla(tablas.PAGINAS_LEIDAS)} "  # nosec B608
+            f"WHERE {filtro} "
+            "QUALIFY ROW_NUMBER() OVER (PARTITION BY documento_id, pagina ORDER BY insertado_en DESC) = 1 "
+            "ORDER BY documento_id, pagina",
+            parametros, "paginas_leidas")
+        return [LecturaPagina(**{c: f[c] for c in _COLUMNAS_PAGINA}) for f in filas]
 
 
 def fecha_particion(solicitud: Solicitud) -> date:
@@ -681,9 +688,11 @@ def _fragmento(fila: Any) -> Fragmento:
     )
 
 
-def _indexado(fila: Any) -> FragmentoIndexado:
+def _indexado(fila: Any, modelo: str) -> FragmentoIndexado:
+    # Un vector de otro modelo no es comparable: el fragmento queda solo para la búsqueda por palabras.
+    vector = fila["vector"] if fila["modelo_vector"] == modelo else None
     return FragmentoIndexado(_fragmento(fila), _como_momento(fila["insertado_en"]), fila["texto_compacto"] or "",
-                             tuple(fila["palabras"] or ()), np.asarray(fila["embedding"] or (), dtype=np.float32))
+                             tuple(fila["palabras"] or ()), np.asarray(vector or (), dtype=np.float32))
 
 
 def _fila_dato(solicitud_id: str, fecha: str, dato: DatoExtraido, momento: str) -> dict[str, Any]:

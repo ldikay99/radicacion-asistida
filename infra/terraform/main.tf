@@ -41,6 +41,7 @@ locals {
     p1 = {
       solicitudes           = "escritura"
       fragmentos            = "escritura"
+      paginas_leidas        = "escritura"
       datos_extraidos       = "escritura"
       lecturas_completas    = "escritura"
       referencias_recepcion = "escritura"

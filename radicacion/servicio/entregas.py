@@ -14,10 +14,10 @@ from urllib.parse import urlsplit
 import httpx
 
 from radicacion.servicio.trabajos import RegistroEntregas
+from radicacion.transversal.observabilidad import ALERTA_SERVICIO_ENTREGA
 
 log = logging.getLogger(__name__)
 
-ALERTA_ENTREGA = "RAD-SERVICIO-ENTREGA-AGOTADA"
 MAX_INTENTOS = 12
 ESPERA_INICIAL_S = 15.0
 ESPERA_MAXIMA_S = 3600.0
@@ -83,7 +83,7 @@ class Entregas:
         if error:
             log.log(logging.ERROR if agotada else logging.WARNING, "entrega fallida trabajo=%s destino=%s intentos=%d error=%s",
                     entrega.trabajo_id, entrega.destino, entrega.intentos, error,
-                    extra={"alerta": ALERTA_ENTREGA} if agotada else None)
+                    extra={"alerta": ALERTA_SERVICIO_ENTREGA} if agotada else None)
         return True
 
     def _enviar(self, trabajo_id: str, destino: str) -> str | None:

@@ -55,7 +55,7 @@ def extraer_txt(contenido: bytes, ctx: Contexto) -> DocumentoExtraido:
         return DocumentoExtraido()
     texto = decodificar(contenido)
     if ctx.nombre.lower().endswith(_EXTENSIONES_TABULARES):
-        csv.field_size_limit(len(texto) + 1)
+        csv.field_size_limit(max(csv.field_size_limit(), len(texto) + 1))
         try:
             texto = texto_hoja(hoja_csv(texto, ctx.nombre), ctx.cfg.max_caracteres_fragmento) or texto
         except csv.Error:

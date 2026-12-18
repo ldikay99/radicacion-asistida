@@ -5,7 +5,7 @@
 | [Estructura](estructura.md) | Qué hay en cada carpeta y módulo, y dónde va un cambio |
 | [Arquitectura](arquitectura.md) | Componentes, recepción, lectura, estados del caso, resolución de campos, radicación sin duplicados y conciliación |
 | [Servicio](servicio.md) | Endpoints HTTP del servicio (recibir, seguir el avance, reprocesar, cancelar y entregar resultados) y de la herramienta de pantalla |
-| [Modelo de datos](modelo_datos.md) | Motores de base de datos, tablas, colecciones, llaves, volumen, costo, retención y migraciones |
+| [Modelo de datos](modelo_datos.md) | Motores de base de datos, tablas, colecciones, llaves, volumen, costo, retención y creación del esquema |
 | [Integración con SGDEA](integracion_sgdea.md) | Servicios que se consumen, contratos, códigos por trámite y restricciones |
 | [Seguridad](seguridad.md) | Amenazas, validación de anexos, firmas, defensa de la IA, datos personales y auditoría |
 | [Configuración](configuracion.md) | Variables de entorno, parámetros de negocio y catálogos |

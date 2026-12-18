@@ -6,7 +6,7 @@ flowchart TD
         A1["1. Llegada y reanudación<br/>lee: referencias_recepcion (huella del id externo)<br/>si ya existe: lee solicitudes y continúa la misma solicitud"]
         A2["2. Registro de la solicitud<br/>escribe: objeto en Cloud Storage por anexo (sin sobrescribir)<br/>escribe: solicitudes (MERGE)"]
         A3["3. Deduplicación<br/>escribe: referencias_recepcion (solo inserción)<br/>lee: referencias_recepcion por huella (contenido, hilo)<br/>duplicado: solicitudes.datos.duplicado_de (MERGE)"]
-        A4["4. Lectura prioritaria y lectura completa<br/>lee: contenido registrado (una consulta) y originales en Cloud Storage<br/>escribe: fragmentos y datos_extraidos (solo inserción)<br/>escribe: estado de lectura de cada anexo en solicitudes (MERGE)"]
+        A4["4. Lectura prioritaria y lectura completa<br/>lee: contenido registrado (una consulta) y originales en Cloud Storage<br/>escribe: fragmentos, paginas_leidas y datos_extraidos (solo inserción)<br/>escribe: estado de lectura de cada anexo en solicitudes (MERGE)"]
         A5["5. Lectura completa<br/>escribe: lecturas_completas (solo inserción)"]
         A6["6. Cola de análisis<br/>escribe: cola_analisis (MERGE: versión 1 al entrar,<br/>lectura_version + 1 con cada lectura nueva)"]
         A7["6b. Relectura<br/>lee: solicitudes con relectura_pendiente<br/>escribe: lo que quedó sin leer por tiempo"]

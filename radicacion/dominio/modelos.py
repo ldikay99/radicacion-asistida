@@ -155,6 +155,7 @@ class Anexo(Modelo):
     hallazgo_firma: bool = False           # hallazgo de firma (firmas.HALLAZGOS): se lee; revisión humana
     texto_oculto: bool = False             # texto invisible con datos o instrucciones: no se lee; revisión humana
     relectura: RelecturaAnexo | None = None  # partes sin leer por tiempo; None: ninguna
+    avisos: list[str] = Field(default_factory=list)   # códigos que informó la lectura del anexo y de lo que trae dentro
 
 
 class Solicitud(Modelo):
@@ -202,6 +203,20 @@ class Fragmento(Modelo):
     origen_texto: str | None = None        # "nativo" | "ocr" | "ocr_reintento" | "vision"
     confianza_lectura: float | None = None # confianza del OCR (0 a 1); None en texto digital
     requiere_revision: bool = False        # lectura de baja calidad o propuesta por visión: un dato de aquí no es definitivo
+
+
+class LecturaPagina(Modelo):
+    """Cómo se leyó una página de un anexo o de un documento dentro de él."""
+    documento_id: str                      # anexo, o documento interno ("anx_…:1")
+    documento_nombre: str
+    origen_texto: str                      # "nativo" | "ocr" | "ocr_reintento" | "vision"
+    estado: str                            # "aceptada" | "baja_calidad" | "vacia" | "sin_leer"
+    pagina: int | None = None              # desde 1; None en un documento sin páginas
+    total_paginas: int | None = None       # páginas del documento; None si no se sabe
+    motivo: str | None = None              # en_blanco, texto_omitido, tiempo_ocr, error_lectura, ...
+    confianza_lectura: float | None = None
+    requiere_revision: bool = False
+    giro: int = 0                          # grados que se giró la página para leerla
 
 
 class Evidencia(Modelo):

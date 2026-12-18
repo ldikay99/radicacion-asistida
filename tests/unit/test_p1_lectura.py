@@ -153,6 +153,29 @@ def test_lector_foto_pegada_en_pagina_nativa_se_lee_aparte(tmp_path, cfg):
     assert [t.origen for t in pagina] == ["nativo", "ocr"]
     assert pagina[1].pagina == 1 and "CEDULA" in pagina[1].texto
     assert ocr.llamadas[0].clave.endswith(":1:r1")
+    assert [(p.pagina, p.origen_texto, p.estado) for p in r.paginas] == [(1, "nativo", "aceptada")]
+
+
+def test_lector_registra_como_se_leyo_cada_pagina(tmp_path, cfg):
+    s, r = _leer(tmp_path, cfg, [("escaneo.pdf", gm.pdf_escaneado([["DICTAMEN"], ["ANEXO"]]), None),
+                                 ("nota.txt", "Texto válido".encode(), None)])
+    escaneo, nota = s.anexos
+    assert [(p.documento_id, p.documento_nombre, p.pagina, p.total_paginas, p.origen_texto, p.estado,
+             p.confianza_lectura, p.giro) for p in r.paginas if p.documento_id == escaneo.id] == [
+        (escaneo.id, "escaneo.pdf", 1, 2, "ocr", "aceptada", 0.95, 0),
+        (escaneo.id, "escaneo.pdf", 2, 2, "ocr", "aceptada", 0.95, 0)]
+    assert [(p.origen_texto, p.estado, p.confianza_lectura) for p in r.paginas if p.documento_id == nota.id] == [
+        ("nativo", "aceptada", None)]
+
+
+def test_lector_registra_las_paginas_que_quedaron_sin_leer(tmp_path, cfg):
+    s, r = _leer(tmp_path, cfg, [("foto.png", gm.png_con_texto(["x"]), None)], OCRFalso(falla=True))
+    assert [(p.documento_id, p.pagina, p.origen_texto, p.estado, p.motivo) for p in r.paginas] == [
+        (s.anexos[0].id, 1, "ocr", "sin_leer", "error_lectura")]
+    cfg = Config(max_paginas_ocr_anexo=1, aislar_lectura=False)
+    s, r = _leer(tmp_path / "tope", cfg, [("largo.tif", gm.tiff([["Uno"], ["Dos"], ["Tres"]]), None)])
+    assert sorted((p.pagina, p.estado, p.motivo or "") for p in r.paginas) == [
+        (1, "aceptada", ""), (2, "sin_leer", "max_paginas_ocr_anexo"), (3, "sin_leer", "max_paginas_ocr_anexo")]
 
 
 def test_lector_docx_imagen_pegada_va_a_ocr_en_orden(tmp_path, cfg):
@@ -291,6 +314,8 @@ def test_ocr_cuenta_en_el_tiempo_de_la_solicitud_y_cancela_las_paginas_pendiente
     assert (s.anexos[0].id, "excedido", "limite_tiempo_solicitud") in {(e.documento_id, e.codigo, e.detalle)
                                                                       for e in r.errores}
     assert estados_anexos(decidir_lectura(s, cfg), r) == {s.anexos[0].id: EstadoLecturaAnexo.INCOMPLETO}
+    assert {(p.estado, p.motivo) for p in r.paginas if p.estado == "sin_leer"} == {
+        ("sin_leer", "limite_tiempo_solicitud")}
 
 
 def test_tope_de_paginas_a_ocr_por_anexo(tmp_path):
@@ -341,6 +366,7 @@ def test_pagina_en_blanco_deja_aviso_y_no_va_al_ocr(tmp_path, cfg):
     blanca = gm.a_bytes(Image.new("L", (1700, 2200), 250), "PNG")
     s, r = _leer(tmp_path, cfg, [("blanca.png", blanca, None)], ocr)
     assert [(e.codigo, e.pagina) for e in r.errores] == [("pagina_en_blanco", 1)] and ocr.llamadas == []
+    assert [(p.estado, p.motivo) for p in r.paginas] == [("vacia", "en_blanco")]
 
 
 class OCRConCampos:

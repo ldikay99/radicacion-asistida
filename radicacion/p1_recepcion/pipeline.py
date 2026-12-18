@@ -52,6 +52,7 @@ from radicacion.puertos import (
     BaseConocimiento,
     LectorRegiones,
     MensajeEntrada,
+    PaginasLeidas,
     RegistroAuditoria,
     RegistroReferencias,
     RelecturasPendientes,
@@ -377,15 +378,23 @@ class ProyectoRecepcion:
             self.kb.guardar_fragmentos(fragmentos)
         if datos:
             self.kb.guardar_datos(solicitud.id, datos)
+        paginas = [p for p in lectura.paginas if (p.documento_id, p.pagina) not in leidas]
+        if paginas and isinstance(self.kb, PaginasLeidas):
+            self.kb.guardar_paginas(solicitud.id, paginas)
         despues = leidas | {(f.documento_id, f.pagina) for f in fragmentos}
         partes = self._partes(anexos, pasos, lectura, set(intentadas), leidas, despues)
         sin_tiempo = estados_anexos(pasos, replace(lectura, errores=[e for e in lectura.errores if not e.por_tiempo]))
+        avisos: dict[str, list[str]] = {}
+        for e in lectura.errores:
+            codigos = avisos.setdefault(relectura.anexo_de(e.documento_id), [])
+            if e.codigo not in codigos:
+                codigos.append(e.codigo)
         cambio = self._registrar_lectura_anexos(
             solicitud.id, sin_tiempo, partes.por_anexo, {relectura.anexo_de(d) for d, _ in despues},
             {e.documento_id.split(":", 1)[0] for e in lectura.errores if e.codigo in HALLAZGOS_FIRMA},
             {e.documento_id.split(":", 1)[0] for e in lectura.errores if e.codigo == CONTENIDO_NEUTRALIZADO},
             lectura.reabiertos, lectura.liberados,
-            {e.documento_id.split(":", 1)[0] for e in lectura.errores if e.codigo == TEXTO_OCULTO_CON_DATOS})
+            {e.documento_id.split(":", 1)[0] for e in lectura.errores if e.codigo == TEXTO_OCULTO_CON_DATOS}, avisos)
         self._auditar_fase(solicitud.id, fase, lectura, fragmentos, datos, partes.por_anexo)
         return bool(fragmentos) or cambio
 
@@ -410,9 +419,11 @@ class ProyectoRecepcion:
     def _registrar_lectura_anexos(self, solicitud_id: str, estados: dict[str, EstadoLecturaAnexo],
                                   partes: dict[str, list], con_texto: set[str], hallazgos_firma: set[str],
                                   neutralizados: set[str] = frozenset(), reabiertos: set[str] = frozenset(),
-                                  liberados: set[str] = frozenset(), con_texto_oculto: set[str] = frozenset()) -> bool:
+                                  liberados: set[str] = frozenset(), con_texto_oculto: set[str] = frozenset(),
+                                  avisos: Mapping[str, list[str]] | None = None) -> bool:
+        avisos = avisos or {}
         if not estados and not partes and not hallazgos_firma and not neutralizados and not liberados \
-                and not con_texto_oculto:
+                and not con_texto_oculto and not avisos:
             return False
         maximo = self.cfg.max_intentos_lectura
         with self._lock_complementos:
@@ -421,6 +432,9 @@ class ProyectoRecepcion:
                 return False
             cambios = evaluables = False
             for anexo in actual.anexos:
+                nuevos = [c for c in avisos.get(anexo.id, ()) if c not in anexo.avisos]
+                if nuevos:
+                    anexo.avisos, cambios = [*anexo.avisos, *nuevos], True
                 if anexo.id in hallazgos_firma and not anexo.hallazgo_firma:
                     anexo.hallazgo_firma = cambios = evaluables = True
                 if anexo.id in con_texto_oculto and not anexo.texto_oculto:

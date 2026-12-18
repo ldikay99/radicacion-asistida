@@ -115,7 +115,7 @@ CODIGOS_NEUTRALIZABLES = frozenset({
     "pdf_javascript", "pdf_accion_launch", "pdf_contenido_activo", "pdf_formulario_xfa", "pdf_envio_formulario",
     "pdf_importa_datos", "pdf_accion_embebido", "pdf_accion_automatica", "pdf_enlace_de_red",
     "pdf_embebido_no_inspeccionable", "csv_formula_ejecutable", "sylk_disfrazado", "nombre_enganoso",
-    "imagen_poliglota", "zip_cifrado", "zip_ruta_insegura", "zip_enlace_simbolico", "iwork_contenido_activo",
+    "imagen_poliglota", "zip_cifrado", "zip_ruta_insegura", "zip_enlace_simbolico",
 })
 
 

@@ -136,6 +136,7 @@ En BigQuery los permisos se conceden por tabla con roles personalizados; `roles/
 |---|---|---|
 | `solicitudes` | Escritura (`MERGE`) | Lectura |
 | `fragmentos`, `datos_extraidos`, `lecturas_completas` | Escritura (la aplicación solo agrega, por streaming) | Lectura |
+| `paginas_leidas` | Escritura (la aplicación solo agrega, por streaming) | — |
 | `referencias_recepcion` | Escritura (la aplicación solo agrega, por streaming) | — |
 | `cola_analisis` | Escritura (`MERGE`) | Lectura |
 | `casos` | Lectura (número de radicado de un hilo) | Escritura (`MERGE`; `UPDATE` de `recalcular-huellas`) |
@@ -144,7 +145,6 @@ En BigQuery los permisos se conceden por tabla con roles personalizados; `roles/
 | `parametros_negocio` | — | Lectura |
 | `verificaciones_externas` | — | Escritura (la aplicación solo agrega, por streaming, y lee la caché) |
 | `ejemplos_clasificacion` | — | Lectura (con `RAD_EJEMPLOS_CLASIFICACION=true`). La carga usa la cuenta de quien la ejecuta |
-| `migraciones_aplicadas` | — | — |
 
 **Alcance de la escritura.** IAM de BigQuery no distingue la inserción de la modificación. `bigquery.tables.updateData` es el mismo permiso para la inserción por streaming, la Storage Write API, las cargas, las consultas con tabla de destino y el DML (`INSERT`, `UPDATE`, `DELETE`, `MERGE`, `TRUNCATE TABLE`); `bigquery.jobs.create` solo se concede por proyecto y los dos jobs lo necesitan para sus consultas. Con los dos, una cuenta puede modificar, borrar o reemplazar filas de cualquier tabla en la que escribe, incluida `eventos_auditoria`, aunque no tenga `bigquery.tables.getData`. "Solo agregar" y "solo inserción" describen lo que hace la aplicación, no una restricción de IAM. La auditoría lleva controles adicionales ([Protección de la auditoría](#protección-de-la-auditoría)).
 
@@ -199,7 +199,7 @@ protoPayload.metadata."@type"="type.googleapis.com/google.cloud.audit.BigQueryAu
 )
 ```
 
-También generan la alerta los cambios legítimos: el esquema inicial o una migración que toque `eventos_auditoria`, `infra/bigquery/retencion.sql` (vencimiento de particiones) y un `apply` que cambie el dataset, el de resguardo o sus permisos. Se confirman con quien hizo el cambio (`protoPayload.authenticationInfo.principalEmail`).
+También generan la alerta los cambios legítimos: el esquema inicial o un cambio que toque `eventos_auditoria`, `infra/bigquery/retencion.sql` (vencimiento de particiones) y un `apply` que cambie el dataset, el de resguardo o sus permisos. Se confirman con quien hizo el cambio (`protoPayload.authenticationInfo.principalEmail`).
 
 Lo que la alerta no detecta:
 
@@ -252,7 +252,6 @@ Cada secreto llega por referencia a Secret Manager (`secret_key_ref`, versión `
 ## Esquema de BigQuery
 
 - **Ambiente nuevo:** se ejecuta `infra/bigquery/esquema.sql` antes del primer release ([`modelo_datos.md`](modelo_datos.md#ambiente-nuevo)), a mano o con [Infraestructura como código](#infraestructura-como-código-opcional).
-- **Ambiente existente:** las migraciones numeradas de `infra/bigquery/migraciones/` se aplican con **los dos jobs detenidos** y antes de desplegar la versión que las necesita ([`modelo_datos.md`](modelo_datos.md#ambiente-existente)). Si P2 corre sobre una tabla `casos` sin las columnas de cola, la escritura del caso falla con `EsquemaDesactualizado`, que indica la migración que falta.
 
 ## Infraestructura como código (opcional)
 
@@ -298,9 +297,9 @@ Otras variables (`infra/terraform/variables.tf`):
 | `cuentas_despliegue` | Miembros que despliegan los jobs (la identidad del release): reciben `roles/iam.serviceAccountUser` sobre las cuentas de P1 y P2 | `[]` |
 | `zona_horaria` | Zona horaria de los disparadores | `Etc/UTC` |
 
-**Qué no crea:** el registro de contenedores y la imagen; la red (VPC, subred, conector, Cloud NAT, acceso privado a Google, firewall y DNS hacia SGDEA y Keycloak); los valores de los secretos; las llaves de Cloud KMS; los canales de notificación; las policy tags de las columnas; el vencimiento de particiones (`infra/bigquery/retencion.sql`); las migraciones de un ambiente existente; la aplicación de Microsoft 365; el bucket del estado; el servicio, su base de Firestore, su bucket y sus secretos.
+**Qué no crea:** el registro de contenedores y la imagen; la red (VPC, subred, conector, Cloud NAT, acceso privado a Google, firewall y DNS hacia SGDEA y Keycloak); los valores de los secretos; las llaves de Cloud KMS; los canales de notificación; las policy tags de las columnas; el vencimiento de particiones (`infra/bigquery/retencion.sql`); la aplicación de Microsoft 365; el bucket del estado; el servicio, su base de Firestore, su bucket y sus secretos.
 
-**Esquema de BigQuery.** La definición de las tablas está solo en `infra/bigquery/esquema.sql`. Con `aplicar_esquema = true`, Terraform lo ejecuta como un trabajo de BigQuery una sola vez, al crear el ambiente, y no lo vuelve a ejecutar aunque el archivo cambie: los cambios de estructura de un ambiente existente se aplican con las migraciones ([Esquema de BigQuery](#esquema-de-bigquery)). Con `aplicar_esquema = false`, `esquema.sql` se ejecuta a mano antes del `apply` ([`modelo_datos.md`](modelo_datos.md#ambiente-nuevo)), porque los permisos por tabla requieren que las tablas existan. Una migración que reemplaza una tabla (`CREATE OR REPLACE TABLE`) le quita sus permisos: un `apply` posterior los vuelve a conceder.
+**Esquema de BigQuery.** La definición de las tablas está solo en `infra/bigquery/esquema.sql`. Con `aplicar_esquema = true`, Terraform lo ejecuta como un trabajo de BigQuery una sola vez, al crear el ambiente, y no lo vuelve a ejecutar aunque el archivo cambie. Con `aplicar_esquema = false`, `esquema.sql` se ejecuta a mano antes del `apply` ([`modelo_datos.md`](modelo_datos.md#ambiente-nuevo)), porque los permisos por tabla requieren que las tablas existan.
 
 **Uso:**
 

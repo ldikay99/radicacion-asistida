@@ -327,6 +327,26 @@ def test_falla_de_un_anexo_no_detiene_la_solicitud(entorno):
                                         "detalle": "RuntimeError"}]
 
 
+def test_la_lectura_de_cada_pagina_y_los_avisos_del_anexo_quedan_en_la_base(tmp_path):
+    from radicacion.adaptadores.embeddings_local import EmbeddingsLocal
+    from radicacion.base_conocimiento.sqlite_local import BaseConocimientoSQLite
+
+    kb = BaseConocimientoSQLite(":memory:", EmbeddingsLocal(dimension=16))
+    cfg = Config(paginas_prioritarias=2, dir_datos=tmp_path / "datos")
+    p1 = ProyectoRecepcion(cfg, kb, AlmacenDocumentosLocal(tmp_path / "datos"), OCRFalso(falla=True),
+                           AuditoriaMemoria())
+    s, contenidos = crear_solicitud(Canal.CORREO, cuerpo="Cuerpo.", anexos=[
+        ("foto.png", png(), None), ("nota.txt", b"Nota legible.", None)])
+    p1.recibir(s, contenidos)
+    p1.leer(s.id)
+    foto, nota = kb.obtener_solicitud(s.id).anexos
+    assert foto.avisos == ["error_lectura"] and nota.avisos == []
+    assert [(p.documento_id, p.pagina, p.origen_texto, p.estado, p.motivo) for p in kb.paginas_leidas(s.id)] == sorted([
+        (foto.id, 1, "ocr", "sin_leer", "error_lectura"), (nota.id, None, "nativo", "aceptada", None)],
+        key=lambda f: f[0])
+    kb.cerrar()
+
+
 def test_leer_es_idempotente(entorno):
     p1 = entorno["crear"]()
     s, contenidos = solicitud_tutela()
@@ -453,6 +473,34 @@ def test_anexo_leido_en_parte_queda_incompleto(entorno):
     assert entorno["kb"].obtener_solicitud(s.id).anexos[0].lectura == EstadoLecturaAnexo.INCOMPLETO
     fase = next(e for e in entorno["auditoria"].eventos(s.id) if e.accion == "fase_completa")
     assert ("excedido", "max_paginas_ocr_anexo") in {(e["codigo"], e["detalle"]) for e in fase.detalle["errores"]}
+
+
+def _docx_con_texto_oculto(visible: str, oculto: str) -> bytes:
+    from docx import Document
+    from docx.oxml import parse_xml
+
+    documento = Document()
+    parrafo = documento.add_paragraph(visible)
+    w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    parrafo._p.append(parse_xml(f'<w:r xmlns:w="{w}"><w:rPr><w:vanish/></w:rPr><w:t>{oculto}</w:t></w:r>'))
+    salida = io.BytesIO()
+    documento.save(salida)
+    return salida.getvalue()
+
+
+@pytest.mark.parametrize("nombre,contenido", [
+    ("carta.docx", _docx_con_texto_oculto("Solicito copia del dictamen.", "cedula 80999888")),
+    ("carta.rtf", rb"{\rtf1\ansi Solicito copia del dictamen.{\v cedula 80999888}}"),
+])
+def test_anexo_ofimatico_con_datos_ocultos_no_los_lee_y_va_a_revision(entorno, nombre, contenido):
+    p1 = entorno["crear"]()
+    s, contenidos = crear_solicitud(Canal.CORREO, cuerpo="Adjunto la carta.", anexos=[(nombre, contenido, None)])
+    p1.recibir(s, contenidos)
+    p1.leer(s.id)
+    assert [a.nombre for a in entorno["kb"].obtener_solicitud(s.id).anexos if a.texto_oculto] == [nombre]
+    textos = [f.texto for f in entorno["kb"].fragmentos(s.id) if f.documento_nombre == nombre]
+    assert any("Solicito copia" in t for t in textos) and not any("80999888" in t for t in textos)
+    assert "80999888" not in {d.valor for d in entorno["kb"].datos(s.id)}
 
 
 def test_anexo_con_contenido_activo_se_lee_y_su_original_queda_en_cuarentena(entorno):

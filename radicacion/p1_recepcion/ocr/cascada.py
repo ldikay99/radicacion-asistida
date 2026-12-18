@@ -85,6 +85,7 @@ class PaginaLeida:
     regiones: list[RegionDudosa] = field(default_factory=list)
     campos: list[CampoLeido] = field(default_factory=list)
     tiempo_agotado: bool = False
+    giro: int = 0
 
 
 class Cupo:
@@ -345,13 +346,14 @@ def _final(c: _Cascada, nativo: str) -> tuple[PaginaLeida, _Lectura]:
     resultado = mejor.resultado
     if mejor.rechazo is None:
         return PaginaLeida(resultado.texto, mejor.origen, EstadoPagina.ACEPTADA, resultado.confianza_media,
-                           intentos=c.intentos), mejor
+                           intentos=c.intentos, giro=resultado.giro), mejor
     irreparable = defecto_irreparable(resultado, u)
     baja = (irreparable is not None or mejor.rechazo not in _RECHAZOS_DE_CONFIANZA
             or (resultado.confianza_media is not None and resultado.confianza_media < u.confianza_pagina_dudosa))
     pagina = PaginaLeida(resultado.texto if resultado.texto.strip() else nativo, mejor.origen,
                          EstadoPagina.BAJA_CALIDAD if baja else EstadoPagina.ACEPTADA, resultado.confianza_media,
-                         motivo=irreparable or mejor.rechazo, requiere_revision=True, intentos=c.intentos)
+                         motivo=irreparable or mejor.rechazo, requiere_revision=True, intentos=c.intentos,
+                         giro=resultado.giro)
     return pagina, mejor
 
 

@@ -100,7 +100,8 @@ class BigQueryRespaldado:
         return {
             "solicitud": solicitud.model_dump_json() if con_solicitud and solicitud else None,
             "fragmentos": [{**f.model_dump(mode="json"), "fragmento_id": f.id, "texto_compacto": compactar(f.texto),
-                            "palabras": palabras(f.texto, limite=400), "embedding": v,
+                            "palabras": palabras(f.texto, limite=400), "vector": v,
+                            "modelo_vector": self.embeddings.modelo,
                             "insertado_en": "2026-12-01T08:00:00+00:00"}
                            for f, v in zip(fragmentos, vectores, strict=True)],
             "datos": [{"campo": d.campo, "valor": d.valor, "fragmento_id": d.evidencia.fragmento_id,

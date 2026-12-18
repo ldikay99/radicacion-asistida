@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import re
 
 from lxml import etree
 from PIL import Image
@@ -15,6 +16,7 @@ from radicacion.p1_recepcion.formatos.base import (
     Protegido,
     RegionImagen,
 )
+from radicacion.p1_recepcion.formatos.ocultos import TAMANO_MINIMO_VISIBLE_PT, avisar_ocultos, hex_blanco
 from radicacion.p1_recepcion.ocr.metricas import UMBRALES
 from radicacion.p1_recepcion.ocr.preprocesamiento import abrir, para_ocr
 
@@ -51,6 +53,99 @@ _IMAGENES = etree.XPath(".//a:blip/@r:embed[not(ancestor::mc:Fallback)] | "
                         ".//v:imagedata/@r:id[not(ancestor::mc:Fallback)]", namespaces=_NS)
 _NOTAS = etree.XPath("/w:footnotes/w:footnote[not(@w:type)] | /w:endnotes/w:endnote[not(@w:type)]", namespaces=_NS)
 _PARSER_SEGURO = etree.XMLParser(resolve_entities=False, no_network=True, huge_tree=False)
+_FALSOS = frozenset({"0", "false", "off"})
+_TEMA_BLANCO = frozenset({"background1", "bg1"})
+_PARTES_DE_TEXTO = re.compile(r"/word/(?:document|header\d*|footer\d*)\.xml")
+
+
+def _w(nombre: str) -> str:
+    return f"{{{_NS['w']}}}{nombre}"
+
+
+def _con_relleno(elemento) -> bool:
+    sombra = elemento.find(_w("shd")) if elemento is not None else None
+    relleno = sombra.get(_w("fill")) if sombra is not None else None
+    return bool(relleno) and relleno != "auto" and not hex_blanco(relleno)
+
+
+def _propiedades(rpr) -> dict[str, bool]:
+    if rpr is None:
+        return {}
+    propias: dict[str, bool] = {}
+    vanish, color, tamano, resaltado = (rpr.find(_w(n)) for n in ("vanish", "color", "sz", "highlight"))
+    if vanish is not None:
+        propias["vanish"] = (vanish.get(_w("val")) or "1").lower() not in _FALSOS
+    if color is not None:
+        propias["blanco"] = hex_blanco(color.get(_w("val"))) or color.get(_w("themeColor")) in _TEMA_BLANCO
+    if tamano is not None:
+        valor = tamano.get(_w("val")) or ""
+        propias["chico"] = valor.isdigit() and int(valor) < 2 * TAMANO_MINIMO_VISIBLE_PT
+    if _con_relleno(rpr) or (resaltado is not None and resaltado.get(_w("val")) not in (None, "none")):
+        propias["fondo"] = True
+    return propias
+
+
+def _estilos(raiz) -> dict[str, dict[str, bool]]:
+    crudos = {}
+    for estilo in raiz.iter(_w("style")):
+        base = estilo.find(_w("basedOn"))
+        crudos[estilo.get(_w("styleId"))] = (base.get(_w("val")) if base is not None else None,
+                                             _propiedades(estilo.find(_w("rPr"))))
+
+    def resolver(nombre: str | None, vistos: frozenset[str] = frozenset()) -> dict[str, bool]:
+        if nombre not in crudos or nombre in vistos:
+            return {}
+        base, propias = crudos[nombre]
+        return {**resolver(base, vistos | {nombre}), **propias}
+
+    return {nombre: resolver(nombre) for nombre in crudos}
+
+
+def _estilo_de(elemento, nombre: str) -> str | None:
+    hijo = elemento.find(_w(nombre)) if elemento is not None else None
+    return hijo.get(_w("val")) if hijo is not None else None
+
+
+def _texto_oculto(corrida, estilos: dict[str, dict[str, bool]], sobre_fondo: bool) -> bool:
+    rpr = corrida.find(_w("rPr"))
+    parrafo = next(corrida.iterancestors(_w("p")), None)
+    efectivas = {**estilos.get(_estilo_de(parrafo.find(_w("pPr")) if parrafo is not None else None, "pStyle"), {}),
+                 **estilos.get(_estilo_de(rpr, "rStyle"), {}), **_propiedades(rpr)}
+    if efectivas.get("vanish"):
+        return True
+    if not "".join(t.text or "" for t in corrida.iter(_w("t"))).strip():
+        return False
+    if efectivas.get("chico"):
+        return True
+    if not efectivas.get("blanco") or efectivas.get("fondo") or sobre_fondo:
+        return False
+    celda = next(corrida.iterancestors(_w("tc")), None)
+    return not (next(corrida.iterancestors(_w("txbxContent")), None) is not None
+                or _con_relleno(parrafo.find(_w("pPr")) if parrafo is not None else None)
+                or _con_relleno(celda.find(_w("tcPr")) if celda is not None else None))
+
+
+def _quitar_ocultos(raiz, estilos: dict[str, dict[str, bool]], sobre_fondo: bool) -> list[str]:
+    quitado = []
+    for corrida in list(raiz.iter(_w("r"))):
+        if corrida.getparent() is not None and _texto_oculto(corrida, estilos, sobre_fondo):
+            quitado.append("".join(t.text or "" for t in corrida.iter(_w("t"))))
+            corrida.getparent().remove(corrida)
+    return quitado
+
+
+def _fondo_de_pagina(documento) -> bool:
+    fondo = documento.element.find(_w("background"))
+    color = fondo.get(_w("color")) if fondo is not None else None
+    return bool(color) and color != "auto" and not hex_blanco(color)
+
+
+def _quitar_ocultos_docx(documento, estilos: dict[str, dict[str, bool]], sobre_fondo: bool) -> list[str]:
+    quitado: list[str] = []
+    for parte in documento.part.package.iter_parts():
+        if _PARTES_DE_TEXTO.fullmatch(str(parte.partname)) and hasattr(parte, "element"):
+            quitado += _quitar_ocultos(parte.element, estilos, sobre_fondo)
+    return quitado
 
 
 class Segmentos:
@@ -143,6 +238,8 @@ def extraer_docx(contenido: bytes, ctx: Contexto) -> DocumentoExtraido:
     except Exception as e:  # noqa: BLE001 - python-docx lanza tipos variados ante un paquete dañado
         raise Danado("docx_danado") from e
     segmentos = Segmentos(ctx)
+    estilos, sobre_fondo = _estilos(documento.styles.element), _fondo_de_pagina(documento)
+    quitado = _quitar_ocultos_docx(documento, estilos, sobre_fondo)
     partes_vistas: set[str] = set()
     for seccion in documento.sections:
         for encabezado in (seccion.first_page_header, seccion.header, seccion.even_page_header):
@@ -151,7 +248,8 @@ def extraer_docx(contenido: bytes, ctx: Contexto) -> DocumentoExtraido:
     for seccion in documento.sections:
         for pie in (seccion.first_page_footer, seccion.footer, seccion.even_page_footer):
             _contenedor(pie, segmentos, partes_vistas)
-    _notas(documento, segmentos)
+    quitado += _notas(documento, segmentos, estilos, sobre_fondo)
+    avisar_ocultos(segmentos.avisos, quitado)
     return segmentos.resultado()
 
 
@@ -205,7 +303,8 @@ def _unir_celdas(celdas) -> str:
     return " | ".join(vistas)
 
 
-def _notas(documento, segmentos: Segmentos) -> None:
+def _notas(documento, segmentos: Segmentos, estilos: dict[str, dict[str, bool]], sobre_fondo: bool) -> list[str]:
+    quitado: list[str] = []
     for parte in documento.part.package.iter_parts():
         if str(parte.partname) not in ("/word/footnotes.xml", "/word/endnotes.xml"):
             continue
@@ -214,8 +313,10 @@ def _notas(documento, segmentos: Segmentos) -> None:
         except etree.XMLSyntaxError:
             segmentos.avisos.append(Aviso("danado", str(parte.partname)))
             continue
+        quitado += _quitar_ocultos(raiz, estilos, sobre_fondo)
         for nota in _NOTAS(raiz):
             segmentos.texto(" ".join(_texto(p) for p in _PARRAFOS(nota)))
+    return quitado
 
 
 _EMU_POR_PULGADA = 914_400

@@ -3,11 +3,13 @@
 -- y concepto jurídico); el código no fija ninguno. Reemplazar cada variable por un número de días o por NULL
 -- (sin vencimiento) y ejecutar con `bq query --location=<región del dataset>`; procedimiento y reglas de coherencia
 -- en docs/modelo_datos.md (Retención). Se puede repetir: cada sentencia deja la opción en el valor indicado.
--- Las seis tablas de una solicitud comparten la partición fecha_recepcion: deben llevar el mismo plazo.
+-- Las siete tablas de una solicitud comparten la partición fecha_recepcion: deben llevar el mismo plazo.
 -- =============================================================================
 
 ALTER TABLE `${PROYECTO}.${DATASET}.solicitudes` SET OPTIONS (partition_expiration_days = ${RETENCION_SOLICITUDES});
 ALTER TABLE `${PROYECTO}.${DATASET}.fragmentos` SET OPTIONS (partition_expiration_days = ${RETENCION_FRAGMENTOS});
+ALTER TABLE `${PROYECTO}.${DATASET}.paginas_leidas`
+  SET OPTIONS (partition_expiration_days = ${RETENCION_PAGINAS_LEIDAS});
 ALTER TABLE `${PROYECTO}.${DATASET}.datos_extraidos`
   SET OPTIONS (partition_expiration_days = ${RETENCION_DATOS_EXTRAIDOS});
 ALTER TABLE `${PROYECTO}.${DATASET}.lecturas_completas`

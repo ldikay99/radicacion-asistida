@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from radicacion.adaptadores.ejemplos_sqlite import EjemploIndexado, EjemplosSQLite
+from radicacion.base_conocimiento import tablas
 from radicacion.base_conocimiento.consultas_bigquery import TOPE_BYTES_CONSULTA, EjecutorBigQuery
 from radicacion.base_conocimiento.identificadores import TablasBigQuery
 from radicacion.base_conocimiento.recuperacion import Candidatos
@@ -14,7 +15,7 @@ from radicacion.base_conocimiento.texto import ConsultaPreparada
 from radicacion.dominio.modelos import Fragmento
 from radicacion.puertos import EjemploClasificacion
 
-TABLA = "ejemplos_clasificacion"
+TABLA = tablas.EJEMPLOS_CLASIFICACION
 _LOTE = 500
 
 
@@ -35,9 +36,9 @@ class EjemplosBigQuery:
 
     def modelo_guardado(self) -> str | None:
         filas = self._bq.consultar(
-            f"SELECT modelo_embedding FROM {self._tablas.sql(TABLA)} "  # nosec B608 - tabla validada
+            f"SELECT modelo_vector FROM {self._tablas.sql(TABLA)} "  # nosec B608 - tabla validada
             "ORDER BY cargado_en DESC LIMIT 1", [], "ejemplos_modelo")
-        return filas[0]["modelo_embedding"] if filas else None
+        return filas[0]["modelo_vector"] if filas else None
 
     def guardar(self, ejemplos: Sequence[EjemploIndexado], vectores: Sequence[Sequence[float]], modelo: str) -> None:
         if len(ejemplos) != len(vectores):
@@ -47,8 +48,8 @@ class EjemplosBigQuery:
             raise ValueError("la tabla tiene vectores de otro modelo: vacíela antes de cargar con un modelo nuevo")
         momento = datetime.now(UTC).isoformat()
         filas = [{"ejemplo_id": e.id, "texto": e.texto, "tipo_gestion": e.tipo_gestion, "subtipo": e.subtipo,
-                  "tipo_remitente": e.tipo_remitente, "fecha_radicacion": e.fecha, "embedding": [float(x) for x in v],
-                  "modelo_embedding": modelo, "cargado_en": momento} for e, v in zip(ejemplos, vectores, strict=True)]
+                  "tipo_remitente": e.tipo_remitente, "fecha_radicacion": e.fecha, "vector": [float(x) for x in v],
+                  "modelo_vector": modelo, "cargado_en": momento} for e, v in zip(ejemplos, vectores, strict=True)]
         for inicio in range(0, len(filas), _LOTE):
             lote = filas[inicio:inicio + _LOTE]
             self._bq.insertar(self._tablas.ref(TABLA), lote, [f"{f['ejemplo_id']}:{momento}" for f in lote])
@@ -60,17 +61,17 @@ class EjemplosBigQuery:
             if self._memoria is None:
                 filas = self._bq.consultar(
                     "SELECT ejemplo_id, texto, tipo_gestion, subtipo, tipo_remitente, "
-                    "CAST(fecha_radicacion AS STRING) AS fecha, embedding, modelo_embedding "
+                    "CAST(fecha_radicacion AS STRING) AS fecha, vector, modelo_vector "
                     f"FROM {self._tablas.sql(TABLA)} "  # nosec B608 - tabla validada
                     "QUALIFY ROW_NUMBER() OVER (PARTITION BY ejemplo_id ORDER BY cargado_en DESC) = 1",
                     [], "ejemplos_indice")
                 memoria = EjemplosSQLite(":memory:")
                 if filas:
-                    modelo = filas[0]["modelo_embedding"]
-                    vigentes = [f for f in filas if f["modelo_embedding"] == modelo]
+                    modelo = filas[0]["modelo_vector"]
+                    vigentes = [f for f in filas if f["modelo_vector"] == modelo]
                     memoria.guardar([EjemploIndexado(f["ejemplo_id"], f["texto"], f["tipo_gestion"], f["subtipo"],
                                                      f["tipo_remitente"], f["fecha"]) for f in vigentes],
-                                    [list(f["embedding"]) for f in vigentes], modelo)
+                                    [list(f["vector"]) for f in vigentes], modelo)
                 self._memoria = memoria
             return self._memoria
 

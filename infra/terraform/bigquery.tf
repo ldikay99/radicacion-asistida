@@ -35,7 +35,6 @@ resource "google_bigquery_dataset" "conocimiento" {
 }
 
 # Tablas y filas iniciales: infra/bigquery/esquema.sql, una sola vez al crear el ambiente.
-# Los cambios posteriores de estructura se aplican con infra/bigquery/migraciones/.
 locals {
   esquema_sql = templatefile(local.ruta_esquema, {
     PROYECTO = var.proyecto

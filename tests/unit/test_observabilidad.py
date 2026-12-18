@@ -1,10 +1,12 @@
 """Observabilidad: registros JSON con contexto de corrida."""
 from __future__ import annotations
 
+import ast
 import io
 import json
 import logging
 import re
+from pathlib import Path
 
 import pytest
 
@@ -112,9 +114,18 @@ def test_catalogo_cubre_todos_los_codigos_de_alerta():
                if (k.startswith("ALERTA_") or k.startswith("EVENTO_")) and isinstance(v, str)}
     assert codigos and codigos <= set(CATALOGO)
     for e in CATALOGO.values():
-        assert re.fullmatch(r"RAD-[A-Z0-9-]+", e.codigo) and e.job in ("p1", "p2")
+        assert re.fullmatch(r"RAD-[A-Z0-9-]+", e.codigo) and e.job in ("p1", "p2", "servicio")
         assert e.severidad in ("INFO", "WARNING", "ERROR", "CRITICAL") and e.descripcion and e.accion
         assert e.alerta == (e.severidad != "INFO")
+
+
+def test_toda_alerta_escrita_en_el_codigo_esta_en_el_catalogo():
+    raiz = Path(__file__).resolve().parents[2] / "radicacion"
+    codigo = re.compile(r"RAD-[A-Z0-9]+(?:-[A-Z0-9]+)+")
+    escritos = {nodo.value for ruta in raiz.rglob("*.py") for nodo in ast.walk(ast.parse(ruta.read_text("utf-8")))
+                if isinstance(nodo, ast.Constant) and isinstance(nodo.value, str) and codigo.fullmatch(nodo.value)}
+    assert {"RAD-P1-ORIGINAL-ALTERADO", "RAD-SERVICIO-ENTREGA-AGOTADA"} <= escritos
+    assert escritos <= set(CATALOGO), sorted(escritos - set(CATALOGO))
 
 
 def test_corta_circuitos_cuenta_las_llamadas_hechas():

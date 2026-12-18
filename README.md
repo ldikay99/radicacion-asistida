@@ -122,7 +122,7 @@ Requiere Tesseract en español y las fuentes DejaVu. Más detalle en [`demo/READ
 | [Estructura](docs/estructura.md) | Carpetas, capas, módulos y dónde va un cambio |
 | [Arquitectura](docs/arquitectura.md) | Componentes, flujo, estados del caso, resolución de campos y conciliación |
 | [Servicio](docs/servicio.md) | Endpoints HTTP del servicio y de la herramienta de pantalla |
-| [Modelo de datos](docs/modelo_datos.md) | Motores, tablas, datos personales, retención y migraciones |
+| [Modelo de datos](docs/modelo_datos.md) | Motores, tablas, datos personales, volumen, costo, retención y creación del esquema |
 | [Integración con SGDEA](docs/integracion_sgdea.md) | Servicios que se consumen, contratos y restricciones |
 | [Seguridad](docs/seguridad.md) | Amenazas, validación de anexos, firmas, defensa de la IA y auditoría |
 | [Configuración](docs/configuracion.md) | Variables de entorno, parámetros de negocio y catálogos |
@@ -136,7 +136,7 @@ Requiere Tesseract en español y las fuentes DejaVu. Más detalle en [`demo/READ
 radicacion/        código del producto: jobs P1 y P2, servicio y CLI
 demo/              interfaz web local (fuera de la imagen)
 docs/              documentación, diagramas e imágenes
-infra/             esquema y migraciones de BigQuery, Terraform y emuladores
+infra/             esquema y retención de BigQuery, Terraform y emuladores
 muestras/          generador de solicitudes sintéticas
 requirements/      dependencias exactas por hash (imagen y pipeline)
 tests/             pruebas unitarias, de integración y de seguridad

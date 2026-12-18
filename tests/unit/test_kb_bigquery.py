@@ -15,7 +15,6 @@ from radicacion.adaptadores.embeddings_local import MODELO, EmbeddingsLocal
 from radicacion.base_conocimiento.bigquery import (
     BaseConocimientoBigQuery,
     CandadoNoInicializado,
-    EsquemaDesactualizado,
     SolicitudNoRegistrada,
 )
 from radicacion.dominio.modelos import (
@@ -26,6 +25,7 @@ from radicacion.dominio.modelos import (
     EstadoSolicitud,
     Evidencia,
     Fragmento,
+    LecturaPagina,
     ResultadoValidacion,
     Solicitud,
     TipoDocumento,
@@ -51,8 +51,8 @@ def fila_fragmento(fid: str, solicitud_id: str, texto: str, orden: int, **extra:
     fila = {"fragmento_id": fid, "solicitud_id": solicitud_id, "documento_id": "cuerpo",
             "documento_nombre": "correo.eml", "tipo_documento": "cuerpo", "pagina": None, "orden": orden,
             "tipo": "parrafo", "texto": texto, "padre_id": None, "sospechoso": False,
-            "texto_compacto": compactar(texto), "palabras": palabras(texto, limite=400), "embedding": vector,
-            "insertado_en": datetime(2026, 11, 30, 12, tzinfo=timezone.utc)}
+            "texto_compacto": compactar(texto), "palabras": palabras(texto, limite=400), "vector": vector,
+            "modelo_vector": MODELO, "insertado_en": datetime(2026, 11, 30, 12, tzinfo=timezone.utc)}
     fila.update(extra)
     return fila
 
@@ -239,8 +239,17 @@ def test_escrituras_por_lotes_con_solicitud_particion_y_modelo(kb, cliente):
     assert tabla == f"{PROYECTO}.{DATASET}.fragmentos"
     assert len(filas) == len(row_ids) == 3 and len(set(row_ids)) == 3
     assert all(f["solicitud_id"] == SOL and f["fecha_recepcion"] == FECHA.isoformat() for f in filas)
-    assert all(len(f["embedding"]) == 64 and f["texto_compacto"] for f in filas)
-    assert {f["modelo_embedding"] for f in filas} == {MODELO}
+    assert all(len(f["vector"]) == 64 and f["texto_compacto"] for f in filas)
+    assert {f["modelo_vector"] for f in filas} == {MODELO}
+
+
+def test_vector_de_otro_modelo_no_se_usa_en_la_busqueda_por_significado(kb, cliente):
+    cliente.fragmentos = [fila_fragmento("v1", SOL, "dictamen de pérdida", 1),
+                          fila_fragmento("v2", SOL, "dictamen de pérdida", 2, modelo_vector="otro-modelo-v1")]
+    vector = EmbeddingsLocal(dimension=64).vectorizar(["dictamen de pérdida"])[0]
+    candidatos = kb.candidatos(SOL, preparar_consulta("dictamen"), vector, 10, 0.15)
+    assert [i for i, _ in candidatos.significado] == ["v1"]
+    assert {f.id for f in kb.fragmentos(SOL)} == {"v1", "v2"}
 
 
 def test_escrituras_del_proceso_actualizan_la_vista_sin_releer(kb, cliente):
@@ -469,24 +478,6 @@ def test_recalcular_huellas_de_los_casos_pendientes(kb, cliente):
     assert "12345" not in str(valores_texto(config))
 
 
-def test_merge_sin_columnas_de_cola_falla_con_mensaje_claro(kb, cliente):
-    consulta = cliente.query
-
-    def fallar_merge(mensaje):
-        def query(sql, job_config):
-            if sql.startswith("MERGE"):
-                raise RuntimeError(mensaje)
-            return consulta(sql, job_config)
-        return query
-
-    cliente.query = fallar_merge("400 Unrecognized name: huella_documento at [1:310]")
-    with pytest.raises(EsquemaDesactualizado, match="migraciones"):
-        kb.guardar_caso(Caso(solicitud_id=SOL, estado=EstadoSolicitud.EN_ANALISIS))
-    cliente.query = fallar_merge("503 servicio no disponible")
-    with pytest.raises(RuntimeError, match="503"):
-        kb.guardar_caso(Caso(solicitud_id=SOL, estado=EstadoSolicitud.EN_ANALISIS))
-
-
 def test_merge_de_la_solicitud_escribe_la_columna_de_relectura(kb, cliente):
     from radicacion.dominio.modelos import Anexo, ParteSinLeer, RelecturaAnexo
     solicitud = Solicitud(id=SOL, canal=Canal.CORREO, recibido_en=datetime(2026, 11, 30, 15, tzinfo=timezone.utc))
@@ -514,26 +505,6 @@ def test_solicitudes_por_releer_leen_columnas_de_estado_en_la_ventana(kb, client
     antes = len(cliente.consultas)
     kb.obtener_solicitud("sol_r")
     assert len(cliente.consultas) == antes + 1
-
-
-def test_merge_de_la_solicitud_sin_la_columna_de_relectura_falla_con_mensaje_claro(kb, cliente):
-    consulta = cliente.query
-
-    def query(sql, job_config):
-        if sql.startswith("MERGE") and "solicitudes" in sql:
-            raise RuntimeError("400 Unrecognized name: relectura_pendiente at [1:200]")
-        return consulta(sql, job_config)
-
-    cliente.query = query
-    with pytest.raises(EsquemaDesactualizado, match="005_solicitudes_relectura"):
-        kb.guardar_solicitud(Solicitud(id=SOL, canal=Canal.CORREO))
-
-
-def test_esquema_y_migracion_de_la_columna_de_relectura():
-    solicitudes = _infra("esquema.sql").split(".solicitudes` (")[1].split("PARTITION BY")[0]
-    assert re.search(r"^\s+relectura_pendiente BOOL", solicitudes, re.MULTILINE)
-    migracion = _infra("migraciones", "005_solicitudes_relectura.sql")
-    assert "ADD COLUMN IF NOT EXISTS relectura_pendiente BOOL" in migracion and "WHERE id = '004'" in migracion
 
 
 def test_conciliaciones_pendientes_por_documento_leen_solo_columnas_de_estado(kb, cliente):
@@ -575,8 +546,9 @@ def _con_filas_afectadas(cliente, *filas: int):
 
 def _fila_del_job(cliente, existe: bool = True) -> None:
     consulta = cliente._responder
-    cliente._responder = lambda sql, p: [{"n": int(existe)}] if "COUNT(1) AS n" in sql and "candados_corrida" in sql \
-        else consulta(sql, p)
+    fila = {"corrida_id": "corrida_a", "vence_en": FECHA, "actualizado_en": FECHA}
+    cliente._responder = lambda sql, p: ([fila] if existe else []) \
+        if sql.startswith("SELECT corrida_id") and "candados_corrida" in sql else consulta(sql, p)
 
 
 def test_candado_de_corridas_condicionado_al_vencimiento_sin_insertar(kb, cliente):
@@ -591,7 +563,7 @@ def test_candado_de_corridas_condicionado_al_vencimiento_sin_insertar(kb, client
     (adquirir, config), _, (existe, _), (renovar, config_renovar), _, (liberar, config_liberar) = cliente.consultas
     assert adquirir.startswith("UPDATE") and "candados_corrida" in adquirir and "INSERT" not in adquirir
     assert "vence_en <= CURRENT_TIMESTAMP() OR corrida_id = @corrida_id" in adquirir
-    assert "WHERE job = @job" in existe
+    assert "WHERE job = @job" in existe and "actualizado_en" in existe
     assert "corrida_id = @corrida_id" in renovar and "corrida_id = @corrida_id" in liberar
     assert parametros(config)["ttl_ms"].value == 300000 and parametros(config_renovar)["job"].value == "p2"
     assert parametros(config_liberar)["corrida_id"].value == "corrida_a"
@@ -643,60 +615,26 @@ def test_esquema_de_casos_con_columnas_de_cola_y_cluster_por_estado():
     assert re.search(r"CLUSTER BY estado,", casos)
     candados = _tabla(esquema, "candados_corrida")
     assert all(c in candados for c in ("job", "corrida_id", "vence_en", "actualizado_en"))
-    migracion = _infra("migraciones", "001_casos_columnas_cola.sql")
-    for columna in columnas[1:]:
-        assert re.search(rf"ADD COLUMN IF NOT EXISTS {columna}\s", migracion)
-    assert "UPDATE" in migracion and "CLUSTER BY estado, conciliacion, solicitud_id" in migracion
-    assert "SHA256" not in migracion and "huella_documento = NULL" in migracion
 
 
-def test_esquema_sin_indice_vectorial_ni_columnas_sin_uso():
+def test_esquema_unico_sin_migraciones_ni_indice_vectorial():
+    from radicacion.config import RAIZ
     esquema = _infra("esquema.sql")
-    assert "VECTOR INDEX" not in esquema
-    retiradas = {"solicitudes": ("canal", "estado", "actualizado_en"), "cola_analisis": ("estado",),
-                 "lecturas_completas": ("marcado_en",), "referencias_recepcion": ("capa",),
-                 "datos_extraidos": ("metodo", "verificado")}
-    for tabla, columnas in retiradas.items():
-        definicion = _tabla(esquema, tabla)
-        for columna in columnas:
-            assert not re.search(rf"^\s+{columna}\s", definicion, re.MULTILINE), (tabla, columna)
-    migracion = _infra("migraciones", "002_modelo_datos.sql")
-    assert "DROP VECTOR INDEX IF EXISTS ix_fragmentos_embedding" in migracion
-    for tabla, columnas in retiradas.items():
-        for columna in columnas:
-            assert re.search(rf"ALTER TABLE `[^`]*\.{tabla}`[^;]*DROP COLUMN IF EXISTS {columna}\b", migracion)
-
-
-def test_migraciones_registradas_y_repetibles():
-    esquema = _infra("esquema.sql")
-    assert "migraciones_aplicadas" in esquema and all(f"'{m}'" in esquema for m in ("001", "002", "003", "004", "005"))
-    for nombre, codigo in (("001_casos_columnas_cola.sql", "001"), ("002_modelo_datos.sql", "002"),
-                           ("003_verificaciones_externas.sql", "003"), ("004_ejemplos_clasificacion.sql", "004"),
-                           ("005_solicitudes_relectura.sql", "005")):
-        migracion = _infra("migraciones", nombre)
-        assert f"WHERE id = '{codigo}'" in migracion and "RETURN;" in migracion and "${CHECKSUM}" in migracion
-        assert "CREATE TABLE IF NOT EXISTS" in migracion and "IF NOT EXISTS" in migracion
-
-
-def test_tabla_de_ejemplos_igual_en_esquema_y_migracion_con_las_columnas_del_adaptador():
-    columnas = ("ejemplo_id", "texto", "tipo_gestion", "subtipo", "tipo_remitente", "fecha_radicacion", "embedding",
-                "modelo_embedding", "cargado_en")
-    esquema = _tabla(_infra("esquema.sql"), "ejemplos_clasificacion")
-    migracion = _tabla(_infra("migraciones", "004_ejemplos_clasificacion.sql"), "ejemplos_clasificacion")
-    for columna in columnas:
-        assert re.search(rf"^\s+{columna}\s", esquema, re.MULTILINE), columna
-    assert [ln.split()[0] for ln in esquema.splitlines() if ln.strip() and not ln.strip().startswith(("--", ")"))] == \
-        [ln.split()[0] for ln in migracion.splitlines() if ln.strip() and not ln.strip().startswith(("--", ")"))]
+    assert "VECTOR INDEX" not in esquema and "migraciones" not in esquema
+    assert not RAIZ.joinpath("infra", "bigquery", "migraciones").exists()
 
 
 def test_retencion_configurable_por_tabla_sin_plazos_fijos():
     retencion = _infra("retencion.sql")
-    tablas = ("solicitudes", "fragmentos", "datos_extraidos", "lecturas_completas", "cola_analisis", "casos",
-              "referencias_recepcion", "eventos_auditoria", "verificaciones_externas")
+    tablas = ("solicitudes", "fragmentos", "paginas_leidas", "datos_extraidos", "lecturas_completas", "cola_analisis",
+              "casos", "referencias_recepcion", "eventos_auditoria", "verificaciones_externas")
     for tabla in tablas:
         assert re.search(rf"\.{tabla}`\s+SET OPTIONS \(partition_expiration_days = \$\{{RETENCION_{tabla.upper()}\}}\)",
                          retencion), tabla
     assert not re.search(r"partition_expiration_days = \d", retencion + _infra("esquema.sql"))
+    bloques = _infra("esquema.sql").split("CREATE TABLE IF NOT EXISTS")[1:]
+    particionadas = [re.match(r"\s*`[^`]*\.(\w+)`", b)[1] for b in bloques if "PARTITION BY" in b]
+    assert sorted(particionadas) == sorted(tablas)
 
 
 def test_cache_de_verificaciones_parametrizada_y_acotada_a_particiones(kb, cliente):
@@ -716,8 +654,27 @@ def test_cache_de_verificaciones_parametrizada_y_acotada_a_particiones(kb, clien
 
 def test_esquema_de_verificaciones_externas():
     tabla = _tabla(_infra("esquema.sql"), "verificaciones_externas")
-    migracion = _infra("migraciones", "003_verificaciones_externas.sql")
-    for definicion in (tabla, migracion):
-        assert "PARTITION BY fecha_consulta" in definicion and "CLUSTER BY huella" in definicion
-        assert "require_partition_filter = TRUE" in definicion and "datos           JSON" in definicion
-    assert "WHERE id = '002'" in migracion
+    assert "PARTITION BY fecha_consulta" in tabla and "CLUSTER BY huella" in tabla
+    assert "require_partition_filter = TRUE" in tabla and "datos           JSON" in tabla
+
+
+def test_paginas_leidas_solo_agrega_y_lee_la_ultima_por_pagina(kb, cliente):
+    paginas = [LecturaPagina(documento_id="anx_1", documento_nombre="a.pdf", origen_texto="ocr", estado="baja_calidad",
+                             pagina=2, total_paginas=3, motivo="confianza_baja", confianza_lectura=0.61,
+                             requiere_revision=True, giro=90),
+               LecturaPagina(documento_id="anx_1:1", documento_nombre="b.docx", origen_texto="nativo",
+                             estado="aceptada")]
+    kb.guardar_paginas(SOL, paginas)
+    tabla, filas, ids = cliente.inserciones[-1]
+    assert tabla == f"{PROYECTO}.{DATASET}.paginas_leidas" and len(filas) == len(set(ids)) == 2
+    assert filas[0]["fecha_recepcion"] == FECHA.isoformat() and filas[0]["giro"] == 90 and filas[1]["pagina"] is None
+    consulta = cliente._responder
+    cliente._responder = lambda sql, p: [{k: v for k, v in f.items() if k not in ("solicitud_id", "fecha_recepcion",
+                                                                                   "insertado_en")} for f in filas] \
+        if "paginas_leidas" in sql else consulta(sql, p)
+    assert kb.paginas_leidas(SOL) == paginas
+    sql, config = cliente.consultas[-1]
+    assert "fecha_recepcion = @fecha_recepcion" in sql and "PARTITION BY documento_id, pagina" in sql
+    assert parametros(config)["solicitud_id"].value == SOL
+    with pytest.raises(SolicitudNoRegistrada):
+        kb.guardar_paginas("sol_x", paginas)

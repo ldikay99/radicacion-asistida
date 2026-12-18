@@ -21,6 +21,7 @@ from radicacion.dominio.modelos import (
     EstadoConciliacion,
     EstadoSolicitud,
     Fragmento,
+    LecturaPagina,
     Solicitud,
     ahora,
 )
@@ -100,7 +101,24 @@ CREATE TABLE IF NOT EXISTS verificaciones_externas (
     consultado_en TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ix_verificaciones_huella ON verificaciones_externas (huella, consultado_en);
+CREATE TABLE IF NOT EXISTS paginas_leidas (
+    secuencia INTEGER PRIMARY KEY AUTOINCREMENT,
+    solicitud_id TEXT NOT NULL,
+    documento_id TEXT NOT NULL,
+    documento_nombre TEXT NOT NULL,
+    pagina INTEGER,
+    total_paginas INTEGER,
+    origen_texto TEXT NOT NULL,
+    estado TEXT NOT NULL,
+    motivo TEXT,
+    confianza_lectura REAL,
+    requiere_revision INTEGER NOT NULL,
+    giro INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_paginas_leidas_solicitud ON paginas_leidas (solicitud_id, documento_id, pagina);
 """
+_COLUMNAS_PAGINA = ("documento_id", "documento_nombre", "pagina", "total_paginas", "origen_texto", "estado", "motivo",
+                    "confianza_lectura", "requiere_revision", "giro")
 _FILTROS = {
     FiltroCaso.ADJUNTOS_PENDIENTES: " AND json_array_length(datos, '$.radicacion.adjuntos_pendientes') > 0",
     FiltroCaso.FORMULARIO_SIN_ENVIAR: " AND json_extract(datos, '$.formulario_enviado_en') IS NULL "
@@ -454,6 +472,22 @@ class BaseConocimientoSQLite:
                             [(h, json.dumps(d, ensure_ascii=False, sort_keys=True), momento)
                              for h, d in registros.items()])
 
+    def guardar_paginas(self, solicitud_id: str, paginas: list[LecturaPagina]) -> None:
+        """Una fila por documento y página: la lectura nueva reemplaza la anterior."""
+        with self._transaccion() as con:
+            for p in paginas:
+                con.execute("DELETE FROM paginas_leidas WHERE solicitud_id = ? AND documento_id = ? AND pagina IS ?",
+                            (solicitud_id, p.documento_id, p.pagina))
+                con.execute(f"INSERT INTO paginas_leidas (solicitud_id, {', '.join(_COLUMNAS_PAGINA)}) "  # nosec B608 - columnas constantes; valores parametrizados
+                            f"VALUES (?, {', '.join('?' for _ in _COLUMNAS_PAGINA)})",
+                            (solicitud_id, *(getattr(p, c) for c in _COLUMNAS_PAGINA)))
+
+    def paginas_leidas(self, solicitud_id: str) -> list[LecturaPagina]:
+        filas = self._consultar(
+            f"SELECT {', '.join(_COLUMNAS_PAGINA)} FROM paginas_leidas WHERE solicitud_id = ? "  # nosec B608 - columnas constantes
+            "ORDER BY documento_id, pagina", (solicitud_id,))
+        return [LecturaPagina(**dict(zip(_COLUMNAS_PAGINA, f, strict=True))) for f in filas]
+
     def adquirir_candado(self, job: str, corrida_id: str, ttl_s: float) -> bool:
         """Toma el candado si venció o ya es de la corrida (solo actualiza la fila del job, en una sentencia)."""
         _validar_ttl(ttl_s)
@@ -466,8 +500,11 @@ class BaseConocimientoSQLite:
                  corrida_id))
             if cursor.rowcount == 1:
                 return True
-            if con.execute("SELECT 1 FROM candados_corrida WHERE job = ?", (job,)).fetchone() is None:
+            fila = con.execute("SELECT corrida_id, vence_en, actualizado_en FROM candados_corrida WHERE job = ?",
+                               (job,)).fetchone()
+            if fila is None:
                 raise CandadoNoInicializado(f"candados_corrida no tiene la fila del job {job}")
+            log.info("kb.candado ocupado job=%s corrida=%s desde=%s vence=%s", job, fila[0], fila[2], fila[1])
             return False
 
     def renovar_candado(self, job: str, corrida_id: str, ttl_s: float) -> bool:

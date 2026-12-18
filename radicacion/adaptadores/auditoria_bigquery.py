@@ -7,12 +7,13 @@ import json
 from datetime import date, datetime, timedelta
 from typing import Any
 
+from radicacion.base_conocimiento import tablas
 from radicacion.base_conocimiento.consultas_bigquery import TOPE_BYTES_CONSULTA, EjecutorBigQuery, escalar
 from radicacion.base_conocimiento.identificadores import TablasBigQuery
 from radicacion.dominio.modelos import EventoAuditoria
 from radicacion.transversal.auditoria import preparar_evento
 
-TABLA = "eventos_auditoria"
+TABLA = tablas.EVENTOS_AUDITORIA
 
 
 def _canonico(evento: dict[str, Any]) -> bytes:

@@ -30,8 +30,24 @@ erDiagram
         BOOL requiere_revision
         STRING texto_compacto
         STRING[] palabras
-        FLOAT64[] embedding
-        STRING modelo_embedding
+        FLOAT64[] vector
+        STRING modelo_vector
+        TIMESTAMP insertado_en "version"
+    }
+
+    paginas_leidas {
+        STRING solicitud_id FK
+        DATE fecha_recepcion FK "particion"
+        STRING documento_id
+        STRING documento_nombre
+        INT64 pagina
+        INT64 total_paginas
+        STRING origen_texto
+        STRING estado
+        STRING motivo
+        FLOAT64 confianza_lectura
+        BOOL requiere_revision
+        INT64 giro
         TIMESTAMP insertado_en "version"
     }
 
@@ -101,12 +117,6 @@ erDiagram
         TIMESTAMP actualizado_en
     }
 
-    migraciones_aplicadas {
-        STRING id PK
-        TIMESTAMP aplicada_en
-        STRING checksum
-    }
-
     verificaciones_externas {
         STRING huella PK "HMAC-SHA256, cluster"
         DATE fecha_consulta "particion"
@@ -121,8 +131,8 @@ erDiagram
         STRING subtipo
         STRING tipo_remitente
         DATE fecha_radicacion
-        FLOAT64[] embedding
-        STRING modelo_embedding
+        FLOAT64[] vector
+        STRING modelo_vector
         TIMESTAMP cargado_en
     }
 
@@ -137,6 +147,7 @@ erDiagram
     solicitudes ||--o{ documento_original : "anexos[].ruta_almacen"
     solicitudes ||--o{ fragmentos : "contiene"
     fragmentos |o--o{ fragmentos : "padre_id"
+    solicitudes ||--o{ paginas_leidas : "lectura por pagina"
     solicitudes ||--o{ datos_extraidos : "contiene"
     fragmentos ||--o{ datos_extraidos : "evidencia"
     solicitudes ||--o| lecturas_completas : "marca de lectura"

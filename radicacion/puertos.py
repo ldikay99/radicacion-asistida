@@ -13,6 +13,7 @@ from radicacion.dominio.modelos import (
     EstadoSolicitud,
     EventoAuditoria,
     Fragmento,
+    LecturaPagina,
     OrigenDecision,
     ResultadoRadicacion,
     Solicitud,
@@ -78,6 +79,13 @@ class RegistroReferencias(Protocol):
 class RelecturasPendientes(Protocol):
     """Solicitudes con partes de anexos sin leer por tiempo que aún tienen intentos (`Anexo.relectura.pendiente`)."""
     def solicitudes_por_releer(self, limite: int = 20) -> list[str]: ...
+
+
+@runtime_checkable
+class PaginasLeidas(Protocol):
+    """Cómo se leyó cada página de los anexos: la última lectura de cada documento y página."""
+    def guardar_paginas(self, solicitud_id: str, paginas: list[LecturaPagina]) -> None: ...
+    def paginas_leidas(self, solicitud_id: str) -> list[LecturaPagina]: ...
 
 
 @runtime_checkable

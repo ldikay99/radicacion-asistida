@@ -71,6 +71,7 @@ class PaginaExtraida:
     sufijo: str | None = None
     nombre_interno: str | None = None
     regiones: list[RegionImagen] = field(default_factory=list)
+    region: bool = False
 
 
 @dataclass

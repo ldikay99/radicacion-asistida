@@ -15,6 +15,7 @@ from radicacion.dominio.modelos import (
     EstadoSolicitud,
     Evidencia,
     Fragmento,
+    LecturaPagina,
     Solicitud,
     SugerenciaIA,
     TipoDocumento,
@@ -22,7 +23,12 @@ from radicacion.dominio.modelos import (
     TipoGestion,
     ahora,
 )
-from radicacion.puertos import BaseConocimiento, FiltroCaso, PendienteAnalisis
+from radicacion.puertos import (
+    BaseConocimiento,
+    FiltroCaso,
+    PaginasLeidas,
+    PendienteAnalisis,
+)
 
 A, B = "sol_aaaa", "sol_bbbb"
 
@@ -482,3 +488,23 @@ def test_tablas_con_los_mismos_nombres_y_columnas_que_bigquery(kb):
     assert columnas["lecturas_completas"] == ["solicitud_id"]
     assert "estado" not in columnas["cola_analisis"] and "capa" not in columnas["referencias_recepcion"]
     assert columnas["candados_corrida"] == ["job", "corrida_id", "vence_en", "actualizado_en"]
+
+
+def test_paginas_leidas_una_fila_por_pagina_y_la_ultima_gana(tmp_path: Path):
+    ruta = tmp_path / "paginas.db"
+    kb = BaseConocimientoSQLite(ruta, EmbeddingsLocal(dimension=16))
+    assert isinstance(kb, PaginasLeidas) and kb.paginas_leidas(A) == []
+    sin_leer = LecturaPagina(documento_id="anx_1", documento_nombre="a.pdf", origen_texto="ocr", estado="sin_leer",
+                             pagina=2, total_paginas=2, motivo="tiempo_ocr")
+    leida = sin_leer.model_copy(update={"estado": "aceptada", "motivo": None, "confianza_lectura": 0.93, "giro": 180})
+    interno = LecturaPagina(documento_id="anx_1:1", documento_nombre="b.docx", origen_texto="nativo", estado="aceptada")
+    primera = LecturaPagina(documento_id="anx_1", documento_nombre="a.pdf", origen_texto="nativo", estado="aceptada",
+                            pagina=1, total_paginas=2)
+    kb.guardar_paginas(A, [sin_leer, interno, primera])
+    kb.guardar_paginas(A, [leida, interno])
+    kb.guardar_paginas(B, [primera])
+    kb.cerrar()
+    recargada = BaseConocimientoSQLite(ruta, EmbeddingsLocal(dimension=16))
+    assert recargada.paginas_leidas(A) == [primera, leida, interno]
+    assert recargada.paginas_leidas(B) == [primera]
+    recargada.cerrar()

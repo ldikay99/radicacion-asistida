@@ -3,10 +3,11 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from radicacion.base_conocimiento import tablas
 from radicacion.base_conocimiento.consultas_bigquery import TOPE_BYTES_CONSULTA, EjecutorBigQuery
 from radicacion.base_conocimiento.identificadores import TablasBigQuery
 
-TABLA = "parametros_negocio"
+TABLA = tablas.PARAMETROS_NEGOCIO
 
 
 class ParametrosBigQuery:

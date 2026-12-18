@@ -17,6 +17,8 @@ ALERTA_P1_PRESUPUESTO = "RAD-P1-PRESUPUESTO-EXCEDIDO"
 ALERTA_P1_DETENIDA = "RAD-P1-DETENIDA"
 ALERTA_P1_SIN_TIEMPO = "RAD-P1-SIN-TIEMPO"
 ALERTA_P1_REVISION = "RAD-P1-REVISION"
+ALERTA_P1_ORIGINAL_ALTERADO = "RAD-P1-ORIGINAL-ALTERADO"
+ALERTA_SERVICIO_ENTREGA = "RAD-SERVICIO-ENTREGA-AGOTADA"
 ALERTA_P2_CORRIDA = "RAD-P2-CORRIDA-FALLIDA"
 ALERTA_P2_FASE = "RAD-P2-FASE-INTERRUMPIDA"
 ALERTA_P2_DETENIDA = "RAD-P2-DETENIDA"
@@ -68,6 +70,10 @@ CATALOGO: dict[str, CodigoEvento] = {e.codigo: e for e in (
                  "Si se repite, aumentar la frecuencia del job o `RAD_CONCURRENCIA_RECEPCION`"),
     CodigoEvento(ALERTA_P1_REVISION, "p1", "WARNING", True, "Mensajes marcados para revisión humana en la corrida",
                  "Atender los mensajes con la categoría de revisión en el buzón"),
+    CodigoEvento(ALERTA_P1_ORIGINAL_ALTERADO, "p1", "ERROR", True,
+                 "El original de un anexo en el almacén no coincide con el sha256 registrado al recibirlo: no se lee",
+                 "Incidente de seguridad: revisar quién escribió en el bucket (registros de auditoría de Cloud "
+                 "Storage); el original recibido sigue en el buzón"),
     CodigoEvento(ALERTA_P2_CORRIDA, "p2", "CRITICAL", True,
                  "La corrida de P2 terminó antes de procesar casos (configuración incompleta o servicio no "
                  "disponible al arrancar)",
@@ -119,6 +125,9 @@ CATALOGO: dict[str, CodigoEvento] = {e.codigo: e for e in (
     CodigoEvento(ALERTA_CONCILIACION_DESHABILITADA, "p2", "WARNING", True,
                  "La conciliación está deshabilitada: no hay consultas de radicados configuradas",
                  "Configurar `consultar_radicado` y `buscar_radicados` en `catalogos/sgdea.yaml`"),
+    CodigoEvento(ALERTA_SERVICIO_ENTREGA, "servicio", "ERROR", True,
+                 "La entrega de un resultado falló 12 veces y no se reintenta",
+                 "Revisar el destino; el resultado sigue disponible para consulta"),
     *(CodigoEvento(CORRIDA_OMITIDA[j], j, "INFO", False,
                    f"La ejecución de {j.upper()} encontró el candado tomado por otra ejecución y terminó sin trabajar",
                    "Ninguna; si es frecuente, la programación es más corta que la duración de las corridas")

@@ -14,7 +14,6 @@ _MAX_LARGO_URL = 2048
 
 
 def extraer_urls(texto: str) -> list[str]:
-    """URLs (y pseudo-URLs como javascript:/data:/file:) presentes en el texto, sin duplicados."""
     normal = unicodedata.normalize("NFKC", texto or "")
     return list(dict.fromkeys(m.group(0).rstrip(".,;:!?)]}") for m in _URL.finditer(normal)))
 

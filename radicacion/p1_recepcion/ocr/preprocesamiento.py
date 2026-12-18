@@ -1,4 +1,3 @@
-"""Normalización de imágenes para OCR: formato, orientación, inclinación, topes de píxeles y bytes, y recortes."""
 from __future__ import annotations
 
 import io
@@ -53,7 +52,6 @@ def _rotacion_exif(imagen: Image.Image) -> int:
 
 
 def lista_para_ocr(imagen: Image.Image) -> bool:
-    """El original se puede enviar tal cual."""
     ancho, alto = imagen.size
     return (imagen.format in FORMATOS_DIRECTOS and _rotacion_exif(imagen) == 1 and _aspecto(imagen) == 1.0
             and imagen.mode in ("L", "RGB", "1", "P") and "transparency" not in imagen.info
@@ -85,7 +83,6 @@ def pixeles_cuadrados(imagen: Image.Image) -> Image.Image:
 
 
 def normalizar(imagen: Image.Image) -> Image.Image:
-    """Orientación EXIF."""
     imagen = pixeles_cuadrados(imagen)
     imagen = ImageOps.exif_transpose(imagen) or imagen
     if imagen.mode in ("RGBA", "LA", "PA") or (imagen.mode == "P" and "transparency" in imagen.info):
@@ -114,7 +111,6 @@ def ampliar(imagen: Image.Image, ancho_minimo: int = ANCHO_MINIMO_OCR) -> Image.
 
 
 def para_ocr(imagen: Image.Image, original: bytes | None = None) -> tuple[bytes, str]:
-    """Bytes y tipo para el OCR."""
     if original is not None and lista_para_ocr(imagen):
         reducida = _reducida(imagen, original)
         giro = detectar_rotacion(reducida)
@@ -231,7 +227,6 @@ def detectar_rotacion(imagen: Image.Image) -> int:
 
 
 def bandas_de_texto(tinta: np.ndarray) -> list[np.ndarray]:
-    """Perfil de tinta (por fila) de cada banda con forma de línea de texto."""
     perfil = tinta.sum(axis=1)
     llenas = (perfil > 0.02 * np.percentile(perfil, 90)).astype(np.int8)
     cambios = np.flatnonzero(np.diff(np.concatenate(([0], llenas, [0]))))

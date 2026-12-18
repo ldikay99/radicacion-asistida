@@ -1,4 +1,3 @@
-"""Texto de una hoja de cálculo que conserva la posición de cada columna (XLSX, XLSM, XLS, XLSB, ODS, CSV y TSV)."""
 from __future__ import annotations
 
 import re
@@ -72,13 +71,11 @@ def _rotulo(valor: str) -> bool:
 
 
 def _candidata(valores: list[str]) -> bool:
-    """Fila que puede ser encabezado: dos o más rótulos distintos."""
     llenos = [v for v in valores if v]
     return len(set(llenos)) >= 2 and all(_rotulo(v) and not v.endswith(":") for v in llenos)
 
 
 def _con_grupos(valores: list[str]) -> bool:
-    """Fila de grupos: celdas combinadas en horizontal (valores repetidos seguidos) o con huecos."""
     llenos = [v for v in valores if v]
     return any(a and a == b for a, b in zip(valores, valores[1:])) or len(llenos) < len(valores)
 
@@ -98,7 +95,6 @@ def _buscar_encabezado(filas: list[tuple[int, list[str]]]) -> tuple[int, int] | 
 
 
 def _subtitulos(arriba: list[str], abajo: list[str]) -> bool:
-    """La fila de abajo detalla la de arriba: tiene más rótulos distintos."""
     return len({v for v in abajo if v}) > len({v for v in arriba if v})
 
 
@@ -171,7 +167,6 @@ def _ultima(valores: list[str]) -> int:
 
 
 def _sin_encabezado(valores: list[str]) -> str:
-    """Fila sin encabezado: celdas en su lugar con ' | '."""
     valores = valores[:_ultima(valores)]
     valores = [v for i, v in enumerate(valores) if not (v and i and valores[i - 1] == v)]
     partes: list[str] = []
@@ -187,8 +182,6 @@ def _sin_encabezado(valores: list[str]) -> str:
 
 
 class _Grupo:
-    """Filas tabuladas y rotuladas en grupos que caben en un fragmento, cada uno con el encabezado al comienzo."""
-
     def __init__(self, encabezado: str, max_caracteres: int) -> None:
         self.encabezado = encabezado
         self.maximo = max_caracteres

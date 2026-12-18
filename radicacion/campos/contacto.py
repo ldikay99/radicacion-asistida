@@ -1,4 +1,3 @@
-"""Correo, teléfono y dirección (nomenclatura colombiana estandarizada)."""
 from __future__ import annotations
 
 import re
@@ -91,7 +90,6 @@ def _local_de_relleno(correo: str) -> bool:
 
 
 def es_dominio_propio(correo: str) -> bool:
-    """Buzón de un dominio de la propia entidad o de uno de sus subdominios (`propios.yaml` → `dominios_correo`)."""
     dominio = correo.lower().rpartition("@")[2]
     return any(dominio == d or dominio.endswith("." + d) for d in propios()["dominios_correo"])
 
@@ -109,7 +107,6 @@ def dominio(correo: str | None) -> str | None:
 
 
 def es_dominio_publico(correo: str) -> bool:
-    """Buzón de un proveedor de correo de uso público (`palabras.yaml` → `correo_dominios_publicos`)."""
     return dominio(correo) in _dominios_publicos()
 
 
@@ -148,7 +145,6 @@ def validar_correo(valor: str, persona: bool = False) -> Resultado:
 
 @lru_cache(maxsize=1)
 def propios() -> dict[str, frozenset[str]]:
-    """NIT, nombres, teléfonos y dominios de correo de la propia entidad (catálogo configurable)."""
     datos = yaml.safe_load(RUTA_PROPIOS.read_text(encoding="utf-8")) or {}
     return {"nits": frozenset(solo_digitos(str(n)) for n in datos.get("nits") or []),
             "nombres": frozenset(str(n).strip() for n in datos.get("nombres") or [] if str(n).strip()),
@@ -163,7 +159,6 @@ def es_telefono_de_relleno(digitos: str) -> bool:
 
 
 def validar_telefono(valor: str) -> Resultado:
-    """Plan de numeración de Colombia."""
     texto = _ROTULO_TELEFONO.sub("", valor.strip()).strip()
     corregido = _O_POR_CERO.sub("0", texto)
     resultado = _un_telefono(corregido)

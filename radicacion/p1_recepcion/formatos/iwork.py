@@ -1,4 +1,3 @@
-"""Pages, Numbers y Keynote (Apple iWork): la vista previa interna y el texto, leídos como datos del paquete ZIP."""
 from __future__ import annotations
 
 import gzip
@@ -105,7 +104,6 @@ def _texto(paquete: zipfile.ZipFile, nombres: dict[str, zipfile.ZipInfo], maximo
 
 
 def _texto_xml(datos: bytes) -> list[str]:
-    """Párrafos del XML de iWork 2009: el texto de cada elemento `p` (y de las celdas `t`/`ct`)."""
     try:
         raiz = etree.fromstring(datos, _PARSER)
     except (etree.LxmlError, ValueError):
@@ -188,7 +186,6 @@ def _varint(datos: bytes, posicion: int) -> tuple[int, int]:
 
 
 def _campos(datos: bytes):
-    """(número, tipo de cable, valor) de cada campo de un mensaje protobuf; los de largo variable como bytes."""
     posicion = 0
     while posicion < len(datos):
         clave, posicion = _varint(datos, posicion)
@@ -208,7 +205,6 @@ def _campos(datos: bytes):
 
 
 def _mensajes(flujo: bytes) -> list[str]:
-    """Recorre [largo][ArchiveInfo][mensajes...] y toma las cadenas de los tipos de texto."""
     cadenas: list[str] = []
     posicion = 0
     while posicion < len(flujo):

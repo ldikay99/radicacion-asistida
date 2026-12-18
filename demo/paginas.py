@@ -130,7 +130,6 @@ def palabras_pdf(contenido: bytes, numero: int) -> list[Palabra]:
 
 
 def _palabras_pdf(contenido: bytes, numero: int) -> list[Palabra]:
-    """Palabras de la capa de texto."""
     import pypdfium2 as pdfium
     documento = pdfium.PdfDocument(contenido)
     try:

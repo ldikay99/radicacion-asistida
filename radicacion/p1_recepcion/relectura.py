@@ -1,4 +1,3 @@
-"""Relectura de lo que no se leyó por tiempo (P1)."""
 from __future__ import annotations
 
 from collections.abc import Iterable
@@ -108,7 +107,6 @@ def retenidas(partes: Iterable[ParteSinLeer], nuevas: Iterable[ParteSinLeer], ma
 
 
 def combinar(actual: EstadoLecturaAnexo | None, nuevo: EstadoLecturaAnexo | None) -> EstadoLecturaAnexo | None:
-    """Estado de un anexo leído por fases."""
     if nuevo is None:
         return actual
     if actual in _CON_TEXTO:
@@ -127,7 +125,6 @@ def estado_efectivo(sin_tiempo: EstadoLecturaAnexo | None, partes: list[ParteSin
 
 
 def pasos(solicitud: Solicitud, cfg: Config) -> tuple[list[PasoLectura], set[Clave]]:
-    """Pasos que vuelven a leer las partes con intentos de cada anexo, y las claves de esas partes."""
     resultado: list[PasoLectura] = []
     intentadas: set[Clave] = set()
     for anexo in solicitud.anexos:

@@ -35,7 +35,6 @@ def test_la_razon_social_se_contrasta_sin_forma_societaria():
 
 
 def test_documento_de_otra_persona_sin_siniestro_no_copia_sus_datos():
-    """."""
     kb, sid, f = preparar(["Afectada Rosa Pérez Ejemplo, con cédula 1012345678, " + CITA])
     s = sugerencia(f.id, cita=CITA, datos=[
         dato("documento_afectado", "1012345678", f.id, "cédula 1012345678"),
@@ -114,7 +113,6 @@ def _sin_nombre_remitente(f):
 
 
 def test_nit_sin_razon_social_desde_otro_dominio_es_discrepancia():
-    """."""
     kb, sid, f = preparar()
     _con_remitente(kb, sid, "juridica@otra-empresa-sintetica.example")
     r = validar(kb, sid, sugerencia(f.id, datos=_sin_nombre_remitente(f)))
@@ -125,7 +123,6 @@ def test_nit_sin_razon_social_desde_otro_dominio_es_discrepancia():
 
 
 def test_razon_social_igual_desde_otro_dominio_se_identifica():
-    """."""
     kb, sid, f = preparar()
     _con_remitente(kb, sid, "juridica@otra-empresa-sintetica.example")
     r = validar(kb, sid, sugerencia(f.id))
@@ -184,7 +181,6 @@ def test_dominios():
 
 
 def test_cita_rechazada_con_el_mismo_valor_confirmado_por_otra_fuente_no_castiga():
-    """."""
     kb, sid, f = preparar()
     p1 = [dato_p1(kb, sid, "documento_identidad", "CC 1012345678", "cédula 1012345678")]
     datos = [d for d in sugerencia(f.id).datos if d.campo != "documento_afectado"]
@@ -212,7 +208,6 @@ def _con_anexo_ocr(texto_anexo):
 
 
 def test_campo_no_obligatorio_que_se_radica_cuenta_en_la_confianza():
-    """."""
     kb, sid, f, anexo = _con_anexo_ocr("Fecha del dictamen: 15/10/2026")
     datos = [*sugerencia(f.id).datos, dato("fecha_dictamen", "15/10/2026", anexo.id, "Fecha del dictamen: 15/10/2026")]
     r = validar(kb, sid, sugerencia(f.id, datos=datos))
@@ -266,7 +261,6 @@ def test_fijo_con_indicativo_antiguo_se_convierte():
 
 
 def test_formulario_web_con_numero_de_otra_persona_no_copia_sus_datos():
-    """."""
     kb, sid, f = preparar(["Derecho de petición: presento queja por la atención"])
     _formulario(kb, sid, ["tipo_documento: Cédula de ciudadanía", "numero_documento: 52.123.456",
                           "nombres: Laura Sintética Uno"])
@@ -307,7 +301,6 @@ def test_remitente_persona_con_nombre_completo_se_identifica():
 
 
 def test_calidad_de_tercero_citada_mal_pero_derivada_por_la_regla_no_castiga():
-    """."""
     kb, sid, f = preparar()
     datos = [*sugerencia(f.id).datos, dato("tipo_remitente", "tercero", f.id, "Empresa remitente")]
     r = validar(kb, sid, sugerencia(f.id, datos=datos))

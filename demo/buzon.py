@@ -334,7 +334,6 @@ class Buzones:
             self.activo.elegir(carpeta)
 
     def destino(self, carpeta: str) -> None:
-        """Carpeta del buzón de la operación a la que van los correos radicados."""
         elegida = next(c for c in self._uno(PRINCIPAL).carpetas if c["id"] == carpeta) if carpeta else None
         self._guardar_preferencias(destino=elegida and {"id": elegida["id"], "nombre": elegida["nombre"]})
         self._revisar_mover()

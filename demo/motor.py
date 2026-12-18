@@ -246,8 +246,7 @@ class Motor:
 
     def procesar(self, caso_id: str, *, despues_de: str | None = None, esperar: bool = False,
                  prioridad: Prioridad = Prioridad.PERSONA) -> Corrida:
-        """La corrida vigente del caso. Solo empieza otra si no hay ninguna o si `despues_de` es la última que hubo.
-        Las copias de un mismo correo comparten la corrida."""
+        """Otra corrida solo si no hay ninguna o `despues_de` es la última; las copias de un correo la comparten."""
         if self.buzon is not None:
             self.buzon.traer(caso_id, self.casos.__contains__, self._sumar)
         if caso_id not in self.casos:

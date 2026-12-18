@@ -1,4 +1,3 @@
-"""Nombre de persona y razón social."""
 from __future__ import annotations
 
 import re
@@ -91,7 +90,6 @@ def limpiar_nombre(valor: str) -> str:
 
 
 def validar_nombre_persona(valor: str, tipo_documento: str | None = None) -> Resultado:
-    """Letras (tildes, ñ, ü), apóstrofo, guion y partículas."""
     if tipo_documento in TIPOS_EMPRESA:
         return validar_razon_social(valor)
     texto = colapsar_espacios((valor or "").replace(",", " "))
@@ -128,7 +126,6 @@ def _rechazo_nombre(nombre: str) -> str | None:
 
 
 def _revision_nombre(palabras: list[str]) -> str | None:
-    """Posible sigla de documento o de entidad, palabra de formulario, nombre incompleto o raro."""
     nombre = " ".join(palabras)
     if siglas_de_documento(nombre):
         return "contiene_tipo_documento"
@@ -202,7 +199,6 @@ def a_una_edicion(a: str, b: str) -> bool:
 
 
 def _a_una_letra(a: str, b: str) -> bool:
-    """Como `a_una_edicion`."""
     return min(len(a), len(b)) >= 3 and a_una_edicion(a, b)
 
 
@@ -214,7 +210,6 @@ def _emparejar(a: list[str], b: list[str]) -> bool:
 
 
 def contrastar_nombres(solicitud: str, referencia: str, razon_social: bool = False) -> str:
-    """Contrasta el nombre de la solicitud con el de la fuente institucional."""
     a, b = _palabras_nombre(solicitud, razon_social), _palabras_nombre(referencia, razon_social)
     if not a or not b:
         return DISTINTO

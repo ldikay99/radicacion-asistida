@@ -214,7 +214,6 @@ SVG = b'<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect wid
     docx_con_parte_binaria("word/media/image3.xml", EXE, "image", "xml", "image/png"),
 ], ids=["exe_en_media", "ole_con_otro_nombre", "altchunk_rtf_con_objeto", "svg_con_script", "exe_con_nombre_xml"])
 def test_parte_interna_peligrosa_se_bloquea_por_su_tipo_real(cfg, contenido, request):
-    """."""
     activo = request.node.callspec.id in ("altchunk_rtf_con_objeto", "svg_con_script", "ole_con_otro_nombre")
     assert (_cuarentena if activo else _bloqueantes)("carta.docx", contenido, cfg)
 

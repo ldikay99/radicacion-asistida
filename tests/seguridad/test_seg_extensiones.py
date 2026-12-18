@@ -73,7 +73,6 @@ def test_extension_de_ejecutable_o_script_se_bloquea_aunque_el_contenido_sea_tex
 
 @pytest.mark.parametrize("nombre", ["factura.pdf.exe", "factura‮txt.pdf", "factura‮gpj.exe"])
 def test_nombre_enganoso_se_bloquea(cfg, nombre):
-    """."""
     h = _validar(nombre, TEXTO, cfg)
     if nombre.endswith(".exe"):
         assert "extension_peligrosa" in _codigos(h, "bloqueante")
@@ -93,7 +92,6 @@ def test_docx_renombrado_con_macro_se_bloquea(cfg, nombre):
     ("carta.doc", rb"{\rtf1\ansi Hola\par}", "cuarentena"),
 ])
 def test_tipo_real_peligroso_con_otra_extension_no_se_corrige(cfg, nombre, contenido, severidad):
-    """."""
     assert "extension_no_coincide" in _codigos(_validar(nombre, contenido, cfg), severidad)
 
 
@@ -126,7 +124,6 @@ def test_la_solicitud_procesa_los_anexos_corregidos_sin_bloquearlos(cfg):
 @pytest.mark.parametrize("nombre", ["documento.jnlp", "documento.theme", "informe.mhtml", "aviso.phtml",
                                     "abrir.bat::$DATA", "abrir.bat:Zone.Identifier", "datos.desconocida"])
 def test_texto_con_extension_desconocida_no_se_corrige_y_se_bloquea(cfg, nombre):
-    """."""
     h = _validar(nombre, TEXTO, cfg)
     assert (_codigos(h, "cuarentena") if nombre == "datos.desconocida" else _codigos(h, "bloqueante"))
     assert "extension_corregida" not in _codigos(h)

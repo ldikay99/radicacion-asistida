@@ -127,7 +127,6 @@ class FuenteEjemplos(FuenteCandidatos, Protocol):
 
 @dataclass
 class IndiceEjemplos:
-    """Implementa el puerto `EjemplosClasificacion` sobre una `FuenteEjemplos` y el puerto `Embeddings`."""
     fuente: FuenteEjemplos
     embeddings: Embeddings
     similitud_minima: float = 0.15

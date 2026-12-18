@@ -1,4 +1,3 @@
-"""Conciliación: alinea el caso con su radicación final en SGDEA, sin llamar a la IA."""
 from __future__ import annotations
 
 import logging
@@ -88,7 +87,6 @@ def correlacionar(consulta: ConsultaConciliacion, candidatos: Iterable[RadicadoE
 
 
 def _marca_ajena(consulta: ConsultaConciliacion) -> Callable[[RadicadoExistente], bool]:
-    """Predicado: el candidato lleva la marca de otra solicitud (mismo formato que la referencia consultada)."""
     prefijo, separador, sufijo = consulta.referencia.partition(consulta.solicitud_id)
     patron = re.compile(re.escape(prefijo) + r"([\w\-]+)" + re.escape(sufijo)) if separador and (prefijo or sufijo) else None
 
@@ -179,7 +177,6 @@ def _normal(valor: str | None) -> str | None:
 
 @dataclass(frozen=True)
 class AciertoCampo:
-    """Campos comparados y no corregidos por el radicador. Se suma para agregar por lotes o periodos."""
     comparados: int = 0
     sin_corregir: int = 0
 
@@ -192,7 +189,6 @@ class AciertoCampo:
 
 
 def acierto_por_campo(casos: Iterable[Caso]) -> dict[str, AciertoCampo]:
-    """Acierto de lo sugerido frente a la radicación final, por campo, sobre los casos conciliados."""
     total: dict[str, AciertoCampo] = {}
     for caso in casos:
         c = caso.conciliacion
@@ -204,7 +200,6 @@ def acierto_por_campo(casos: Iterable[Caso]) -> dict[str, AciertoCampo]:
 
 
 def espera(intentos: int, inicial_s: float, maxima_s: float) -> timedelta:
-    """Espera antes de la siguiente consulta: se duplica con cada intento, hasta el máximo."""
     return timedelta(seconds=min(inicial_s * 2 ** min(max(intentos, 0), 30), maxima_s))
 
 
@@ -224,7 +219,6 @@ def por_respuesta(caso: Caso, momento: datetime) -> Conciliacion:
 
 def radicacion_conciliada(caso: Caso, solicitud: Solicitud, radicado: RadicadoExistente,
                           metodo: str | None = None) -> ResultadoRadicacion:
-    """Radicado final de un caso del formulario."""
     if caso.anexos_formulario is not None:
         incluidos = set(caso.anexos_formulario)
     else:
@@ -246,7 +240,6 @@ def radicacion_conciliada(caso: Caso, solicitud: Solicitud, radicado: RadicadoEx
 
 
 def retenidos_en(radicacion: ResultadoRadicacion | None) -> int:
-    """Anexos nuevos retenidos (sin subir) en un radicado asociado sin marca."""
     prefijo = f"{OBSERVACION_RETENIDO}:"
     return sum(int(o[len(prefijo):]) for o in (radicacion.observaciones if radicacion else [])
                if o.startswith(prefijo) and o[len(prefijo):].isdigit())
@@ -258,8 +251,6 @@ def asociacion_sin_marca(caso: Caso) -> bool:
 
 
 class Conciliador:
-    """Paso de conciliación de la corrida de P2."""
-
     def __init__(self, kb: BaseConocimientoConciliacion, puerto: ConciliacionRadicacion, casos: RegistroCasos,
                  auditoria: RegistroAuditoria, parametros: Parametros, cfg: Config) -> None:
         self._kb = kb
@@ -341,7 +332,6 @@ class Conciliador:
         return self._reprogramar(caso, correlacion.motivo or MOTIVO_NO_ENCONTRADA, momento)
 
     def _otro_pendiente(self, consulta: ConsultaConciliacion) -> bool:
-        """Otro caso con conciliación pendiente y el mismo documento."""
         ventana = timedelta(days=self._cfg.conciliacion_ventana_dias)
         otros = self._kb.conciliaciones_pendientes_por_documento(
             consulta.documento, (consulta.recibido_en - ventana).date(), (consulta.recibido_en + ventana).date())

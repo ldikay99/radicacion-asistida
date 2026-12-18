@@ -456,7 +456,6 @@ def test_anexo_leido_en_parte_queda_incompleto(entorno):
 
 
 def test_anexo_con_contenido_activo_se_lee_y_su_original_queda_en_cuarentena(entorno):
-    """."""
     from radicacion.adaptadores.sgdea_radicacion import motivos_bloqueo_desde_auditoria
     from tests.formatos_sinteticos import docm as docm_con_macros
 

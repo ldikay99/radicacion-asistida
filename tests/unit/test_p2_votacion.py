@@ -44,7 +44,6 @@ def test_clasificacion_por_mayoria_y_sin_ella():
 
 
 class _IAVotante:
-    """."""
     nombre = "falsa"
 
     def __init__(self, respuestas, indice=0, hilos=None):

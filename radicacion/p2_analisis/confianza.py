@@ -1,4 +1,3 @@
-"""¿Cumple el nivel de confianza? Decide si la radicación es automática o el caso va al formulario."""
 from __future__ import annotations
 
 from radicacion.dominio.modelos import (
@@ -43,7 +42,6 @@ _OBLIGAN_REVISION = (
 def motivos_radicador(validacion: ResultadoValidacion, sugerencia: SugerenciaIA | None, parametros: Parametros,
                       hallazgos_seguridad: bool = False, *, duplicado: bool = False,
                       ia_no_disponible: bool = False) -> list[str]:
-    """Códigos de `MotivoRevision` por los que el caso NO puede ser automático."""
     motivos: list[MotivoRevision] = []
     if not parametros.asignacion_automatica_activa:
         motivos.append(MotivoRevision.ASIGNACION_AUTOMATICA_DESACTIVADA)
@@ -78,7 +76,6 @@ def motivos_radicador(validacion: ResultadoValidacion, sugerencia: SugerenciaIA 
 
 def causa_documento(validacion: ResultadoValidacion, sugerencia: SugerenciaIA | None, solicitud: Solicitud,
                     lectura_completa: bool) -> MotivoRevision | None:
-    """Motivo de espera cuando falta un obligatorio y la causa es un documento: un anexo protegido."""
     if not lectura_completa or not _con_prefijo(validacion, OBS_REQUERIDO_PENDIENTE):
         return None
     anexos = [a for a in solicitud.anexos if not a.bloqueado]

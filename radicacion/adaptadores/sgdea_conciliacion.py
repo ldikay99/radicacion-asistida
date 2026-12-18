@@ -109,7 +109,6 @@ class ConciliacionSGDEA:
             origen=_ORIGENES.get(plegar(primero(registro, self._claves.origen) or "")))
 
     def _valores(self, registro: dict, consulta: ConsultaConciliacion) -> tuple[dict[str, str], list[str]]:
-        """Valores finales en valores internos."""
         crudos = {campo: v for sgdea, campo in self._por_sgdea.items() if (v := primero(registro, [sgdea]))}
         tipo = self._tipo_gestion(crudos.get("tipo_tramite"))
         valores: dict[str, str] = {}

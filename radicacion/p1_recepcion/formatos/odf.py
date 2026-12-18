@@ -1,4 +1,3 @@
-"""OpenDocument."""
 from __future__ import annotations
 
 import io
@@ -121,7 +120,6 @@ def _celda(celda) -> str:
 
 
 def _fila(fila) -> str:
-    """Celdas no vacías unidas por ' | ' (las combinadas o repetidas no se duplican)."""
     celdas: list[str] = []
     for celda in fila.iter(_CELDA):
         texto = _celda(celda)
@@ -131,7 +129,6 @@ def _fila(fila) -> str:
 
 
 def _recorrer(raiz, texto: Callable[[str], None], imagen: Callable[[etree._Element], None]) -> None:
-    """Párrafos, filas de tabla e imágenes en orden de documento."""
     caminante = etree.iterwalk(raiz, events=("start",))
     for _, elemento in caminante:
         if elemento.tag in _OMITIDOS:
@@ -187,7 +184,6 @@ _CIENTIFICO = re.compile(r"\d[Ee][+-]?\d")
 
 
 def extraer_ods(contenido: bytes, ctx: Contexto) -> DocumentoExtraido:
-    """Cada hoja es una página (también las ocultas, marcadas); las columnas quedan en su lugar (`hojas.py`)."""
     paquete = _Paquete(contenido, ctx)
     try:
         info = paquete.nombres.get("content.xml")
@@ -218,8 +214,6 @@ def extraer_ods(contenido: bytes, ctx: Contexto) -> DocumentoExtraido:
 
 
 class _LectorOds:
-    """Recorre content.xml una vez: estilos de tabla (hojas ocultas), hojas y filas."""
-
     def __init__(self, fuente) -> None:
         self._eventos = etree.iterparse(fuente, events=("start", "end"), resolve_entities=False, no_network=True,
                                         huge_tree=False, remove_comments=True, load_dtd=False)
@@ -304,7 +298,6 @@ def _soltar(elemento) -> None:
 
 
 def _valor_ods(celda) -> str:
-    """Como se ve: el texto mostrado de la celda."""
     tipo = celda.get(_TIPO_VALOR)
     mostrado = " ".join(" ".join(_texto_propio(p).split()) for p in celda if p.tag in _PARRAFOS).strip()
     if tipo == "date":

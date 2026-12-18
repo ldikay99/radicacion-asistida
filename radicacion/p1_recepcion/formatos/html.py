@@ -35,7 +35,6 @@ def html_a_texto(contenido: str) -> str:
 
 
 def _leer(contenido: str) -> tuple[str, list[tuple[str, str]]]:
-    """Texto visible y fuentes de imágenes `data:` visibles (subtipo, base64)."""
     try:
         raiz = lxml_html.document_fromstring(contenido.encode("utf-8", errors="replace"), parser=_PARSER)
     except (etree.LxmlError, ValueError):
@@ -132,7 +131,6 @@ def svg_a_texto(contenido: bytes) -> str:
 
 
 def _texto_svg(elemento):
-    """Texto del elemento y sus `<tspan>`/`<textPath>`/`<a>`, sin entrar a scripts ni estilos."""
     yield elemento.text or ""
     for hijo in elemento:
         if isinstance(hijo.tag, str) and etree.QName(hijo).localname.lower() not in _SVG_DESCARTADOS:

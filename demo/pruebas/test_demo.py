@@ -138,7 +138,6 @@ def test_desenlaces_esperados(procesados):
 
 
 def test_cada_cita_del_documento_existe_en_el_texto_leido(procesados):
-    """Lo que se muestra como cita sale literal del texto que leyó el sistema."""
     _, corridas, _ = procesados
     for corrida in corridas.values():
         r = corrida.resultado

@@ -36,7 +36,6 @@ _CLAVE_INGRESO = {TipoIngreso.NUEVA: "nuevas", TipoIngreso.COMPLEMENTO: "complem
 
 @dataclass(frozen=True)
 class Atencion:
-    """Resultado de atender un mensaje reclamado."""
     claves: tuple[str, ...]
     solicitud_id: str | None = None
     transitoria: bool = False

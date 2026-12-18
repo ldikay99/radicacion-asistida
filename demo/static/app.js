@@ -221,8 +221,7 @@ function panelBuzones(b) {
       ${b.formas && !b.ingreso ? `<button class="boton boton--secundario boton--chico" onclick="accionBuzon('agregar', this)">Agregar buzón</button>` : ""}</div>
     ${b.lista.length ? `<ul class="buzones__lista">${b.lista.map(fila).join("")}</ul>` : `<p>Agregue un buzón para ver los correos que llegan.</p>`}
     ${panelIngreso(b)}
-    <div class="buzones__pie">${b.destinos.length ? `<label class="buzon__campo buzones__destino">Al radicar, mover el correo a<select onchange="accionBuzon('destino', this, this.value)">
-      <option value="">Elija una carpeta</option>${b.destinos.map(c => `<option value="${esc(c.id)}" ${b.destino && c.id === b.destino.id ? "selected" : ""}>${esc(c.nombre)}</option>`).join("")}</select></label>` : ""}<button class="enlace-btn" onclick="buzon.guardados = !buzon.guardados; vistaBandeja(); refrescarBandeja(true)">${buzon.guardados ? "Volver al buzón" : "Ver los casos guardados"}</button></div></section>`;
+    <div class="buzones__pie">${b.destinos.length ? `<div class="buzon__campo buzones__destino"><span>Al radicar, mover el correo a</span>${elegir({ clave: "buzon:destino", valor: b.destino ? b.destino.id : "", mostrar: b.destino ? b.destino.nombre : "", vacio: "Elija una carpeta", opciones: b.destinos.map(c => [c.id, c.nombre]), alElegir: v => accionBuzon("destino", null, v) })}</div>` : ""}<button class="enlace-btn" onclick="buzon.guardados = !buzon.guardados; vistaBandeja(); refrescarBandeja(true)">${buzon.guardados ? "Volver al buzón" : "Ver los casos guardados"}</button></div></section>`;
 }
 function panelIngreso(b) {
   const i = b.ingreso;
@@ -239,8 +238,7 @@ function panelIngreso(b) {
 function barraBuzon(g) {
   const b = g.buzon.activo;
   return `${b.error ? `<div class="aviso aviso--alerta">${icono("alerta")}${esc(b.error)}</div>` : ""}
-    <div class="buzon"><label class="buzon__campo">Carpeta<select onchange="accionBuzon('carpeta', this, this.value)">
-        ${b.carpetas.map(c => `<option value="${esc(c.id)}" ${c.id === b.carpeta ? "selected" : ""}>${esc(c.nombre)} (${c.total})</option>`).join("")}</select></label>
+    <div class="buzon"><div class="buzon__campo"><span>Carpeta</span>${elegir({ clave: "buzon:carpeta", valor: b.carpeta || "", mostrar: (b.carpetas.find(c => c.id === b.carpeta) || {}).nombre || "", vacio: "Elija una carpeta", opciones: b.carpetas.map(c => [c.id, `${c.nombre} (${c.total})`]), alElegir: v => accionBuzon("carpeta", null, v) })}</div>
       <label class="buzon__campo buzon__campo--ancho">Buscar<input id="buzon-buscar" type="search" value="${esc(buzon.buscar)}" placeholder="Remitente, asunto o texto" oninput="buscarBuzon(this.value)"></label>
       <span class="nota buzon__estado">${b.completa ? "Al día con el buzón" : `<span class="cargando">Trayendo correos…</span>`}</span></div>`;
 }
@@ -267,7 +265,7 @@ async function refrescarBandeja(siempre = false) {
     const firma = x => JSON.stringify([x.buzon, x.automatico, x.coinciden, x.resumen, x.bandeja.map(m => [m.id, !!m.escaneados, m.radicado, m.adjuntos.length, m.en_curso, m.vista])]);
     const cambio = firma(nuevo) !== firma(estado.general);
     estado.general = nuevo;
-    if (cambio && (document.activeElement || {}).tagName !== "SELECT" && location.hash.replace(/^#\/?/, "") === "") vistaBandeja();
+    if (cambio && !elegirAbierto && location.hash.replace(/^#\/?/, "") === "") vistaBandeja();
   } catch (e) { /* se reintenta en el siguiente ciclo */ }
 }
 
@@ -393,7 +391,7 @@ async function procesar(casoId, boton, despuesDe = "") {
   } catch (e) {
     boton.disabled = false;
     boton.innerHTML = antes;
-    alert(e.message.startsWith("respuesta") ? "No se pudo iniciar el procesamiento." : e.message);
+    avisar("No se pudo procesar", e.message.startsWith("respuesta") ? "No se pudo iniciar el procesamiento." : e.message);
   } finally {
     estado.pidiendo = false;
   }
@@ -705,7 +703,7 @@ function cerrarVisor() {
   document.body.classList.remove("con-visor");
 }
 document.addEventListener("keydown", e => {
-  if (e.key === "Escape") { cerrarVisor(); cerrarModal(); return; }
+  if (e.key === "Escape") { if (elegirAbierto) return; cerrarVisor(); cerrarModal(); return; }
   const raiz = document.querySelector("#visor:not([hidden]) [data-docs]");
   if (!raiz || /INPUT|TEXTAREA/.test(e.target.tagName)) return;
   if (e.key === "ArrowRight") docsPagina(raiz.dataset.docs, 1);
@@ -1574,8 +1572,9 @@ function campoEditable(c, f, i, activo) {
     : !origen || ["revisar", "falta", "clasificado"].includes(e.codigo) ? chipEstado(e) : "";
   const porc = !v.corregido && v.valor && f.confianza != null ? `<span class="campo__pct">${pct(f.confianza)}</span>` : "";
   const entrada = lista
-    ? `<select class="campo__entrada" data-campo="${f.campo}" ${activo ? "" : "disabled"} onfocus="cargarOpciones('${c.id}', this)" onchange="guardarCampo('${c.id}', '${f.campo}', this.value)">
-        <option value="">${v.valor ? "" : "Elegir…"}</option>${v.valor ? `<option value="${esc(v.valor)}" selected>${esc(v.mostrar)}</option>` : ""}</select>`
+    ? elegir({ clave: `campo:${f.campo}`, valor: v.valor || "", mostrar: v.mostrar || v.valor || "", deshabilitado: !activo, clase: "campo__entrada",
+        memoria: `${c.id}:${f.campo}:${JSON.stringify(c.ediciones || {})}`, alElegir: valor => guardarCampo(c.id, f.campo, valor),
+        cargar: () => api(`/api/corridas/${c.id}/opciones?campo=${encodeURIComponent(f.campo)}`).then(r => r.opciones || []) })
     : `<input class="campo__entrada" data-campo="${f.campo}" value="${esc(v.mostrar || "")}" ${activo ? "" : "readonly"}
         onkeydown="if(event.key==='Enter')this.blur()" onchange="guardarCampo('${c.id}', '${f.campo}', this.value)">`;
   const volver = v.corregido && activo ? `<button class="enlace-btn" onclick="guardarCampo('${c.id}', '${f.campo}', null)">${icono("atras")}Volver a lo sugerido</button>` : "";
@@ -1588,21 +1587,14 @@ function botonOrigen(id, f, i) {
   return `<button class="enlace-btn campo__origen" data-boton="campo-${i}" onclick="verCita('${id}', ${i})" title="Ver de dónde sale">${icono(icon)}${esc(texto)} ›</button>`;
 }
 const LISTAS = new Set(["tipo_documento", "genero", "tipo_remitente", "tipo_evento", "si_no", "pais", "departamento", "municipio"]);
-async function cargarOpciones(id, sel) {
-  if (sel.dataset.cargado) return;
-  sel.dataset.cargado = "1";
-  try {
-    const r = await api(`/api/corridas/${id}/opciones?campo=${encodeURIComponent(sel.dataset.campo)}`);
-    const actual = sel.value;
-    sel.innerHTML = `<option value="">Elegir…</option>` + (r.opciones || []).map(([v, t]) => `<option value="${esc(v)}" ${v === actual ? "selected" : ""}>${esc(t)}</option>`).join("");
-  } catch (e) { sel.dataset.cargado = ""; }
-}
 async function guardarCampo(id, campo, valor) {
   const c = estado.corridas[id], error = document.querySelector(`[data-error="${campo}"]`);
   try {
     const r = await api(`/api/corridas/${id}/campo`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ campo, valor }) });
     c.ediciones = r.ediciones;
+    const y = window.scrollY;
     pintar();
+    window.scrollTo(0, y);
     if (r.aviso) { const x = document.querySelector(`[data-error="${campo}"]`); if (x) x.textContent = r.aviso; }
   } catch (e) { if (error) error.textContent = e.message; }
 }
@@ -1730,3 +1722,133 @@ function despuesSimulado(c, r) {
 }
 
 iniciar();
+
+const ELEGIR = new Map(), OPCIONES_GUARDADAS = new Map();
+let elegirAbierto = null;
+function elegir({ clave, valor = "", mostrar = "", vacio = "Elegir…", opciones = null, cargar = null, memoria = "", alElegir, deshabilitado = false, clase = "" }) {
+  ELEGIR.set(clave, { valor, mostrar, opciones, cargar, memoria, alElegir });
+  return `<button type="button" class="elegir ${clase} ${valor ? "" : "elegir--vacio"}" data-elegir="${esc(clave)}" aria-haspopup="listbox" aria-expanded="false"
+    ${deshabilitado ? "disabled" : ""} onclick="elegirAbrir(this)" onkeydown="elegirTecla(event)"><span class="elegir__texto">${esc(valor ? mostrar || valor : vacio)}</span>${icono("abajo", "i elegir__flecha")}</button>`;
+}
+async function elegirAbrir(boton) {
+  const abierto = elegirAbierto && elegirAbierto.boton === boton;
+  elegirCerrar();
+  const d = ELEGIR.get(boton.dataset.elegir);
+  if (abierto || !d || boton.disabled) return;
+  const panel = document.createElement("div");
+  panel.className = "elegir-panel";
+  panel.setAttribute("role", "listbox");
+  panel.innerHTML = `<div class="elegir-panel__nota"><span class="cargando">Cargando opciones…</span></div>`;
+  document.body.appendChild(panel);
+  const a = elegirAbierto = { boton, clave: boton.dataset.elegir, d, panel, opciones: [], filtradas: [], activo: 0, filtro: "" };
+  boton.setAttribute("aria-expanded", "true");
+  boton.classList.add("elegir--abierto");
+  elegirUbicar();
+  let opciones = d.opciones || (d.memoria && OPCIONES_GUARDADAS.get(d.memoria));
+  if (!opciones) {
+    try { opciones = await d.cargar(); if (d.memoria) OPCIONES_GUARDADAS.set(d.memoria, opciones); }
+    catch (e) { if (elegirAbierto === a) { panel.innerHTML = `<div class="elegir-panel__nota">No se pudieron cargar las opciones.</div>`; elegirUbicar(); } return; }
+  }
+  if (elegirAbierto !== a) return;
+  a.opciones = opciones;
+  a.activo = Math.max(0, opciones.findIndex(([v]) => v === d.valor));
+  elegirPintar(true);
+}
+function elegirPintar(enfocar) {
+  const a = elegirAbierto;
+  if (!a) return;
+  if (!a.panel.querySelector(".elegir-panel__lista")) {
+    a.panel.innerHTML = `${a.opciones.length > 7 ? `<div class="elegir-panel__buscar">${icono("lupa")}<input type="text" placeholder="Buscar…" aria-label="Buscar"
+      oninput="elegirFiltrar(this.value)" onkeydown="elegirTecla(event)"></div>` : ""}<div class="elegir-panel__lista"></div>`;
+  }
+  const f = sinTildes(a.filtro);
+  a.filtradas = a.opciones.filter(([, t]) => !f || sinTildes(t).includes(f));
+  a.activo = Math.min(a.activo, Math.max(0, a.filtradas.length - 1));
+  a.panel.querySelector(".elegir-panel__lista").innerHTML = a.filtradas.length
+    ? a.filtradas.map(([v, t], k) => `<div class="elegir-panel__op ${k === a.activo ? "elegir-panel__op--activa" : ""} ${v === a.d.valor ? "elegir-panel__op--elegida" : ""}"
+        role="option" aria-selected="${v === a.d.valor}" data-k="${k}" onmousedown="event.preventDefault(); elegirTomar(${k})" onmousemove="elegirMarcar(${k})">
+        <span>${esc(t)}</span>${v === a.d.valor ? icono("check", "i elegir-panel__marca") : ""}</div>`).join("")
+    : `<div class="elegir-panel__nota">Sin resultados</div>`;
+  elegirUbicar();
+  if (enfocar) (a.panel.querySelector("input") || a.boton).focus();
+  elegirVer();
+}
+function elegirVer() {
+  const op = elegirAbierto && elegirAbierto.panel.querySelector(".elegir-panel__op--activa");
+  if (op) op.scrollIntoView({ block: "nearest" });
+}
+function elegirMarcar(k) {
+  const a = elegirAbierto;
+  if (!a || a.activo === k) return;
+  a.activo = k;
+  a.panel.querySelectorAll(".elegir-panel__op").forEach(x => x.classList.toggle("elegir-panel__op--activa", +x.dataset.k === k));
+}
+function elegirFiltrar(texto) {
+  if (!elegirAbierto) return;
+  elegirAbierto.filtro = texto;
+  elegirAbierto.activo = 0;
+  elegirPintar(false);
+}
+function elegirTomar(k) {
+  const a = elegirAbierto;
+  if (!a || !a.filtradas[k]) return;
+  const [valor, texto] = a.filtradas[k], boton = a.boton;
+  elegirCerrar();
+  boton.focus();
+  if (valor === a.d.valor) return;
+  boton.querySelector(".elegir__texto").textContent = texto;
+  boton.classList.remove("elegir--vacio");
+  a.d.alElegir(valor);
+}
+function elegirTecla(e) {
+  const a = elegirAbierto, sobreBoton = e.target.classList.contains("elegir");
+  if (!a || (sobreBoton && a.boton !== e.target)) {
+    if (sobreBoton && ["ArrowDown", "ArrowUp", "Enter", " "].includes(e.key)) { e.preventDefault(); elegirAbrir(e.target); }
+    return;
+  }
+  const mover = n => { e.preventDefault(); elegirMarcar(Math.min(Math.max(a.activo + n, 0), a.filtradas.length - 1)); elegirVer(); };
+  if (e.key === "ArrowDown") mover(1);
+  else if (e.key === "ArrowUp") mover(-1);
+  else if (e.key === "PageDown") mover(8);
+  else if (e.key === "PageUp") mover(-8);
+  else if (e.key === "Enter" || (e.key === " " && sobreBoton)) { e.preventDefault(); elegirTomar(a.activo); }
+  else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); const b = a.boton; elegirCerrar(); b.focus(); }
+  else if (e.key === "Tab") elegirCerrar();
+}
+function elegirCerrar() {
+  const a = elegirAbierto;
+  if (!a) return;
+  elegirAbierto = null;
+  a.panel.remove();
+  document.querySelectorAll(".elegir--abierto").forEach(b => { b.classList.remove("elegir--abierto"); b.setAttribute("aria-expanded", "false"); });
+}
+function elegirUbicar() {
+  const a = elegirAbierto;
+  if (!a) return;
+  if (!a.boton.isConnected) {
+    const nuevo = document.querySelector(`[data-elegir="${CSS.escape(a.clave)}"]`);
+    if (!nuevo || nuevo.disabled) return elegirCerrar();
+    a.boton = nuevo;
+    nuevo.classList.add("elegir--abierto");
+    nuevo.setAttribute("aria-expanded", "true");
+  }
+  const r = (a.boton.closest(".campo__caja") || a.boton).getBoundingClientRect(), alto = window.innerHeight, ancho = window.innerWidth, margen = 8, separacion = 6;
+  if (r.bottom < 0 || r.top > alto) return elegirCerrar();
+  a.panel.style.maxHeight = "";
+  const natural = Math.min(a.panel.scrollHeight, 340);
+  const abajo = alto - r.bottom - margen - separacion, arriba = r.top - margen - separacion;
+  const haciaArriba = abajo < natural && arriba > abajo;
+  const ancho_panel = Math.min(Math.max(r.width, 240), ancho - 2 * margen);
+  Object.assign(a.panel.style, {
+    left: `${Math.min(Math.max(margen, r.left), ancho - ancho_panel - margen)}px`, width: `${ancho_panel}px`,
+    maxHeight: `${Math.max(120, Math.min(340, haciaArriba ? arriba : abajo))}px`,
+    top: haciaArriba ? "auto" : `${r.bottom + separacion}px`, bottom: haciaArriba ? `${alto - r.top + separacion}px` : "auto",
+  });
+  a.panel.classList.toggle("elegir-panel--arriba", haciaArriba);
+}
+document.addEventListener("mousedown", e => {
+  if (elegirAbierto && !elegirAbierto.panel.contains(e.target) && !elegirAbierto.boton.contains(e.target)) elegirCerrar();
+}, true);
+window.addEventListener("scroll", e => { if (elegirAbierto && !elegirAbierto.panel.contains(e.target)) elegirUbicar(); }, true);
+window.addEventListener("resize", () => elegirUbicar());
+new MutationObserver(() => { if (elegirAbierto && !elegirAbierto.boton.isConnected) elegirUbicar(); }).observe(document.body, { childList: true, subtree: true });

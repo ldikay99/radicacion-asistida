@@ -1,4 +1,3 @@
-"""Observabilidad de los jobs para Cloud Logging: catálogo estable de eventos y alertas."""
 from __future__ import annotations
 
 import logging
@@ -153,7 +152,6 @@ _FASE: ContextVar[str] = ContextVar("fase", default="general")
 
 @contextmanager
 def en_fase(nombre: str) -> Iterator[None]:
-    """Fase del job en curso (recepcion, analisis, pendientes, conciliacion, candado): etiqueta las consultas."""
     marca = _FASE.set(nombre)
     try:
         yield
@@ -187,7 +185,6 @@ def resumen_p2(fases: Mapping[str, Mapping[str, int]], duracion_s: float, llamad
 
 
 def registrar_resumen_p1(log: logging.Logger, conteos: Mapping[str, int], duracion_s: float) -> dict:
-    """Registra el resumen de P1 y las alertas que se derivan de sus contadores."""
     resumen = resumen_p1(conteos, duracion_s)
     _registrar(log, EVENTO_RESUMEN_P1, "resumen de la corrida P1", resumen)
     _alerta_si(log, conteos.get("detenida_por_fallas", 0), ALERTA_P1_DETENIDA, "corrida P1 detenida por fallas")
@@ -199,7 +196,6 @@ def registrar_resumen_p1(log: logging.Logger, conteos: Mapping[str, int], duraci
 
 def registrar_resumen_p2(log: logging.Logger, fases: Mapping[str, Mapping[str, int]], duracion_s: float,
                          llamadas_ia: int) -> dict:
-    """Registra el resumen de P2 y las alertas que se derivan de sus contadores."""
     resumen = resumen_p2(fases, duracion_s, llamadas_ia)
     _registrar(log, EVENTO_RESUMEN_P2, "resumen de la corrida P2", resumen)
     detenidas = [n for n, f in fases.items() if f.get("detenida_por_fallas")]

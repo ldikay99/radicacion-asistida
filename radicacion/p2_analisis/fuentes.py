@@ -1,4 +1,3 @@
-"""Fuente institucional: datos maestros de personas."""
 from __future__ import annotations
 
 from typing import Protocol, runtime_checkable
@@ -47,7 +46,6 @@ class EmpresaInstitucional(Contacto):
 
 @runtime_checkable
 class FuenteInstitucional(Protocol):
-    """Consulta por número de documento o NIT."""
     def personas(self, documento: str, tipo: str | None = None) -> list[PersonaInstitucional]: ...
     def siniestros(self, documento: str, tipo: str | None = None) -> list[SiniestroInstitucional]: ...
     def empresa(self, nit: str) -> EmpresaInstitucional | None: ...

@@ -209,7 +209,6 @@ _BIDI_Y_INVISIBLES = re.compile("[\u200b-\u200f\u202a-\u202e\u2066-\u2069\u061c\
 
 @dataclass
 class _Contexto:
-    """Estado de la validación de un anexo raíz: hallazgos."""
     cfg: Config
     anexo_id: str | None
     hallazgos: list[HallazgoSeguridad] = field(default_factory=list)
@@ -243,7 +242,6 @@ class _Contexto:
         return None
 
     def sin_tiempo(self) -> bool:
-        """El tiempo del anexo raíz se venció (queda el hallazgo bloqueante)."""
         if time.monotonic() < self.limite:
             return False
         self._agotar()
@@ -258,7 +256,6 @@ class _Contexto:
 
 
 def detectar_mime(contenido: bytes, nombre: str) -> str:
-    """Tipo real según los bytes."""
     if contenido.startswith(b"%PDF-"):
         return MIME_PDF
     if _es_pe(contenido):
@@ -299,7 +296,6 @@ def _tipo_imagen(contenido: bytes) -> str | None:
 
 
 def _tipo_ole(contenido: bytes) -> str:
-    """MSG, Office cifrado, DOC, XLS o PPT según los flujos del contenedor OLE; cualquier otro, OLE no reconocido."""
     return ole.tipo(contenido)
 
 
@@ -340,7 +336,6 @@ def _tipo_zip(contenido: bytes) -> str:
 
 
 def _tipo_zip_nombres(nombres: set[str]) -> str:
-    """Paquete de Pages, Numbers o Keynote (índice IWA de 2013 en adelante, o XML de 2009 con vista previa)."""
     if "index/document.iwa" in nombres or "index.apxl" in nombres or "index.apxl.gz" in nombres or (
             ({"index.xml", "index.xml.gz"} & nombres) and any(n.startswith("quicklook/") for n in nombres)):
         return MIME_IWORK
@@ -390,7 +385,6 @@ _MARCAS_UNICODE = ((b"\xff\xfe\x00\x00", "utf-32-le"), (b"\x00\x00\xfe\xff", "ut
 
 
 def como_utf8(contenido: bytes) -> bytes:
-    """Texto UTF-16 o UTF-32 con marca de orden de bytes, en UTF-8 (para revisarlo con los mismos patrones)."""
     for marca, codificacion in _MARCAS_UNICODE:
         if contenido.startswith(marca):
             return contenido[len(marca):].decode(codificacion, errors="replace").encode("utf-8")
@@ -425,7 +419,6 @@ def _tipo_texto(contenido: bytes) -> str:
 def validar_anexo(nombre: str, contenido: bytes, cfg: Config, anexo_id: str | None = None,
                   validaciones: dict[tuple[str, str], list[HallazgoSeguridad]] | None = None, *,
                   renombrable: bool = False) -> list[HallazgoSeguridad]:
-    """Hallazgos de seguridad de un anexo."""
     if validaciones is not None and not renombrable:
         previo = validaciones.get((hashlib.sha256(contenido).hexdigest(), nombre))
         if previo is not None:
@@ -518,7 +511,6 @@ def _revisar_por_tipo(nombre: str, contenido: bytes, mime: str, ctx: _Contexto, 
 
 
 def _revisar_texto(nombre: str, contenido: bytes, ctx: _Contexto) -> None:
-    """CSV/TSV."""
     from radicacion.p1_recepcion.formatos.texto import decodificar
 
     contenido = como_utf8(contenido)
@@ -556,7 +548,6 @@ def _revisar_urls(urls: Iterable[str], ctx: _Contexto) -> None:
 
 
 def _extension(nombre: str) -> str:
-    """Extensión en minúsculas."""
     base = nombre.strip().rstrip(". ").replace("\\", "/").rsplit("/", 1)[-1].split(":", 1)[0].rstrip(". ")
     return base.rsplit(".", 1)[-1].lower() if "." in base else ""
 
@@ -571,7 +562,6 @@ def _extension_coincide(ext: str, mime: str | None) -> bool:
 
 
 def _corregible(ext: str) -> bool:
-    """Solo se corrige una extensión conocida de documento."""
     return ext == "" or ext in _EXTENSIONES
 
 
@@ -623,7 +613,6 @@ def _severidad_disfraz(contenido: bytes, mime: str, ctx: _Contexto) -> str:
 
 
 def _disfrazado(contenido: bytes, mime: str) -> bool:
-    """Texto con instrucciones de script o marcado activo."""
     if mime != MIME_PDF and _es_pdf(contenido):
         return True
     texto = como_utf8(contenido)
@@ -727,7 +716,6 @@ def _revisar_inspeccion(inspeccion, ctx: _Contexto, profundidad: int) -> None:
 
 
 def _revisar_enlaces_pdf(enlaces: list[tuple[str, str]], ctx: _Contexto) -> None:
-    """Destinos de acciones URI."""
     de_red = [destino for _, destino in enlaces if ofimatica.ruta_de_red(destino)]
     if de_red:
         ctx.agregar("pdf_enlace_de_red", "bloqueante", f"{len(de_red)} enlaces a rutas de red: {enmascarar(de_red[0])}")
@@ -747,7 +735,6 @@ def _revisar_embebidos(embebidos, ctx: _Contexto, profundidad: int) -> None:
 
 
 def texto_oculto_pdf(contenido: bytes, max_paginas: int | None = MAX_PAGINAS_TEXTO_OCULTO) -> str:
-    """Texto invisible para una persona en un PDF (para analizarlo como posible instrucción oculta)."""
     from radicacion.p1_recepcion.formatos import pdf
 
     return pdf.inspeccionar(contenido, MAX_OBJETOS_PDF, max_paginas).texto_oculto
@@ -759,7 +746,6 @@ def _accion_automatica_cruda(nombres: set[str], ctx: _Contexto) -> None:
 
 
 def _revisar_firmado(nombre: str, contenido: bytes, ctx: _Contexto, profundidad: int) -> None:
-    """Extrae el contenido firmado y lo valida como un anexo (firma sobre firma incluida)."""
     from radicacion.p1_recepcion.formatos import firmados
     from radicacion.p1_recepcion.formatos.base import (
         Danado,
@@ -784,7 +770,6 @@ def _revisar_firmado(nombre: str, contenido: bytes, ctx: _Contexto, profundidad:
 
 
 def _revisar_correo(contenido: bytes, mime: str, ctx: _Contexto, profundidad: int) -> None:
-    """Analiza el correo (cuenta como una inspección del anexo raíz) y valida su cuerpo y sus hijos."""
     from radicacion.p1_recepcion.correo import CorreoNoProcesable, MensajeDanado, parsear_correo, parsear_msg
 
     if ctx.tiempo_de_inspeccion() is None:
@@ -801,7 +786,6 @@ def _revisar_correo(contenido: bytes, mime: str, ctx: _Contexto, profundidad: in
 
 
 def _revisar_mensaje(correo: CorreoParseado, ctx: _Contexto, profundidad: int) -> None:
-    """Cuerpo del mensaje y cada adjunto o mensaje incrustado, un nivel más abajo."""
     _revisar_cuerpo_correo(correo.cuerpo, correo.cuerpo_html, ctx)
     hijos = len(correo.adjuntos) + len(correo.incrustados)
     if hijos > MAX_ENTRADAS_ZIP:
@@ -828,7 +812,6 @@ def _revisar_mensaje(correo: CorreoParseado, ctx: _Contexto, profundidad: int) -
 
 
 def _revisar_cuerpo_correo(cuerpo: str, html_cuerpo: str | None, ctx: _Contexto) -> None:
-    """Como el cuerpo de la solicitud."""
     urls = extraer_urls(cuerpo)
     if html_cuerpo:
         texto, _ = texto_de_html(html_cuerpo)
@@ -854,7 +837,6 @@ def dimensiones_imagen(contenido: bytes, mime: str) -> tuple[int, int] | None:
 
 
 def _marcos_simples(contenido: bytes, mime: str) -> tuple[list[tuple[int, int]], int | None]:
-    """Dimensiones (de la pantalla y de cada cuadro en un GIF) y dónde termina la imagen."""
     if mime == "image/gif":
         return imagenes.estructura_gif(contenido)
     dimensiones = dimensiones_imagen(contenido, mime)
@@ -970,7 +952,6 @@ def _revisar_zip_anexado(contenido: bytes, ctx: _Contexto, profundidad: int) -> 
 
 
 def _revisar_office_antiguo(contenido: bytes, mime: str, ctx: _Contexto) -> None:
-    """DOC."""
     ctx.agregar("office_antiguo", "bloqueante", "Office 97-2003: se lee el texto; el original no se sube")
     for codigo, detalle in sorted(set(ole.contenido_activo(contenido, mime))):
         ctx.agregar(codigo, "bloqueante", detalle)
@@ -1010,7 +991,6 @@ def _revisar_marcado(contenido: bytes, mime: str, ctx: _Contexto) -> None:
 
 
 def _activo_en_marcado(contenido: bytes) -> bool:
-    """El archivo, leído como marcado, trae contenido activo o declara UTF-7."""
     from radicacion.p1_recepcion.formatos.texto import decodificar
 
     return bool(_RE_ACTIVO_MARCADO.search(contenido)) or _utf7(contenido) or _ArbolMarcado(decodificar(contenido)).activo
@@ -1069,7 +1049,6 @@ def _revisar_rtf(contenido: bytes, ctx: _Contexto) -> None:
 
 
 def _revisar_zip(nombre: str, contenido: bytes, mime: str, ctx: _Contexto, profundidad: int) -> None:
-    """Un paquete ODF/OOXML con su extensión."""
     try:
         with zipfile.ZipFile(io.BytesIO(contenido)) as z:
             entradas = z.infolist()
@@ -1108,7 +1087,6 @@ _PARTES_PRINCIPALES = {
 
 
 def _paquete_valido(z: zipfile.ZipFile, mime: str) -> bool:
-    """Estructura propia del formato."""
     nombres = {n.lower() for n in z.namelist()}
     if mime in MIMES_ODF:
         return {"content.xml", "meta-inf/manifest.xml"} <= nombres
@@ -1137,7 +1115,6 @@ _RE_PROPIA_IWORK = re.compile(r"^(?:index/|metadata/|data/|quicklook/|preview[\w
 
 
 def _entrada_ajena(ruta: str, mime: str) -> bool:
-    """La entrada no es parte de la estructura del paquete ODF u OOXML de tipo `mime`."""
     ruta = ruta.lower()
     if mime in MIMES_ODF:
         return not _RE_PROPIA_ODF.match(ruta)
@@ -1147,7 +1124,6 @@ def _entrada_ajena(ruta: str, mime: str) -> bool:
 
 
 def nombre_entrada(info: zipfile.ZipInfo) -> str:
-    """Nombre de la entrada como lo muestra un descompresor."""
     if info.flag_bits & 0x800:
         return info.filename
     crudo = info.filename.encode("cp437", errors="replace")
@@ -1214,7 +1190,6 @@ def _revisar_entradas(entradas: Iterable[tuple[str, bytes]], ctx: _Contexto, pro
 
 
 def _revisar_archivo(contenido: bytes, ctx: _Contexto, profundidad: int, formato: str) -> None:
-    """7z, RAR y TAR: mismos controles que ZIP."""
     from radicacion.p1_recepcion.formatos import aislamiento, comprimidos
     from radicacion.p1_recepcion.formatos.base import ErrorFormato, Excedido
 
@@ -1263,7 +1238,6 @@ def _revisar_archivo(contenido: bytes, ctx: _Contexto, profundidad: int, formato
 
 
 def _revisar_flujo_comprimido(nombre: str, contenido: bytes, mime: str, ctx: _Contexto, profundidad: int) -> None:
-    """GZ."""
     from radicacion.p1_recepcion.formatos import aislamiento, comprimidos
     from radicacion.p1_recepcion.formatos.base import ErrorFormato, Excedido
 
@@ -1300,7 +1274,6 @@ def _parece_xml(ruta: str, datos: bytes) -> bool:
 
 def _partes(z: zipfile.ZipFile, archivos: list[zipfile.ZipInfo], mime: str, ctx: _Contexto, profundidad: int,
             propio: bool) -> Iterable[tuple[str, etree._Element]]:
-    """Partes XML interpretadas (ruta en minúsculas y raíz) del paquete."""
     for info in archivos:
         ruta = info.filename.lower()
         datos = z.read(info)
@@ -1330,7 +1303,6 @@ def _revisar_parte(nombre: str, datos: bytes, ctx: _Contexto, profundidad: int) 
 
 def _revisar_ooxml(z: zipfile.ZipFile, archivos: list[zipfile.ZipInfo], mime: str, ctx: _Contexto, profundidad: int,
                    propio: bool) -> None:
-    """Macros (VBA y hojas de macros de Excel 4.0)."""
     nombres = [i.filename.lower() for i in archivos]
     if any(n.endswith("vbaproject.bin") for n in nombres):
         ctx.agregar("macros", "bloqueante", "proyecto VBA (vbaProject.bin)")
@@ -1397,7 +1369,6 @@ _DETALLES_ODF = {
 
 def _revisar_odf(z: zipfile.ZipFile, archivos: list[zipfile.ZipInfo], mime: str, ctx: _Contexto, profundidad: int,
                  propio: bool) -> None:
-    """OpenDocument: macros Basic."""
     nombres = [i.filename.lower() for i in archivos]
     if any(n.startswith(("basic/", "scripts/")) for n in nombres):
         ctx.agregar("macros", "bloqueante", "documento OpenDocument con macros o scripts")

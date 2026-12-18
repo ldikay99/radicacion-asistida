@@ -1,4 +1,3 @@
-"""Modelos del dominio."""
 from __future__ import annotations
 
 from datetime import datetime, timezone
@@ -37,7 +36,6 @@ class Canal(str, Enum):
 
 
 class TipoGestion(str, Enum):
-    """Tipos de gestión que el nuevo proceso atiende (ver catálogo en reglas/catalogos)."""
     PQRD = "pqrd"
     MEDICINA_LABORAL = "medicina_laboral"
     TUTELA = "tutela"
@@ -138,7 +136,6 @@ class ParteSinLeer(Modelo):
 
 
 class RelecturaAnexo(Modelo):
-    """Partes de un anexo sin leer por tiempo y estado de lectura que tendría sin ellas."""
     partes: list[ParteSinLeer] = Field(default_factory=list)
     lectura_sin_tiempo: EstadoLecturaAnexo | None = None
     pendiente: bool = False                # alguna parte con intentos disponibles: la siguiente corrida de P1 la relee
@@ -161,16 +158,15 @@ class Anexo(Modelo):
 
 
 class Solicitud(Modelo):
-    """Lo que llega por cualquier canal, normalizado. Es la unidad de trabajo."""
     id: str = Field(default_factory=lambda: nuevo_id("sol"))
     canal: Canal
     recibido_en: datetime = Field(default_factory=ahora)
-    remitente: str | None = None           # correo o identificador del canal
+    remitente: str | None = None
     remitente_nombre: str | None = None    # nombre visible del remitente en el canal (p. ej. "Nombre" <correo>)
     asunto: str | None = None
     cuerpo: str = ""
     cuerpo_html: str | None = None         # original HTML del canal: solo para la validación de seguridad; no se guarda
-    campos: dict[str, str] = Field(default_factory=dict)   # campos estructurados (formulario web)
+    campos: dict[str, str] = Field(default_factory=dict)
     anexos: list[Anexo] = Field(default_factory=list)
     id_externo: str | None = None          # id del mensaje en el canal (para deduplicar)
     clave_deduplicacion: str | None = None # huella del contenido (P1); igual clave = posible duplicado
@@ -192,7 +188,6 @@ class ResultadoSeguridad(Modelo):
 
 
 class Fragmento(Modelo):
-    """Unidad mínima de la base de conocimiento. Siempre sabe de dónde salió."""
     id: str = Field(default_factory=lambda: nuevo_id("frg"))
     solicitud_id: str
     documento_id: str                      # "cuerpo", "campos" o el id del anexo
@@ -221,7 +216,7 @@ class DatoExtraido(Modelo):
     valor: str
     evidencia: Evidencia
     metodo: str = "regla"                  # "regla" | "ia" | "formulario" | "canal" | "institucional" | "derivado" | "clasificacion"
-    verificado: bool = False               # True si la cita se comprobó contra el fragmento
+    verificado: bool = False
 
 
 class SugerenciaIA(Modelo):
@@ -242,7 +237,6 @@ class ValidacionCampo(Modelo):
 
 
 class EstadoCampo(Modelo):
-    """Estado de un campo de radicación: valor normalizado, de dónde salió, su validación y su confianza."""
     campo: str
     obligatorio: bool = False
     valor: str | None = None               # None = pendiente
@@ -304,7 +298,7 @@ class ResultadoRadicacion(Modelo):
     desenlace: Desenlace | None = None     # sin valor (registros anteriores): se deduce de exitoso/numero
     motivo: str | None = None
     rechazos: list[CampoRechazado] = Field(default_factory=list)
-    id_sgdea: str | None = None            # identificador interno del radicado en SGDEA
+    id_sgdea: str | None = None
     adjuntos_pendientes: list[str] = Field(default_factory=list)   # ids de anexo (o "soporte") sin confirmar
     intentos_adjuntos: int = 0
     intentos_verificacion: int = 0
@@ -326,7 +320,6 @@ class EstadoConciliacion(str, Enum):
 
 
 class Conciliacion(Modelo):
-    """Radicación final en SGDEA y su comparación con lo sugerido, campo por campo."""
     estado: EstadoConciliacion = EstadoConciliacion.PENDIENTE
     desde: datetime                                # inicio del plazo: envío al formulario o radicación
     proxima_consulta: datetime | None = None

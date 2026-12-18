@@ -1,4 +1,3 @@
-"""En cuántos documentos distintos de la solicitud aparece un mismo dato, y junto a qué."""
 from __future__ import annotations
 
 import re
@@ -21,8 +20,6 @@ _LARGO_DIRECCION = 120
 
 
 class _Texto:
-    """Un fragmento con sus formas comparables, calculadas una sola vez."""
-
     def __init__(self, fragmento: Fragmento) -> None:
         self.fragmento = fragmento
 
@@ -64,12 +61,10 @@ class Repeticiones:
             self._textos.append(_Texto(f))
 
     def de(self, validador: str, *valores: str | None) -> list[Fragmento]:
-        """Fragmentos que traen el dato, en cualquiera de las formas dadas (la escrita y la normalizada)."""
         pruebas = [p for v in dict.fromkeys(valores) if v and (p := _prueba(validador, v))]
         return [t.fragmento for t in self._textos if any(p(t) for p in pruebas)]
 
     def otros_contactos(self, validador: str, valor: str, fragmentos: Iterable[Fragmento]) -> set[str]:
-        """Los demás teléfonos o correos escritos en esos fragmentos."""
         ids = {f.id for f in fragmentos}
         hallados: set[str] = set()
         for t in self._textos:
@@ -85,7 +80,6 @@ class Repeticiones:
 
 
 def posiciones_de_direccion(linea: str, valor: str) -> list[tuple[int, int]]:
-    """Dónde empieza y termina, en la línea, cada vez que aparece la dirección."""
     direccion = normalizar_direccion(valor)
     if len(direccion) < 8:
         return []
@@ -101,7 +95,6 @@ def posiciones_de_direccion(linea: str, valor: str) -> list[tuple[int, int]]:
 
 
 def documentos(fragmentos: Iterable[Fragmento]) -> list[str]:
-    """Nombres de los documentos distintos."""
     return list({f.documento_id: f.documento_nombre for f in fragmentos}.values())
 
 

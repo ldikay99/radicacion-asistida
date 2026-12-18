@@ -1,4 +1,3 @@
-"""Motor de reglas: asignación determinista y trazable."""
 from __future__ import annotations
 
 import csv
@@ -19,7 +18,6 @@ log = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class EntradaML:
-    """Lo que el motor necesita para un caso de Medicina Laboral (ya validado o confirmado por el radicador)."""
     subtipo: str | None
     datos: Mapping[str, str]
     texto: str
@@ -32,8 +30,6 @@ class _Resultado:
 
 
 class MotorReglas:
-    """Carga los catálogos YAML una vez y asigna sin efectos secundarios."""
-
     def __init__(self, dir_catalogos: Path) -> None:
         self._dir = Path(dir_catalogos)
         self._areas: dict[str, dict[str, Any]] = self._yaml("areas.yaml")["areas"]
@@ -63,7 +59,6 @@ class MotorReglas:
         return self._proveedores.get(separar_nit(nit)[0])
 
     def grupo(self, subtipo: str | None) -> tuple[str | None, str]:
-        """Grupo Juntas / Centro de Excelencia por el tipo de trámite."""
         por_subtipo = self._ml["grupo_por_subtipo"].get(subtipo) if subtipo else None
         return (por_subtipo, "subtipo") if por_subtipo else (None, "sin_grupo_por_subtipo")
 

@@ -11,8 +11,6 @@ _ID_SEGURO = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
 
 
 class FormularioLocal:
-    """Implementa `FormularioValidacion` sobre disco."""
-
     configurado = True
 
     def __init__(self, dir: Path) -> None:

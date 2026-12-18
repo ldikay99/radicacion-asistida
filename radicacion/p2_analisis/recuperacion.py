@@ -25,7 +25,6 @@ _DEL_CUERPO = frozenset({TipoDocumento.CUERPO, TipoDocumento.CAMPOS_FORMULARIO})
 
 @dataclass(frozen=True)
 class Candidato:
-    """Dato de las reglas de P1 que la IA puede asignar a un campo citando su id."""
     id: str
     dato: DatoExtraido
 
@@ -48,14 +47,12 @@ class Contexto:
 
 
 def consultas_para(catalogo: Catalogo) -> list[str]:
-    """Una consulta por campo que se toma del documento y una por tipo de gestión (sugerencias de búsqueda)."""
     por_campo = [c.consulta for c in catalogo.campos.values() if c.consulta]
     por_tipo = [" ".join(t.palabras_guia[:8]) for t in catalogo.tipos.values()]
     return list(dict.fromkeys([*por_campo, *por_tipo]))
 
 
 def armar_contexto(kb: BaseConocimiento, solicitud_id: str, catalogo: Catalogo, cfg: Config) -> Contexto:
-    """Mapa completo de la solicitud y herramientas sobre sus fragmentos."""
     solicitud = kb.obtener_solicitud(solicitud_id)
     posiciones = {a.id: i for i, a in enumerate(getattr(solicitud, "anexos", None) or [])}
     fragmentos = _de_la_solicitud(kb.fragmentos(solicitud_id), solicitud_id, posiciones)

@@ -95,7 +95,6 @@ def test_dominio_que_sgdea_ya_uso_para_el_mismo_nit_no_contradice(tmp_path):
 
 
 def test_dominio_parecido_o_sin_registro_sigue_siendo_discrepancia(tmp_path):
-    """."""
     for fuente, buzon in ((_empresa_con_registrados(tmp_path), "juridica@empresa-sintetica-a.com.co"),
                           (_empresa_con_registrados(tmp_path, "radicacion@empresa-sintetica-a.com.co"),
                            "juridica@empresa-sintetica-a.co")):
@@ -233,7 +232,6 @@ _COPIADOS = ("nombre_remitente", "tipo_documento_remitente", "telefono_remitente
 
 
 def test_lo_copiado_del_afectado_hereda_la_confianza_del_documento_del_remitente():
-    """."""
     from test_p2_remitente import CARTA_PROPIA, CITA, _datos_afectado, _preparar
     kb, sid, f = _preparar(CARTA_PROPIA, "marta.ficticia@gmail.com", "Marta Ficticia Dos")
     c = campos(validar(kb, sid, sugerencia(f.id, cita=CITA, datos=_datos_afectado(f))))

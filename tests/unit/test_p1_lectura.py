@@ -239,8 +239,6 @@ def test_pdf_con_clave_desconocida_queda_protegido(tmp_path, cfg):
 
 
 class AisladorConDocumentoLento:
-    """."""
-
     def __init__(self, nombre: str, paginas: int, segundos_por_pagina: float) -> None:
         self.nombre = nombre
         self.paginas = paginas

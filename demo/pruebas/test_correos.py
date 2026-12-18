@@ -388,7 +388,6 @@ def test_un_resultado_sin_ia_no_se_guarda_y_se_repite(carpeta_casos, tmp_path, m
 
 
 def test_correo_adjunto_con_un_pdf_con_clave_se_ve_abierto(tmp_path, monkeypatch):
-    """Un correo reenviado como adjunto, que pasó por varios servidores, con un PDF protegido con la cédula del caso."""
     import io
 
     import pikepdf
@@ -428,7 +427,6 @@ def test_correo_adjunto_con_un_pdf_con_clave_se_ve_abierto(tmp_path, monkeypatch
 
 
 def test_todas_las_paginas_se_pueden_ver(tmp_path, monkeypatch):
-    """Un escaneado largo: las primeras páginas quedan dibujadas y las demás se dibujan al abrirlas."""
     from PIL import Image, ImageDraw
     monkeypatch.setenv("RAD_AMBIENTE", "local")
     monkeypatch.setenv("RAD_PROVEEDOR_IA", "simulado")

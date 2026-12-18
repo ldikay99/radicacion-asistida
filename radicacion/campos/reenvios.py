@@ -1,4 +1,3 @@
-"""Correos reenviados: encabezados de los mensajes anteriores dentro del cuerpo y remitente original."""
 from __future__ import annotations
 
 import re
@@ -65,7 +64,6 @@ _CLAVES = {"enviado": "Fecha", "enviado el": "Fecha", "sent": "Fecha", "fecha": 
 
 
 def mensajes(texto: str) -> list[dict[str, str]]:
-    """Cadena de mensajes del cuerpo, del más reciente al más antiguo."""
     salida: list[dict[str, str]] = []
     for e in encabezados(texto or ""):
         mensaje = {"De": f"{e.nombre} <{e.correo}>" if e.nombre else e.correo}

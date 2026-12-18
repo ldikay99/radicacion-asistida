@@ -75,7 +75,6 @@ def test_pdf_o_imagen_sin_zip_anexado_no_tiene_hallazgos(cfg, nombre, contenido)
     ("foto.jpg", JPEG + EXE),
 ])
 def test_contenido_activo_tras_el_fin_de_la_imagen_es_poliglota(cfg, nombre, contenido):
-    """."""
     h = _hallazgos(nombre, contenido, cfg)
     assert "imagen_poliglota" in _codigos(h, "cuarentena") and not _codigos(h, "bloqueante")
 

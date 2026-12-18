@@ -79,7 +79,6 @@ def test_la_frase_de_atencion_es_la_misma_en_singular_y_plural():
 
 
 def test_decision_usa_los_mismos_conteos_que_el_analisis():
-    """Antes la decisión contaba también las propuestas descartadas que el análisis no muestra (1 contra 2)."""
     a = _analisis(_campo("telefono_remitente"), _campo("numero_siniestro", obligatorio=False))
     datos = presentacion.resumen_datos(a)
     d = {"ruta": "radicador", "incompleto": True, "motivos_codigos": ["datos_pendientes", "confianza_bajo_umbral"],
@@ -173,7 +172,6 @@ def test_la_copia_del_correo_conserva_su_fecha_de_llegada(tmp_path):
 
 
 def test_ninguna_animacion_esconde_contenido():
-    """El primer cuadro de cada animación ya muestra el contenido completo: nada depende de que la animación corra."""
     import re
     css = (Path(__file__).resolve().parents[1] / "static" / "estilos.css").read_text(encoding="utf-8")
     for nombre, cuerpo in re.findall(r"@keyframes\s+([\w-]+)\s*\{((?:[^{}]|\{[^{}]*\})*)\}", css):
@@ -184,7 +182,6 @@ def test_ninguna_animacion_esconde_contenido():
 
 
 def test_ningun_codigo_interno_llega_a_la_pantalla():
-    """Los motivos sin traducción y las observaciones de códigos se dicen en palabras."""
     d = {"ruta": "radicador", "incompleto": True, "motivos_codigos": ["confianza_bajo_umbral", "cita_rechazada"],
          "motivos": ["Hay datos sin evidencia verificable"]}
     r = presentacion.razones(d, {"faltan": [], "revisar": []}, None)
@@ -218,7 +215,6 @@ def test_razonamiento_sale_solo_de_lo_registrado():
 
 
 def test_un_dato_pendiente_dice_que_le_pasa():
-    """El motivo es el del propio dato; un aviso interno sin explicación («forma registrada») no llega a la pantalla."""
     a = _analisis(_campo("telefono_remitente", "4430000", fuente="institucional", metodo="institucional", valido=False),
                   _campo("genero_afectado"), _campo("correo_remitente", "a@b.co", fuente="canal", metodo="canal", valido=False),
                   codigos=["fuente:forma_registrada:telefono_remitente:fijo_sin_indicativo",
@@ -257,7 +253,6 @@ def _respaldos(a, docs=DOCS):
 
 
 def test_un_dato_del_registro_no_se_hace_pasar_por_leido():
-    """Lo que se trajo del registro abre el registro y lo dice; nunca se resalta en un documento otra cosa."""
     a = _persona(_campo("telefono_remitente", "6015550000", fuente="derivado", metodo="regla",
                         derivado_de=[_de("telefono_afectado"), _de("documento_remitente")]),
                  _campo("tipo_evento", "accidente", fuente="institucional", metodo="institucional"),

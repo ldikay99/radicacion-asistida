@@ -1,4 +1,3 @@
-"""Texto plano, CSV y TSV."""
 from __future__ import annotations
 
 import codecs
@@ -39,7 +38,6 @@ def decodificar(contenido: bytes) -> str:
 
 
 def hoja_csv(texto: str, nombre: str) -> Hoja:
-    """Filas del CSV/TSV con sus celdas en su lugar."""
     if nombre.lower().endswith(".tsv"):
         dialecto: type[csv.Dialect] | csv.Dialect = csv.excel_tab
     else:

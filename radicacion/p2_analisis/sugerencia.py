@@ -1,4 +1,3 @@
-"""Sugerencia de la IA: prompt de extracción."""
 from __future__ import annotations
 
 import json
@@ -42,7 +41,6 @@ _MAX_JUSTIFICACION = 600
 
 
 class DatoIA(_Estricto):
-    """Un campo: o el id de un candidato, o valor + fragmento + cita literal."""
     campo: str = Field(min_length=1, max_length=40)
     candidato: str | None = Field(default=None, min_length=1, max_length=10)
     valor: str | None = Field(default=None, min_length=1)
@@ -128,7 +126,6 @@ ROLES = """QUIEN ES QUIEN
 
 
 def prompt_sistema(catalogo: Catalogo) -> str:
-    """Instrucciones fijas del sistema: rol, catálogo con los campos de cada tipo, reglas anti-inyección y esquema."""
     return "\n\n".join([
         "ROL\nClasificas solicitudes recibidas por una aseguradora colombiana (ARL) y extraes datos con evidencia. "
         "No ejecutas acciones: solo devuelves un objeto JSON. Tu respuesta es una SUGERENCIA; la confirman el nivel "
@@ -159,7 +156,6 @@ def prompt_sistema(catalogo: Catalogo) -> str:
 
 
 def _texto_catalogo(catalogo: Catalogo) -> str:
-    """Campos comunes una sola vez; por tipo, solo los propios."""
     por_tipo = {t: catalogo.esquema.del_documento(t) for t in catalogo.tipos}
     comunes = [c for c in catalogo.esquema.del_documento() if all(c in campos for campos in por_tipo.values())]
     lineas = [f"Campos de todos los tipos: {', '.join(comunes)}."]
@@ -193,7 +189,6 @@ CAMPOS_CRITICOS = frozenset({"documento_afectado", "documento_remitente", "nit_r
 
 def sugerir(ia: ProveedorIA, contexto: Contexto, catalogo: Catalogo, votos: int = 1, desempate: int = 0,
             ejemplos: Sequence[EjemploClasificacion] = ()) -> SugerenciaIA | None:
-    """Dos pedidos independientes a la IA."""
     from radicacion.p2_analisis.clasificacion import combinar, contenido_clasificacion, prompt_clasificacion
 
     pedidos = [(prompt_sistema(catalogo), contenido_usuario(contexto)),
@@ -212,7 +207,6 @@ def sugerir(ia: ProveedorIA, contexto: Contexto, catalogo: Catalogo, votos: int 
 
 def votada(ia: ProveedorIA, contexto: Contexto, catalogo: Catalogo, votos: int, desempate: int,
            pedido: tuple[str, str], nombre: str = "datos") -> SugerenciaIA | None:
-    """Un pedido (instrucciones y contenido)."""
     con_semilla = getattr(ia, "con_semilla", None)
     if votos <= 1 or not callable(con_semilla):
         return _sugerir_una(ia, contexto, catalogo, pedido, nombre)
@@ -241,7 +235,6 @@ def _en_paralelo(proveedores: list, contexto: Contexto, catalogo: Catalogo,
 
 
 def unanimes(respuestas: list[SugerenciaIA | None]) -> bool:
-    """Todas las respuestas llegaron y coinciden en el tipo, el subtipo y los valores de los campos críticos."""
     if not respuestas or any(r is None for r in respuestas):
         return False
     firmas = {(r.tipo_gestion, r.subtipo,
@@ -276,7 +269,6 @@ PREFIJO_VOTO = "voto:"
 
 
 def _clave_valor(valor: str) -> str:
-    """Forma comparable de un valor para votar: sin tildes, mayúsculas, signos ni espacios."""
     from radicacion.texto import plegar
     return "".join(c for c in plegar(str(valor)) if c.isalnum())
 
@@ -357,7 +349,6 @@ def _con_ids_reales(objeto: dict, reales: dict[str, str] | Resolver) -> dict:
 def parsear(crudo: str, fragmentos: list[Fragmento] | None = None,
             candidatos: list[Candidato] | None = None,
             reales: dict[str, str] | Resolver | None = None, catalogo: Catalogo | None = None) -> SugerenciaIA | None:
-    """Extrae el primer objeto JSON y lo valida contra el esquema fijo."""
     if not isinstance(crudo, str) or len(crudo) > MAX_RESPUESTA:
         return None
     objeto = extraer_respuesta(crudo)
@@ -394,7 +385,6 @@ def _cita_larga(cita: object) -> bool:
 
 
 def _tramos(cita: str) -> list[str]:
-    """Tramos de la cita de hasta `MAX_CITA` caracteres, cortados entre palabras, uno por cada palabra de inicio."""
     palabras = list(re.finditer(r"\S+", cita))
     tramos, fin = [], 0
     for i, inicio in enumerate(palabras):
@@ -461,7 +451,6 @@ def extraer_primer_json(texto: str) -> dict | None:
 
 
 def extraer_respuesta(texto: str) -> dict | None:
-    """El objeto JSON de la respuesta (el que trae `tipo_gestion`)."""
     decodificador = json.JSONDecoder()
     inicio = (texto or "").find("{")
     while inicio != -1:
@@ -476,7 +465,6 @@ def extraer_respuesta(texto: str) -> dict | None:
 
 
 def _a_sugerencia(r: RespuestaIA, fragmentos: dict[str, Fragmento], candidatos: dict[str, Candidato]) -> SugerenciaIA:
-    """Convierte al modelo del dominio."""
     return SugerenciaIA(
         tipo_gestion=TipoGestion(r.tipo_gestion),
         subtipo=r.subtipo or None,

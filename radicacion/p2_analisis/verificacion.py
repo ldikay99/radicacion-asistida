@@ -1,4 +1,3 @@
-"""Verificación externa de identidad: registros públicos de personas (tipo y número) y de empresas (NIT)."""
 from __future__ import annotations
 
 import hashlib
@@ -56,7 +55,6 @@ class Respuesta:
 
 @dataclass(frozen=True)
 class _Unidad:
-    """Una consulta a un registro: clase, tipo (código interno; NIT en empresas) y número normalizado."""
     clase: str
     tipo: str
     numero: str
@@ -70,8 +68,6 @@ class _Plan:
 
 
 class VerificacionExterna:
-    """Consulta los registros públicos de las personas y empresas de un caso."""
-
     def __init__(self, personas: VerificadorPersonas, empresas: VerificadorEmpresas, cache: CacheVerificaciones,
                  llave: bytes, *, cuando: Sequence[str], tipos_alternativos: Sequence[str] = (),
                  concurrencia: int = 4, vigencia_dias: int = 30) -> None:

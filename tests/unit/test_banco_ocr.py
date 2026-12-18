@@ -240,7 +240,6 @@ def test_fax_es_binario_con_resolucion_vertical_estandar():
 @requiere_fuentes
 @pytest.mark.parametrize("plantilla", list(PLANTILLAS))
 def test_verdad_de_terreno_se_lee_completa_del_texto_de_referencia(plantilla):
-    """."""
     for semilla in range(3):
         pagina_ = generar(plantilla, semilla)
         assert pagina_.imagen.size == (2550, 3300)

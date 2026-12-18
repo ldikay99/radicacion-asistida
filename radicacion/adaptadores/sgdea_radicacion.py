@@ -276,8 +276,7 @@ class RadicacionSGDEA:
         raise AssertionError("inalcanzable")
 
     def _clase_error(self, error: _ErrorValidacion) -> tuple[str, list[str]]:
-        """Toda falla de la radicación llega como 400: solo las que ocurren antes de crear el radicado se corrigen;
-        cualquier otra pudo dejarlo creado y queda por verificar (reenviar crearía otro)."""
+        """Toda falla llega como 400: solo las previas al radicado se corrigen; otra pudo crearlo."""
         reglas = self._cat.errores
         if reglas is None:
             return "formato", []
@@ -296,8 +295,7 @@ class RadicacionSGDEA:
 
     def _subir_soportes(self, adjuntos: list[DocumentoAdjunto],
                         observaciones: list[str]) -> list[str] | ResultadoRadicacion:
-        """Reserva, carga y confirma cada soporte antes de radicar: un soporte que SGDEA no acepta no deja un
-        radicado a medias."""
+        """Los soportes se suben antes de radicar: uno que SGDEA rechaza no deja un radicado a medias."""
         alm = self._cat.almacenamiento
         pesos = [len(d.contenido) for d in adjuntos]
         if len(adjuntos) > alm.max_archivos or sum(pesos) > alm.max_bytes_total or \
@@ -395,7 +393,6 @@ class RadicacionSGDEA:
         return self._sin_verificacion(previo, intentos)
 
     def _buscar(self, solicitud: Solicitud, propagar_fallas: bool = False) -> tuple[str, str | None] | None:
-        """Radicado creado para la solicitud (por su referencia)."""
         ruta = self._cat.rutas.consultar_por_referencia
         if not ruta:
             return None
@@ -591,8 +588,7 @@ class RadicacionSGDEA:
         formulario.campos[campo] = "\n".join(t for t in (marca, formulario.campos.get(campo)) if t)
 
     def _error_validacion(self, respuesta: httpx.Response) -> _ErrorValidacion:
-        """Código y causa de los campos `code` y `message` del cuerpo; el patrón del código solo si no es JSON
-        (un código citado dentro de la causa no es el de la respuesta)."""
+        """Código y causa de `code` y `message` del cuerpo; el patrón del código solo si no es JSON."""
         texto = respuesta.text[:_MAX_TEXTO_ERROR]
         nombres = [*self._por_sgdea, CANAL, MEDIO_RESPUESTA, USUARIO_CREADOR, AUTORIZACION_DATOS, OFICINA,
                    DESCRIPCION, ARCHIVOS]

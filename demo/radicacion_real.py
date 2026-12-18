@@ -35,9 +35,7 @@ class NoSeRadica(RuntimeError):
 
 
 class SalidaConLlave(httpx.BaseTransport):
-    """Última puerta antes de la red. Empezar una radicación (reservar sus soportes o crear el radicado) exige el
-    interruptor en ese instante; lo que la completa (carga de soportes, anexos y traza) termina aunque se apague en el
-    camino, para no dejarla a medias."""
+    """Última puerta antes de la red: empezar exige el interruptor; lo ya empezado termina aunque se apague."""
 
     def __init__(self, llaves: Llaves, rutas_radicar: frozenset[str], url_token: str,
                  interno: httpx.BaseTransport | None = None, *, ruta_reserva: str | None = None,
@@ -89,8 +87,7 @@ class Registro:
         return self._datos.get(caso_id)
 
     def apartar(self, caso_id: str, huella: str | None = None) -> dict[str, Any] | None:
-        """Toma el caso para enviarlo. Devuelve lo que había; falla si ya se está enviando o puede estar radicado, con
-        este caso o con otra copia del mismo correo (`huella`)."""
+        """Falla si ya se envía o puede estar radicado, también por otra copia del mismo correo (`huella`)."""
         with self._candado:
             previo = self._datos.get(caso_id)
             copia = next((r for c, r in self._datos.items() if huella and c != caso_id and r.get("huella") == huella

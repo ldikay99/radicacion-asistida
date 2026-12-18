@@ -1,4 +1,3 @@
-"""Reintentos con espera exponencial + jitter y corta-circuitos para la IA y los sistemas externos."""
 from __future__ import annotations
 
 import math
@@ -15,7 +14,7 @@ T = TypeVar("T")
 
 
 class CircuitoAbierto(RuntimeError):
-    """El servicio protegido está marcado como caído: no se intenta la llamada."""
+    ...
 
 
 def calcular_espera(intento: int, espera_base: float, espera_max: float, azar: Callable[[], float] = random.random) -> float:
@@ -28,7 +27,6 @@ def reintentar(fn: Callable[[], T], intentos: int = 3, espera_base: float = 0.5,
                excepciones: tuple[type[BaseException], ...] = (Exception,), *, espera_max: float = 30.0,
                dormir: Callable[[float], None] = time.sleep, azar: Callable[[], float] = random.random,
                si: Callable[[BaseException], bool] = lambda error: True) -> T:
-    """Ejecuta `fn` hasta `intentos` veces."""
     if intentos < 1:
         raise ValueError("intentos debe ser >= 1")
     for intento in range(intentos):
@@ -96,7 +94,6 @@ class CortaCircuitos:
                 self._abierto_en = self._reloj()
 
     def llamar(self, fn: Callable[..., T], *args: object, **kwargs: object) -> T:
-        """Ejecuta `fn` protegida."""
         self._permitir()
         CONTADORES.incrementar(f"llamadas_{self.nombre}")
         try:
@@ -150,7 +147,6 @@ _CAUSAS_HTTP = {400: "pedido_rechazado", 401: "clave_rechazada", 402: "sin_saldo
 
 
 def causa_de_falla(error: BaseException) -> str:
-    """Por qué no respondió un servicio externo, en un código que la pantalla traduce."""
     if type(error).__name__ == "RespuestaIAInutil":
         return "respuesta_inutil"
     if isinstance(error, CircuitoAbierto):

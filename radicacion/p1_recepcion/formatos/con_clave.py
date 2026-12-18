@@ -46,7 +46,6 @@ def _cerrado(contenido: bytes, mime: str) -> bool:
 
 
 def _empaquetar(entradas: Iterable[tuple[str, bytes]]) -> bytes:
-    """ZIP sin comprimir, en memoria, con las mismas entradas y en el mismo orden."""
     memoria = io.BytesIO()
     with zipfile.ZipFile(memoria, "w", zipfile.ZIP_STORED) as z:
         for nombre, datos in entradas:

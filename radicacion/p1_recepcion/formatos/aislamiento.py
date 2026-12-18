@@ -1,4 +1,3 @@
-"""Ejecución aislada del análisis de documentos no confiables."""
 from __future__ import annotations
 
 import atexit
@@ -131,7 +130,6 @@ class Aislador:
         self._cerrado = False
 
     def ejecutar(self, funcion: Callable, *argumentos, tiempo_maximo: float) -> Any:
-        """Ejecuta `funcion(*argumentos)` en un trabajador."""
         limite = time.monotonic() + tiempo_maximo
         try:
             trabajador = self._libres.get(timeout=max(tiempo_maximo, 0.0))
@@ -169,7 +167,6 @@ _candado = threading.Lock()
 
 
 def compartido(procesos: int, memoria_mb: int) -> Aislador:
-    """Un grupo por configuración y por proceso: los trabajadores se reutilizan entre solicitudes."""
     with _candado:
         clave = (procesos, memoria_mb)
         if clave not in _compartidos:

@@ -1,4 +1,3 @@
-"""Contenedores firmados CAdES (P7M "attached", P7S) con `asn1crypto` (MIT)."""
 from __future__ import annotations
 
 import base64
@@ -68,7 +67,6 @@ def capa(der: bytes):
 
 
 def desenvolver(contenido: bytes) -> tuple[bytes, int]:
-    """Contenido firmado y número de firmantes acumulado en todas las capas."""
     datos, firmantes = contenido, 0
     for _ in range(MAX_CAPAS):
         der = a_der(datos)
@@ -116,19 +114,15 @@ def nombre_interno(nombre: str) -> str:
 
 
 def con_firma(contenido: bytes) -> bool:
-    """CMS firmado (P7M o P7S) o PDF con firma."""
     return a_der(contenido) is not None or (b"%PDF-" in contenido[:1024] and b"/ByteRange" in contenido)
 
 
 class FirmasDeHijos:
-    """Firmas de los documentos de un contenedor."""
-
     def __init__(self, ctx: Contexto) -> None:
         self.ctx = ctx
         self.hijos: list[tuple[str, str, bytes]] = []
 
     def agregar(self, sufijo: str, nombre: str, datos: bytes, extraido: DocumentoExtraido) -> None:
-        """Registra un documento del contenedor que pasó la validación (en el primer tramo de la lectura)."""
         if self.ctx.inicio and extraido.estado != Estado.BLOQUEADO and \
                 extraido.motivo != "profundidad_de_contenedores":
             self.hijos.append((sufijo, nombre, datos))

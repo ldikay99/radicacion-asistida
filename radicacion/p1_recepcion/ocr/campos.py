@@ -1,4 +1,3 @@
-"""Segunda lectura de los campos críticos de una página: cédula, NIT, siniestro, radicado, fechas y números largos."""
 from __future__ import annotations
 
 import re
@@ -36,7 +35,6 @@ class Ubicado:
     confianza: float
 
     def caja_de_lectura(self) -> Caja:
-        """De un radicado."""
         if self.campo != "radicado":
             return self.caja
         x0, y0, x1, y1 = self.caja
@@ -60,7 +58,6 @@ class CampoLeido:
 
 
 def ubicar(resultado: ResultadoOCR) -> list[Ubicado]:
-    """Grupos de palabras de cada línea que parecen un campo crítico, con su tipo y su caja."""
     lineas = _palabras_por_linea(resultado)
     ubicados: list[Ubicado] = []
     for linea, palabras in lineas:
@@ -83,7 +80,6 @@ def ubicar(resultado: ResultadoOCR) -> list[Ubicado]:
 
 
 def _palabras_por_linea(resultado: ResultadoOCR) -> list[tuple[LineaOCR, list[PalabraOCR]]]:
-    """Las palabras de cada línea, en orden (el texto de cada línea es la unión de sus palabras)."""
     palabras = list(resultado.palabras)
     salida, i = [], 0
     for linea in resultado.lineas:
@@ -179,7 +175,6 @@ def decidido(campo: str, texto_ocr: str, lecturas: list[str]) -> bool:
 
 
 def votar(campo: CampoLeido) -> None:
-    """Decide el campo (ver el docstring del módulo)."""
     normalizadas = [(normalizar(campo.campo, t), t) for t in campo.lecturas]
     original = _valido_en_pagina(campo.campo, campo.texto_ocr)
     if original is not None:

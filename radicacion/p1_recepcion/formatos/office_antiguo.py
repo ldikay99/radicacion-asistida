@@ -1,4 +1,3 @@
-"""Office 97-2003."""
 from __future__ import annotations
 
 import io
@@ -93,7 +92,6 @@ class _Doc:
 
 
 def texto_y_campos_doc(contenido: bytes) -> tuple[str, list[str]]:
-    """Texto visible del DOC y las instrucciones de sus campos (para la revisión de seguridad)."""
     crudo = _Doc(contenido).texto_crudo()
     visible: list[str] = []
     instrucciones: list[str] = []

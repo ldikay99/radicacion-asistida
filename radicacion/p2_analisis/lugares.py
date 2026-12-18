@@ -1,4 +1,3 @@
-"""El municipio escrito junto a una dirección ('Calle 10 No. 20-30, Cali')."""
 from __future__ import annotations
 
 import re

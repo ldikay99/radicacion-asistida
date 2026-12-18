@@ -1,4 +1,3 @@
-"""Ofimática OOXML."""
 from __future__ import annotations
 
 import io
@@ -55,8 +54,6 @@ _PARSER_SEGURO = etree.XMLParser(resolve_entities=False, no_network=True, huge_t
 
 
 class Segmentos:
-    """Documento sin páginas: acumula texto en orden; cada imagen corta el segmento de texto en curso."""
-
     def __init__(self, ctx: Contexto) -> None:
         self.ctx = ctx
         self.paginas: list[PaginaExtraida] = []
@@ -108,7 +105,6 @@ def imagen_para_ocr(blob: bytes, avisos: list[Aviso]) -> tuple[bytes, str, int] 
 
 def region(blob: bytes, caja: tuple[float, float, float, float], ancho_pulgadas: float,
            avisos: list[Aviso]) -> RegionImagen | None:
-    """Imagen de una diapositiva como región aparte de su página; `caja` normalizada a la diapositiva."""
     lista = imagen_para_ocr(blob, avisos)
     if lista is None:
         return None
@@ -118,7 +114,6 @@ def region(blob: bytes, caja: tuple[float, float, float, float], ancho_pulgadas:
 
 
 def sin_macros(contenido: bytes) -> bytes:
-    """DOCM."""
     import zipfile
 
     try:
@@ -227,7 +222,6 @@ _EMU_POR_PULGADA = 914_400
 
 
 def extraer_pptx(contenido: bytes, ctx: Contexto) -> DocumentoExtraido:
-    """Cada diapositiva es una página: texto de formas, grupos y tablas, y notas; las imágenes van como regiones."""
     from pptx import Presentation
 
     try:

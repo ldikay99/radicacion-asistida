@@ -73,8 +73,6 @@ class EsquemaDesactualizado(RuntimeError):
 
 
 class BaseConocimientoBigQuery:
-    """Base de conocimiento sobre BigQuery."""
-
     def __init__(self, proyecto: str, dataset: str, embeddings: Embeddings, cliente: Any | None = None, *,
                  job: str, llave_seudonimo: bytes | None = None, ventana_dias: int = 730,
                  max_bytes_facturados: int = TOPE_BYTES_CONSULTA, similitud_minima: float = 0.15,

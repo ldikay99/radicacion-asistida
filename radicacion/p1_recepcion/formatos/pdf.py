@@ -51,11 +51,11 @@ CajaPDF = tuple[float, float, float, float]
 
 
 class PDFProtegido(Exception):
-    """Requiere contraseña de usuario (apertura)."""
+    ...
 
 
 class PDFDanado(Exception):
-    """No se pudo abrir ni reparar."""
+    ...
 
 
 @dataclass(frozen=True)
@@ -287,7 +287,6 @@ class BackendPdfium:
 
 
 def sin_clave(contenido: bytes, claves: Iterable[str]) -> bytes:
-    """Copia en memoria del PDF sin la contraseña que lo protege, para mostrarlo a quien revisa."""
     import pikepdf
 
     for clave in ("", *claves):
@@ -366,7 +365,6 @@ def archivos_embebidos(pdf, max_objetos: int, max_archivo: int, max_total: int) 
 
 
 def _especificaciones(objeto, flujos: dict, pikepdf) -> None:
-    """Registra los diccionarios /EF del objeto y de todos sus diccionarios y arreglos directos."""
     pendientes = [objeto]
     while pendientes:
         actual = pendientes.pop()
@@ -396,7 +394,6 @@ def _registrar(especificacion, flujos: dict, pikepdf) -> bool:
 
 
 def _no_extraibles(pdf, flujos: dict, max_objetos: int, pikepdf) -> list[str]:
-    """Registra las especificaciones del árbol /EmbeddedFiles (según qpdf) y de las anotaciones /FileAttachment."""
     try:
         declarados = [(_nombre_archivo(adjunto.obj, pikepdf) or str(clave)[:200], adjunto.obj)
                       for clave, adjunto in pdf.attachments.items()]
@@ -461,7 +458,6 @@ class InspeccionPDF:
 
 def inspeccionar(contenido: bytes, max_objetos: int, max_paginas: int | None, clave: str = "", max_archivo: int = 0,
                  max_total: int = 0) -> InspeccionPDF:
-    """Estructura con pikepdf."""
     import pikepdf
 
     resultado = InspeccionPDF()
@@ -530,7 +526,6 @@ _RE_FIN_DE_REVISION = re.compile(rb"%%EOF")
 
 
 def _nombres_de_revisiones_anteriores(contenido: bytes, clave: str, restantes: int, pikepdf) -> set[str] | None:
-    """Nombres de cada revisión anterior a la última (el archivo hasta cada `%%EOF` intermedio)."""
     final = len(contenido.rstrip(_ESPACIOS_PDF))
     cortes = [m.end() for m in _RE_FIN_DE_REVISION.finditer(contenido, 0, final) if m.end() < final]
     if restantes < 0 or len(cortes) > _MAX_REVISIONES_PDF:
@@ -561,13 +556,11 @@ _RE_PARENTESIS = re.compile(rb"\\.|[()]", re.DOTALL)
 
 
 def _nombres_en_bytes(contenido: bytes) -> set[str]:
-    """Respaldo sin estructura: nombres escritos fuera de los datos de los flujos."""
     return {"/" + _RE_ESCAPE_DE_NOMBRE.sub(lambda h: bytes([int(h.group(1), 16)]), m.group(1)).decode("latin-1")
             for m in _RE_NOMBRE_EN_BYTES.finditer(_fuera_de_flujos(contenido))}
 
 
 def _fuera_de_flujos(contenido: bytes) -> bytes:
-    """Bytes sin los datos entre `stream` y `endstream`."""
     partes: list[bytes] = []
     inicio = pos = 0
     while (m := _RE_INICIO_DE_FLUJO.search(contenido, pos)) is not None:
@@ -736,7 +729,6 @@ _MAX_PROFUNDIDAD_ACCION = 8
 
 
 def _destinos_de_acciones(objeto, pikepdf, salida: list[tuple[str, str]], profundidad: int) -> None:
-    """Destinos de las acciones del objeto y de sus diccionarios directos (anotaciones, /A, /AA, /Next, /Win)."""
     if profundidad > _MAX_PROFUNDIDAD_ACCION:
         return
     if isinstance(objeto, pikepdf.Dictionary):
@@ -756,7 +748,6 @@ def _destinos_de_acciones(objeto, pikepdf, salida: list[tuple[str, str]], profun
 
 
 def _cadenas(valor, pikepdf) -> list[str]:
-    """Texto de un destino: cadena o especificación de archivo (/F, /UF, /DOS, /Mac, /Unix)."""
     if isinstance(valor, pikepdf.String):
         return [str(valor)]
     if isinstance(valor, pikepdf.Dictionary):

@@ -1,4 +1,3 @@
-"""Decisión de lectura (paso 3 de P1): qué se lee primero y cómo se orquesta la lectura de cada documento."""
 from __future__ import annotations
 
 import hashlib
@@ -90,7 +89,6 @@ class TextoLeido:
 
 @dataclass(frozen=True)
 class CampoOCR:
-    """Campo crítico releído por el OCR que no quedó confirmado: lo leído en la página."""
     campo: str
     leido: str
     propuesta: str | None
@@ -133,7 +131,6 @@ class ResultadoLectura:
 
 @dataclass
 class _Abierto:
-    """Paso de lectura en curso: sus páginas están con los lectores y lo leído se recoge en orden."""
     anexo: Anexo | None = None
     paso: PasoLectura | None = None
     paginado: bool = False
@@ -150,7 +147,7 @@ class _Abierto:
 
 
 class AnexoBloqueado(Exception):
-    """El anexo no pasa la validación de seguridad: no se lee."""
+    ...
 
 
 class OriginalAlterado(Exception):
@@ -164,7 +161,6 @@ TIEMPO_OCR = "tiempo_ocr"
 
 @dataclass
 class _EnCurso:
-    """Presupuesto de la lectura de una solicitud, compartido entre sus fases."""
     limite: float
     cupo_vision: Cupo
     tiempo_firmas: float
@@ -180,7 +176,6 @@ class _EnCurso:
 
 def decidir_lectura(solicitud: Solicitud, cfg: Config, bloqueados: set[str] | frozenset[str] = frozenset()
                     ) -> list[PasoLectura]:
-    """Devuelve los pasos de lectura en orden de prioridad (estable dentro de cada nivel)."""
     pasos: list[PasoLectura] = []
     if solicitud.campos:
         pasos.append(PasoLectura(Prioridad.CUERPO_Y_FORMULARIO, DOC_CAMPOS, NOMBRE_CAMPOS,
@@ -324,7 +319,6 @@ class Lector:
                 resultado.reabiertos.add(paso.documento_id)
 
     def iniciar(self, solicitud_id: str) -> None:
-        """Abre el presupuesto de tiempo y de visión de una lectura completa de la solicitud."""
         self._soltar(solicitud_id)
         self._presupuesto(solicitud_id)
 
@@ -348,7 +342,6 @@ class Lector:
                 self._validaciones.popitem(last=False)
 
     def _presupuesto(self, solicitud_id: str) -> _EnCurso:
-        """Tiempo y cupo de visión de la solicitud, compartidos entre la fase prioritaria y la completa."""
         with self._candado:
             if solicitud_id not in self._en_curso:
                 self._en_curso[solicitud_id] = _EnCurso(time.monotonic() + self.cfg.tiempo_maximo_solicitud_s,
@@ -360,7 +353,6 @@ class Lector:
 
     def _abrir_anexo(self, abierto: _Abierto, solicitud: Solicitud, anexo: Anexo, paso: PasoLectura,
                      motores: Motores, en_curso: _EnCurso, solo: set[str] | None = None) -> None:
-        """Extrae el anexo y deja sus páginas con los lectores. `solo`: los documentos que se leen (None: todos)."""
         resultado = abierto.resultado
         abierto.anexo, abierto.paso = anexo, paso
         try:
@@ -408,7 +400,6 @@ class Lector:
 
     def _verificar_firmas(self, solicitud: Solicitud, anexo: Anexo, contenido: bytes, mime: str,
                           errores: list[ErrorLectura], en_curso: _EnCurso) -> None:
-        """Verifica las firmas del anexo con el presupuesto de firmas de la solicitud."""
         if mime != MIME_P7M and not (mime == "application/pdf" and b"/ByteRange" in contenido):
             return
         inicio = time.monotonic()
@@ -512,7 +503,6 @@ class Lector:
         return False
 
     def _recoger(self, abierto: _Abierto, limite: float) -> bool:
-        """Agrega las páginas en orden hasta el límite de la solicitud; al vencer, cancela las pendientes."""
         anexo, pendientes, resultado, hasta = abierto.anexo, abierto.paginas, abierto.resultado, abierto.paso.hasta
         for i, (pagina, futuro) in enumerate(pendientes):
             wait([futuro], timeout=max(limite - time.monotonic(), 0.0))
@@ -684,7 +674,6 @@ def estados_anexos(pasos: list[PasoLectura], resultado: ResultadoLectura) -> dic
 
 
 def _con_clave(errores: Iterable[ErrorLectura]) -> set[str]:
-    """Documentos (el anexo o uno dentro de él) que no abrieron con ninguna clave."""
     return {e.documento_id for e in errores
             if e.codigo == Estado.PROTEGIDO.value and e.detalle in CON_CLAVE}
 

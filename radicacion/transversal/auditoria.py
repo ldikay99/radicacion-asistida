@@ -20,7 +20,6 @@ def _canonico(datos: Any) -> str:
 
 
 def calcular_hash(hash_anterior: str, secuencia: int, evento: dict[str, Any]) -> str:
-    """Hash encadenado de un registro."""
     return hashlib.sha256(f"{hash_anterior}|{secuencia}|{_canonico(evento)}".encode("utf-8")).hexdigest()
 
 
@@ -54,8 +53,6 @@ def verificar_cadena(registros: list[dict[str, Any]], ancla: str | None = None) 
 
 
 class AuditoriaJSONL:
-    """Implementa `RegistroAuditoria` sobre un archivo JSONL de solo agregar (local/DEV)."""
-
     def __init__(self, ruta: str | Path) -> None:
         self.ruta = Path(ruta)
         self.ruta.parent.mkdir(parents=True, exist_ok=True)
@@ -117,8 +114,6 @@ class AuditoriaJSONL:
 
 
 class AuditoriaMemoria:
-    """Misma cadena de hashes, en memoria (pruebas y orquestador local)."""
-
     def __init__(self) -> None:
         self._candado = threading.Lock()
         self.registros: list[dict[str, Any]] = []

@@ -1,4 +1,3 @@
-"""País, departamento y municipio."""
 from __future__ import annotations
 
 import csv

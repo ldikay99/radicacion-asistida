@@ -1,4 +1,3 @@
-"""Diagnóstico de una imagen de página antes del OCR y filtros elegidos para cada caso."""
 from __future__ import annotations
 
 import io
@@ -77,7 +76,6 @@ class Diagnostico:
     tarjetas: int = 0
 
     def filtros(self) -> tuple[str, ...]:
-        """Filtros de la primera lectura según el diagnóstico (vacío: la imagen va tal cual)."""
         pedidos = set()
         if self.invertida:
             pedidos.add("invertir")
@@ -104,7 +102,6 @@ class Diagnostico:
 
 
 def variantes(d: Diagnostico | None, aplicados: tuple[str, ...]) -> list[str]:
-    """Filtros que vale la pena probar en un reintento."""
     if d is None:
         return []
     candidatos = []
@@ -188,7 +185,6 @@ def _fondo(reducida: Image.Image) -> np.ndarray:
 
 
 def _maximo_local(datos: np.ndarray, radio: int) -> np.ndarray:
-    """Máximo en una ventana cuadrada de lado 2·radio+1 (separable: por filas y luego por columnas)."""
     for _ in range(2):
         relleno = np.pad(datos, ((0, 0), (radio, radio)), mode="edge")
         n = datos.shape[1]
@@ -205,7 +201,6 @@ def _muestra(gris: Image.Image) -> np.ndarray:
 
 
 def _impulsivo(muestra: np.ndarray) -> float:
-    """Fracción de los píxeles de tinta sin otro píxel de tinta alrededor (puntos de sal y pimienta)."""
     if muestra.size < 9:
         return 0.0
     tinta = (muestra < umbral_otsu(muestra)).astype(np.uint8)
@@ -219,7 +214,6 @@ def _impulsivo(muestra: np.ndarray) -> float:
 
 
 def _altura_x(tinta: np.ndarray, factor: float) -> float | None:
-    """Altura de las minúsculas a resolución completa: mediana de las bandas con forma de línea de texto."""
     bandas = [len(b) for b in bandas_de_texto(tinta)]
     if len(bandas) < 2:
         return None
@@ -236,7 +230,6 @@ def _color(imagen: Image.Image, tamano: tuple[int, int], tinta: np.ndarray) -> f
 
 
 def _reglas(tinta: np.ndarray) -> int:
-    """Líneas de tinta continuas de al menos un sexto del ancho (horizontales) o del alto (verticales)."""
     total = 0
     for matriz in (tinta, tinta.T):
         largo = max(matriz.shape[1] // 6, 8)
@@ -246,7 +239,6 @@ def _reglas(tinta: np.ndarray) -> int:
 
 
 def _corridas(matriz: np.ndarray, largo: int) -> np.ndarray:
-    """Posiciones que inician una corrida horizontal de tinta de al menos `largo` píxeles."""
     if matriz.shape[1] < largo:
         return np.zeros((matriz.shape[0], 0), dtype=bool)
     acumulada = np.cumsum(np.pad(matriz.astype(np.int32), ((0, 0), (1, 0))), axis=1)
@@ -295,7 +287,6 @@ def _area(puntos) -> float:
 
 
 def aplicar(imagen: Image.Image, filtros: tuple[str, ...], d: Diagnostico) -> Image.Image:
-    """Aplica los filtros en el orden de `FILTROS` y devuelve una imagen en gris de 8 bits."""
     if "sin_color" in filtros and imagen.mode != "L":
         gris = Image.fromarray(np.asarray(imagen.convert("RGB")).max(axis=2), "L")
     else:
@@ -344,7 +335,6 @@ def _perspectiva(origen, destino) -> list[float]:
 
 
 def normalizar_iluminacion(gris: Image.Image) -> Image.Image:
-    """Divide por el fondo estimado (papel a 255)."""
     fondo = _fondo(gris)
     datos = np.asarray(gris, dtype=np.float32)
     normal = np.clip(datos * (255.0 / np.maximum(fondo, 1.0)), 0, 255)
@@ -383,7 +373,6 @@ def sin_reglas(gris: Image.Image) -> Image.Image:
 
 
 def _extender(inicios: np.ndarray, largo: int, n: int) -> np.ndarray:
-    """Píxeles cubiertos por las corridas que empiezan en `inicios` (ancho `n`)."""
     if not inicios.shape[1]:
         return np.zeros((inicios.shape[0], n), dtype=bool)
     acumulada = np.cumsum(np.pad(inicios.astype(np.int32), ((0, 0), (largo, 0))), axis=1)
@@ -392,7 +381,6 @@ def _extender(inicios: np.ndarray, largo: int, n: int) -> np.ndarray:
 
 
 def _ensanchar(mascara: np.ndarray, radio: int) -> np.ndarray:
-    """Dilata verticalmente `radio` píxeles."""
     salida = mascara.copy()
     for d in range(1, radio + 1):
         salida[d:] |= mascara[:-d]
@@ -469,7 +457,6 @@ def preparar(contenido: bytes, filtros: tuple[str, ...] | None = None) -> Prepar
 
 
 def contar_renglones(gris: Image.Image) -> int:
-    """Renglones de texto de una imagen ya filtrada."""
     reducida = _reducir(gris, LADO_DIAGNOSTICO)
     datos = np.asarray(reducida, dtype=np.float32)
     return len(bandas_de_texto(_tinta(datos / np.maximum(_fondo(reducida), 1.0))[0]))
@@ -535,7 +522,6 @@ def cajas_de_tarjeta(gris: Image.Image) -> list[tuple[int, int, int, int]]:
 
 
 def _bloques(mascara: np.ndarray, area_maxima: float) -> list[tuple[int, int, int, int]]:
-    """Tramos de filas con contenido y, en cada uno, tramos de columnas, con forma y tamaño de tarjeta."""
     cajas = []
     for y0, y1 in _tramos(mascara.mean(axis=1) > TINTA_TARJETA, int(0.02 * mascara.shape[0]) + 1):
         for x0, x1 in _tramos(mascara[y0:y1].mean(axis=0) > TINTA_TARJETA, int(0.03 * mascara.shape[1]) + 1):

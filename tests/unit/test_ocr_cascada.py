@@ -408,7 +408,6 @@ def test_cuota_circuito_permiso_o_imagen_invalida_no_se_rescatan_ni_se_paga_otra
 @pytest.mark.skipif(shutil.which("tesseract") is None, reason="requiere Tesseract instalado")
 @pytest.mark.parametrize("nivel", ["ruido_fuerte", "inclinacion_2", "inclinacion_5", "rotacion_90", "foto_celular"])
 def test_escaneo_degradado_se_lee_con_tesseract_real(nivel):
-    """."""
     from radicacion.adaptadores.ocr_tesseract import OCRTesseract
     from radicacion.config import Config
     from radicacion.evaluacion import escaneos

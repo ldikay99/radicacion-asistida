@@ -1,4 +1,3 @@
-"""Esquema declarativo de los campos de radicación (esquemas/campos.yaml)."""
 from __future__ import annotations
 
 from functools import lru_cache

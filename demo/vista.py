@@ -822,7 +822,6 @@ def _plural(n: int, singular: str, plural: str | None = None) -> str:
 
 
 def _paso(ev: dict) -> dict | None:
-    """Un paso del historial en palabras de negocio."""
     etapa, accion, d = ev["etapa"], ev["accion"], ev.get("detalle") or {}
     if etapa == "p1.registro" and accion == "registrada":
         n = d.get("anexos", 0)

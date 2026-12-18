@@ -1,4 +1,3 @@
-"""Extracción por capas y confianza por campo."""
 from __future__ import annotations
 
 import logging
@@ -116,7 +115,6 @@ _MAX_CONSULTAS_OTRAS_PERSONAS = 4
 
 
 def _en_orden_del_registro(nombre: str, referencia: str) -> str | None:
-    """Las palabras de `nombre`, con su escritura (tildes, eñes), en el orden de `referencia`."""
     propias = [(plegar(p), p) for p in colapsar_espacios(nombre).split()]
     destino = [plegar(p) for p in colapsar_espacios(referencia).split()]
     if sorted(c for c, _ in propias) != sorted(destino):
@@ -151,7 +149,6 @@ def _correo_abreviado(correo: str, palabras: list[str]) -> bool:
 
 
 def _palabras_en_correo(correo: str, palabras: list[str]) -> int:
-    """Cuántas palabras del nombre están en la parte local del correo (sin tildes ni mayúsculas)."""
     local = plegar(correo.partition("@")[0])
     return sum(1 for p in set(palabras) if p in local)
 
@@ -188,7 +185,6 @@ class Topes:
 
 @dataclass(frozen=True)
 class ConfianzaFuentes:
-    """Confianza de partida de un campo según su fuente, y ajustes por confirmación o revisión."""
     formulario: float = 0.95
     canal: float = 0.95
     institucional: float = 0.95
@@ -207,7 +203,6 @@ class ConfianzaFuentes:
 
 @dataclass(frozen=True)
 class Opcion:
-    """Un valor posible para un campo, con su fuente y su evidencia."""
     valor: str
     fuente: str
     metodo: str
@@ -248,7 +243,6 @@ class _Consulta:
 
 @dataclass
 class _PorVerificar:
-    """Persona o empresa que la fuente institucional no confirmó, para el registro público."""
     numero: str
     empresa: bool = False
     tipo: str | None = None
@@ -259,7 +253,6 @@ class _PorVerificar:
 
 @dataclass(frozen=True)
 class RechazoIA:
-    """Dato de la IA rechazado (cita no verificable o formato inválido)."""
     campo: str
     valor: str
     codigo: str
@@ -281,7 +274,6 @@ def evidencia_sistema(fragmento_id: str, valor: str) -> Evidencia:
 
 
 def opciones_formulario(fragmentos: Iterable[Fragmento], esquema: Esquema, confianza: float) -> dict[str, list[Opcion]]:
-    """Capa 1: campos del formulario ('clave: valor'), citando el fragmento completo."""
     opciones: dict[str, list[Opcion]] = {}
     for f in fragmentos:
         if f.tipo != TipoFragmento.CAMPO or f.tipo_documento != TipoDocumento.CAMPOS_FORMULARIO:
@@ -301,7 +293,6 @@ def leida(fragmento: Fragmento | None) -> bool:
 
 
 def valor_comparable(validador: str, valor: str | None) -> str:
-    """Forma de comparar dos valores del mismo campo: documentos y NIT por su clave."""
     if validador == "documento":
         return clave_documento(separar_tipo(valor or "")[1])
     if validador == "nit":
@@ -432,7 +423,6 @@ class Resolutor:
                 return
 
     def _nombre_en_la_fila(self, rol: str) -> None:
-        """En una tabla, el nombre está en la misma fila que el número de documento."""
         campo = f"nombre_{rol}"
         primera = self._primera(f"documento_{rol}")
         if self._ops.get(campo) or primera is None or primera.fuente != DOCUMENTO:
@@ -452,7 +442,6 @@ class Resolutor:
                         return
 
     def _identificar(self, rol: str) -> None:
-        """Tipo de documento desde la etiqueta citada y consulta de la persona (o empresa) en la fuente."""
         campo_doc, campo_tipo = f"documento_{rol}", f"tipo_documento_{rol}"
         primera = self._primera(campo_doc)
         if primera is None:
@@ -625,7 +614,6 @@ class Resolutor:
         return bool(escrita) and registrada.utilizable and escrita.resultado.normalizado != registrada.normalizado
 
     def _siniestro_propio(self, numero: str, tipo: str | None) -> bool:
-        """¿El siniestro de la solicitud es del documento del afectado en la fuente? Si lo es."""
         siniestro = self._elegir("numero_siniestro")
         if not siniestro:
             return False
@@ -649,7 +637,6 @@ class Resolutor:
         return True
 
     def _no_identificada(self, rol: str) -> None:
-        """El número existe en la fuente."""
         self._hallazgos.append((f"fuente:identidad_no_confirmada:{rol}", self._topes.identidad_no_confirmada))
         self._advertir(f"documento_{rol}", "identidad_no_confirmada")
 
@@ -702,7 +689,6 @@ class Resolutor:
             self._advertir("nombre_afectado", "otra_persona_con_mas_respaldo")
 
     def _atado_a_la_solicitud(self) -> bool:
-        """El siniestro escrito en el mensaje o el formulario es del afectado elegido."""
         siniestro = self._elegir("numero_siniestro")
         return "numero_siniestro" in self._confirmados and siniestro is not None \
             and self._rango("siniestro", siniestro.resultado.normalizado or siniestro.opcion.valor) < _RANGO_ANEXO
@@ -759,7 +745,6 @@ class Resolutor:
         self._hallazgos.append((f"fuente:nombre_de_la_fuente:{campo}:razon_social", None))
 
     def _nombre_solicitud(self, rol: str, tipo: str | None) -> str | None:
-        """Primer nombre utilizable que trae la solicitud (formulario o documento), sin elegirlo todavía."""
         d = self._esquema.campos[f"nombre_{rol}"]
         for opcion in self._ordenadas(f"nombre_{rol}"):
             if opcion.fuente in (INSTITUCIONAL, REGISTRO_PUBLICO):
@@ -781,14 +766,12 @@ class Resolutor:
                 self._ctx_extra["documento_afectado"] = {"fecha_nacimiento": p.fecha_nacimiento}
 
     def _institucionales(self, rol: str, contacto: Contacto) -> None:
-        """La fuente completa contacto y ubicación de una persona o empresa ya identificada."""
         for dato in _CONTACTO:
             valor = getattr(contacto, dato)
             if valor:
                 self._agregar_institucional(f"{dato}_{rol}", valor)
 
     def _remitente(self) -> None:
-        """El remitente se identifica por su documento o, si no lo hay, por el NIT de la empresa o junta."""
         nombres_ia = [o.valor for o in self._ops.get("nombre_remitente", []) if o.metodo == "ia"]
         self._ops["nombre_remitente"] = [o for o in self._ops.get("nombre_remitente", [])
                                          if not (o.fuente == DOCUMENTO and _ES_ENCABEZADO.match(o.evidencia.cita or ""))]
@@ -827,7 +810,6 @@ class Resolutor:
             self._identificar("remitente")
 
     def _junta_envia(self, nit: str | None, nombres_ia: list[str]) -> bool:
-        """La junta del NIT mencionado es quien envía si la IA la nombra como remitente."""
         if any(_ES_JUNTA.search(n) for n in nombres_ia):
             return True
         if self._canal_digitado or not self._canal or not nit:
@@ -843,7 +825,6 @@ class Resolutor:
             or mismo_dominio(self._canal, empresa.correo) is True
 
     def _entidad_sin_documento(self) -> None:
-        """Sin documento del remitente."""
         if "tipo_documento_remitente" not in self._esquema.campos:
             return
         nombre = self._nombre_solicitud("remitente", None)
@@ -882,7 +863,6 @@ class Resolutor:
 
     def _sin_confirmar(self, rol: str, numero: str, motivo: str, *, tipo: str | None = None, empresa: bool = False,
                        inferido: bool = False, efecto: Callable[[], None] | None = None) -> None:
-        """La fuente institucional no confirmó a la persona o empresa del rol (`motivo`, de `VERIFICAR_CUANDO`)."""
         activa = self._verificacion is not None and motivo in self._verificacion.cuando
         pendiente = self._por_verificar.get(rol)
         if activa and pendiente is None:
@@ -909,7 +889,6 @@ class Resolutor:
             self._aplicar_registro(rol, pendiente, respuestas[rol])
 
     def _aplicar_registro(self, rol: str, pendiente: _PorVerificar, respuesta: Respuesta) -> None:
-        """Persona: nombre igual al del registro, identidad confirmada."""
         registro = respuesta.registro
         empresa = isinstance(registro, EmpresaVerificada)
         traza = {"rol": rol, "clase": "empresa" if empresa else "persona", "motivos": list(pendiente.motivos),
@@ -958,7 +937,6 @@ class Resolutor:
 
     def _identidad_registrada(self, rol: str, pendiente: _PorVerificar, tipo: str | None, nombre: str,
                               referencia: str, empresa: bool) -> None:
-        """El número es de la persona o empresa de la solicitud."""
         self._hallazgos.append((f"verificacion:identidad_confirmada:{rol}", None))
         if rol == "afectado" and "no_encontrada" in pendiente.motivos and not empresa:
             self._hallazgos.append(("fuente:persona_no_encontrada", None))
@@ -1037,7 +1015,6 @@ class Resolutor:
         self._elegidos.pop("correo_remitente", None)
 
     def _buzon_propio(self, correo: str, palabras: list[str]) -> bool:
-        """El buzón muestra el nombre de quien escribe, o lo lleva abreviado."""
         nombre = " ".join(palabras)
         visible = self._canal_nombre or ""
         return (_correo_abreviado(correo, palabras) or bool(visible) and not es_razon_social(visible)
@@ -1067,7 +1044,6 @@ class Resolutor:
         return True
 
     def _otros_correos_registrados(self, canal: Opcion | None, registro: str | None) -> list[Opcion]:
-        """Correos que la fuente tiene para quien remite (el de su registro y los que SGDEA ya usó para ese NIT)."""
         if canal is None or self._canal_digitado:
             return []
         registrados = list(dict.fromkeys(c.strip().lower() for c in (registro, *self._correos_registrados) if c))
@@ -1078,7 +1054,6 @@ class Resolutor:
                        self._registrada("correo_remitente")) for c in registrados if c != propio]
 
     def _correo_citado(self, condicion) -> Opcion | None:
-        """Primer correo escrito en la solicitud (en el orden del mapa) que cumple `condicion`, con su cita."""
         for f in self._fragmentos:
             for m in _CORREO_EN_TEXTO.finditer(f.texto):
                 correo = m.group(0).strip(".")
@@ -1089,13 +1064,11 @@ class Resolutor:
         return None
 
     def _palabras_del_nombre(self, rol: str) -> list[str]:
-        """Palabras del nombre elegido, sin tildes ni partículas."""
         elegido = self._elegir(f"nombre_{rol}")
         nombre = elegido.resultado.normalizado if elegido else None
         return [p for p in re.findall(r"[a-z]+", plegar(nombre or "")) if p not in _palabras_nombre_omitidas()]
 
     def _empresa_por_nombre(self) -> None:
-        """NIT del remitente por su razón social citada: la junta del catálogo que nombra."""
         nombre = self._nombre_solicitud("remitente", NIT)
         if not nombre or (not es_razon_social(nombre) and not _RE_JUNTA.search(nombre)):
             return
@@ -1141,7 +1114,6 @@ class Resolutor:
         return None
 
     def _persona_citada_desde_buzon_de_entidad(self) -> None:
-        """El correo lo envía el buzón de una entidad registrada que se nombra en la solicitud."""
         primera = self._primera("documento_remitente")
         if primera is None or primera.fuente != DOCUMENTO or self._tipo_de(primera) == NIT:
             return
@@ -1179,14 +1151,12 @@ class Resolutor:
             self._derivar("documento_remitente", f"{NIT} {self._nit_por_buzon}", ("correo_remitente",), "buzon_de_la_entidad")
 
     def _empresa_por_dominio_y_mencion(self) -> None:
-        """Sin NIT ni razón social citada: la entidad del buzón (`_entidad_del_buzon`)."""
         entidad = self._entidad_del_buzon()
         if entidad is None:
             return
         self._registrar_entidad(*entidad)
 
     def _persona_sin_documento_como_afectado(self) -> None:
-        """Escribe una persona (no una entidad)."""
         personal = bool(self._canal) and es_dominio_publico(self._canal)
         if self._canal_digitado or not self._canal_nombre or self._rol_citado() == "apoderado" or not personal:
             return
@@ -1236,7 +1206,6 @@ class Resolutor:
         return None
 
     def _copiar_afectado(self) -> None:
-        """Si quien envía es el afectado."""
         consulta = self._consultas.get("afectado")
         if consulta:
             self._consultas["remitente"] = consulta
@@ -1274,7 +1243,6 @@ class Resolutor:
                     self._elegidos.pop(destino, None)
 
     def _buzon_del_afectado(self) -> None:
-        """El afectado que escribe desde su buzón personal: ese es su correo."""
         canal = self._opcion_canal
         if canal is None or self._por_convencion or self._canal_digitado or not es_dominio_publico(canal.valor) \
                 or not validar("correo_persona", canal.valor).valido:
@@ -1442,7 +1410,6 @@ class Resolutor:
         return eleccion
 
     def _departamento_de(self, rol: str) -> str | None:
-        """Departamento de la persona o entidad según la mejor opción de su departamento o su municipio."""
         for campo in (f"departamento_{rol}", f"municipio_{rol}"):
             for opcion in self._ordenadas(campo):
                 codigo = validar(campo.partition("_")[0], opcion.valor).normalizado or ""
@@ -1511,7 +1478,6 @@ class Resolutor:
         return all(len(documentos(self._repeticiones.de(validador, r))) < veces for r in rivales)
 
     def _contacto_sin_contraste(self, campo: str, eleccion: _Eleccion, otras: list[tuple[Opcion, Resultado]]) -> None:
-        """Un contacto que solo está en el texto se propone."""
         if campo == "correo_remitente" or campo.rpartition("_")[0] not in ("telefono", "correo", "direccion", "municipio") \
                 or eleccion.opcion.fuente != DOCUMENTO:
             return
@@ -1617,7 +1583,6 @@ class Resolutor:
             opciones=self._opciones_de(campo, eleccion), documentos=eleccion.documentos)
 
     def _opciones_de(self, campo: str, eleccion: _Eleccion) -> list[str]:
-        """Valores para elegir en el formulario."""
         if campo in self._opciones_revision:
             return list(self._opciones_revision[campo])
         d = self._esquema.campos[campo]
@@ -1728,7 +1693,6 @@ def _validacion(resultado: Resultado | None) -> ValidacionCampo | None:
 
 
 def _posicion(validador: str, valor: str, texto: str) -> int | None:
-    """Dónde aparece por primera vez el número o el nombre en el texto."""
     if validador == "documento":
         cifras = clave_documento(separar_tipo(valor)[1])
         patron = r"(?<!\d)0*" + r"[\s.,-]?".join(map(re.escape, cifras)) + r"(?!\d)" if cifras else None

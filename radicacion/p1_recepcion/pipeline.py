@@ -67,7 +67,6 @@ RELECTURA_NUEVA, RELECTURA_SIN_NOVEDAD, RELECTURA_OMITIDA = "lectura_nueva", "si
 
 @dataclass(frozen=True)
 class Ingreso:
-    """Resultado de `ingresar`: tipo, solicitud que contiene el mensaje y a qué quedó asociado."""
     tipo: TipoIngreso
     solicitud_id: str
     asociada_a: str | None = None
@@ -85,7 +84,6 @@ def _original(anteriores: dict[str, list[str]], solicitud_id: str) -> tuple[str 
 
 @dataclass(frozen=True)
 class _Partes:
-    """Partes sin leer por tiempo de los anexos de una fase: las que quedan y las páginas que aún no se indexan."""
     por_anexo: dict[str, list]
     retenidas: set[tuple[str, int | None]]
 
@@ -143,7 +141,6 @@ class ProyectoRecepcion:
 
     def ingresar(self, solicitud: Solicitud, contenidos: Mapping[str, bytes],
                  mensaje: MensajeEntrada | None = None) -> Ingreso:
-        """Decide cómo entra un mensaje y lo registra."""
         por_id = contenidos_por_id(solicitud, contenidos)
         referencias = referencias_recepcion(solicitud, por_id, hilo=mensaje.hilo if mensaje else None)
         consulta = {c: referencias[c] for c in (CAPA_CONTENIDO, CAPA_HILO) if c in referencias}
@@ -179,7 +176,6 @@ class ProyectoRecepcion:
 
     def agregar_anexos(self, solicitud_id: str, anexos: Iterable[Anexo], contenidos: Mapping[str, bytes], *,
                        cuerpo: str | None = None, cuerpo_html: str | None = None) -> ResultadoSeguridad:
-        """Agrega anexos (y el texto propio de un mensaje, como anexo de texto) a una solicitud existente."""
         with self._lock_complementos:
             resultado, registrada, bloqueados = self._anexar(solicitud_id, anexos, contenidos, cuerpo, cuerpo_html)
         if registrada is None:
@@ -197,7 +193,6 @@ class ProyectoRecepcion:
 
     def _anexar(self, solicitud_id: str, anexos: Iterable[Anexo], contenidos: Mapping[str, bytes],
                 cuerpo: str | None, cuerpo_html: str | None) -> tuple[ResultadoSeguridad, Solicitud | None, set[str]]:
-        """Registro y validación de los anexos nuevos; guarda la solicitud con ellos."""
         destino = self.kb.obtener_solicitud(solicitud_id)
         if destino is None:
             raise KeyError(f"solicitud no registrada: {solicitud_id}")
@@ -253,7 +248,6 @@ class ProyectoRecepcion:
         return r.numero_radicado if r and r.exitoso and r.numero_radicado else None
 
     def _solicitud_del_hilo(self, candidatas: list[str]) -> Solicitud | None:
-        """Primera solicitud registrada del hilo."""
         for solicitud_id in candidatas:
             solicitud = self.kb.obtener_solicitud(solicitud_id)
             if solicitud is not None:
@@ -278,7 +272,6 @@ class ProyectoRecepcion:
         return Ingreso(tipo, destino.id, asociada_a=destino.id, numero_radicado=radicado)
 
     def leer(self, solicitud_id: str) -> None:
-        """Lee la solicitud completa (primero lo prioritario y luego el resto) y la deja lista para análisis."""
         solicitud = self.kb.obtener_solicitud(solicitud_id)
         if solicitud is None:
             raise KeyError(f"solicitud no registrada: {solicitud_id}")
@@ -301,7 +294,6 @@ class ProyectoRecepcion:
                    siguientes=self._pasos(solicitud, {Prioridad.RESTO}) if seguido else [])
 
     def leer_resto(self, solicitud: Solicitud) -> None:
-        """Fase completa: resto de páginas. Al final marca la lectura completa."""
         pasos = [p for p in self._decidir(solicitud) if p.prioridad == Prioridad.RESTO]
         self._fase(solicitud, pasos, "completa")
         self.kb.marcar_lectura_completa(solicitud.id)
@@ -311,13 +303,11 @@ class ProyectoRecepcion:
                       {"fragmentos": len(self.kb.fragmentos(solicitud.id)), "datos": len(self.kb.datos(solicitud.id))})
 
     def solicitudes_por_releer(self, limite: int) -> list[str]:
-        """Solicitudes con partes sin leer por tiempo que aún tienen intentos, las más antiguas primero."""
         if limite <= 0 or not isinstance(self.kb, RelecturasPendientes):
             return []
         return self.kb.solicitudes_por_releer(limite)
 
     def releer(self, solicitud_id: str) -> str:
-        """Vuelve a leer lo que una corrida anterior no alcanzó a leer por tiempo (`relectura.py`)."""
         solicitud = self.kb.obtener_solicitud(solicitud_id)
         if solicitud is None or not relectura.con_relectura_pendiente(solicitud):
             return RELECTURA_OMITIDA
@@ -374,7 +364,6 @@ class ProyectoRecepcion:
 
     def _fase(self, solicitud: Solicitud, pasos: list[PasoLectura], fase: str,
               intentadas: frozenset | set = frozenset(), siguientes: Sequence[PasoLectura] = ()) -> bool:
-        """Lee los pasos, indexa lo nuevo y guarda el estado de lectura de los anexos."""
         lectura = self.lector.ejecutar(solicitud, pasos, siguientes)
         existentes = self.kb.fragmentos(solicitud.id)
         leidas = {(f.documento_id, f.pagina) for f in existentes}
@@ -402,7 +391,6 @@ class ProyectoRecepcion:
 
     def _partes(self, anexos: Mapping[str, Anexo], pasos: list[PasoLectura], lectura: ResultadoLectura,
                 intentadas: set, leidas: set, despues: set | None = None) -> _Partes:
-        """Partes sin leer por tiempo de cada anexo de la fase y páginas que aún no se indexan."""
         perdidas = relectura.perdidas(lectura.errores)
         tramos: dict[str, list] = {}
         for t in lectura.tramos:
@@ -423,7 +411,6 @@ class ProyectoRecepcion:
                                   partes: dict[str, list], con_texto: set[str], hallazgos_firma: set[str],
                                   neutralizados: set[str] = frozenset(), reabiertos: set[str] = frozenset(),
                                   liberados: set[str] = frozenset(), con_texto_oculto: set[str] = frozenset()) -> bool:
-        """Guarda el estado de lectura de cada anexo y sus partes sin leer por tiempo."""
         if not estados and not partes and not hallazgos_firma and not neutralizados and not liberados \
                 and not con_texto_oculto:
             return False

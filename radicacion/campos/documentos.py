@@ -1,4 +1,3 @@
-"""Documentos de identidad y NIT: catálogo de tipos."""
 from __future__ import annotations
 
 import re
@@ -156,7 +155,6 @@ def normalizar_tipo(texto: str | None) -> str | None:
 
 
 def menciones(texto: str) -> list[Mencion]:
-    """Documentos precedidos por una etiqueta."""
     et = _etiquetas()
     plano = plegar(texto)
     halladas: list[Mencion] = []
@@ -191,7 +189,6 @@ _NUMERO_EN_TEXTO = re.compile(
 
 
 def numeros_en(texto: str) -> list[tuple[str, int, int]]:
-    """Cada número del texto como cifras."""
     plano = plegar(texto or "")
     salida = []
     for m in _NUMERO_EN_TEXTO.finditer(plano):
@@ -212,7 +209,6 @@ def numeros_en(texto: str) -> list[tuple[str, int, int]]:
 
 
 def normalizar_numeros(texto: str) -> str:
-    """El texto con cada número escrito como cifras seguidas (`numeros_en`); el resto igual."""
     piezas, ultimo = [], 0
     for cifras, inicio, fin in numeros_en(texto):
         if inicio < ultimo:
@@ -239,7 +235,6 @@ def es_monto(texto: str, numero: str) -> bool:
 
 
 def tipo_en_cita(cita: str, numero: str) -> str | None:
-    """Tipo según la etiqueta que precede a `numero` dentro de la cita."""
     objetivo = clave_documento(numero)
     return next((m.tipo for m in menciones(cita) if m.tipo and objetivo in
                  {clave_documento(m.numero), clave_documento(m.numero + (m.dv or ""))}), None)
@@ -258,7 +253,6 @@ def separar_tipo(valor: str) -> tuple[str | None, str]:
 
 
 def clave_documento(valor: str) -> str:
-    """Clave para comparar números entre fuentes: alfanumérico en mayúsculas."""
     _, numero = separar_tipo(valor)
     return re.sub(r"[^0-9A-Za-z]", "", numero).upper().lstrip("0")
 
@@ -368,7 +362,6 @@ def exige_numero(tipo: str | None) -> bool:
 
 def validar_documento(valor: str, tipo: str | None = None, genero: str | None = None,
                       fecha_nacimiento: date | None = None) -> Resultado:
-    """Número de documento según su tipo."""
     resultado = _validar_documento(valor, tipo, genero, fecha_nacimiento)
     maximo = catalogo_tipos().longitud_maxima_sgdea
     if maximo and resultado.utilizable and resultado.normalizado and len(resultado.normalizado) > maximo:

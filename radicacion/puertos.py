@@ -34,7 +34,7 @@ class MensajeEntrada:
     hilo: str | None = None                # conversación del canal (conversationId)
     recibido_en: datetime | None = None    # llegada al buzón o al canal (receivedDateTime en el correo)
     version: str | None = None             # ETag vigente
-    marcas: tuple[str, ...] = ()           # categorías del mensaje
+    marcas: tuple[str, ...] = ()
     reclamos: int = 0
     reintentos: int = 0
 
@@ -83,7 +83,7 @@ class RelecturasPendientes(Protocol):
 @runtime_checkable
 class AlmacenDocumentos(Protocol):
     """Documentos originales, sin modificar (local: disco; real: Cloud Storage). La ruta solo lleva identificadores."""
-    def guardar(self, solicitud_id: str, anexo_id: str, contenido: bytes) -> str: ...   # devuelve la ruta
+    def guardar(self, solicitud_id: str, anexo_id: str, contenido: bytes) -> str: ...
     def leer(self, ruta: str) -> bytes: ...
 
 
@@ -240,7 +240,7 @@ class ConsultaConciliacion:
     numero_radicado: str | None = None
     documento: str | None = None                      # documento del afectado, normalizado según su tipo
     remitente: str | None = None
-    anexos: tuple[str, ...] = ()                      # nombres de los anexos enviados
+    anexos: tuple[str, ...] = ()
     senales: Mapping[str, str] = field(default_factory=dict)   # valores distintivos: siniestro, radicado referenciado...
     sugeridos: Mapping[str, str] = field(default_factory=dict)  # valores internos sugeridos, por campo
 
@@ -303,7 +303,6 @@ NO_VIGENTE = "no_vigente"
 
 @dataclass(frozen=True)
 class PersonaVerificada:
-    """Persona en un registro público."""
     resultado: ResultadoVerificacion
     tipo: str | None = None
     nombres: str | None = None

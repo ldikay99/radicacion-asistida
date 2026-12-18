@@ -121,7 +121,6 @@ def test_indice_marca_duplicado_y_devuelve_original():
 
 
 def test_campos_volatiles_del_formulario_no_cambian_la_clave():
-    """."""
     from radicacion.dominio.modelos import Canal, Solicitud
     from radicacion.p1_recepcion.registro import clave_deduplicacion
     base = {"numero_documento": "1012345678", "nombres": "Laura Sintética Uno"}

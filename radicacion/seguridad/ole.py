@@ -18,7 +18,6 @@ _MAX_REGISTROS = 2_000_000
 
 
 def tipo(contenido: bytes) -> str:
-    """Tipo real del contenedor OLE según sus flujos (OLE no reconocido si no se puede leer)."""
     try:
         import olefile
 
@@ -41,7 +40,6 @@ def tipo(contenido: bytes) -> str:
 
 
 def contenido_activo(contenido: bytes, mime: str) -> list[tuple[str, str]]:
-    """(código, detalle) de cada clase de contenido activo hallada en un DOC, XLS o PPT."""
     import olefile
 
     hallados: list[tuple[str, str]] = []
@@ -81,7 +79,6 @@ def _hojas_de_macros_xls(datos: bytes) -> bool:
 
 
 def _registro_ppt(datos: bytes, buscado: int) -> bool:
-    """Algún registro de tipo `buscado` en el árbol de registros de PowerPoint."""
     pendientes = [(0, len(datos))]
     vistos = 0
     while pendientes and vistos < _MAX_REGISTROS:

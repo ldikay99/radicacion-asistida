@@ -44,7 +44,6 @@ _MAX_PROFUNDIDAD = 20
 
 
 def enmascarar(texto: str) -> str:
-    """Reemplaza datos personales por marcadores ([correo], [celular], [documento], [nit], [direccion], [nombre]...)."""
     if not texto:
         return texto
     for patron, reemplazo in _REGLAS:

@@ -16,7 +16,6 @@ _DESTINOS = frozenset({DESTINO_AUTOMATICA, DESTINO_FORMULARIO})
 
 @dataclass(frozen=True)
 class Etiqueta:
-    """Verdad esperada de una solicitud."""
     archivo: str
     tipo_gestion: str | None = None
     subtipo: str | None = None

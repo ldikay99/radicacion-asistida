@@ -1,4 +1,3 @@
-"""Correo como anexo."""
 from __future__ import annotations
 
 from radicacion.p1_recepcion.correo import CorreoParseado, MensajeDanado, parsear_correo, parsear_msg
@@ -39,7 +38,6 @@ def _encabezado(correo: CorreoParseado) -> str:
 
 
 def interno(contenido: bytes, mime: str, indice: int) -> tuple[str, bytes] | None:
-    """Nombre y contenido del adjunto número `indice` (la numeración de `paginas_correo`)."""
     try:
         correo = parsear_msg(contenido) if mime == MIME_MSG else parsear_correo(contenido)
     except (MensajeDanado, ValueError):

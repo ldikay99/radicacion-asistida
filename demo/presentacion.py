@@ -220,7 +220,6 @@ def _notas_fuente(codigos: list[str]) -> dict[str, str]:
 
 
 def estado_dato(f: dict, a: dict, revision: dict[str, str]) -> dict:
-    """Estado del dato `f` del análisis `a`: código."""
     fuente = f.get("fuente") or _ORIGEN_A_FUENTE.get(f.get("origen") or "")
     metodo = f.get("metodo_codigo")
     quien, linea, codigo = _origen(f, a, fuente, metodo)
@@ -297,7 +296,6 @@ def _origen(f: dict, a: dict, fuente: str | None, metodo: str | None) -> tuple[s
 
 
 def resumen_datos(a: dict) -> dict:
-    """Anota cada dato con su estado y cuenta."""
     revision = _revision_por_campo(a.get("codigos") or [], a.get("observaciones") or [])
     conteo: Counter = Counter()
     faltan, revisar = [], []
@@ -622,7 +620,6 @@ def observaciones_legibles(a: dict) -> list[dict]:
 
 
 def razonamiento(r: dict, lista_pasos: list[dict]) -> dict:
-    """La explicación que dio la IA del tipo de trámite."""
     a = r.get("analisis") or {}
     justificacion = (a.get("tipo") or {}).get("justificacion")
     descartes, vistos = [], set()

@@ -106,7 +106,6 @@ def lectura_completa(base: Config, de_fondo: bool = False) -> dict:
 
 def configuracion(dir_corrida: Path, raiz_firma: Path | None, *, casos_externos: bool = False,
                   de_fondo: bool = False) -> Config:
-    """Configuración de una corrida: datos y entrada propios."""
     base = exigir_local()
     cambios = {
         "dir_datos": dir_corrida / "datos",

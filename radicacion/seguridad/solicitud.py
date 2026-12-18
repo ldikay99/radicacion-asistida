@@ -1,4 +1,3 @@
-"""Validación de seguridad de una solicitud completa (paso 2 de P1)."""
 from __future__ import annotations
 
 import hashlib

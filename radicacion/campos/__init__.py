@@ -1,4 +1,3 @@
-"""Campos de radicación: esquema declarativo, validadores deterministas por campo y catálogos."""
 from radicacion.campos.documentos import (
     clave_documento,
     clave_nit,

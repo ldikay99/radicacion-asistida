@@ -1,4 +1,3 @@
-"""Extracción por reglas de datos clave con evidencia (paso 5 de P1)."""
 from __future__ import annotations
 
 import re
@@ -74,7 +73,6 @@ class Junta:
 
 
 def _flexible(texto: str) -> str:
-    """Regex que tolera tildes y espacios variables para un texto del catálogo."""
     clases = {"a": "[aá]", "e": "[eé]", "i": "[ií]", "o": "[oó]", "u": "[uúü]", "n": "[nñ]", "l": "[lI1]"}
     partes: list[str] = []
     for c in plegar(texto):
@@ -120,7 +118,6 @@ def _tipo_del_bloque(texto: str) -> str | None:
 
 
 def _reglas_documento(texto: str) -> Iterator[_Hallazgo]:
-    """Documentos con etiqueta (catálogo de tipos)."""
     menciones_texto = menciones(texto)
     tipo_bloque = _tipo_del_bloque(texto) if any(m.tipo is None for m in menciones_texto) else None
     for m in menciones_texto:
@@ -186,7 +183,6 @@ _COLUMNA_NUMERO = re.compile(r"^(?:n(?:o|ro|umero|[uú]m)?\.?\s*(?:de\s+)?)?(?:d
 
 
 def _columnas(encabezado: list[str]) -> tuple[list[int], list[int], list[int], list[int]]:
-    """Columnas por su título: número de documento de persona, tipo de documento, siniestro y NIT (empresa)."""
     numero, tipo, siniestro, nit = [], [], [], []
     for i, celda in enumerate(encabezado):
         c = plegar(celda.split(" / ")[-1]).strip()
@@ -414,7 +410,6 @@ def _reglas_campo(fragmento: Fragmento, tipo_doc: str) -> Iterator[_Hallazgo]:
 
 
 def _reglas_tabla(texto: str) -> Iterator[_Hallazgo]:
-    """Fragmento de tabla: las mismas reglas por columna que cualquier tabla del texto (`_reglas_tabla_texto`)."""
     yield from _reglas_tabla_texto(texto)
 
 
@@ -447,7 +442,6 @@ def extraer_de_fragmento(fragmento: Fragmento, tipo_doc_formulario: str = "ND") 
 
 def extraer_datos(fragmentos: Iterable[Fragmento], ya_extraidos: set[tuple[str, str]] | None = None
                   ) -> list[DatoExtraido]:
-    """Extrae datos de los fragmentos en orden."""
     lista = list(fragmentos)
     vistos = ya_extraidos if ya_extraidos is not None else set()
     tipo_doc = _tipo_documento_formulario(lista)

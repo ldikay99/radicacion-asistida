@@ -1,4 +1,3 @@
-"""Cascada de lectura por página."""
 from __future__ import annotations
 
 import logging
@@ -137,8 +136,6 @@ class _Lectura:
 
 
 class _Cascada:
-    """Estado de la lectura de una página: diagnóstico, mejor lectura y presupuesto."""
-
     def __init__(self, imagen: bytes, mime: str, motores: Motores, clave: str | None) -> None:
         self.original, self.mime = imagen, mime
         self.motores, self.clave = motores, clave
@@ -154,7 +151,6 @@ class _Cascada:
         return self.limite - time.monotonic()
 
     def tarea(self, funcion: Callable, *argumentos) -> Any:
-        """Tarea de imagen en el proceso aislado, con el presupuesto que le queda a la página."""
         return self.motores.ejecutar(max(self.restante(), MIN_RESTANTE_S), funcion, *argumentos)
 
     def preparar(self, filtros: tuple[str, ...] | None) -> Preparada | None:
@@ -194,7 +190,6 @@ class _Cascada:
 
 
 def _reemplaza(nueva: _Lectura, mejor: _Lectura, u: Umbrales, estricto: bool) -> bool:
-    """Si `nueva` desplaza a `mejor`."""
     nuevo, previo = puntaje(nueva.resultado, u), puntaje(mejor.resultado, u)
     if (_FILTROS_QUE_QUITAN & set(nueva.filtros)) - set(mejor.filtros):
         return nuevo >= previo and _numeros(mejor.resultado) <= _numeros(nueva.resultado)
@@ -326,7 +321,6 @@ def _reintentar(c: _Cascada, aplicados: tuple[str, ...]) -> None:
 
 
 def tiempo_agotado(error: BaseException) -> bool:
-    """Tiempo agotado."""
     if isinstance(error, TimeoutError):
         return True
     if isinstance(error, LimiteExcedido):
@@ -368,7 +362,6 @@ def _reemplazar(texto: str, viejo: str, nuevo: str) -> str:
 
 
 def _releer_campos(c: _Cascada, pagina: PaginaLeida, mejor: _Lectura) -> None:
-    """Segunda lectura de los campos críticos (`campos.py`)."""
     dudosa = (mejor.rechazo is not None or len(c.intentos) > 1 or bool(_FILTROS_DE_DEGRADACION & set(mejor.filtros))
               or (mejor.resultado.confianza_media or 0.0) < CONFIANZA_PAGINA_SEGURA)
     todos = campos.ubicar(mejor.resultado)
@@ -454,7 +447,6 @@ def _textos_por_franja(resultado: ResultadoOCR, franjas: tuple[tuple[float, floa
 
 
 def _campo_a_vision(c: _Cascada, pagina: PaginaLeida, campo: CampoLeido, mejor: _Lectura) -> None:
-    """Visión sobre el recorte del campo."""
     motores = c.motores
     if motores.vision is None or not motores.cupo_vision.tomar():
         pagina.regiones.append(RegionDudosa(campo.caja, campo.texto_ocr, None, False))
@@ -516,7 +508,6 @@ def _leer_tarjeta(c: _Cascada, pagina: PaginaLeida, tarjeta: diagnostico.Tarjeta
 
 
 def lineas_dudosas(resultado: ResultadoOCR, u: Umbrales, maximo: int) -> list[LineaOCR]:
-    """Líneas con caja y confianza bajo el umbral; primero las que tienen dígitos (cédulas, fechas, radicados)."""
     dudosas = [linea for linea in resultado.lineas
                if linea.caja is not None and linea.texto.strip() and linea.confianza < u.min_confianza]
     dudosas.sort(key=lambda linea: (not any(c.isdigit() for c in linea.texto), linea.confianza))

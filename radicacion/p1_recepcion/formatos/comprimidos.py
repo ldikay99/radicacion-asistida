@@ -1,4 +1,3 @@
-"""ZIP."""
 from __future__ import annotations
 
 import bz2
@@ -270,7 +269,6 @@ def descomprimir_flujo(contenido: bytes, mime: str, maximo: int) -> bytes:
 
 
 def listar(formato: str, contenido: bytes) -> Listado:
-    """Listado de un 7z, RAR o TAR (`formato`: "7z", "rar" o "tar")."""
     return {"7z": listar_7z, "rar": listar_rar, "tar": listar_tar}[formato](contenido)
 
 
@@ -285,7 +283,6 @@ def leer(formato: str, contenido: bytes, maximo_total: int, maximo_entrada: int)
 
 
 def interno(contenido: bytes, mime: str, nombre: str, indice: int, maximo: int) -> tuple[str, bytes] | None:
-    """Nombre y contenido del archivo número `indice` de un comprimido (la numeración con que se lee)."""
     from radicacion.seguridad.archivos import MAX_BYTES_DESCOMPRIMIDOS, nombre_entrada
 
     try:
@@ -309,7 +306,6 @@ def interno(contenido: bytes, mime: str, nombre: str, indice: int, maximo: int) 
 
 
 def _extraer_listado(contenido: bytes, ctx: Contexto, listar, leer) -> DocumentoExtraido:
-    """RAR y TAR: entradas regulares como hijos; cifradas, demasiado grandes o no regulares, con su aviso."""
     from radicacion.seguridad.archivos import MAX_BYTES_DESCOMPRIMIDOS, MAX_ENTRADAS_ZIP
 
     listado = listar(contenido)

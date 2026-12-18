@@ -79,7 +79,6 @@ def extraer(contenido: bytes, mime: str, ctx: Contexto) -> DocumentoExtraido:
 
 
 def _extraer_abierto(contenido: bytes, ctx: Contexto) -> DocumentoExtraido:
-    """Copia sin contraseña de un comprimido o documento de Office: se valida como un anexo y se lee como tal."""
     from radicacion.seguridad import detectar_mime, validar_anexo
 
     mime = detectar_mime(contenido, ctx.nombre)
@@ -108,7 +107,6 @@ def extraer_en_trabajador(contenido: bytes, mime: str, nombre: str, cfg: Config,
 
 
 def extraer_hijo(nombre: str, contenido: bytes, ctx: Contexto) -> DocumentoExtraido:
-    """Valida el hijo como si fuera un anexo y lo extrae un nivel más abajo."""
     from radicacion.seguridad import detectar_mime, validar_anexo
 
     if ctx.profundidad + 1 > ctx.cfg.max_profundidad_contenedores:
@@ -124,7 +122,6 @@ def extraer_hijo(nombre: str, contenido: bytes, ctx: Contexto) -> DocumentoExtra
 
 def incorporar_hijo(padre: DocumentoExtraido, hijo: DocumentoExtraido, sufijo: str, nombre: str,
                     ctx: Contexto) -> None:
-    """Agrega las páginas del hijo con su ruta (`sufijo`) y nombre; su estado se reporta una sola vez."""
     if not padre.internos:
         padre.total_propio = padre.total_paginas
     padre.internos[sufijo] = (nombre, hijo.paginas_propias)

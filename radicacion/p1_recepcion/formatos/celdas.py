@@ -16,7 +16,6 @@ def texto(valor: object) -> str:
 
 
 def mostrar(valor: object, formato: str | None = None) -> str:
-    """Valor de la celda como se ve con `formato` (código de formato de número de Excel u OpenDocument)."""
     if valor is None:
         return ""
     if isinstance(valor, bool):
@@ -148,7 +147,6 @@ def _posicion(seccion: str, posicion_en_patron: int) -> int:
 
 
 def _literales(fragmento: str) -> str:
-    """Texto fijo de un trozo de formato: comillas, escapes y símbolos de moneda o unidades."""
     salida = []
     posicion = 0
     while posicion < len(fragmento):

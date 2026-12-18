@@ -51,7 +51,6 @@ def _plegar_coincidencia(m: re.Match[str]) -> str:
 
 
 def plegar(texto: str) -> str:
-    """Minúsculas, sin tildes y con caracteres de compatibilidad resueltos (１ → 1)."""
     if texto.isascii():
         return texto.lower()
     if len(texto.encode("utf-8", "surrogatepass")) - len(texto) < len(texto) // 4:
@@ -92,7 +91,6 @@ def reparar_codificacion(texto: str) -> str:
 
 
 def colapsar_espacios(texto: str) -> str:
-    """Cada tramo de espacios en blanco (`str.isspace`, la misma clase que usa `re`) como un espacio, sin bordes."""
     return " ".join(texto.split())
 
 

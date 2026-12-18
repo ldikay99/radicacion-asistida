@@ -11,7 +11,6 @@ _PARSER = etree.XMLParser(resolve_entities=False, no_network=True, load_dtd=Fals
 
 
 def arbol_xml(datos: bytes) -> etree._Element | None:
-    """Raíz del XML, o None si no hay nada interpretable."""
     try:
         return etree.fromstring(datos, _PARSER)
     except (etree.XMLSyntaxError, ValueError):
@@ -25,7 +24,6 @@ def _local(nombre: object) -> str:
 
 @dataclass
 class ParteXML:
-    """Lo que interesa a seguridad de una parte XML, reunido en una sola pasada."""
     raiz: str = ""
     instrucciones: list[str] = field(default_factory=list)
     formulas: list[str] = field(default_factory=list)
@@ -39,7 +37,6 @@ _ELEMENTOS_FORMULA = frozenset({"f", "formula", "formula1", "formula2", "defined
 
 
 def analizar_parte(raiz: etree._Element) -> ParteXML:
-    """Instrucciones de campos de Word, fórmulas y elementos activos (DDE, OLE, eventos, fuentes externas)."""
     parte = ParteXML(raiz=_local(raiz.tag))
     campos = _Campos(parte.instrucciones)
     for elemento in raiz.iter():
@@ -103,8 +100,6 @@ def campo_activo(instruccion: str) -> str | None:
 
 
 class _Campos:
-    """Reconstruye la instrucción de cada campo en orden de documento."""
-
     def __init__(self, instrucciones: list[str]) -> None:
         self.instrucciones = instrucciones
         self.pila: list[list[str] | None] = []
@@ -148,7 +143,6 @@ _RELACIONES_A_PEDIDO = frozenset({"hyperlink", "externallinkpath"})
 
 
 def relaciones_peligrosas(raiz: etree._Element) -> list[str]:
-    """Relaciones externas que Office carga al abrir (tipo activo o destino en una ruta de red)."""
     peligrosas: list[str] = []
     for relacion in raiz.iter("{*}Relationship"):
         if (relacion.get("TargetMode") or "").strip().lower() != "external":
@@ -161,7 +155,6 @@ def relaciones_peligrosas(raiz: etree._Element) -> list[str]:
 
 
 def es_macrohoja(tipo_o_ruta: str) -> bool:
-    """Hoja de macros de Excel 4.0 (XLM) por su tipo de contenido, tipo de relación, elemento raíz o ruta."""
     texto = tipo_o_ruta.lower()
     return "macrosheet" in texto or texto.startswith(("xl/macrosheets/", "xl/intlmacrosheets/"))
 
@@ -207,7 +200,6 @@ _RE_FUNCION_ODF = re.compile(r"(?<![\w.])(?:DDE|WEBSERVICE)\s*\(", re.IGNORECASE
 
 
 def activo_odf(raiz: etree._Element, parte: ParteXML) -> set[str]:
-    """Códigos de contenido activo de una parte XML de OpenDocument."""
     codigos: set[str] = set()
     if "event-listener" in parte.elementos or _XP_MACRO_ODF(raiz):
         codigos.add("macros")
@@ -225,7 +217,6 @@ _MAX_BIN_RTF = 1 << 31
 
 
 def instrucciones_rtf(contenido: bytes) -> list[bytes]:
-    r"""Instrucción completa de cada campo (`\fldinst`) en una sola pasada: el texto de sus grupos internos se une."""
     if b"\\fldinst" not in contenido:
         return []
     instrucciones: list[bytearray] = []

@@ -16,12 +16,10 @@ def es_sylk(contenido: bytes) -> bool:
 
 
 def celdas_peligrosas(contenido: bytes) -> list[int]:
-    """Posición (en bytes) del inicio del contenido de cada celda peligrosa, con cualquiera de los separadores."""
     return sorted({inicio for inicio, _ in _celdas(contenido)})
 
 
 def celdas_ejecutables(contenido: bytes) -> list[int]:
-    """Posición del inicio de cada celda cuya fórmula ejecuta comandos o llama funciones de red o de sistema."""
     from radicacion.seguridad.ofimatica import formula_peligrosa
 
     return sorted({inicio for inicio, celda in _celdas(contenido)
@@ -29,7 +27,6 @@ def celdas_ejecutables(contenido: bytes) -> list[int]:
 
 
 def _celdas(contenido: bytes) -> list[tuple[int, bytes]]:
-    """(inicio, contenido) de cada celda peligrosa, con cualquiera de los separadores."""
     if not _RE_CANDIDATA.search(contenido):
         return []
     celdas: list[tuple[int, bytes]] = []

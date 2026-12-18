@@ -11,7 +11,6 @@ log = logging.getLogger(__name__)
 
 @dataclass
 class SGDEASimulado:
-    """Implementa `SistemaRadicacion`."""
     prefijo: str = "ENT-LOCAL-"
     fallar: bool = False
     fallar_adjuntos: bool = False

@@ -1,4 +1,3 @@
-"""Avance de una solicitud mientras se procesa: quien la atiende recibe cada paso en el momento en que ocurre."""
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
@@ -31,6 +30,5 @@ def recibir(receptor: Receptor) -> Iterator[None]:
 
 
 def enlazar(funcion: Callable[..., T]) -> Callable[..., T]:
-    """`funcion` con el receptor de quien la crea, para ejecutarla en otro hilo."""
     contexto = copy_context()
     return lambda *argumentos, **opciones: contexto.copy().run(funcion, *argumentos, **opciones)

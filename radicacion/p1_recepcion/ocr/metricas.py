@@ -1,4 +1,3 @@
-"""Calidad de un texto leído (capa nativa u OCR) y de un resultado de OCR."""
 from __future__ import annotations
 
 import gzip
@@ -99,7 +98,6 @@ def evaluar_texto(texto: str, u: Umbrales = UMBRALES) -> str | None:
 
 
 def evaluar_ocr(resultado: ResultadoOCR, u: Umbrales = UMBRALES) -> str | None:
-    """Motivo de rechazo de un resultado de OCR (confianza, tokens dudosos, calidad de imagen y forma del texto)."""
     if resultado.confianza_media is not None and resultado.confianza_media < u.min_confianza:
         return "confianza_baja"
     if resultado.palabras:
@@ -148,7 +146,6 @@ def puntaje(resultado: ResultadoOCR, u: Umbrales = UMBRALES) -> float:
 
 
 def confianza_media(palabras) -> float | None:
-    """Media de la confianza ponderada por la longitud de cada palabra."""
     total = sum(len(p.texto) for p in palabras)
     if not total:
         return None

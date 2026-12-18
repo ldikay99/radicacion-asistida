@@ -114,7 +114,6 @@ class FuenteInstitucionalSGDEA:
         return encontrados
 
     def _siglas(self, tipo: str | None, numero: str) -> list[str]:
-        """La sigla del tipo."""
         principal = sigla_personas(tipo)
         if principal and validar_documento(numero, tipo).valido:
             return [principal]

@@ -1,4 +1,3 @@
-"""Lectura de mensajes de correo."""
 from __future__ import annotations
 
 import io
@@ -109,7 +108,6 @@ def _texto_parte(parte: EmailMessage) -> str:
 
 
 def _partes_adjuntas(msg: EmailMessage) -> list[EmailMessage]:
-    """Toda parte hoja que no es el cuerpo elegido, a cualquier profundidad de multipart (orden del mensaje)."""
     cuerpos = {id(p) for p in (msg.get_body(preferencelist=("plain",)), msg.get_body(preferencelist=("html",)))
                if p is not None}
     hojas: list[EmailMessage] = []
@@ -153,11 +151,10 @@ _MAX_INCRUSTADOS = 10
 
 
 class MensajeDanado(ValueError):
-    """El MSG no tiene la estructura OLE esperada."""
+    ...
 
 
 def parsear_msg(contenido: bytes) -> CorreoParseado:
-    """Remitente, asunto, cuerpo (texto o HTML), fecha, adjuntos por valor y mensajes incrustados."""
     import olefile
 
     try:

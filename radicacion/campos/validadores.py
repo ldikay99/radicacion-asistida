@@ -1,4 +1,3 @@
-"""Registro de validadores por campo."""
 from __future__ import annotations
 
 import re
@@ -64,7 +63,6 @@ def _codigo_de_tramite(comun: int | None, por_tramite: Mapping[str, int], tramit
 
 
 def catalogos_genero() -> frozenset[str]:
-    """Sistemas de origen con su propia codificación de género (genero_por_fuente)."""
     return frozenset(_valores()["genero_por_fuente"])
 
 
@@ -77,7 +75,6 @@ def validar_valor_catalogo(catalogo: str, valor: str) -> Resultado:
 
 
 def validar_genero(valor: str, catalogo_origen: str | None = None) -> Resultado:
-    """Valor interno explícito."""
     plano = colapsar_espacios(plegar(valor)).strip(".")
     por_fuente = _valores()["genero_por_fuente"].get(catalogo_origen or "", {})
     if plano in por_fuente:
@@ -126,7 +123,6 @@ def validar_siniestro(valor: str) -> Resultado:
 
 
 def validar_radicado(valor: str) -> Resultado:
-    """Radicado o expediente propio."""
     limpio = re.sub(r"[\s\-_/.]", "", valor).upper()
     if not limpio:
         return rechazo("vacio")

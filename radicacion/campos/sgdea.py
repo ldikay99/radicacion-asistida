@@ -1,4 +1,3 @@
-"""Mapeo de los campos de radicación a SGDEA."""
 from __future__ import annotations
 
 import re
@@ -54,7 +53,6 @@ class Rutas(_Base):
 
 
 class Almacenamiento(_Base):
-    """Subida previa de soportes: reserva, carga a la URL firmada y confirmación; la radicación lleva sus ids."""
     modulo: str
     origen_tipo: str
     tipo_documento: str
@@ -195,7 +193,6 @@ def cargar_catalogo_sgdea(ruta: Path = RUTA_CATALOGO) -> CatalogoSGDEA:
 
 
 def sigla_personas(tipo: str | None) -> str | None:
-    """Sigla del tipo de documento en la consulta de personas de SGDEA."""
     definicion = catalogo_tipos().tipos.get(tipo or "")
     return definicion.sigla_sgdea if definicion else None
 
@@ -253,7 +250,6 @@ def _codificar(definicion: DefCampo, valor: str | None, formato_fecha: str, codi
 
 def decodificar(definicion: DefCampo, valor: str | None, formatos_fecha: Sequence[str], *, preferido: str | None = None,
                 codigos: Codigos = codigo_sgdea, tramite: TipoGestion | None = None) -> Codificado:
-    """Valor del formulario de SGDEA → valor interno, con los mismos catálogos que `codificar` (los del trámite)."""
     if valor is None or not str(valor).strip():
         return Codificado(None, SIN_VALOR)
     texto = str(valor).strip()
@@ -280,7 +276,6 @@ def decodificar(definicion: DefCampo, valor: str | None, formatos_fecha: Sequenc
 
 
 def _internos(validador: str, codigo: int) -> tuple[str, ...]:
-    """Valores internos candidatos para un código SGDEA, en el orden de su catálogo."""
     if validador == "tipo_documento":
         return tuple(catalogo_tipos().tipos)
     if validador in ("genero", "tipo_remitente", "tipo_evento"):
@@ -305,14 +300,12 @@ def documento_busqueda(valor: str, tipo: str | None = None) -> str:
 
 
 def documento_conciliacion(caso: Caso) -> str | None:
-    """Documento del afectado del caso, normalizado para buscar y correlacionar su radicado."""
     valores = {c.campo: c.valor for c in caso.validacion.campos if c.valor} if caso.validacion else {}
     documento = valores.get("documento_afectado")
     return (documento_busqueda(documento, valores.get("tipo_documento_afectado")) or None) if documento else None
 
 
 def sin_tildes(texto: str) -> str:
-    """'Ñandú Pérez' → 'Nandu Perez'."""
     descompuesto = unicodedata.normalize("NFD", texto)
     return unicodedata.normalize("NFC", "".join(c for c in descompuesto if unicodedata.category(c) != "Mn"))
 
@@ -333,7 +326,6 @@ def nombres_archivo(nombres: list[str], maximo: int) -> list[str]:
 
 
 def clave_archivo(nombre: str) -> str:
-    """Comparación de nombres de archivo entre lo enviado y lo que reporta SGDEA."""
     return "".join(c for c in sin_tildes(nombre).casefold() if c.isalnum())
 
 

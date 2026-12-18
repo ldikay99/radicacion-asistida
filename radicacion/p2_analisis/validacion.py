@@ -1,4 +1,3 @@
-"""Validación de la sugerencia: control de alucinación (citas)."""
 from __future__ import annotations
 
 import logging
@@ -100,8 +99,6 @@ class _Verificado:
 
 
 class Validador:
-    """Verifica cada cita contra la base de conocimiento (misma solicitud)."""
-
     def __init__(self, kb: BaseConocimiento, catalogo: Catalogo, fuente: FuenteInstitucional | None,
                  topes: Topes | None = None, hoy: date | None = None,
                  confianzas: ConfianzaFuentes | None = None, *, verificacion: VerificacionExterna | None = None,
@@ -160,7 +157,6 @@ class Validador:
         return bool(definicion and definicion.sgdea)
 
     def _rechazos_ia(self, rechazos: list[RechazoIA], campos: list[EstadoCampo], acc: _Acumulado) -> None:
-        """Un dato de la IA rechazado deja siempre su observación."""
         estados = {c.campo: c for c in campos}
         for r in rechazos:
             estado = estados.get(r.campo)
@@ -189,7 +185,6 @@ class Validador:
 
     def _opciones(self, sid: str, sugerencia: SugerenciaIA | None, ia: list[_Verificado],
                   p1: list[_Verificado]) -> dict[str, list[Opcion]]:
-        """Formulario (capa 1) + documento: reglas de P1 (capa 2) e IA (capa 3), todos con cita verificada."""
         opciones = opciones_formulario(self._kb.fragmentos(sid), self._catalogo.esquema, self._cf.formulario)
         for verificados, metodo, confianza in ((ia, "ia", self._cf.documento_ia), (p1, "regla", self._cf.documento_regla)):
             for v in verificados:
@@ -201,7 +196,6 @@ class Validador:
         return opciones
 
     def _canal(self, sid: str) -> dict:
-        """Quién envió: correo, nombre visible y si lo digitó el usuario (formulario web)."""
         solicitud = self._kb.obtener_solicitud(sid)
         if not solicitud or solicitud.canal not in _CANALES_CON_CORREO:
             return {}
@@ -278,7 +272,6 @@ class Validador:
 
     def _verificar_lista(self, datos: list[DatoExtraido], sid: str, acc: _Acumulado,
                          rechazos: list[RechazoIA] | None = None) -> list[_Verificado]:
-        """Verifica las citas."""
         de_ia = rechazos is not None
         aceptados: list[_Verificado] = []
         for dato in datos:
@@ -426,7 +419,6 @@ class Validador:
         return fragmento, ""
 
     def _validar_clasificacion(self, s: SugerenciaIA, sid: str, acc: _Acumulado) -> SugerenciaIA:
-        """Devuelve la sugerencia con los punteros de sus citas de clasificación corregidos (`_evidencias_validas`)."""
         if s.tipo_gestion == TipoGestion.NO_DETERMINADO:
             acc.hallazgo("tipo_no_determinado", self._topes.no_determinado)
             return s
@@ -500,7 +492,6 @@ def _junta_citada(valor: str, cita: str) -> bool:
 
 
 def _clave(valor: str) -> str:
-    """Clave del número para saber si la IA y las reglas hablan del mismo identificador."""
     tipo, numero = separar_tipo(valor)
     return clave_nit(numero) if tipo == NIT or "-" in numero else clave_documento(numero)
 

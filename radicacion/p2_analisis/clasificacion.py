@@ -1,4 +1,3 @@
-"""Clasificación de la solicitud en su propio pedido a la IA, independiente de la extracción de datos."""
 from __future__ import annotations
 
 import json
@@ -66,7 +65,6 @@ CRITERIO_EJEMPLOS = """- Los CASOS HISTORICOS son radicados anteriores, distinto
 
 
 def prompt_clasificacion(catalogo: Catalogo, con_ejemplos: bool = False) -> str:
-    """Instrucciones fijas de la clasificación: rol."""
     return "\n\n".join([
         ("ROL\nClasificas solicitudes recibidas por una aseguradora colombiana (ARL): eliges el tipo de gestión y su "
          "subtipo (el tipo de solicitud con que se radica). No extraes datos ni ejecutas acciones: solo devuelves un "
@@ -91,7 +89,6 @@ def prompt_clasificacion(catalogo: Catalogo, con_ejemplos: bool = False) -> str:
 
 
 def texto_tipos(catalogo: Catalogo) -> str:
-    """Cada tipo de gestión con su descripción y sus subtipos: con descripción, la descripción; sin ella, el nombre."""
     lineas = []
     for tipo, d in catalogo.tipos.items():
         lineas.append(f"- {tipo.value}: {d.nombre}. {d.descripcion}")
@@ -117,7 +114,6 @@ def contenido_clasificacion(contexto: Contexto, ejemplos: Sequence[EjemploClasif
 
 
 def _resumen_ejemplos(ejemplos: Sequence[EjemploClasificacion]) -> str:
-    """Cuántos de los casos históricos se registraron con cada tipo de solicitud, de más a menos."""
     conteo = Counter(f"{e.tipo_gestion}/{e.subtipo or '-'}" for e in ejemplos)
     return (f"Registro de los {len(ejemplos)} casos históricos: "
             + ", ".join(f"{n} como {clave}" for clave, n in conteo.most_common()) + ".")
@@ -146,7 +142,6 @@ def _nombre_subtipo(catalogo: Catalogo | None, ejemplo: EjemploClasificacion) ->
 
 
 def combinar(extraccion: SugerenciaIA | None, clasificacion: SugerenciaIA | None) -> SugerenciaIA | None:
-    """Tipo, subtipo, justificación y evidencias de la clasificación."""
     if clasificacion is None:
         return extraccion
     if extraccion is None:

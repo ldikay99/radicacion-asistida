@@ -1,4 +1,3 @@
-"""Escritura de casos en P2: reclamo con vencimiento y versión (bloqueo optimista)."""
 from __future__ import annotations
 
 from datetime import datetime, timedelta
@@ -47,7 +46,6 @@ class RegistroCasos:
             raise ConflictoVersion(caso.solicitud_id)
 
     def liberar(self, solicitud_id: str, lectura_evaluada: int | None = None) -> Caso | None:
-        """Quita el reclamo propio y registra la versión de lectura atendida. Devuelve el caso vigente."""
         caso = self._kb.obtener_caso(solicitud_id)
         if caso is None or caso.reclamado_por != self.proceso:
             return caso

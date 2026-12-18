@@ -1,4 +1,3 @@
-"""Proyecto 2 · Análisis y radicación."""
 from __future__ import annotations
 
 import hashlib
@@ -110,7 +109,6 @@ class ProyectoAnalisis:
         return self._formulario.configurado
 
     def analizar(self, solicitud_id: str, lectura_version: int | None = None) -> Caso | None:
-        """Analiza (o reevalúa) una solicitud reclamando su caso."""
         previo = self.casos.reclamar(solicitud_id)
         if previo is None:
             self._auditar(solicitud_id, "p2.analisis", "caso_reclamado_por_otro")
@@ -196,7 +194,6 @@ class ProyectoAnalisis:
                                                     "origen_decision": origen, "motivos_revision": motivos})
 
     def _sugerir(self, solicitud: Solicitud, contexto: Contexto) -> tuple[SugerenciaIA | None, bool]:
-        """Llama a la IA."""
         nombre = getattr(self._ia, "nombre", "ia")
         solicitud_id = solicitud.id
         if solicitud.duplicado_de:
@@ -241,7 +238,6 @@ class ProyectoAnalisis:
         return ejemplos
 
     def _enviar_a_radicador(self, caso: Caso, solicitud: Solicitud, lectura_completa: bool) -> Caso:
-        """Al formulario de SGDEA, en espera de documento si falta un obligatorio por esa causa."""
         causa = None
         if caso.validacion is not None and not SIN_ESPERA & set(caso.motivos_revision):
             causa = causa_documento(caso.validacion, caso.sugerencia, solicitud, lectura_completa)
@@ -308,7 +304,6 @@ class ProyectoAnalisis:
         return self._radicar(caso, solicitud)
 
     def _radicar(self, caso: Caso, solicitud: Solicitud) -> Caso:
-        """Radica por API, verifica o continúa los adjuntos de un radicado."""
         previo, estado_previo = caso.radicacion, caso.estado
         if envio_pendiente(caso):
             self._marcar_en_curso(caso)
@@ -341,7 +336,6 @@ class ProyectoAnalisis:
         return caso
 
     def _marcar_en_curso(self, caso: Caso) -> None:
-        """Guarda la marca previa al envío."""
         marcado = caso.model_copy(deep=True)
         marcado.radicacion = en_curso()
         transicion(marcado, EstadoSolicitud.APLAZADA)
@@ -505,7 +499,6 @@ _SIN_LECTURA_COMPLETA = frozenset({EstadoLecturaAnexo.INCOMPLETO, EstadoLecturaA
 
 
 def anexos_sin_lectura_completa(solicitud: Solicitud) -> list[str]:
-    """Anexos entregados cuyo contenido no se leyó entero: leídos en parte (tiempo o páginas agotados)."""
     return [a.id for a in solicitud.anexos if not a.bloqueado and a.lectura in _SIN_LECTURA_COMPLETA]
 
 
@@ -525,7 +518,6 @@ def _en_formulario(caso: Caso) -> bool:
 
 
 def _envio_pendiente(caso: Caso) -> None:
-    """El caso entra (o vuelve) al formulario: envío pendiente desde ahora, sin intentos fallidos."""
     caso.formulario_enviado_en = None
     caso.intentos_formulario = 0
     caso.proximo_envio_formulario = ahora()
@@ -543,13 +535,11 @@ def _conciliada(caso: Caso) -> bool:
 
 
 def _hallazgos_seguridad(solicitud: Solicitud, fragmentos: list[Fragmento]) -> bool:
-    """Anexos bloqueados o con hallazgo de firma, o fragmentos con instrucciones ocultas en la solicitud."""
     return any(a.bloqueado or a.hallazgo_firma or a.texto_oculto for a in solicitud.anexos) \
         or any(f.sospechoso for f in fragmentos)
 
 
 def _huella(solicitud: Solicitud, fragmentos: list[Fragmento], datos: list[DatoExtraido], completa: bool) -> str:
-    """Resumen de la información disponible para evaluar el caso."""
     partes = {
         "fragmentos": sorted(f.id for f in fragmentos),
         "datos": sorted([d.campo, d.valor, d.evidencia.fragmento_id] for d in datos),

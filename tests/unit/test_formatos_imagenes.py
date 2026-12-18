@@ -28,7 +28,6 @@ def _tamano(datos: bytes) -> tuple[int, int]:
 
 
 def test_png_apto_se_vuelve_a_dibujar_sin_metadatos_ni_cola(cfg):
-    """."""
     from PIL import PngImagePlugin
 
     imagen = gm.imagen_texto(["Radicado"], ancho=1800)

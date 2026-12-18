@@ -1,4 +1,3 @@
-"""Interfaz común de los extractores de formato."""
 from __future__ import annotations
 
 from collections.abc import Callable

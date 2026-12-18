@@ -1,4 +1,3 @@
-"""Estructura de PNG."""
 from __future__ import annotations
 
 _SOF = frozenset(range(0xC0, 0xD0)) - {0xC4, 0xC8, 0xCC}
@@ -30,7 +29,6 @@ def dimensiones_jpeg(contenido: bytes) -> tuple[int, int] | None:
 
 
 def fin_jpeg(contenido: bytes) -> int | None:
-    """Posición siguiente al marcador EOI, recorriendo segmentos y datos comprimidos de todos los barridos."""
     posicion, largo = 2, len(contenido)
     while posicion + 1 < largo:
         if contenido[posicion] != 0xFF:
@@ -70,7 +68,6 @@ def _fin_de_barrido(contenido: bytes, posicion: int) -> int | None:
 
 
 def fin_png(contenido: bytes) -> int | None:
-    """Posición siguiente al bloque IEND."""
     posicion, largo = 8, len(contenido)
     while posicion + 8 <= largo:
         tamano = int.from_bytes(contenido[posicion:posicion + 4], "big")
@@ -82,7 +79,6 @@ def fin_png(contenido: bytes) -> int | None:
 
 
 def estructura_gif(contenido: bytes) -> tuple[list[tuple[int, int]], int | None]:
-    """Dimensiones de la pantalla lógica y de cada cuadro."""
     if len(contenido) < 13:
         return [], None
     marcos = [(int.from_bytes(contenido[6:8], "little"), int.from_bytes(contenido[8:10], "little"))]

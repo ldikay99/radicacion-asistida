@@ -1,4 +1,3 @@
-"""Formulario del radicador en SGDEA: resumen prellenado del caso y valores finales sugeridos."""
 from __future__ import annotations
 
 from radicacion.dominio.modelos import (
@@ -20,21 +19,18 @@ _LECTURA_EN_ESPERA = frozenset({EstadoLecturaAnexo.PROTEGIDO, EstadoLecturaAnexo
 
 
 def clasificacion_final(caso: Caso) -> tuple[TipoGestion, str | None]:
-    """Sugerencia de la IA o no determinado."""
     if caso.sugerencia is not None:
         return caso.sugerencia.tipo_gestion, caso.sugerencia.subtipo
     return TipoGestion.NO_DETERMINADO, None
 
 
 def datos_finales(caso: Caso) -> dict[str, str]:
-    """Campo → valor de los datos verificados."""
     if caso.validacion is None:
         return {}
     return {d.campo: d.valor for d in caso.validacion.datos_verificados if d.verificado}
 
 
 def valores_sugeridos(caso: Caso) -> dict[str, str]:
-    """Campo → valor con que el caso se radica o se prellena en el formulario."""
     if caso.validacion is None:
         return {}
     return {c.campo: c.valor for c in caso.validacion.campos if c.valor is not None}

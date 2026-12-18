@@ -148,7 +148,6 @@ def test_marcado_con_otro_nombre_pasa_por_la_revision_de_marcado(cfg, nombre, co
 
 @pytest.mark.parametrize("nombre", ["acceso.url", "consulta.iqy", "conexion.rdp", "carta.pdf"])
 def test_texto_con_extension_que_no_es_de_texto_se_bloquea(cfg, nombre):
-    """."""
     contenido = b"[InternetShortcut]\r\nURL=file://servidor/compartido/factura.exe\r\n"
     h = validar_anexo(nombre, contenido, cfg)
     assert "extension_no_coincide" in _codigos(h)
@@ -236,7 +235,6 @@ def test_tiff_con_miles_de_paginas_se_revisa_rapido():
 
 
 def test_cabeceras_de_imagen_se_leen_en_el_proceso_aislado(monkeypatch, cfg):
-    """."""
     tareas = []
     original = aislamiento.ejecutar_aislado
     propio = threading.get_ident()

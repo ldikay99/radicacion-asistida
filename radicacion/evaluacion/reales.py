@@ -170,7 +170,6 @@ class IAConCache:
         return respuesta
 
     def generar_con_herramientas(self, instrucciones_sistema: str, contenido_usuario: str, herramientas) -> str:
-        """Igual que `generar`."""
         reales = _ids_de_fragmentos(herramientas.fragmentos)
         canonico = _reemplazar(contenido_usuario, reales)
         modelo = getattr(self._ia, "huella", None) or getattr(self._ia, "modelo", self.nombre)
@@ -402,7 +401,6 @@ def _extraer_de_nuevo(base_datos: Path, sid: str) -> None:
 
 
 def conservar_extraccion(previos: list, nuevos: list) -> list:
-    """Datos de una nueva extracción por reglas."""
     claves = {(d.campo, d.valor) for d in nuevos}
     conservados = [d for d in previos if (d.campo, d.valor) in claves]
     vistos = {(d.campo, d.valor) for d in conservados}

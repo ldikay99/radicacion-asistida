@@ -81,7 +81,6 @@ def _cms_desacoplado(contenido: bytes, autoridad: Autoridad) -> bytes:
 
 
 def _revision(pdf: bytes, objetos: dict[int, bytes]) -> bytes:
-    """Actualización incremental del PDF con los objetos dados."""
     raiz = int(re.findall(rb"/Root\s+(\d+)\s+0\s+R", pdf)[-1])
     previo = int(re.findall(rb"startxref\s+(\d+)", pdf)[-1])
     tamano = max(int(re.findall(rb"/Size\s+(\d+)", pdf)[-1]), max(objetos) + 1)

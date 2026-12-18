@@ -55,7 +55,6 @@ def _rol(campo: str) -> str | None:
 
 
 def origen(o: Observacion, campo: str, errados: set[str]) -> str:
-    """Por qué el valor es errado."""
     if campo in CLASIFICACION:
         return "clasificacion_ia"
     estado = o.campos[campo]

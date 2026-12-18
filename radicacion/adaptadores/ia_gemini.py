@@ -107,7 +107,6 @@ class IAGemini:
         return ""
 
     def _pedir(self, cliente: Any, **pedido: Any) -> Any:
-        """Una llamada al modelo."""
         def pasajera(error: BaseException) -> bool:
             log.warning("gemini llamada fallida error=%s codigo=%s", type(error).__name__, getattr(error, "code", None))
             avance.emitir("ia_reintento", error=type(error).__name__)

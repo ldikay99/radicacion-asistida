@@ -1,4 +1,3 @@
-"""Formato de la respuesta de la IA: el esquema que se le pide y la lectura tolerante de lo que devuelve."""
 from __future__ import annotations
 
 import logging

@@ -180,7 +180,6 @@ def con_claves(cuerpo: bytes, extra: bytes) -> bytes:
 
 
 def firmar_pdf(pdf: bytes, llave, cert: x509.Certificate, *, campo: bool = False) -> bytes:
-    """."""
     numero = libre(pdf)
     objetos = {numero: b"<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /ETSI.CAdES.detached /ByteRange [0 "
                        + MARCADOR + b"] /Contents " + HUECO + b" >>"}
@@ -422,7 +421,6 @@ def test_firma_sobre_firma_verifica_cada_capa(cfg, pki):
 
 
 def test_tope_de_firmantes(cfg, pki, monkeypatch):
-    """Pasar el tope técnico no es un hallazgo: la firma queda no verificable, con aviso."""
     monkeypatch.setattr(firmas, "MAX_FIRMANTES", 3)
     avisos = firmas.verificar(firmar(TEXTO, pki.llave, pki.hoja, firmantes=4), cfg, AHORA)
     assert [(a.codigo, a.detalle) for a in avisos] == [(firmas.NO_VERIFICABLE, "capa 1: demasiados_firmantes=4")]

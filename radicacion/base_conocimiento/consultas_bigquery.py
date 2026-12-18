@@ -57,7 +57,6 @@ class EjecutorBigQuery:
         return list(self.cliente.query(sql, job_config=self.configuracion(parametros, consulta)).result())
 
     def modificar(self, sql: str, parametros: Sequence[Any], consulta: str) -> int:
-        """Ejecuta una sentencia DML y devuelve las filas afectadas."""
         trabajo = self.cliente.query(sql, job_config=self.configuracion(parametros, consulta))
         trabajo.result()
         return int(getattr(trabajo, "num_dml_affected_rows", 0) or 0)

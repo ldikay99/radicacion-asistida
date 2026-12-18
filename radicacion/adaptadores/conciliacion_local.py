@@ -13,7 +13,6 @@ from radicacion.puertos import ConsultaConciliacion, RadicadoExistente
 
 @dataclass
 class ConciliacionSimulada:
-    """Implementa `ConciliacionRadicacion`."""
     ruta: Path | None = None
     habilitada: bool = True
     por_documento: bool = True

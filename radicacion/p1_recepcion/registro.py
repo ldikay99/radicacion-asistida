@@ -1,4 +1,3 @@
-"""Registro de entrada (paso 1 de P1): normaliza lo recibido en una `Solicitud` y guarda los originales."""
 from __future__ import annotations
 
 import hashlib
@@ -18,7 +17,6 @@ _PREFIJOS_RESPUESTA = re.compile(r"^\s*((re|rv|fw|fwd|res|enc|tr)\s*(\[\d+\])?\s
 
 
 def normalizar_texto(texto: str | None) -> str:
-    """Unicode NFC, saltos de línea uniformes y sin espacios sobrantes al inicio/fin."""
     if not texto:
         return ""
     limpio = unicodedata.normalize("NFC", texto).replace("\r\n", "\n").replace("\r", "\n")
@@ -59,7 +57,6 @@ def crear_solicitud(
     id_externo: str | None = None,
     recibido_en: datetime | None = None,
 ) -> tuple[Solicitud, dict[str, bytes]]:
-    """Arma una `Solicitud` desde datos crudos de un canal. anexos."""
     canal_ok = canal if isinstance(canal, Canal) else _canal(canal)
     lista: list[Anexo] = []
     contenidos: dict[str, bytes] = {}
@@ -98,7 +95,6 @@ def contenidos_por_id(solicitud: Solicitud, contenidos: Mapping[str, bytes]) -> 
 
 
 def guardar_anexos(solicitud: Solicitud, contenidos: Mapping[str, bytes], almacen: AlmacenDocumentos) -> Solicitud:
-    """Guarda cada anexo original y completa sha256, tamaño, tipo real y ruta en el almacén."""
     anexos: list[Anexo] = []
     for anexo in solicitud.anexos:
         contenido = contenidos.get(anexo.id, b"")
@@ -121,7 +117,6 @@ def registrar(solicitud: Solicitud, contenidos: Mapping[str, bytes],
 
 
 def clave_campo(nombre: str) -> str:
-    """Nombre de un campo del formulario comparable: minúsculas."""
     plano = unicodedata.normalize("NFKD", nombre or "").encode("ascii", "ignore").decode().lower()
     return "_".join(p for p in re.findall(r"[a-z0-9]+", plano) if p not in _CONECTORES_CAMPO)
 
@@ -167,7 +162,6 @@ def huella_referencia(capa: str, valor: str) -> str:
 
 def referencias_recepcion(solicitud: Solicitud, contenidos: Mapping[str, bytes], *,
                           hilo: str | None = None, clave: str | None = None) -> dict[str, str]:
-    """Huellas por capa: id externo, contenido (clave de deduplicación, `clave` si ya se calculó) e hilo."""
     clave = clave or clave_deduplicacion(solicitud, contenidos)
     referencias = {CAPA_CONTENIDO: huella_referencia(CAPA_CONTENIDO, clave)}
     if solicitud.id_externo:
@@ -196,7 +190,6 @@ class IndiceDeduplicacion:
         self._lock = threading.Lock()
 
     def registrar(self, clave: str, solicitud_id: str) -> str | None:
-        """Registra la clave. Si ya existía, devuelve el id de la solicitud original (es duplicado)."""
         anteriores = self.registrar_referencias(solicitud_id, {CAPA_CONTENIDO: clave}).get(CAPA_CONTENIDO)
         return anteriores[0] if anteriores else None
 

@@ -1,4 +1,3 @@
-"""Lectores de páginas del equipo: un solo grupo para todos los anexos de todas las solicitudes."""
 from __future__ import annotations
 
 import logging

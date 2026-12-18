@@ -181,7 +181,6 @@ def _png(lineas: list[str]) -> bytes:
 
 def _correo(remitente: str, asunto: str, cuerpo: str, adjuntos: list[tuple[str, bytes, str, str]],
             momento: datetime) -> bytes:
-    """Correo .eml como lo entrega el buzón."""
     msg = EmailMessage(policy=SMTP)
     msg["From"] = remitente
     msg["To"] = "radicacion@aseguradora-ficticia.example"

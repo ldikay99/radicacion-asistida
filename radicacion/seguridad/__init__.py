@@ -1,4 +1,3 @@
-"""Controles de seguridad (contrato estable)."""
 from radicacion.seguridad.archivos import (
     detectar_mime,
     nombre_con_extension_real,

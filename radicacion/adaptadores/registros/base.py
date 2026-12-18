@@ -42,7 +42,7 @@ class RegistroNoDisponible(RuntimeError):
 
 
 class CaptchaNoResuelto(RuntimeError):
-    """El reto de la fuente no se pudo resolver."""
+    ...
 
 
 @dataclass(frozen=True)
@@ -225,7 +225,6 @@ class _FuenteHTTP(ABC):
 
 
 class FuentePersonasHTTP(_FuenteHTTP):
-    """Fuente de personas."""
     tipos: frozenset[str]
 
     def admite(self, tipo: str) -> bool:

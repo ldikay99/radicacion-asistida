@@ -88,7 +88,6 @@ class Automatico:
             self._despertar.wait(pausa)
 
     def _una_vuelta(self) -> float:
-        """Atiende un correo. Devuelve cuánto esperar antes del siguiente."""
         ahora, pendientes = datetime.now(UTC), self._pendientes()
         self._en_espera = len(pendientes)
         if not pendientes:

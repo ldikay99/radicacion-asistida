@@ -33,7 +33,6 @@ def test_obligatoriedad_por_tipo_de_gestion():
 
 
 def test_contacto_y_genero_tambien_salen_del_documento_y_el_nombre_de_la_fuente_va_de_ultimo():
-    """."""
     externas = {INSTITUCIONAL, REGISTRO_PUBLICO}
     for nombre, d in ESQUEMA.campos.items():
         if nombre.startswith(CONTACTO) or nombre == "genero_afectado":

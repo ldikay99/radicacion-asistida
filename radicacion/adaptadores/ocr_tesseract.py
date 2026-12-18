@@ -41,8 +41,6 @@ def _ejecutor_pytesseract(ruta: str, idioma: str, configuracion: str, timeout: f
 
 
 class OCRTesseract:
-    """Implementa el puerto `OCR`."""
-
     motor = "tesseract"
 
     def __init__(self, ruta_binario: str | None = None, idioma: str = "spa", timeout_s: float = 60.0,

@@ -203,7 +203,6 @@ def _ensamblar_p2(cfg: Config, kb, almacen, auditoria, *, formulario, sgdea, fue
 
 
 def embeddings_consulta(cfg: Config):
-    """Vectores de las consultas al índice de ejemplos."""
     if cfg.genai_configurado:
         from radicacion.adaptadores.embeddings_vertex import EmbeddingsVertex
         from radicacion.adaptadores.protegidos import EmbeddingsProtegidos
@@ -311,7 +310,6 @@ def config_sgdea(cfg: Config):
 
 
 def construir_sgdea(cfg: Config, almacen, auditoria=None, http=None):
-    """Radicación."""
     from radicacion.adaptadores.fuente_institucional_sgdea import FuenteInstitucionalSGDEA
     from radicacion.adaptadores.sgdea_cliente import ClienteSGDEA, ErrorSGDEA
     from radicacion.adaptadores.sgdea_conciliacion import ConciliacionSGDEA

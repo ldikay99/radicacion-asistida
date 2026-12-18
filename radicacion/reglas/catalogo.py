@@ -1,4 +1,3 @@
-"""Carga y consulta del catálogo de tipos de gestión (tipos_gestion.yaml) y del esquema de campos."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -48,7 +47,6 @@ class Catalogo(_Base):
         return self.esquema.campos
 
     def campo_canonico(self, nombre: str) -> str | None:
-        """Nombre del esquema para un campo (acepta los alias que usan las reglas de P1)."""
         return self.esquema.canonico(nombre)
 
     def campo_por_presencia(self, nombre: str) -> str | None:

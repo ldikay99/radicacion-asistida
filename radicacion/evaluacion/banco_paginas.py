@@ -937,7 +937,6 @@ def informe_puesto(datos: Datos, azar: random.Random) -> PaginaSintetica:
 
 
 def blanca(datos: Datos, azar: random.Random) -> PaginaSintetica:
-    """Reverso en blanco de una hoja escaneada."""
     return Hoja(azar).resultado()
 
 

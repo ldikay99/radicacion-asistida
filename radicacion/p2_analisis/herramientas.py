@@ -39,13 +39,11 @@ _REFERENCIA_DOCUMENTO = re.compile(r"(?P<codigo>[Dd]\d+)(?:\s*[,|]?\s*(?:p|pag|p
 
 
 def _clave(texto: str) -> str:
-    """Forma comparable: sin tildes ni mayúsculas y con los separadores de miles de los números quitados."""
     return re.sub(r"(?<=\d)[.\s,'](?=\d)", "", plegar(texto))
 
 
 @dataclass
 class HerramientasCaso:
-    """Búsqueda y lectura de solo lectura sobre los fragmentos de una solicitud. Lleva la cuenta de las llamadas."""
     solicitud_id: str
     fragmentos: list[Fragmento]
     codigos: dict[str, str] = field(default_factory=dict)
@@ -145,7 +143,6 @@ class HerramientasCaso:
         return self._bloques("todos los fragmentos", self.fragmentos, limite=None)
 
     def huella(self) -> str:
-        """Huella del contenido del caso (documento, página y texto de cada fragmento), sin los ids aleatorios."""
         h = hashlib.sha256()
         for f in self.fragmentos:
             h.update(f"{f.documento_nombre}|{f.pagina}|{f.texto}\0".encode())

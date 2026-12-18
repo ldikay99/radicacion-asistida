@@ -1,4 +1,3 @@
-"""Fragmentación por estructura (paso 4 de P1)."""
 from __future__ import annotations
 
 import re
@@ -53,7 +52,6 @@ def _titulo_fuerte(linea: str) -> bool:
 
 
 def _grupos(texto: str) -> list[list[str]]:
-    """Grupos de líneas no vacías separados por líneas en blanco."""
     grupos: list[list[str]] = [[]]
     for linea in texto.split("\n"):
         limpia = linea.strip()
@@ -65,7 +63,6 @@ def _grupos(texto: str) -> list[list[str]]:
 
 
 def bloques(texto: str) -> list[_Bloque]:
-    """Separa un texto en títulos, párrafos y tablas, en orden de aparición."""
     resultado: list[_Bloque] = []
     for grupo in _grupos(texto):
         parrafo: list[str] = []
@@ -121,8 +118,6 @@ def _mejor_corte(texto: str, inicio: int, limite: int, cortes: re.Pattern[str]) 
 
 
 class Fragmentador:
-    """Convierte textos leídos en fragmentos."""
-
     def __init__(self, solicitud_id: str, max_caracteres: int, existentes: Iterable[Fragmento] = ()) -> None:
         self.solicitud_id = solicitud_id
         self.max_caracteres = max_caracteres
@@ -186,7 +181,6 @@ def _marcar_sospechosos(fragmentos: list[Fragmento], texto_pagina: str) -> None:
 
 def fragmentar(solicitud_id: str, textos: Iterable[TextoLeido], max_caracteres: int,
                existentes: Iterable[Fragmento] = ()) -> list[Fragmento]:
-    """Atajo funcional de `Fragmentador`."""
     return Fragmentador(solicitud_id, max_caracteres, existentes).fragmentar(textos)
 
 

@@ -1,4 +1,3 @@
-"""Verificación de firmas CMS."""
 from __future__ import annotations
 
 import hashlib
@@ -78,7 +77,7 @@ _T = TypeVar("_T")
 
 
 class _TiempoAgotado(Exception):
-    """Se agotó el presupuesto de tiempo de la verificación."""
+    ...
 
 
 @dataclass(frozen=True)
@@ -106,8 +105,6 @@ class _Firmante:
 
 
 class _Resumenes:
-    """Digest del contenido firmado, calculado una sola vez por algoritmo."""
-
     def __init__(self, contenido: bytes) -> None:
         self.contenido = contenido
         self._calculados: dict[str, bytes] = {}
@@ -255,7 +252,6 @@ def _firmantes(firmado, contenido: bytes, politica: _Politica, prefijo: str) -> 
 
 
 def _certificados(firmado) -> list[tuple[object, x509.Certificate]] | None:
-    """Certificados incluidos en la firma."""
     conjunto = firmado["certificates"]
     if isinstance(conjunto, core.Void):
         return []
@@ -341,7 +337,6 @@ def _hash_declarado(algoritmo) -> str | None:
 
 
 def _mgf(algoritmo) -> str:
-    """Hash de MGF1 de una firma RSA-PSS."""
     return algoritmo["parameters"]["mask_gen_algorithm"]["parameters"]["algorithm"].native
 
 
@@ -455,7 +450,6 @@ def _emitido_por(certificado: x509.Certificate, emisor: x509.Certificate) -> boo
 
 def _cadena(hoja: x509.Certificate, incluidos: list[x509.Certificate], raices: tuple[x509.Certificate, ...],
             momento: datetime) -> list[x509.Certificate] | None:
-    """Del certificado del firmante a una raíz configurada."""
     cadena = [hoja]
     while len(cadena) <= MAX_CADENA:
         actual = cadena[-1]
@@ -485,7 +479,6 @@ def _revocado(cadena: list[x509.Certificate], politica: _Politica) -> bool | Non
 
 def _por_crl(certificado: x509.Certificate, emisor: x509.Certificate,
              crls: tuple[x509.CertificateRevocationList, ...], politica: _Politica) -> bool | None:
-    """Con las CRL del emisor."""
     ahora = datetime.now(UTC)
     for crl in sorted((c for c in crls if c.issuer == emisor.subject), key=lambda c: c.last_update_utc, reverse=True):
         if crl.last_update_utc > ahora + TOLERANCIA_RELOJ or \
@@ -502,7 +495,6 @@ def _por_crl(certificado: x509.Certificate, emisor: x509.Certificate,
 
 
 def _alcance(crl: x509.CertificateRevocationList, certificado: x509.Certificate) -> str | None:
-    """"completa"."""
     try:
         extensiones = crl.extensions
         if any(isinstance(e.value, x509.DeltaCRLIndicator) for e in extensiones):
@@ -537,7 +529,6 @@ def _puntos_de_distribucion(certificado: x509.Certificate) -> list[x509.GeneralN
 
 
 def _en_linea(certificado: x509.Certificate, emisor: x509.Certificate, politica: _Politica) -> bool | None:
-    """OCSP y luego las CRL publicadas."""
     for url in _urls_ocsp(certificado):
         estado = _ocsp(url, certificado, emisor, politica)
         if estado is not None:
@@ -593,7 +584,6 @@ def _ocsp(url: str, certificado: x509.Certificate, emisor: x509.Certificate, pol
 
 
 def _respuesta_del_emisor(respuesta: ocsp.OCSPResponse, emisor: x509.Certificate) -> bool:
-    """Firmada por el emisor o por un respondedor delegado: certificado vigente."""
     algoritmo = respuesta.signature_hash_algorithm
     if algoritmo is None or algoritmo.name not in _HASHES:
         return False
@@ -622,7 +612,6 @@ def _del_emisor(respuesta: ocsp.OCSPSingleResponse, emisor: x509.Certificate) ->
 
 
 def _nonce_valido(respuesta: ocsp.OCSPResponse, enviado: bytes) -> bool:
-    """Si la respuesta trae nonce, es el enviado."""
     try:
         recibido = respuesta.extensions.get_extension_for_class(x509.OCSPNonce).value.nonce
     except x509.ExtensionNotFound:
@@ -687,7 +676,6 @@ def _descargar(url: str, tiempo_s: float, cuerpo: bytes | None = None) -> bytes 
 
 
 def _firmas_pdf(datos: bytes, politica: _Politica) -> list[Aviso]:
-    """Firmas de un PDF (`/ByteRange` + `/Contents`)."""
     rangos = list(dict.fromkeys(tuple(int(n) for n in m.groups()) for m in _RANGO_PDF.finditer(datos)))
     if len(rangos) > MAX_FIRMAS_PDF:
         return [Aviso(NO_VERIFICABLE, f"pdf: demasiadas_firmas={len(rangos)}")]
@@ -733,7 +721,6 @@ def _cobertura(datos: bytes, revisiones: list[tuple[int, list[_Firmante]]], poli
 
 @dataclass
 class _Revisiones:
-    """La revisión anclada (`a`) y el PDF completo (`b`), abiertos con qpdf, con lo que consultan las reglas."""
     a: pikepdf.Pdf
     b: pikepdf.Pdf
     info: tuple[int, int] | None
@@ -753,7 +740,6 @@ def _solo_firmas(anterior: bytes, completo: bytes, ancla: int) -> bool:
 
 
 def _actualizacion_de_firmas(a: pikepdf.Pdf, b: pikepdf.Pdf, completo: bytes, ancla: int) -> bool:
-    """Ningún objeto de la revisión firmada desaparece."""
     viejas, nuevas = a.get_xref_table(), b.get_xref_table()
     if len(viejas) > MAX_OBJETOS_PDF or len(nuevas) > MAX_OBJETOS_PDF or b.Root.objgen != a.Root.objgen \
             or _valor(a.trailer.get("/Encrypt")) != _valor(b.trailer.get("/Encrypt")):
@@ -773,7 +759,6 @@ def _actualizacion_de_firmas(a: pikepdf.Pdf, b: pikepdf.Pdf, completo: bytes, an
 
 
 def _definiciones_registradas(completo: bytes, ancla: int) -> bool:
-    """Cada objeto definido después de `ancla` figura."""
     fines = [m.end() for m in _FIN_REVISION_PDF.finditer(completo, ancla)]
     if len(fines) > MAX_REVISIONES_PDF:
         return False
@@ -797,14 +782,12 @@ def _en_cola(entrada, tabla: dict, ancla: int) -> bool:
 
 
 def _referidos(pdf: pikepdf.Pdf, datos: bytes) -> set[tuple[int, int]]:
-    """Referencias `n g R` de la revisión firmada."""
     contenedores = {e.obj_stream_number for e in pdf.get_xref_table().values() if e.type == 2}
     textos = [datos, *(pdf.get_object((n, 0)).read_bytes() for n in contenedores)]
     return {(int(m.group(1)), int(m.group(2))) for texto in textos for m in _REFERENCIA_PDF.finditer(texto)}
 
 
 def _cambio_de_firma(viejo, nuevo, r: _Revisiones) -> bool:
-    """Cambios a un objeto existente que trae agregar firmas: en el catálogo."""
     if _contenido(viejo) == _contenido(nuevo):
         return True
     og = viejo.objgen
@@ -839,7 +822,6 @@ def _formulario_de_firmas(viejo, nuevo) -> bool:
 
 
 def _agrega_solo(viejo, nuevo, permitido: Callable[[object], bool]) -> bool:
-    """`nuevo` conserva todos los elementos de `viejo` y lo que agrega cumple `permitido`."""
     if not isinstance(nuevo, pikepdf.Array):
         return nuevo is None and viejo is None
     agregados = [_valor(x) for x in nuevo]
@@ -852,13 +834,11 @@ def _agrega_solo(viejo, nuevo, permitido: Callable[[object], bool]) -> bool:
 
 
 def _widget_de_firma(objeto) -> bool:
-    """Widget de un campo de firma."""
     return _subtipo(objeto) == "/Widget" and _de_firma(objeto) and (_firmado(objeto) is not None
                                                                    or "/AP" not in objeto)
 
 
 def _de_firma(objeto) -> bool:
-    """Campo de firma: `/FT /Sig` propio o heredado."""
     return str(_heredado(objeto, "/FT")) == "/Sig"
 
 
@@ -889,7 +869,6 @@ def _subtipo(objeto) -> str | None:
 
 
 def _estructura_dss(dss) -> set[tuple[int, int]]:
-    """Diccionarios y listas indirectos de la DSS de la revisión firmada (sus VRI incluidas); no sus flujos."""
     encontrados: set[tuple[int, int]] = set()
     pendientes = [(dss, 0)]
     while pendientes:
@@ -903,7 +882,6 @@ def _estructura_dss(dss) -> set[tuple[int, int]]:
 
 
 def _listas_de_firma(b: pikepdf.Pdf) -> tuple[set[tuple[int, int]], set[tuple[int, int]]]:
-    """Listas indirectas de anotaciones de las páginas y de campos del formulario del PDF completo."""
     anotaciones = {og for og in (_objgen(p.obj.get("/Annots")) for p in b.pages) if og}
     formulario = b.Root.get("/AcroForm")
     campos = _objgen(formulario.get("/Fields")) if isinstance(formulario, pikepdf.Dictionary) else None
@@ -911,7 +889,6 @@ def _listas_de_firma(b: pikepdf.Pdf) -> tuple[set[tuple[int, int]], set[tuple[in
 
 
 def _hijos(objeto) -> list:
-    """Valores de un diccionario o elementos de una lista que son objetos PDF (no números ni nulos)."""
     if isinstance(objeto, pikepdf.Dictionary):
         valores = [objeto.get(k) for k in objeto.keys()]
     elif isinstance(objeto, pikepdf.Array):

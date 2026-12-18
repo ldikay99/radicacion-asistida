@@ -89,8 +89,6 @@ class DocumentoSGDEA:
 
 
 class ClienteSGDEA:
-    """Envía solicitudes autenticadas."""
-
     def __init__(self, cfg: ConfigSGDEA, http: httpx.Client | None = None, catalogo: CatalogoSGDEA | None = None,
                  reloj: Callable[[], float] = time.monotonic) -> None:
         self.cfg = cfg

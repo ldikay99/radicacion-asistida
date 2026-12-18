@@ -34,7 +34,6 @@ def por_verificar(caso: Caso | None) -> bool:
 
 
 def envio_pendiente(caso: Caso) -> bool:
-    """La siguiente radicación enviaría el formulario a SGDEA (no verifica ni completa adjuntos)."""
     return trabajo_pendiente(caso) and not ya_radicado(caso) and not por_verificar(caso)
 
 
@@ -45,7 +44,6 @@ def en_curso() -> ResultadoRadicacion:
 
 
 def trabajo_pendiente(caso: Caso) -> bool:
-    """Hay algo que hacer en SGDEA: radicar, verificar o completar adjuntos."""
     if en_manos_del_radicador(caso):
         return False
     if ya_radicado(caso):
@@ -62,7 +60,6 @@ def estado_por_desenlace(resultado: ResultadoRadicacion) -> EstadoSolicitud:
 
 
 def radicar(caso: Caso, solicitud: Solicitud, sgdea: SistemaRadicacion) -> Caso:
-    """Radica un caso asignado, verifica una radicación por verificar o continúa los adjuntos de uno radicado."""
     if not trabajo_pendiente(caso):
         log.info("radicacion omitida solicitud=%s desenlace=%s", caso.solicitud_id,
                  caso.radicacion.desenlace.value if caso.radicacion and caso.radicacion.desenlace else None)

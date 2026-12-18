@@ -37,7 +37,6 @@ _LEET = str.maketrans({"0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t
 
 
 def normalizar(texto: str) -> str:
-    """Forma canónica para pasar contenido a la IA: NFKC y sin invisibles, controles bidi ni etiquetas Unicode."""
     texto = _INVISIBLES_Y_ETIQUETAS.sub("", unicodedata.normalize("NFKC", texto))
     return _CONTROL.sub(" ", texto)
 
@@ -52,7 +51,6 @@ _RE_CONFUSIBLE = re.compile("[" + "".join(sorted(_HOMOGLIFOS_TEXTO)) + "]")
 
 
 def _colapsar(texto: str) -> str:
-    """Cada tramo de espacios en blanco (Unicode) como un solo espacio."""
     return " ".join(texto.split())
 
 
@@ -72,7 +70,6 @@ _CONTEXTO_TRAMO = 400
 
 @dataclass
 class _Vistas:
-    """`base`: espacios colapsados."""
     base: str
     lineas: str
     tramos: list[str]
@@ -121,12 +118,10 @@ def _transformar(base: str) -> tuple[str, list[tuple[int, int]]]:
 
 
 def _palabras_mixtas(texto: str) -> list[tuple[int, int]]:
-    """Inicio y fin de cada palabra con una letra junto a un número."""
     return [m.span() for m in _RE_PALABRA_MIXTA.finditer(texto)] if _RE_NUMERO_O_SIMBOLO.search(texto) else []
 
 
 def _tramos(texto: str, cambios: list[tuple[int, int]]) -> list[str]:
-    """Fragmentos de `texto` alrededor de los cambios, con contexto y unidos cuando se solapan."""
     tramos: list[str] = []
     inicio = fin = -1
     for desde, hasta in cambios:
@@ -389,7 +384,6 @@ def _buscar_patrones(texto: str) -> list[Deteccion]:
 
 
 def _buscar_en(vista: str, patrones, halladas: dict[str, Deteccion]) -> None:
-    """Primer patrón de cada código que coincide en la vista."""
     presentes: dict[str, bool] = {}
     for patron in patrones:
         if patron.codigo in halladas or not _factores_presentes(patron.factores, vista, presentes):
@@ -400,7 +394,6 @@ def _buscar_en(vista: str, patrones, halladas: dict[str, Deteccion]) -> None:
 
 
 def _factores_presentes(factores: list[frozenset[str]], vista: str, presentes: dict[str, bool]) -> bool:
-    """Cada conjunto tiene al menos un literal en la vista (`presentes` guarda lo ya buscado)."""
     for conjunto in factores:
         for literal in conjunto:
             hallado = presentes.get(literal)
@@ -418,7 +411,6 @@ def _texto_en_etiquetas_unicode(texto: str) -> str:
 
 
 def _detectar_unicode(texto: str) -> list[Deteccion]:
-    """Cada detección exige algún carácter de `_RE_UNICODE_SOSPECHOSO`: sin ninguno no hay nada que revisar."""
     if texto.isascii() or not _RE_UNICODE_SOSPECHOSO.search(texto):
         return []
     detecciones: list[Deteccion] = []
@@ -440,7 +432,6 @@ _RE_PALABRA_MEZCLADA = re.compile(r"\b(?=\w*?[a-zA-Z])\w*?[" + "".join(sorted(_H
 
 
 def _mezcla_alfabetos(texto: str) -> bool:
-    """Alguna palabra mezcla letras latinas con cirílicas o griegas que se les parecen."""
     return bool(_RE_CONFUSIBLE.search(texto) and _RE_PALABRA_MEZCLADA.search(texto))
 
 
@@ -518,7 +509,6 @@ _SOLAPE = 400
 
 
 def analizar_instrucciones(texto: str) -> list[Deteccion]:
-    """Igual que `detectar_instrucciones_ocultas`, pero con un extracto de lo encontrado."""
     texto = texto or ""
     unicas: dict[str, Deteccion] = {}
     for inicio in range(0, max(len(texto), 1), _VENTANA):
@@ -533,8 +523,6 @@ def detectar_instrucciones_ocultas(texto: str) -> list[str]:
 
 
 class _LectorHTML(HTMLParser):
-    """Extrae todo el texto (visible u oculto), comentarios, atributos legibles y destinos de enlaces."""
-
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.partes: list[str] = []
@@ -566,14 +554,12 @@ def _leer_html(contenido: str) -> _LectorHTML | None:
 
 
 def texto_de_html(contenido: str) -> tuple[str, list[Deteccion]]:
-    """Todo el texto de un HTML (visible, oculto, comentarios, alt/title) y los hallazgos de ocultamiento."""
     lector = _leer_html(contenido)
     texto = "\n".join(lector.partes) if lector else contenido
     return texto, _detectar_html(contenido)
 
 
 def enlaces_de_html(contenido: str) -> list[str]:
-    """Destinos de href/src/action de un HTML (para validarlos contra la lista permitida)."""
     lector = _leer_html(contenido)
     return list(dict.fromkeys(lector.enlaces)) if lector else []
 
@@ -606,7 +592,6 @@ def _etiqueta_segura(etiqueta: str) -> str:
 
 
 def delimitar_como_datos(texto: str, etiqueta: str) -> str:
-    """Encierra contenido no confiable para el prompt."""
     seguro = _neutralizar(texto or "")
     rotulo = _etiqueta_segura(etiqueta)
     marca = hashlib.sha256(f"{rotulo}\x00{seguro}".encode("utf-8")).hexdigest()[:12]

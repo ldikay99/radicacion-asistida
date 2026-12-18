@@ -270,7 +270,6 @@ def siete_z(entradas: dict[str, bytes], clave: str | None = None, cifrar_cabecer
 
 
 def siete_z_ruta_insegura(ruta: str = "../../prueba.txt", datos: bytes = b"echo prueba") -> bytes:
-    """."""
     import py7zr
 
     marcador = "".join("z" if c in "./\\" else c for c in ruta)
@@ -1387,7 +1386,6 @@ _reg("csv.slk_como_csv", "csv_formulas", _uno("reporte.csv", b'ID;P\r\nC;Y1;X1;E
 
 
 def _poliglota_zip_extra_pdf() -> bytes:
-    """."""
     pdf = pdf_js_openaction()
     nombre = b"nota.txt"
     datos = b"Documento de soporte."

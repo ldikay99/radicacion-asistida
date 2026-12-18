@@ -1,4 +1,3 @@
-"""Logging con enmascarado de datos personales y formato JSON de una línea (apto para Cloud Logging)."""
 from __future__ import annotations
 
 import json
@@ -18,8 +17,6 @@ _CONTEXTO: dict[str, str] = {}
 
 
 class FiltroPII(logging.Filter):
-    """Enmascara mensaje, argumentos, extras y trazas antes de que lleguen a cualquier salida."""
-
     def filter(self, record: logging.LogRecord) -> bool:
         try:
             mensaje = record.getMessage()
@@ -38,8 +35,6 @@ class FiltroPII(logging.Filter):
 
 
 class FiltroContexto(logging.Filter):
-    """Agrega `job` y `corrida_id` de la corrida en curso y copia `alerta` en `evento`."""
-
     def filter(self, record: logging.LogRecord) -> bool:
         for clave, valor in tuple(_CONTEXTO.items()):
             if not hasattr(record, clave):
@@ -52,7 +47,6 @@ class FiltroContexto(logging.Filter):
 
 @contextmanager
 def contexto_corrida(job: str) -> Iterator[str]:
-    """Marca los registros del proceso con el job y un identificador nuevo de corrida, que devuelve."""
     previo = dict(_CONTEXTO)
     corrida_id = f"{job}_{uuid4().hex[:16]}"
     _CONTEXTO.clear()
@@ -65,8 +59,6 @@ def contexto_corrida(job: str) -> Iterator[str]:
 
 
 class FormateadorJSON(logging.Formatter):
-    """Una línea JSON por registro, con los campos que reconoce Cloud Logging (severity, message, time)."""
-
     def format(self, record: logging.LogRecord) -> str:
         datos: dict[str, Any] = {
             "severity": record.levelname,

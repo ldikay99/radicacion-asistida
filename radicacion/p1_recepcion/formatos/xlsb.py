@@ -68,7 +68,6 @@ def _cadena(datos: bytes, inicio: int) -> tuple[str | None, int]:
 
 
 def formatos_de_estilo(paquete: zipfile.ZipFile) -> list[str | None]:
-    """Código de formato de número de cada estilo de celda (el índice que guarda cada celda)."""
     from openpyxl.styles.numbers import BUILTIN_FORMATS
 
     if "xl/styles.bin" not in paquete.namelist():
@@ -96,7 +95,6 @@ def formatos_de_estilo(paquete: zipfile.ZipFile) -> list[str | None]:
 
 
 def partes_de_hojas(paquete: zipfile.ZipFile) -> dict[str, str]:
-    """Nombre de cada hoja → su parte en el paquete, según `xl/workbook.bin` y sus relaciones."""
     nombres = paquete.namelist()
     if "xl/workbook.bin" not in nombres or "xl/_rels/workbook.bin.rels" not in nombres:
         return {}
@@ -120,7 +118,6 @@ def partes_de_hojas(paquete: zipfile.ZipFile) -> dict[str, str]:
 
 
 def estilos_de_hoja(paquete: zipfile.ZipFile, parte: str, formatos: list[str | None]) -> EstilosHoja:
-    """Formato de las celdas cuyo estilo no es General, y las combinadas, en una pasada por la hoja."""
     salida = EstilosHoja()
     if parte not in paquete.namelist():
         return salida

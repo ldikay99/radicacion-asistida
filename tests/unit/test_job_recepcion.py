@@ -272,9 +272,9 @@ def test_concurrencia_no_atiende_a_la_vez_mensajes_del_mismo_hilo(c):
     _nada_se_pierde(buzon)
 
 
-TUTELA = ("Juzgado Tercero Laboral. Acción de tutela, accionante con cédula 52123456 contra la aseguradora "
-          "accionado, por vulneración de derecho fundamental. Adjunto el auto admisorio.")
-AUTO = "Auto admisorio de la acción de tutela, radicado 11001310500320250012300."
+CONTROVERSIA = ("Presento controversia y apelación frente al dictamen de la junta regional de calificación. "
+                "Empresa remitente Empresa Sintética A S.A.S., NIT 860.069.804-2, medicina laboral. Adjunto el dictamen.")
+DICTAMEN = "Afectada Laura Sintética Uno, con cédula 1012345678, siniestro 501234563."
 
 
 def test_documento_protegido_complemento_conciliacion_y_complemento_de_radicado(c):
@@ -284,28 +284,29 @@ def test_documento_protegido_complemento_conciliacion_y_complemento_de_radicado(
 
     c2 = _p2(c)
     buzon = BuzonGraph()
-    protegido = gm.pdf_cifrado(gm.pdf([[AUTO]]))
-    buzon.agregar("m1", mime("Acción de tutela", cuerpo=TUTELA, adjuntos=(("auto.pdf", protegido),)), hilo="h1")
+    protegido = gm.pdf_cifrado(gm.pdf([[DICTAMEN]]))
+    buzon.agregar("m1", mime("Controversia dictamen", cuerpo=CONTROVERSIA, adjuntos=(("dictamen.pdf", protegido),)),
+                  hilo="h1")
     (sid,) = _ciclo(c, c2, buzon.fuente())
     solicitud = c.kb.obtener_solicitud(sid)
     assert [a.lectura for a in solicitud.anexos] == [EstadoLecturaAnexo.PROTEGIDO]
     caso = c.kb.obtener_caso(sid)
     assert caso.estado == EstadoSolicitud.ESPERANDO_DOCUMENTO and "documento_protegido" in caso.motivos_revision
 
-    buzon.agregar("m2", mime("RE: Acción de tutela", cuerpo="Envío el auto sin clave.",
-                             adjuntos=(("auto_sin_clave.pdf", gm.pdf([[AUTO]])),)), hilo="h1")
+    buzon.agregar("m2", mime("RE: Controversia dictamen", cuerpo="Envío el dictamen sin clave.",
+                             adjuntos=(("dictamen_sin_clave.pdf", gm.pdf([[DICTAMEN]])),)), hilo="h1")
     assert _ciclo(c, c2, buzon.fuente()) == [sid]
     caso = c.kb.obtener_caso(sid)
     assert caso.estado == EstadoSolicitud.ENVIADA_FORMULARIO and c2.sgdea.llamadas == 0
     resumen = c2.formulario.resumen(sid)["resumen"]
-    assert {"auto.pdf", "auto_sin_clave.pdf"} <= {a["nombre"] for a in resumen["anexos"]}
+    assert {"dictamen.pdf", "dictamen_sin_clave.pdf"} <= {a["nombre"] for a in resumen["anexos"]}
 
     radicado = c2.conciliacion.radicar_desde_formulario(resumen)
     c2.conciliador.ejecutar(10, momento=ahora() + timedelta(days=1))
     caso = c.kb.obtener_caso(sid)
     assert caso.estado == EstadoSolicitud.RADICADA and caso.radicacion.numero_radicado == radicado.numero_radicado
 
-    buzon.agregar("m3", mime("RE: Acción de tutela", cuerpo="Agrego un soporte.",
+    buzon.agregar("m3", mime("RE: Controversia dictamen", cuerpo="Agrego un soporte.",
                              adjuntos=(("soporte.pdf", gm.pdf([["Soporte adicional del caso."]])),)), hilo="h1")
     _ciclo(c, c2, buzon.fuente())
     assert buzon.categorias("m3")[0] == "RAD:COMPLEMENTO-RADICADO"
@@ -315,7 +316,7 @@ def test_documento_protegido_complemento_conciliacion_y_complemento_de_radicado(
     assert caso.radicacion.adjuntos_pendientes == [] and soporte.id in caso.radicacion.anexos_incluidos
     assert c2.sgdea.radicados[sid]["adjuntos"] == [soporte.id]
 
-    buzon.agregar("m4", mime("RE: Acción de tutela", cuerpo="¿Cuál es el estado de mi solicitud?", adjuntos=()),
+    buzon.agregar("m4", mime("RE: Controversia dictamen", cuerpo="¿Cuál es el estado de mi solicitud?", adjuntos=()),
                   hilo="h1")
     _ciclo(c, c2, buzon.fuente())
     assert buzon.categorias("m4")[0] == "RAD:DUPLICADO"

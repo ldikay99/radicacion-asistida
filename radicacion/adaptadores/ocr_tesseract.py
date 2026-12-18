@@ -20,6 +20,7 @@ CONFIANZA_PARA_OSD = 0.60
 MIN_CONFIANZA_ORIENTACION = 2.0
 MEJORA_POR_GIRO = 0.15
 LADO_PARA_COMPARAR_GIROS = 1600
+MIN_PALABRAS_GIRO = 5  # una imagen sin texto girada da basura con confianza
 MIN_TIEMPO_S = 1.0
 PPP_DECLARADO = 200
 PSM = {"pagina": 3, "bloque": 6, "linea": 7, "palabra": 8}
@@ -123,8 +124,9 @@ class OCRTesseract:
                 descriptor, reducidas[giro] = tempfile.mkstemp(suffix=".png")
                 os.close(descriptor)
                 copia.rotate(-giro, expand=True).save(reducidas[giro], "PNG")
-            notas = {g: self._leer(reducidas[g], configuracion, _restante(limite)).confianza_media or 0.0
-                     for g in giros}
+            lecturas = {g: self._leer(reducidas[g], configuracion, _restante(limite)) for g in giros}
+            notas = {g: (r.confianza_media or 0.0) if len(r.palabras) >= MIN_PALABRAS_GIRO else 0.0
+                     for g, r in lecturas.items()}
         except Exception as e:  # noqa: BLE001 - la comparación es una ayuda: sin ella queda la primera lectura
             log.info("Comparación de giros sin resultado (%s)", type(e).__name__)
             return actual

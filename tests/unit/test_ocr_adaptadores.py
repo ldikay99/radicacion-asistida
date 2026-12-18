@@ -226,18 +226,27 @@ def _imagen_con_marca() -> bytes:
 
 
 def _por_giro(confianzas: dict[int, float], textos: dict[int, str]):
-    return lambda ruta, *a: _datos_tesseract([(textos[_giro_de(ruta)], confianzas[_giro_de(ruta)], 1)])
+    return lambda ruta, *a: _datos_tesseract([(textos[_giro_de(ruta)], confianzas[_giro_de(ruta)], 1)] * 6)
 
 
 def test_tesseract_sin_orientacion_fiable_prueba_los_giros_y_se_queda_con_el_que_se_lee():
     ejecutor = _por_giro({0: 34, 90: 70, 180: 79, 270: 30}, {0: "SOLNIINIOIDOYA", 90: "Paciente", 180: "Clínica", 270: "xx"})
     ocr = OCRTesseract(ejecutor=ejecutor, osd=lambda r, t: {"rotate": 270, "orientation_conf": 0.0}, version="5")
     r = ocr.leer_imagen(_imagen_con_marca(), "image/png")
-    assert (r.texto, r.giro) == ("Clínica", 180)
+    assert (r.texto.split()[0], r.giro) == ("Clínica", 180)
 
 
 def test_tesseract_un_giro_que_apenas_mejora_no_cambia_la_lectura():
     ejecutor = _por_giro({0: 50, 90: 40, 180: 55, 270: 40}, {0: "Radicado", 90: "xx", 180: "yy", 270: "zz"})
     ocr = OCRTesseract(ejecutor=ejecutor, osd=lambda r, t: {"rotate": 0, "orientation_conf": 0.0}, version="5")
     r = ocr.leer_imagen(_imagen_con_marca(), "image/png")
-    assert (r.texto, r.giro) == ("Radicado", 0)
+    assert (r.texto.split()[0], r.giro) == ("Radicado", 0)
+
+
+def test_tesseract_una_imagen_sin_texto_no_se_gira_por_una_palabra_suelta():
+    def ejecutor(ruta, *a):
+        giro = _giro_de(ruta)
+        return _datos_tesseract([("xq", 32, 1)]) if giro == 180 else _datos_tesseract([])
+
+    ocr = OCRTesseract(ejecutor=ejecutor, osd=lambda r, t: {"rotate": 0, "orientation_conf": 0.0}, version="5")
+    assert ocr.leer_imagen(_imagen_con_marca(), "image/png").giro == 0

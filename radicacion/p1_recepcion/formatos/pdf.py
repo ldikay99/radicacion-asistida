@@ -847,7 +847,7 @@ def _pixeles_para_leer(imagenes: list[ImagenPDF], area: float) -> int:
     if escaneo is None or _area(escaneo.caja) / area < COBERTURA_DE_ESCANEO or not escaneo.ancho_px:
         return MAX_PIXELES_OCR
     propios = escaneo.ancho_px * escaneo.alto_px * area / _area(escaneo.caja)
-    return int(min(MAX_PIXELES_OCR, max(PIXELES_HOJA_A_300, AMPLIACION_DE_ESCANEO * propios)))
+    return int(min(MAX_PIXELES_OCR, max(PIXELES_HOJA_A_300, AMPLIACION_DE_ESCANEO ** 2 * propios)))
 
 
 def _extraer_pagina(pagina: PaginaPDF, numero: int, ctx: Contexto) -> PaginaExtraida:

@@ -155,6 +155,7 @@ En BigQuery los permisos se conceden por tabla con roles personalizados; `roles/
 | Vertex AI: rol personalizado con `aiplatform.endpoints.predict` (o `roles/aiplatform.user`) | Vectores de los fragmentos y, si está activa, visión sobre regiones dudosas | IA y vectores de las consultas |
 | Document AI (`roles/documentai.apiUser`) | Solo con `RAD_PROVEEDOR_OCR=documentai` | — |
 | Secret Manager (`roles/secretmanager.secretAccessor` por secreto) | Solo sus secretos | Solo sus secretos |
+| Réplica de SGDEA (solo con `RAD_REPLICA_SGDEA_PROYECTO`) | — | Rol de tabla de lectura (`bigquery.tables.get`, `bigquery.tables.getData`) sobre `public_medicina_laboral` y `public_medicina_laboral_remitente` del dataset de la réplica. Las consultas corren en el proyecto de P2, con su `roles/bigquery.jobUser`. El servicio, si atiende con la fuente de SGDEA, necesita lo mismo en su cuenta |
 
 Otras identidades:
 

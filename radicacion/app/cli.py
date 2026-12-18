@@ -147,19 +147,28 @@ def _evaluar_reales(cfg, a) -> int:
         umbral=a.umbral if a.umbral is not None else reales.UMBRAL_PRODUCCION,
         cache_ia=Path(a.cache_ia).expanduser() if a.cache_ia else destino / "cache_ia", trabajadores=a.trabajadores,
         reusar_lectura=a.reusar_lectura, ejemplos=Path(a.ejemplos).expanduser() if a.ejemplos else None,
-        corridas_p1=a.corridas_p1)
+        corridas_p1=a.corridas_p1, replica=_replica(cfg) if a.historial_replica else None)
     trabajo = Path(a.trabajo).expanduser() if a.trabajo else destino / "trabajo"
     resultados = reales.releer(casos, trabajo) if a.releer else reales.ejecutar(casos, trabajo, cfg, opciones)
     informe = reales_diagnostico.evaluar(resultados, a.conjunto or "", reales.fuente_cargada(opciones))
     informe["opciones"] = {"ia": a.ia, "fuente": "archivo" if a.fuente else "sintetica",
                            "incluye_registros_del_caso": a.incluir_propio,
-                           "fuente_antes_del_caso": a.fuente_antes_del_caso, "umbral": opciones.umbral,
+                           "fuente_antes_del_caso": a.fuente_antes_del_caso,
+                           "historial_replica": bool(a.historial_replica), "umbral": opciones.umbral,
                            "ejemplos": bool(a.ejemplos)}
     salida = Path(a.salida).expanduser() if a.salida else destino / f"informe{'_' + a.conjunto if a.conjunto else ''}.json"
     salida.parent.mkdir(parents=True, exist_ok=True)
     salida.write_text(json.dumps(informe, ensure_ascii=False, indent=2, default=str) + "\n", encoding="utf-8")
     sys.stdout.write(reales_diagnostico.texto(informe) + f"\nInforme JSON (con valores de los casos): {salida}\n")
     return 0
+
+
+def _replica(cfg) -> tuple[str, str, str]:
+    from radicacion.app.contenedor import ConfiguracionIncompleta
+
+    if not cfg.replica_sgdea_proyecto:
+        raise ConfiguracionIncompleta("faltan parámetros: RAD_REPLICA_SGDEA_PROYECTO")
+    return cfg.replica_sgdea_proyecto, cfg.replica_sgdea_dataset, cfg.proyecto_gcp or cfg.replica_sgdea_proyecto
 
 
 def _cargar_ejemplos(cfg, a) -> dict:
@@ -295,6 +304,9 @@ def main(argv: list[str] | None = None) -> int:
                     help="no excluir de la fuente los registros que provienen solo del caso evaluado")
     er.add_argument("--fuente-antes-del-caso", action="store_true",
                     help="cada caso ve de la fuente solo lo radicado antes de su día (la fuente debe traer las fechas)")
+    er.add_argument("--historial-replica", action="store_true",
+                    help="correos radicados de cada entidad desde la réplica de SGDEA (RAD_REPLICA_SGDEA_PROYECTO), "
+                         "solo lectura, en lugar de los del archivo de la fuente")
     er.add_argument("--lista", help="archivo con los identificadores de los casos a evaluar, uno por línea")
     er.add_argument("--conjunto", help="nombre del conjunto (va en el informe y en el nombre del archivo)")
     er.add_argument("--umbral", type=float, help="umbral de la corrida; sin valor, el de producción (0,90)")

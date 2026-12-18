@@ -237,6 +237,7 @@ class Opciones:
     reusar_lectura: bool = False
     ejemplos: Path | None = None
     corridas_p1: int = 1
+    replica: tuple[str, str, str] | None = None
 
 
 @dataclass
@@ -336,9 +337,14 @@ def fuente_cargada(opciones: Opciones):
     from radicacion.adaptadores.fuente_institucional_local import FIXTURES, FuenteInstitucionalLocal
 
     ruta = str(opciones.fuente or FIXTURES)
-    if ruta not in _FUENTES:
-        _FUENTES[ruta] = FuenteInstitucionalLocal(Path(ruta))
-    return _FUENTES[ruta].por_fecha() if opciones.antes_del_caso else _FUENTES[ruta]
+    clave = f"{ruta}|{'|'.join(opciones.replica or ())}"
+    if clave not in _FUENTES:
+        historial = None
+        if opciones.replica:
+            from radicacion.adaptadores.historial_correos_sgdea import HistorialCorreosSGDEA
+            historial = HistorialCorreosSGDEA(*opciones.replica)
+        _FUENTES[clave] = FuenteInstitucionalLocal(Path(ruta), historial=historial)
+    return _FUENTES[clave].por_fecha() if opciones.antes_del_caso else _FUENTES[clave]
 
 
 def _ia(cfg: Config, opciones: Opciones):

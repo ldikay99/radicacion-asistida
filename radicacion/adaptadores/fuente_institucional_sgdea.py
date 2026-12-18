@@ -1,6 +1,7 @@
 """Fuente institucional sobre SGDEA: personas (con sus siniestros) y empresas por NIT."""
 from __future__ import annotations
 
+import logging
 import re
 import threading
 import time
@@ -13,8 +14,16 @@ from radicacion.campos.divipola import divipola_de_id_sgdea, pais_de_codigo_sgde
 from radicacion.campos.documentos import validar_documento
 from radicacion.campos.sgdea import sigla_personas, tipo_documento_personas
 from radicacion.campos.validadores import genero_informado, validar_valor_catalogo
-from radicacion.p2_analisis.fuentes import EmpresaInstitucional, PersonaInstitucional, SiniestroInstitucional
+from radicacion.p2_analisis.fuentes import (
+    EmpresaInstitucional,
+    HistorialCorreos,
+    PersonaInstitucional,
+    SiniestroInstitucional,
+    UsoCorreo,
+)
 from radicacion.transversal.resiliencia import CortaCircuitos
+
+log = logging.getLogger(__name__)
 
 _NOMBRES = ("nombre1", "nombre2", "apellido1", "apellido2")
 _NO_ENCONTRADO = (204, 400, 404)
@@ -26,8 +35,9 @@ _NOMBRES_UBICACION = ("nombre", "descripcion")
 class FuenteInstitucionalSGDEA:
     def __init__(self, cliente: ClienteSGDEA, circuito: CortaCircuitos | None = None,
                  catalogo_genero: str | None = None, ttl_cache_s: float = 300.0, max_cache: int = 256,
-                 reloj: Callable[[], float] = time.monotonic) -> None:
+                 reloj: Callable[[], float] = time.monotonic, historial: HistorialCorreos | None = None) -> None:
         self._cliente = cliente
+        self._historial = historial
         self._circuito = circuito or CortaCircuitos(nombre="sgdea_fuente", excepciones=(ErrorSGDEA,))
         self._catalogo_genero = catalogo_genero or cliente.catalogo.personas.catalogo_genero
         self._alternativas = cliente.catalogo.personas.alternativas
@@ -86,8 +96,30 @@ class FuenteInstitucionalSGDEA:
         for r in lista_registros(json_respuesta(respuesta, "empresas")):
             encontrado = primero(r, ("numeroDocumento", "nit"))
             if encontrado and clave_nit(encontrado) == base:
-                return _empresa(r)
+                empresa = _empresa(r)
+                correos = self._correos_de(base) if empresa else ()
+                return empresa.model_copy(update={"correos_radicados": correos}) if correos else empresa
         return None
+
+    # La historia solo afina el correo y la identificación: si la réplica falla, se decide como sin ella.
+    def _correos_de(self, nit: str) -> tuple[UsoCorreo, ...]:
+        if self._historial is None:
+            return ()
+        try:
+            return self._historial.correos_de(nit)
+        except Exception as error:  # noqa: BLE001
+            log.warning("historial de correos no disponible operacion=correos_de error=%s", type(error).__name__)
+            return ()
+
+    def entidades_del_correo(self, correo: str) -> tuple[tuple[str, int], ...]:
+        if self._historial is None:
+            return ()
+        try:
+            return self._historial.entidades_del_correo(correo)
+        except Exception as error:  # noqa: BLE001
+            log.warning("historial de correos no disponible operacion=entidades_del_correo error=%s",
+                        type(error).__name__)
+            return ()
 
     def _registros(self, documento: str, tipo: str | None) -> list[tuple[str, dict]]:
         prefijo, numero = separar_tipo(documento or "")

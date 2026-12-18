@@ -1,7 +1,8 @@
 import json
 
+import pytest
+
 from radicacion.adaptadores.fuente_institucional_local import FuenteInstitucionalLocal
-from radicacion.p2_analisis.fuentes import EmpresaInstitucional
 from test_p2_frenos import campos, dato, sugerencia, validar
 from test_p2_remitente import CARTA_PROPIA, CITA, _datos_afectado, _preparar
 
@@ -32,26 +33,106 @@ def _resolver(fuente, *extra, buzon=BUZON, texto=""):
     return campos(validar(kb, sid, sugerencia(f.id, cita=CITA, datos=datos), fuente=fuente))
 
 
-def _de_la_eps(fuente):
-    return _resolver(fuente, ("nit_remitente", NIT, f"NIT {NIT}"), texto=f"EPS Ficticia 222 S.A. NIT {NIT}. ")
+def _de_la_eps(fuente, buzon=BUZON, texto=""):
+    return _resolver(fuente, ("nit_remitente", NIT, f"NIT {NIT}"), buzon=buzon,
+                     texto=f"EPS Ficticia 222 S.A. NIT {NIT}. {texto}")
 
 
-def test_el_correo_mas_usado_antes_no_reemplaza_al_buzon_de_la_entidad(tmp_path):
-    con_historial = _de_la_eps(_fuente(tmp_path, {HABITUAL: 9, BUZON: 1}))["correo_remitente"]
-    sin_historial = _de_la_eps(_fuente(tmp_path, {}))["correo_remitente"]
-    assert (con_historial.valor, con_historial.fuente) == (sin_historial.valor, sin_historial.fuente) == (BUZON, "canal")
+TERCERO = "envios@operador-ficticio.example"
 
 
-def test_un_buzon_radicado_antes_no_identifica_a_la_entidad_sin_nit_ni_razon_social(tmp_path):
+def test_otro_buzon_del_mismo_dominio_exacto_gana_el_mas_usado_y_el_canal_queda_como_opcion(tmp_path):
+    kb, sid, f = _preparar(f"EPS Ficticia 222 S.A. NIT {NIT}. " + CARTA_PROPIA, BUZON, "Correspondencia")
+    s = sugerencia(f.id, cita=CITA, datos=[*_datos_afectado(f), dato("nit_remitente", NIT, f.id, f"NIT {NIT}")])
+    r = validar(kb, sid, s, fuente=_fuente(tmp_path, {HABITUAL: 9, BUZON: 1}))
+    c = campos(r)["correo_remitente"]
+    assert (c.valor, c.fuente, c.advertencias) == (HABITUAL, "institucional", [])
+    assert c.opciones == [HABITUAL, BUZON]
+    assert "correo_del_canal_es_de_un_tercero" not in r.observaciones
+
+
+def test_el_buzon_que_mas_se_usa_se_confirma(tmp_path):
+    c = _de_la_eps(_fuente(tmp_path, {BUZON: 9, HABITUAL: 1}))["correo_remitente"]
+    assert (c.valor, c.fuente) == (BUZON, "canal")
+    assert c.opciones == [BUZON, "info@eps-ficticia.example"]
+
+
+def test_sin_historial_el_correo_es_el_de_siempre(tmp_path):
+    c = _de_la_eps(_fuente(tmp_path, {}))["correo_remitente"]
+    assert (c.valor, c.fuente, c.opciones) == (BUZON, "canal", [BUZON, "info@eps-ficticia.example"])
+
+
+@pytest.mark.parametrize("buzon, habitual", [("radicacion@eps-ficticia.com", "radicacion@eps-ficticia.co"),
+                                             ("radicacion@eps-ficticia.co", "radicacion@eps-ficticia.com"),
+                                             ("juridica@eps-ficticia.com.co", "radicacion@eps-ficticia.co")])
+def test_el_habitual_con_otro_sufijo_no_reemplaza_al_buzon_de_la_entidad(tmp_path, buzon, habitual):
+    c = _de_la_eps(_fuente(tmp_path, {habitual: 30}), buzon=buzon)["correo_remitente"]
+    assert (c.valor, c.fuente) == (buzon, "canal") and habitual in c.opciones
+
+
+def test_el_habitual_de_un_proveedor_publico_no_reemplaza_al_buzon(tmp_path):
+    buzon = "eps.ficticia.juridica@gmail.com"
+    c = _de_la_eps(_fuente(tmp_path, {"eps.ficticia@gmail.com": 30}), buzon=buzon)["correo_remitente"]
+    assert (c.valor, c.fuente) == (buzon, "canal")
+
+
+def test_un_buzon_de_otro_dominio_ya_usado_no_contradice_la_entidad_pero_el_correo_es_el_habitual(tmp_path):
+    kb, sid, f = _preparar(f"EPS Ficticia 222 S.A. NIT {NIT}. " + CARTA_PROPIA, TERCERO, "Correspondencia")
+    s = sugerencia(f.id, cita=CITA, datos=[*_datos_afectado(f), dato("nit_remitente", NIT, f.id, f"NIT {NIT}")])
+    r = validar(kb, sid, s, fuente=_fuente(tmp_path, {HABITUAL: 9, TERCERO: 2}))
+    assert not any(o.startswith("discrepancia_nit") for o in r.observaciones), r.observaciones
+    c = campos(r)["correo_remitente"]
+    assert (c.valor, c.fuente) == (HABITUAL, "institucional") and "correo_del_canal_es_de_un_tercero" in r.observaciones
+
+
+def test_el_buzon_que_es_el_mas_usado_al_radicar_la_entidad_queda_confirmado(tmp_path):
+    kb, sid, f = _preparar(f"EPS Ficticia 222 S.A. NIT {NIT}. " + CARTA_PROPIA, TERCERO, "Correspondencia")
+    s = sugerencia(f.id, cita=CITA, datos=[*_datos_afectado(f), dato("nit_remitente", NIT, f.id, f"NIT {NIT}")])
+    r = validar(kb, sid, s, fuente=_fuente(tmp_path, {TERCERO: 9}))
+    c = campos(r)["correo_remitente"]
+    assert (c.valor, c.fuente) == (TERCERO, "canal") and "correo_del_canal_es_de_un_tercero" not in r.observaciones
+
+
+def test_con_el_buzon_de_un_tercero_va_el_correo_con_que_se_radica_a_la_entidad(tmp_path):
+    c = _de_la_eps(_fuente(tmp_path, {HABITUAL: 9}), buzon=TERCERO,
+                   texto="Correo de contacto info@eps-ficticia.example. ")["correo_remitente"]
+    assert (c.valor, c.fuente, c.advertencias) == (HABITUAL, "institucional", [])
+
+
+def test_con_un_tercero_y_sin_costumbre_firme_la_persona_elige(tmp_path):
+    otro = "juridica@eps-ficticia.example"
+    c = _de_la_eps(_fuente(tmp_path, {HABITUAL: 6, otro: 4}), buzon=TERCERO,
+                   texto="Correo de contacto info@eps-ficticia.example. ")["correo_remitente"]
+    assert c.valor == HABITUAL and "varios_correos_registrados" in c.advertencias
+    assert c.opciones == [HABITUAL, TERCERO, otro]
+
+
+def test_con_un_tercero_y_pocos_radicados_va_el_correo_registrado(tmp_path):
+    c = _de_la_eps(_fuente(tmp_path, {HABITUAL: 3}), buzon=TERCERO,
+                   texto="Correo de contacto info@eps-ficticia.example. ")["correo_remitente"]
+    assert c.valor == "info@eps-ficticia.example"
+
+
+def test_el_buzon_ya_radicado_a_una_entidad_la_identifica(tmp_path):
     c = _resolver(_fuente(tmp_path, {BUZON: 9}))
+    assert (c["documento_remitente"].valor, c["documento_remitente"].regla) == (NIT, "buzon_de_la_entidad")
+    assert c["telefono_remitente"].valor == "6015550000"
+
+
+@pytest.mark.parametrize("propios, ajenos", [(4, 0), (8, 2)])
+def test_un_buzon_con_poco_historial_o_de_varias_entidades_no_identifica(tmp_path, propios, ajenos):
+    c = _resolver(_fuente(tmp_path, {BUZON: propios}, {BUZON: ajenos} if ajenos else None))
     assert c["documento_remitente"].regla != "buzon_de_la_entidad"
 
 
-def test_la_fuente_local_no_da_lo_que_la_consulta_de_sgdea_no_trae(tmp_path):
-    fuente = _fuente(tmp_path, {HABITUAL: 9})
-    assert not hasattr(fuente, "entidad_del_correo")
-    assert set(EmpresaInstitucional.model_fields) >= {"correo", "telefono", "direccion"}
-    assert not {"uso_correos", "correos_registrados"} & set(EmpresaInstitucional.model_fields)
+def test_sin_historial_el_buzon_no_identifica_a_la_entidad(tmp_path):
+    assert _resolver(_fuente(tmp_path, {}))["documento_remitente"].regla != "buzon_de_la_entidad"
+
+
+def test_el_buzon_de_un_apoderado_no_identifica_a_la_entidad(tmp_path):
+    c = _resolver(_fuente(tmp_path, {BUZON: 9}), ("tipo_remitente", "apoderado", "en calidad de apoderado"),
+                  texto="Actúo en calidad de apoderado. ")
+    assert c["documento_remitente"].regla != "buzon_de_la_entidad"
 
 
 def test_si_escribe_el_afectado_los_dos_lados_tienen_el_mismo_contacto(tmp_path):

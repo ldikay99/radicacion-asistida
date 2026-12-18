@@ -23,6 +23,7 @@ from radicacion.campos.contacto import (
     REVISIONES_DE_FORMA,
     _VARIOS as _VARIOS_TELEFONOS,
     completar_indicativo,
+    dominio,
     es_dominio_publico,
     misma_raiz,
     mismo_dominio,
@@ -68,7 +69,13 @@ from radicacion.dominio.modelos import (
     ValidacionCampo,
 )
 from radicacion.p1_recepcion.extraccion import Junta, cargar_juntas
-from radicacion.p2_analisis.fuentes import Contacto, EmpresaInstitucional, FuenteInstitucional, PersonaInstitucional
+from radicacion.p2_analisis.fuentes import (
+    Contacto,
+    EmpresaInstitucional,
+    FuenteInstitucional,
+    PersonaInstitucional,
+    UsoCorreo,
+)
 from radicacion.p2_analisis.lugares import lugar_junto, municipios_de
 from radicacion.p2_analisis.repeticiones import Repeticiones, documentos, posiciones_de_direccion
 from radicacion.p2_analisis.verificacion import PedidoEmpresa, PedidoPersona, Respuesta, VerificacionExterna
@@ -101,6 +108,9 @@ _CONTACTO_QUE_CAMBIA = frozenset({"municipio", "direccion", "correo", "telefono"
 _AVISOS = frozenset({"evento_sin_siniestro_confirmado"})
 _DOCUMENTOS_COLOMBIANOS = frozenset({"CC", "TI", "RC", "CE", "PE", "PT"})
 _ROLES = ("afectado", "remitente")
+_RADICADOS_PARA_COSTUMBRE = 5
+_COSTUMBRE_FIRME = 0.8
+_MINIMO_DEL_BUZON, _PROPORCION_DEL_BUZON = 5, 0.9
 _COPIADO_DEL_AFECTADO = "copiado_del_afectado"
 _ROLES_DE_TERCERO = frozenset({"apoderado", "familiar"})
 _LECTURA_SENSIBLE = frozenset({"documento", "nit", "siniestro", "radicado", "radicado_judicial", "fecha"})
@@ -375,6 +385,7 @@ class Resolutor:
         self._correos_con_nombre: set[str] = set()
         self._por_convencion = False
         self._nit_por_mencion: str | None = None
+        self._nit_por_buzon: str | None = None
         self._ops: dict[str, list[Opcion]] = {}
         self._elegidos: dict[str, _Eleccion | None] = {}
         self._rechazados: dict[str, Resultado] = {}
@@ -403,6 +414,7 @@ class Resolutor:
         self._fragmentos = [f for f in fragmentos or [] if not f.sospechoso]
         self._opcion_canal = None
         self._correo_registro = None
+        self._correos_radicados: tuple[UsoCorreo, ...] = ()
         if canal:
             self._opcion_canal = Opcion(canal, CANAL, CANAL, evidencia_canal or evidencia_sistema(FRAGMENTO_CANAL, canal),
                                         self._cf.canal)
@@ -571,6 +583,8 @@ class Resolutor:
             self._tomar_razon_social(rol, empresa.razon_social)
         if rol == "remitente" and empresa.correo:
             self._correo_registro = empresa.correo
+        if rol == "remitente":
+            self._correos_radicados = empresa.correos_radicados
 
     def _contraste_empresa(self, rol: str, numero: str,
                            empresa: EmpresaInstitucional) -> tuple[list[str], list[str]]:
@@ -597,6 +611,8 @@ class Resolutor:
             positivos.append("junta_por_nit")
         if rol == "remitente" and clave_nit(numero) == self._nit_por_mencion:
             positivos.append("dominio_y_mencion")
+        if clave_nit(numero) == self._nit_por_buzon:
+            positivos.append("buzon_de_la_entidad")
         dominio = None if self._canal_digitado else self._dominio_de_la_empresa(empresa)
         if "razon_social" not in positivos and dominio is False:
             if self._nit_citado(rol, numero) and self._correo_citado(
@@ -610,6 +626,8 @@ class Resolutor:
 
     def _dominio_de_la_empresa(self, empresa: EmpresaInstitucional) -> bool | None:
         propio = mismo_dominio(self._canal, empresa.correo)
+        if propio is not True and any(mismo_dominio(self._canal, c) is True for c in empresa.correos_registrados):
+            return True
         return True if propio is False and misma_raiz(self._canal, empresa.correo) else propio
 
     def _nit_citado(self, rol: str, numero: str) -> bool:
@@ -818,7 +836,8 @@ class Resolutor:
                               "nit_de_la_entidad_que_remite")
                 self._razon_social_junto_al_nit(elegido.opcion)
                 break
-        for paso in (self._empresa_por_nombre, self._empresa_por_dominio_y_mencion, self._afectado_por_nombre_del_buzon,
+        for paso in (self._empresa_por_nombre, self._empresa_por_su_buzon, self._empresa_por_dominio_y_mencion,
+                     self._afectado_por_nombre_del_buzon,
                      self._persona_sin_documento_como_afectado):
             if self._primera("documento_remitente") is None:
                 paso()
@@ -1002,19 +1021,35 @@ class Resolutor:
 
     def _correo_del_remitente(self) -> None:
         canal, registro = self._opcion_canal, self._correo_registro
+        habitual = self._correo_habitual()
         elegido: Opcion | None = None
-        if registro:
-            if canal is not None and (mismo_dominio(canal.valor, registro) is not False or misma_raiz(canal.valor, registro)):
+        if registro or habitual:
+            referencia = registro or habitual[0]
+            if canal is not None and self._otro_buzon_del_mismo_dominio(canal.valor, habitual):
+                elegido = self._por_costumbre(canal, *habitual)
+                opciones = self._opciones_revision.setdefault("correo_remitente", [elegido.valor])
+                if canal.valor not in opciones:
+                    opciones.append(canal.valor)
+            elif canal is not None and (mismo_dominio(canal.valor, referencia) is not False
+                                      or misma_raiz(canal.valor, referencia)
+                                      or habitual is not None and canal.valor.strip().lower() == habitual[0]):
                 elegido = canal
-                if canal.valor.strip().lower() != str(registro).strip().lower():
-                    self._opciones_revision["correo_remitente"] = [canal.valor, str(registro)]
+                opciones = [canal.valor]
+                for otro in (habitual and habitual[0], registro):
+                    if otro and str(otro).strip().lower() not in {o.strip().lower() for o in opciones}:
+                        opciones.append(str(otro))
+                if len(opciones) > 1:
+                    self._opciones_revision["correo_remitente"] = opciones
+            elif habitual is not None:
+                elegido = self._por_costumbre(canal, *habitual)
             else:
                 elegido = (self._correo_citado(lambda c: mismo_dominio(c, registro) is True)
                            or Opcion(str(registro), INSTITUCIONAL, INSTITUCIONAL,
                                      evidencia_sistema(FRAGMENTO_INSTITUCIONAL, str(registro)),
                                      self._registrada("correo_remitente")))
-                if canal is not None:
-                    self._hallazgos.append(("correo_del_canal_es_de_un_tercero", None))
+            if canal is not None and elegido is not canal \
+                    and not self._otro_buzon_del_mismo_dominio(canal.valor, habitual):
+                self._hallazgos.append(("correo_del_canal_es_de_un_tercero", None))
         elif canal is not None and not self._canal_digitado:
             palabras = self._palabras_del_nombre("remitente")
             largas = [p for p in palabras if len(p) >= 4]
@@ -1032,6 +1067,33 @@ class Resolutor:
                  and prioridad(o.fuente) > prioridad(elegido.fuente)]
         self._ops["correo_remitente"] = [elegido, *resto]
         self._elegidos.pop("correo_remitente", None)
+
+    def _correo_habitual(self) -> tuple[str, int, int] | None:
+        uso = [(u.correo, u.recientes) for u in self._correos_radicados if u.recientes]
+        total = sum(veces for _, veces in uso)
+        if total < _RADICADOS_PARA_COSTUMBRE or self._canal_digitado:
+            return None
+        buzon = (self._canal or "").strip().lower()
+        correo, veces = max(uso, key=lambda u: (u[1], u[0] == buzon))
+        return correo, veces, total
+
+    # SGDEA registra a la entidad con su buzón de siempre aunque escriba otra área del mismo dominio exacto.
+    @staticmethod
+    def _otro_buzon_del_mismo_dominio(canal: str, habitual: tuple[str, int, int] | None) -> bool:
+        return habitual is not None and canal.strip().lower() != habitual[0] \
+            and mismo_dominio(canal, habitual[0]) is True and dominio(canal) == dominio(habitual[0])
+
+    def _por_costumbre(self, canal: Opcion | None, correo: str, veces: int, total: int) -> Opcion:
+        buzon = canal.valor.strip().lower() if canal is not None else None
+        elegido = Opcion(correo, INSTITUCIONAL, INSTITUCIONAL, evidencia_sistema(FRAGMENTO_INSTITUCIONAL, correo),
+                         self._registrada("correo_remitente"))
+        self._hallazgos.append(("correo_habitual_de_la_entidad", None))
+        if veces < _COSTUMBRE_FIRME * total:
+            elegido = replace(elegido, advertencia="varios_correos_registrados")
+            self._opciones_revision["correo_remitente"] = list(dict.fromkeys(
+                [correo, *([buzon] if buzon else []),
+                 *(u.correo for u in self._correos_radicados if u.recientes)][:5]))
+        return elegido
 
     def _buzon_propio(self, correo: str, palabras: list[str]) -> bool:
         nombre = " ".join(palabras)
@@ -1126,6 +1188,23 @@ class Resolutor:
         self._derivar("documento_remitente", f"{NIT} {clave_nit(empresa.nit)}", ("nombre_remitente",),
                       "entidad_del_buzon")
         self._nit_por_mencion = clave_nit(empresa.nit)
+
+    def _empresa_por_su_buzon(self) -> None:
+        consulta = getattr(self._fuente, "entidades_del_correo", None) if self._fuente else None
+        if consulta is None or not self._canal or self._canal_digitado or self._rol_citado() in _ROLES_DE_TERCERO:
+            return
+        exito, usos = self._consultar(lambda: consulta(self._canal))
+        if not exito or not usos:
+            return
+        nit, veces = usos[0]
+        total = sum(n for _, n in usos)
+        if total < _MINIMO_DEL_BUZON or veces < _PROPORCION_DEL_BUZON * total:
+            return
+        exito, empresa = self._consultar(lambda: self._fuente.empresa(nit))
+        if exito and empresa is not None:
+            self._nit_por_buzon = clave_nit(empresa.nit)
+            self._derivar("documento_remitente", f"{NIT} {self._nit_por_buzon}", ("correo_remitente",),
+                          "buzon_de_la_entidad")
 
     def _empresa_por_dominio_y_mencion(self) -> None:
         entidad = self._entidad_del_buzon()

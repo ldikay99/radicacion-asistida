@@ -35,11 +35,30 @@ class SiniestroInstitucional(_Base):
     estado: str | None = None
 
 
+RADICADOS_RECIENTES = 30
+
+
+class UsoCorreo(_Base):
+    correo: str
+    recientes: int = 0                      # veces en los últimos RADICADOS_RECIENTES radicados de la entidad
+    total: int = 0
+    ultima: str | None = None               # AAAA-MM-DD
+
+
 class EmpresaInstitucional(Contacto):
     nit: str
     razon_social: str | None = None
     proveedor: str | None = None            # GESTAR | BELISARIO (si la fuente lo trae)
     otros: dict[str, str] = Field(default_factory=dict)
+    correos_radicados: tuple[UsoCorreo, ...] = ()
+
+    @property
+    def correos_registrados(self) -> tuple[str, ...]:
+        return tuple(u.correo for u in self.correos_radicados)
+
+    @property
+    def uso_correos(self) -> tuple[tuple[str, int], ...]:
+        return tuple((u.correo, u.recientes) for u in self.correos_radicados if u.recientes)
 
 
 @runtime_checkable
@@ -47,3 +66,11 @@ class FuenteInstitucional(Protocol):
     def personas(self, documento: str, tipo: str | None = None) -> list[PersonaInstitucional]: ...
     def siniestros(self, documento: str, tipo: str | None = None) -> list[SiniestroInstitucional]: ...
     def empresa(self, nit: str) -> EmpresaInstitucional | None: ...
+
+
+@runtime_checkable
+class HistorialCorreos(Protocol):
+    # `hasta` (AAAA-MM-DD) y `excluir` (un radicado) dejan solo lo que SGDEA tenía al recibir un caso: evaluación.
+    def correos_de(self, nit: str, hasta: str | None = None, excluir: str | None = None) -> tuple[UsoCorreo, ...]: ...
+    def entidades_del_correo(self, correo: str, hasta: str | None = None,
+                             excluir: str | None = None) -> tuple[tuple[str, int], ...]: ...

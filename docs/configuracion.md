@@ -35,6 +35,8 @@ Validación al arrancar, fuera de `local`:
 | `RAD_REGION_GCP` | No | `us-east1` | Región de Vertex AI: IA, vectores y visión | `us-east1` |
 | `RAD_DATASET_BIGQUERY` | P1, P2 | — | Dataset de la base de conocimiento | `radicacion_prd` |
 | `RAD_BUCKET_DOCUMENTOS` | P1, P2 | — | Bucket de los documentos originales | `proyecto-prd-radicacion-documentos` |
+| `RAD_REPLICA_SGDEA_PROYECTO` | No | — | Proyecto de la réplica de SGDEA en BigQuery, en solo lectura. Con él, P2 y el servicio saben con qué correos se ha radicado a cada entidad ([`arquitectura.md`](arquitectura.md#resolución-de-campos)); sin él, deciden sin esa historia. También lo usa `cli cargar-ejemplos`. Permiso: [`despliegue.md`](despliegue.md#cuentas-de-servicio-permisos-mínimos) | `proyecto-replica` |
+| `RAD_REPLICA_SGDEA_DATASET` | No | `bronce_gcpprolinktic` | Dataset de la réplica | `bronce_gcpprolinktic` |
 | `RAD_BIGQUERY_MAX_BYTES` | No | `1073741824` (1 GiB) | Tope de bytes facturables por consulta; la que lo supera falla en lugar de cobrarse | `1073741824` |
 | `RAD_LLAVE_AUDITORIA` | P1, P2 | — | **Secreto.** Llave aleatoria de 32 bytes o más del sello HMAC-SHA256 de cada evento de auditoría | Secret Manager |
 | `RAD_LLAVE_SEUDONIMO` | P2 | — | **Secreto.** Llave aleatoria de 32 bytes o más de la huella del documento del afectado y de la caché de la verificación externa. Si cambia, se ejecuta `recalcular-huellas` ([`modelo_datos.md`](modelo_datos.md#casos)) | Secret Manager |
@@ -149,7 +151,6 @@ No se configuran en Google Cloud. Las de la demostración están en [`demo/READM
 | `RAD_AISLAR_LECTURA` | `false` lee en el mismo proceso, solo para pruebas rápidas | `true` |
 | `RAD_LECTURA_DE_FONDO` | La lectura cede el turno a quien espera (demostración) | `false` |
 | `RAD_RUTA_EJEMPLOS` | Índice local de ejemplos de clasificación (SQLite) | — |
-| `RAD_REPLICA_SGDEA_PROYECTO`, `RAD_REPLICA_SGDEA_DATASET` | Réplica de SGDEA en BigQuery que lee `cli cargar-ejemplos` | —, `bronce_gcpprolinktic` |
 | `RAD_FUENTES_BANCO` | Carpeta de fuentes del banco de OCR (`cli evaluar-ocr`) | — |
 | `FIRESTORE_EMULATOR_HOST`, `STORAGE_EMULATOR_HOST` | Emuladores de las pruebas (`infra/emuladores.sh`) | — |
 

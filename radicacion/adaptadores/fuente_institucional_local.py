@@ -1,13 +1,21 @@
 from __future__ import annotations
 
 import json
+from collections import Counter, defaultdict
 from collections.abc import Iterable
 from pathlib import Path
 
 import yaml
 
 from radicacion.campos import clave_documento, clave_nit
-from radicacion.p2_analisis.fuentes import EmpresaInstitucional, PersonaInstitucional, SiniestroInstitucional
+from radicacion.p2_analisis.fuentes import (
+    RADICADOS_RECIENTES,
+    EmpresaInstitucional,
+    HistorialCorreos,
+    PersonaInstitucional,
+    SiniestroInstitucional,
+    UsoCorreo,
+)
 
 FIXTURES = Path(__file__).with_name("fixtures_institucional.yaml")
 _HISTORIAL = ("genero", "correo", "telefono", "direccion", "pais", "departamento", "municipio")
@@ -17,10 +25,53 @@ def _origenes(registro: dict) -> frozenset[str]:
     return frozenset(str(o) for o in registro.get("origenes") or ())
 
 
+class HistorialDelArchivo:
+    def __init__(self, empresas: Iterable[dict], fechas: dict[str, str]) -> None:
+        self._usos: dict[str, list[tuple[str, str, str]]] = defaultdict(list)
+        self._sin_origen: dict[str, list[str]] = defaultdict(list)
+        for e in empresas:
+            for c in e.get("correos_registrados") or []:
+                correo, origenes = (c["correo"], c.get("origenes") or ()) if isinstance(c, dict) else (c, ())
+                correo = str(correo).strip().lower()
+                if not origenes:
+                    self._sin_origen[clave_nit(e["nit"])].append(correo)
+                for origen in origenes:
+                    self._usos[clave_nit(e["nit"])].append((fechas.get(str(origen), ""), str(origen), correo))
+        for usos in self._usos.values():
+            usos.sort(reverse=True)
+
+    @staticmethod
+    def _usos_visibles(usos: list[tuple[str, str, str]], hasta: str | None,
+                       excluir: str | None) -> list[tuple[str, str, str]]:
+        if hasta is not None:
+            return [u for u in usos if u[0] and u[0] < hasta]
+        return [u for u in usos if u[1] != excluir]
+
+    def correos_de(self, nit: str, hasta: str | None = None, excluir: str | None = None) -> tuple[UsoCorreo, ...]:
+        clave = clave_nit(nit)
+        usos = self._usos_visibles(self._usos.get(clave, []), hasta, excluir)
+        recientes = Counter(c for _, _, c in [u for u in usos if u[0]][:RADICADOS_RECIENTES])
+        total = Counter(c for _, _, c in usos)
+        ultima: dict[str, str | None] = {}
+        for dia, _, c in usos:
+            ultima.setdefault(c, dia or None)
+        usados = [UsoCorreo(correo=c, recientes=recientes[c], total=n, ultima=ultima[c])
+                  for c, n in sorted(total.items(), key=lambda u: (-recientes[u[0]], -u[1], u[0]))]
+        return (*usados, *(UsoCorreo(correo=c) for c in dict.fromkeys(self._sin_origen.get(clave, []))
+                           if c not in total))
+
+    def entidades_del_correo(self, correo: str, hasta: str | None = None,
+                             excluir: str | None = None) -> tuple[tuple[str, int], ...]:
+        correo = (correo or "").strip().lower()
+        veces = Counter({nit: n for nit, usos in self._usos.items()
+                         if (n := sum(1 for _, _, c in self._usos_visibles(usos, hasta, excluir) if c == correo))})
+        return tuple(veces.most_common())
+
+
 class FuenteInstitucionalLocal:
     """Solo lectura, en memoria. Compara por clave normalizada: tolera puntos, ceros a la izquierda y mayúsculas."""
 
-    def __init__(self, ruta: Path = FIXTURES) -> None:
+    def __init__(self, ruta: Path = FIXTURES, historial: HistorialCorreos | None = None) -> None:
         ruta = Path(ruta)
         with open(ruta, encoding="utf-8") as f:
             datos = (json.load(f) if ruta.suffix.lower() == ".json" else yaml.safe_load(f)) or {}
@@ -43,6 +94,7 @@ class FuenteInstitucionalLocal:
         self._empresas = {clave_nit(e["nit"]): (EmpresaInstitucional(**{k: v for k, v in e.items()
                                                                        if k != "correos_registrados"}), _origenes(e))
                           for e in datos.get("empresas", [])}
+        self._historial = historial or HistorialDelArchivo(datos.get("empresas", []), self._fechas)
         self._excluido: str | None = None
         self._hasta: str | None = None
         self._por_fecha = False
@@ -113,4 +165,8 @@ class FuenteInstitucionalLocal:
         visibles = self._visibles([encontrada]) if encontrada else []
         if not visibles:
             return None
-        return visibles[0]
+        correos = self._historial.correos_de(clave, self._hasta, self._excluido)
+        return visibles[0].model_copy(update={"correos_radicados": correos}) if correos else visibles[0]
+
+    def entidades_del_correo(self, correo: str) -> tuple[tuple[str, int], ...]:
+        return self._historial.entidades_del_correo(correo, self._hasta, self._excluido)

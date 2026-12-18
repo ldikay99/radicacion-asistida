@@ -320,6 +320,14 @@ def config_sgdea(cfg: Config):
         raise ConfiguracionIncompleta(str(error)) from None
 
 
+def construir_historial_correos(cfg: Config):
+    if not cfg.replica_sgdea_proyecto:
+        return None
+    from radicacion.adaptadores.historial_correos_sgdea import HistorialCorreosSGDEA
+    return HistorialCorreosSGDEA(cfg.replica_sgdea_proyecto, cfg.replica_sgdea_dataset, cfg.proyecto_gcp,
+                                 max_bytes_facturados=cfg.bigquery_max_bytes)
+
+
 def construir_sgdea(cfg: Config, almacen, auditoria=None, http=None):
     from radicacion.adaptadores.fuente_institucional_sgdea import FuenteInstitucionalSGDEA
     from radicacion.adaptadores.sgdea_cliente import ClienteSGDEA, ErrorSGDEA
@@ -342,6 +350,6 @@ def construir_sgdea(cfg: Config, almacen, auditoria=None, http=None):
     radicacion = RadicacionSGDEA(cliente, almacen, catalogo, parametros, motivos_bloqueo=motivos_bloqueo)
     circuito = CortaCircuitos(cfg.fallas_para_abrir_circuito, cfg.segundos_reapertura_circuito,
                               excepciones=(ErrorSGDEA,), nombre="sgdea_fuente")
-    return (radicacion, FuenteInstitucionalSGDEA(cliente, circuito),
+    return (radicacion, FuenteInstitucionalSGDEA(cliente, circuito, historial=construir_historial_correos(cfg)),
             ConciliacionSGDEA(cliente, catalogo, cfg.conciliacion_ventana_dias),
             FormularioSGDEA(cliente, almacen, catalogo, motivos_bloqueo=motivos_bloqueo))

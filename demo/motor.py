@@ -376,8 +376,10 @@ class Motor:
     def pasos(self, corrida: Corrida) -> list[dict]:
         """Pasos de la línea de tiempo de la corrida, con el tiempo de cada verificación en registros públicos."""
         from demo import vista
+        solicitud = self._solicitud(corrida)
         return vista.linea_de_tiempo(self.eventos(corrida), verificacion=self.fuentes_verificacion,
-                                     tiempos=self.tiempos_verificacion(corrida))
+                                     tiempos=self.tiempos_verificacion(corrida),
+                                     nombres={a.id: a.nombre for a in solicitud.anexos} if solicitud else None)
 
     @staticmethod
     def tiempos_verificacion(corrida: Corrida) -> list[float]:

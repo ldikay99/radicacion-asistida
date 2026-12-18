@@ -86,13 +86,19 @@ def _sin_nombre_remitente(f):
     return [d for d in sugerencia(f.id).datos if d.campo != "nombre_remitente"]
 
 
-def test_correos_de_radicados_anteriores_no_cambian_la_identificacion(tmp_path):
+def test_dominio_que_sgdea_ya_uso_para_el_mismo_nit_no_contradice(tmp_path):
+    fuente = _empresa_con_registrados(tmp_path, "juridica@operador-ficticio.example")
+    assert fuente.empresa("860069804").correos_registrados == ("juridica@operador-ficticio.example",)
     kb, sid, f = preparar()
-    _desde(kb, sid, "juridica@operador-ficticio.example")
-    con = validar(kb, sid, sugerencia(f.id, datos=_sin_nombre_remitente(f)),
-                  fuente=_empresa_con_registrados(tmp_path, "juridica@operador-ficticio.example"))
-    assert "discrepancia_nit:remitente:dominio" in con.observaciones
-    assert not hasattr(_empresa_con_registrados(tmp_path).empresa("860069804"), "correos_registrados")
+    _desde(kb, sid, "otra.area@operador-ficticio.example")
+    r = validar(kb, sid, sugerencia(f.id, datos=_sin_nombre_remitente(f)), fuente=fuente)
+    assert not any(o.startswith("discrepancia_nit") for o in r.observaciones), r.observaciones
+
+
+def test_correo_registrado_solo_por_el_caso_no_se_ve_en_su_vista(tmp_path):
+    fuente = _fuente(tmp_path, _con_registrados(_laura(), '{correo: "a@empresa-sintetica-a.com.co", origenes: [CASO-1]}'))
+    assert fuente.empresa("860069804").correos_registrados
+    assert fuente.sin_origen("CASO-1").empresa("860069804").correos_registrados == ()
 
 
 @pytest.mark.parametrize("buzon", ["juridica@empresa-sintetica-a.com.co", "juridica@empresa-sintetica-a.co"])

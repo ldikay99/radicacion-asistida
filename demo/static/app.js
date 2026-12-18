@@ -1047,7 +1047,8 @@ function juntarCeldas(lista) {
 const NO_ESTA = "No está en la solicitud";
 function celdaDato(id, f, i) {
   const e = f.estado || {}, [icon, texto] = origenDato(f);
-  const motivo = e.codigo === "revisar" || e.codigo === "falta" && e.linea !== NO_ESTA ? e.linea : "";
+  const motivo = e.codigo === "revisar" || e.codigo === "falta" && e.linea !== NO_ESTA ? e.linea
+    : f.valor && f.valido === false ? "Formato no válido" : "";
   const confianza = f.valor && f.confianza != null ? `<b class="porciento ${f.confianza < .9 ? "porciento--bajo" : ""}" title="Seguridad del dato">${pct(f.confianza)}</b>` : "";
   return `<button type="button" class="celda celda--${e.nivel}" data-campo="${i}" onclick="verCita('${id}', ${i})" ${f.valor || e.linea ? `title="${esc(limpio(e.linea || texto))}"` : ""}>
     <span class="celda__nombre">${esc(etiquetaCorta(f))}${f.obligatorio ? '<span class="ob" title="Obligatorio">*</span>' : ""}</span>

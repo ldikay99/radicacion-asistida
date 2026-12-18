@@ -536,7 +536,7 @@ def _conciliada(caso: Caso) -> bool:
 
 def _hallazgos_seguridad(solicitud: Solicitud, fragmentos: list[Fragmento]) -> bool:
     return any(a.bloqueado or a.hallazgo_firma or a.texto_oculto for a in solicitud.anexos) \
-        or any(f.sospechoso for f in fragmentos)
+        or solicitud.instruccion_oculta or any(f.sospechoso for f in fragmentos)
 
 
 def _huella(solicitud: Solicitud, fragmentos: list[Fragmento], datos: list[DatoExtraido], completa: bool) -> str:
@@ -546,6 +546,7 @@ def _huella(solicitud: Solicitud, fragmentos: list[Fragmento], datos: list[DatoE
         "anexos": sorted([a.id, a.bloqueado, a.lectura.value if a.lectura else "", a.hallazgo_firma,
                           *([True] if a.texto_oculto else [])] for a in solicitud.anexos),
         "completa": completa, "duplicado_de": solicitud.duplicado_de,
+        **({"instruccion_oculta": True} if solicitud.instruccion_oculta else {}),
     }
     return hashlib.sha256(json.dumps(partes, ensure_ascii=False).encode("utf-8")).hexdigest()
 

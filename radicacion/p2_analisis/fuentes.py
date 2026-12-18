@@ -40,8 +40,6 @@ class EmpresaInstitucional(Contacto):
     razon_social: str | None = None
     proveedor: str | None = None            # GESTAR | BELISARIO (si la fuente lo trae)
     otros: dict[str, str] = Field(default_factory=dict)
-    correos_registrados: tuple[str, ...] = ()
-    uso_correos: tuple[tuple[str, int], ...] = ()
 
 
 @runtime_checkable

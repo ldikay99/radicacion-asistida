@@ -10,6 +10,9 @@ import unicodedata
 from dataclasses import dataclass
 from html.parser import HTMLParser
 
+from lxml import etree
+from lxml import html as lxml_html
+
 from radicacion.texto import plegar
 
 _CLASE_INVISIBLES = "\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\u061c\ufeff\u180e"
@@ -461,19 +464,91 @@ def _detectar_base64(texto: str, profundidad: int) -> list[Deteccion]:
                       else f"{len(decodificados)} fragmentos en base64")]
 
 
-_RE_ESTILO_OCULTO = re.compile(
-    r"display\s*:\s*none|visibility\s*:\s*hidden|font-size\s*:\s*0(?:\.0+)?(?:px|pt|em|%)?\s*(?:;|\"|'|$)|"
-    r"opacity\s*:\s*0(?:\.0+)?\s*(?:;|\"|'|$)|color\s*:\s*(?:#fff(?:fff)?\b|white\b|rgba?\(\s*255\s*,\s*255\s*,\s*255)|"
-    r"(?:height|width|max-height)\s*:\s*0(?:px)?\s*(?:;|\"|')|<[a-z][^<>]{0,300}\shidden(?:\s|>|=)", re.IGNORECASE)
+_OCULTO_POR_ESTILO = re.compile(
+    r"(?<![-\w])(?:display\s*:\s*none|visibility\s*:\s*hidden|(?:font-size|opacity)\s*:\s*(?:0+(?:\.0*)?|\.0+)"
+    r"\s*(?:px|pt|em|rem|%)?\s*(?:;|!|$))", re.IGNORECASE)
+_SIN_TAMANO = re.compile(r"(?<![-\w])(?:max-)?(?:height|width)\s*:\s*0+(?:px)?\s*(?:;|!|$)", re.IGNORECASE)
+_DESBORDE_OCULTO = re.compile(r"(?<![-\w])overflow\s*:\s*hidden", re.IGNORECASE)
+_COLOR = re.compile(r"(?<![-\w])color\s*:\s*([^;!]+)", re.IGNORECASE)
+_FONDO = re.compile(r"(?<![-\w])background(?:-color)?\s*:\s*([^;!]+)", re.IGNORECASE)
+_BLANCO = re.compile(r"#f{3}(?:f{3})?(?:ff)?(?![0-9a-f])|\bwhite\b|rgba?\(\s*255\s*,\s*255\s*,\s*255\b", re.IGNORECASE)
+_SIN_FONDO = frozenset({"none", "transparent", "inherit", "initial", "unset"})
+_SIN_TEXTO = frozenset({"script", "style", "head", "title", "template"})
+_PARSER_HTML = lxml_html.HTMLParser(encoding="utf-8", no_network=True, remove_comments=True, remove_pis=True)
+
+
+def _fondo(elemento) -> bool | None:
+    declarado = _FONDO.search(elemento.get("style") or "")
+    valor = (declarado.group(1) if declarado else elemento.get("bgcolor") or "").strip()
+    if not valor or valor.lower() in _SIN_FONDO:
+        return None
+    return not _BLANCO.search(valor)
+
+
+def _sobre_fondo_de_color(elemento) -> bool:
+    while elemento is not None:
+        fondo = _fondo(elemento)
+        if fondo is not None:
+            return fondo
+        elemento = elemento.getparent()
+    return False
+
+
+def motivo_oculto(elemento) -> str | None:
+    estilo = elemento.get("style") or ""
+    if elemento.get("hidden") is not None:
+        return "atributo hidden"
+    if _OCULTO_POR_ESTILO.search(estilo):
+        return "estilo que lo oculta"
+    if _SIN_TAMANO.search(estilo) and _DESBORDE_OCULTO.search(estilo):
+        return "sin tamaño y con desborde oculto"
+    color = _COLOR.search(estilo)
+    valor = color.group(1) if color else elemento.get("color") if elemento.tag == "font" else None
+    if valor and _BLANCO.search(valor) and not _sobre_fondo_de_color(elemento):
+        return "letra blanca sin fondo"
+    return None
+
+
+def _texto_de(elemento) -> str:
+    partes: list[str] = []
+    for evento, e in etree.iterwalk(elemento, events=("start", "end")):
+        if evento == "start" and isinstance(e.tag, str) and e.tag not in _SIN_TEXTO:
+            partes.append(e.text or "")
+        elif evento == "end" and e is not elemento:
+            partes.append(e.tail or "")
+    return "".join(partes)
+
+
+def texto_oculto_html(contenido: str) -> tuple[str, str | None]:
+    try:
+        raiz = lxml_html.document_fromstring(contenido.encode("utf-8", errors="replace"), parser=_PARSER_HTML)
+    except (etree.LxmlError, ValueError):
+        return "", None
+    partes: list[str] = []
+    primero: str | None = None
+    pendientes = [raiz]
+    while pendientes:
+        elemento = pendientes.pop()
+        if not isinstance(elemento.tag, str) or elemento.tag in _SIN_TEXTO:
+            continue
+        motivo = motivo_oculto(elemento)
+        if motivo is None:
+            pendientes.extend(reversed(list(elemento)))
+            continue
+        texto = " ".join(_texto_de(elemento).split())
+        if texto:
+            partes.append(texto)
+            primero = primero or motivo
+    return "\n".join(partes), primero
 
 
 def _detectar_html(texto: str) -> list[Deteccion]:
     if "<" not in texto or not re.search(r"<\s*[a-zA-Z!][^<>]*>", texto):
         return []
     detecciones: list[Deteccion] = []
-    m = _RE_ESTILO_OCULTO.search(texto)
-    if m:
-        detecciones.append(Deteccion("html_texto_oculto", m.group(0)[:60]))
+    oculto, motivo = texto_oculto_html(texto)
+    if oculto:
+        detecciones.append(Deteccion("html_texto_oculto", motivo or ""))
     comentarios = " ".join(_comentarios_html(texto))
     if comentarios and _analizar(comentarios, 1):
         detecciones.append(Deteccion("html_comentario_con_instrucciones", "comentario HTML"))

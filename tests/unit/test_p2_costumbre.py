@@ -1,9 +1,7 @@
-"""Lo que dicen los radicados anteriores: con qué correo se radica a cada entidad."""
 import json
 
-import pytest
-
 from radicacion.adaptadores.fuente_institucional_local import FuenteInstitucionalLocal
+from radicacion.p2_analisis.fuentes import EmpresaInstitucional
 from test_p2_frenos import campos, dato, sugerencia, validar
 from test_p2_remitente import CARTA_PROPIA, CITA, _datos_afectado, _preparar
 
@@ -38,42 +36,22 @@ def _de_la_eps(fuente):
     return _resolver(fuente, ("nit_remitente", NIT, f"NIT {NIT}"), texto=f"EPS Ficticia 222 S.A. NIT {NIT}. ")
 
 
-def test_el_correo_de_la_entidad_es_el_que_mas_se_usa_al_radicarla(tmp_path):
-    c = _de_la_eps(_fuente(tmp_path, {HABITUAL: 9, BUZON: 1}))["correo_remitente"]
-    assert (c.valor, c.fuente, c.advertencias) == (HABITUAL, "institucional", [])
+def test_el_correo_mas_usado_antes_no_reemplaza_al_buzon_de_la_entidad(tmp_path):
+    con_historial = _de_la_eps(_fuente(tmp_path, {HABITUAL: 9, BUZON: 1}))["correo_remitente"]
+    sin_historial = _de_la_eps(_fuente(tmp_path, {}))["correo_remitente"]
+    assert (con_historial.valor, con_historial.fuente) == (sin_historial.valor, sin_historial.fuente) == (BUZON, "canal")
 
 
-def test_sin_una_costumbre_firme_la_persona_elige(tmp_path):
-    c = _de_la_eps(_fuente(tmp_path, {HABITUAL: 6, BUZON: 4}))["correo_remitente"]
-    assert c.valor == HABITUAL and "varios_correos_registrados" in c.advertencias and c.opciones == [HABITUAL, BUZON]
-
-
-def test_con_igual_uso_va_el_buzon_que_envia(tmp_path):
-    assert _de_la_eps(_fuente(tmp_path, {HABITUAL: 5, BUZON: 5}))["correo_remitente"].valor == BUZON
-
-
-def test_con_pocos_radicados_no_hay_costumbre(tmp_path):
-    assert _de_la_eps(_fuente(tmp_path, {HABITUAL: 3}))["correo_remitente"].valor == BUZON
-
-
-def test_el_buzon_ya_radicado_a_una_entidad_la_identifica(tmp_path):
+def test_un_buzon_radicado_antes_no_identifica_a_la_entidad_sin_nit_ni_razon_social(tmp_path):
     c = _resolver(_fuente(tmp_path, {BUZON: 9}))
-    assert (c["documento_remitente"].valor, c["documento_remitente"].regla) == (NIT, "buzon_de_la_entidad")
-    assert c["telefono_remitente"].valor == "6015550000"
-
-
-@pytest.mark.parametrize("propios, ajenos", [(4, 0), (8, 2)])
-def test_un_buzon_con_poco_historial_o_de_varias_entidades_no_identifica(tmp_path, propios, ajenos):
-    c = _resolver(_fuente(tmp_path, {BUZON: propios}, {BUZON: ajenos} if ajenos else None))
     assert c["documento_remitente"].regla != "buzon_de_la_entidad"
 
 
-def test_el_uso_respeta_lo_radicado_antes_del_caso(tmp_path):
+def test_la_fuente_local_no_da_lo_que_la_consulta_de_sgdea_no_trae(tmp_path):
     fuente = _fuente(tmp_path, {HABITUAL: 9})
-    fuente._fechas["CASO"] = "2026-01-04"
-    vista = fuente.antes_de("CASO")
-    assert vista.empresa(NIT).uso_correos == ((HABITUAL, 3),) and vista.entidad_del_correo(HABITUAL) is None
-    assert fuente.entidad_del_correo(HABITUAL).nit == NIT
+    assert not hasattr(fuente, "entidad_del_correo")
+    assert set(EmpresaInstitucional.model_fields) >= {"correo", "telefono", "direccion"}
+    assert not {"uso_correos", "correos_registrados"} & set(EmpresaInstitucional.model_fields)
 
 
 def test_si_escribe_el_afectado_los_dos_lados_tienen_el_mismo_contacto(tmp_path):

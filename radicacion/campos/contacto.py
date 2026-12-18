@@ -117,6 +117,23 @@ def mismo_dominio(correo_a: str | None, correo_b: str | None) -> bool | None:
     return a == b or a.endswith("." + b) or b.endswith("." + a)
 
 
+_SUFIJOS_DE_DOMINIO = frozenset({"com", "org", "net", "gov", "gob", "edu", "mil", "int", "info", "biz", "co"})
+
+
+def _raiz(dominio_correo: str) -> str:
+    partes = dominio_correo.split(".")[:-1]
+    while len(partes) > 1 and partes[-1] in _SUFIJOS_DE_DOMINIO:
+        partes.pop()
+    return partes[-1] if partes else ""
+
+
+def misma_raiz(correo_a: str | None, correo_b: str | None) -> bool:
+    if mismo_dominio(correo_a, correo_b) is None:
+        return False
+    a, b = _raiz(dominio(correo_a)), _raiz(dominio(correo_b))
+    return len(a) >= 3 and a == b
+
+
 def validar_correo(valor: str, persona: bool = False) -> Resultado:
     """Forma práctica (no RFC completa) y límites de longitud."""
     texto = valor.strip()

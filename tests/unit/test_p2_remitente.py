@@ -622,3 +622,79 @@ def test_el_buzon_de_la_persona_con_el_nombre_abreviado_no_es_de_un_tercero(buzo
 def test_correo_abreviado(correo, esperado):
     from radicacion.p2_analisis.capas import _correo_abreviado
     assert _correo_abreviado(f"{correo}@x.example", ["laura", "andrea", "sintetica", "prueba"]) is esperado
+
+
+@pytest.mark.parametrize("a, b, esperado", [
+    ("radicacion@entidad.com", "radicacion@entidad.co", True),
+    ("a@entidad.gov.co", "b@entidad.com", True),
+    ("a@entidad.example", "b@otra-entidad.example", False),
+    ("a@entidad.example", "b@entidad-sa.example", False),
+    ("a@gmail.com", "b@gmail.co", False),
+])
+def test_misma_raiz_de_dominio(a, b, esperado):
+    from radicacion.campos.contacto import misma_raiz
+    assert misma_raiz(a, b) is esperado
+
+
+def test_membrete_con_otra_direccion_y_otro_telefono_quedan_como_opciones_sin_bajar_el_registro():
+    texto = ("Empresa remitente Empresa Sintética A S.A.S., NIT 860.069.804-2. Dirección: Carrera 15 # 90-10. "
+             "Teléfono 6015559999. Afectada Laura Sintética Uno, cédula 1012345678, siniestro 501234563. " + CITA)
+    kb, sid, f = _preparar(texto, "notificaciones@empresa-sintetica-a.example")
+    s = sugerencia(f.id, cita=CITA)
+    s = s.model_copy(update={"datos": [*s.datos, dato("direccion_remitente", "Carrera 15 # 90-10", f.id, "Carrera 15 # 90-10"),
+                                       dato("telefono_remitente", "6015559999", f.id, "Teléfono 6015559999")]})
+    r = validar(kb, sid, s)
+    c = campos(r)
+    assert (c["direccion_remitente"].valor, c["direccion_remitente"].fuente) == ("Carrera 7 # 71-21 Piso 5", "institucional")
+    assert c["direccion_remitente"].opciones == ["Carrera 7 # 71-21 Piso 5", "Carrera 15 # 90-10"]
+    assert c["telefono_remitente"].opciones == ["6015550201", "6015559999"]
+    assert "fuente:contacto_distinto:direccion_remitente" in r.observaciones
+    assert c["direccion_remitente"].confianza >= 0.9 and not c["direccion_remitente"].advertencias
+
+
+def test_direccion_registrada_escrita_de_otra_forma_no_es_distinta_y_lleva_la_cita_del_documento():
+    texto = ("Empresa remitente Empresa Sintética A S.A.S., NIT 860.069.804-2. Carrera 7 No. 71 - 21, piso 5. "
+             "Afectada Laura Sintética Uno, cédula 1012345678, siniestro 501234563. " + CITA)
+    kb, sid, f = _preparar(texto, "notificaciones@empresa-sintetica-a.example")
+    s = sugerencia(f.id, cita=CITA)
+    s = s.model_copy(update={"datos": [*s.datos, dato("direccion_remitente", "Carrera 7 No. 71 - 21, piso 5", f.id,
+                                                          "Carrera 7 No. 71 - 21, piso 5")]})
+    r = validar(kb, sid, s)
+    assert "fuente:contacto_distinto:direccion_remitente" not in r.observaciones
+    assert campos(r)["direccion_remitente"].evidencia.fragmento_id == f.id
+
+
+@pytest.mark.parametrize("campo, cita, valor, otro", [
+    ("correo_afectado", "Correo: laura.sint@correo.example; laura.trabajo@correo.example",
+     "laura.sint@correo.example", "laura.trabajo@correo.example"),
+    ("telefono_afectado", "Celular 3005550909 - 3105550808", "3005550909", "3105550808"),
+])
+def test_dos_contactos_en_la_misma_cita_el_otro_queda_como_opcion(campo, cita, valor, otro):
+    texto = f"Afectada Laura Sintética Uno, cédula 1012345678, siniestro 501234563. {cita}. " + CITA
+    kb, sid, f = _preparar(texto, "laura.sint@correo.example")
+    c = campos(validar(kb, sid, sugerencia(f.id, cita=CITA, datos=[*_datos_afectado(f), dato(campo, valor, f.id, cita)]),
+                       fuente=None))[campo]
+    assert c.valor == valor and otro in c.opciones
+
+
+def test_correo_con_el_nombre_del_apoderado_no_se_toma_como_del_afectado_en_firme():
+    texto = ("Carlos Ficticio Pérez, apoderado de la señora Laura Sintética Uno, CC 1012345678, siniestro 501234563. "
+             "Notificaciones: carlos.ficticio@abogados.example. " + CITA)
+    kb, sid, f = _preparar(texto, "carlos.ficticio@abogados.example")
+    datos = [*_datos_afectado(f), dato("nombre_remitente", "Carlos Ficticio Pérez", f.id, "Carlos Ficticio Pérez"),
+             dato("correo_afectado", "carlos.ficticio@abogados.example", f.id, "carlos.ficticio@abogados.example")]
+    c = campos(validar(kb, sid, sugerencia(f.id, cita=CITA, datos=datos), fuente=None))["correo_afectado"]
+    assert "correo_de_otra_persona" in c.advertencias and c.confianza <= 0.6
+
+
+@pytest.mark.parametrize("cita, regla", [
+    ("CC 1012345678", "tipo_escrito_con_el_numero"),
+    ("identificada con el número 1012345678", "tipo_dado_con_el_numero"),
+])
+def test_escrito_junto_al_numero_solo_si_la_sigla_esta_en_la_cita(cita, regla):
+    texto = f"Afectada Laura Sintética Uno, {cita}, siniestro 501234563. " + CITA
+    kb, sid, f = _preparar(texto, "buzon@correo.example")
+    datos = [dato("documento_afectado", "CC 1012345678", f.id, cita),
+             dato("nombre_afectado", "Laura Sintética Uno", f.id, "Laura Sintética Uno")]
+    c = campos(validar(kb, sid, sugerencia(f.id, cita=CITA, datos=datos)))
+    assert c["tipo_documento_afectado"].regla == regla

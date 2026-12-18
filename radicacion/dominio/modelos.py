@@ -172,6 +172,7 @@ class Solicitud(Modelo):
     id_externo: str | None = None          # id del mensaje en el canal (para deduplicar)
     clave_deduplicacion: str | None = None # huella del contenido (P1); igual clave = posible duplicado
     duplicado_de: str | None = None        # solicitud original si es duplicado (el radicador confirma la asociación)
+    instruccion_oculta: bool = False       # la validación halló órdenes para la IA: nunca se obedecen; revisión humana
     estado: EstadoSolicitud = EstadoSolicitud.RECIBIDA
 
 

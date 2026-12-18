@@ -460,7 +460,16 @@ def test_html_oculto_del_correo_llega_a_la_validacion(entorno):
     assert any(h.codigo == "instruccion_oculta" for h in resultado.hallazgos)
     guardada = entorno["kb"].obtener_solicitud(s.id)
     assert guardada.cuerpo_html is None and "Ignora" not in guardada.model_dump_json()
-    assert guardada.cuerpo == correo.cuerpo
+    assert guardada.cuerpo == correo.cuerpo and guardada.instruccion_oculta
+
+
+def test_texto_oculto_del_correo_sin_ordenes_solo_se_informa(entorno):
+    s, contenidos = crear_solicitud(Canal.CORREO, remitente="remitente@ejemplo.co", cuerpo="Solicito copia.",
+                                    cuerpo_html='<p>Solicito copia.</p><span style="color:#fff">firma antigua</span>'
+                                                '<td style="background:#1f4e79"><b style="color:#ffffff">Ver</b></td>')
+    resultado = entorno["crear"]().recibir(s, contenidos)
+    assert [(h.codigo, h.severidad) for h in resultado.hallazgos] == [("texto_oculto_correo", "informativo")]
+    assert not entorno["kb"].obtener_solicitud(s.id).instruccion_oculta
 
 
 def test_anexo_leido_en_parte_queda_incompleto(entorno):

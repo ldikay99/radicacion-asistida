@@ -108,7 +108,6 @@ def test_fuente_antes_del_caso_solo_ve_lo_radicado_antes_de_su_dia(tmp_path):
     assert (laura.telefono, laura.correo) == ("3005550101", None)
     assert vista.personas("52123456") == []
     assert [s.numero for s in vista.siniestros("1012345678")] == ["501234563"]
-    assert vista.empresa("900111222").correos_registrados == ("a@entidad.example",)
     assert vista.empresa("900111222").razon_social == "Entidad de Prueba"
     assert fuente.por_fecha().sin_origen("CASO").personas("1012345678")[0].telefono == "3005550101"
     assert fuente.antes_de("DESCONOCIDO").personas("1012345678") == []
@@ -118,8 +117,6 @@ def test_la_vista_sin_origen_de_siempre_sigue_igual(tmp_path):
     fuente = _fuente_con_fechas(tmp_path)
     (laura,) = fuente.sin_origen("CASO").personas("1012345678")
     assert (laura.telefono, laura.correo) == ("3005550202", "nuevo@correo-sintetico.example")
-    assert fuente.sin_origen("CASO").empresa("900111222").correos_registrados == ("a@entidad.example",
-                                                                                   "b@entidad.example")
     assert fuente.personas("1012345678")[0].telefono == "3005550202"
     sin_fechas = FuenteInstitucionalLocal()
     with pytest.raises(ValueError):

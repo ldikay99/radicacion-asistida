@@ -270,3 +270,21 @@ def test_texto_de_html_incluye_oculto_y_comentarios() -> None:
         '<p>Visible</p><div style="display:none">oculto</div><!-- comentario --><img alt="alterno">')
     assert all(x in texto for x in ("Visible", "oculto", "comentario", "alterno"))
     assert [d.codigo for d in detecciones] == ["html_texto_oculto"]
+
+
+@pytest.mark.parametrize("html, oculto", [
+    ('<p>Visible</p><span style="display:none">alfa</span>', "alfa"),
+    ('<p>Visible</p><span style="color:#fff">beta</span>', "beta"),
+    ('<div style="background:#fff"><font color="white">gama</font></div>', "gama"),
+    ('<div style="height:0;overflow:hidden">delta</div>', "delta"),
+    ('<div hidden>épsilon <style>.x{}</style></div>', "épsilon"),
+    ('<td style="background-color:#1f4e79"><span style="color:#fff">Visible</span></td>', ""),
+    ('<div style="background-color:#fff">Visible</div>', ""),
+    ('<div style="height:0">Visible</div>', ""),
+])
+def test_lectura_y_validacion_usan_el_mismo_criterio_de_texto_oculto(html, oculto):
+    from radicacion.p1_recepcion.formatos.html import html_a_texto
+    from radicacion.seguridad.instrucciones import texto_oculto_html
+    assert texto_oculto_html(html)[0].strip() == oculto
+    leido = html_a_texto(html)
+    assert (oculto not in leido) if oculto else ("Visible" in leido)

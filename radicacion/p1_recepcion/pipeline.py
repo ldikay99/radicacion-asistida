@@ -83,6 +83,10 @@ def _original(anteriores: dict[str, list[str]], solicitud_id: str) -> tuple[str 
     return None, None
 
 
+def _con_instrucciones(resultado: ResultadoSeguridad) -> bool:
+    return any(h.codigo == "instruccion_oculta" for h in resultado.hallazgos)
+
+
 @dataclass(frozen=True)
 class _Partes:
     por_anexo: dict[str, list]
@@ -118,6 +122,7 @@ class ProyectoRecepcion:
                                       validaciones=validaciones)
         self.lector.recordar_validaciones(registrada.id, validaciones)
         registrada.cuerpo_html = None
+        registrada.instruccion_oculta = _con_instrucciones(resultado)
         en_cuarentena = set(resultado.anexos_bloqueados) | set(resultado.anexos_en_cuarentena)
         for anexo in registrada.anexos:
             anexo.bloqueado = anexo.id in en_cuarentena
@@ -226,6 +231,7 @@ class ProyectoRecepcion:
         for anexo in registrada.anexos:
             anexo.bloqueado = anexo.id in bloqueados or anexo.id in resultado.anexos_en_cuarentena
         destino.anexos.extend(registrada.anexos)
+        destino.instruccion_oculta = destino.instruccion_oculta or _con_instrucciones(resultado)
         self.kb.guardar_solicitud(destino)
         self._auditar(solicitud_id, "p1.registro", "anexos_agregados", {
             "anexos": [a.id for a in registrada.anexos], "anexos_bloqueados": sorted(bloqueados),

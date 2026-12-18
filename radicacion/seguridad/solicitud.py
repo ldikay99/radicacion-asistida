@@ -113,7 +113,9 @@ def _corto(texto: str) -> str:
 
 
 def _hallazgos_instrucciones(origen: str, texto: str) -> list[HallazgoSeguridad]:
-    return [HallazgoSeguridad(codigo="instruccion_oculta", severidad="advertencia", detalle=f"{d.codigo} en {origen}")
+    return [HallazgoSeguridad(codigo="texto_oculto_correo", severidad="informativo", detalle=f"{d.codigo} en {origen}")
+            if d.codigo == "html_texto_oculto" else
+            HallazgoSeguridad(codigo="instruccion_oculta", severidad="advertencia", detalle=f"{d.codigo} en {origen}")
             for d in analizar_instrucciones(texto)]
 
 

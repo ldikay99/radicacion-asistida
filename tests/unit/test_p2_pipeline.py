@@ -235,3 +235,10 @@ def test_resumen_muestra_cada_campo_con_fuente_cita_validacion_y_confianza(tmp_p
     assert all({"valor", "fuente", "pagina", "validacion", "confianza"} <= set(c) for c in campos.values())
     cuentan = [c["confianza"] for c in campos.values() if c["obligatorio"] or (c["valor"] and c["sgdea"])]
     assert caso.validacion.confianza_ajustada == pytest.approx(sum(cuentan) / len(cuentan), abs=1e-4)
+
+
+def test_instrucciones_ocultas_halladas_en_la_recepcion_llevan_el_caso_a_revision():
+    from radicacion.dominio.modelos import Canal, Solicitud
+    from radicacion.p2_analisis.pipeline import _hallazgos_seguridad
+    assert _hallazgos_seguridad(Solicitud(canal=Canal.CORREO, instruccion_oculta=True), [])
+    assert not _hallazgos_seguridad(Solicitud(canal=Canal.CORREO), [])

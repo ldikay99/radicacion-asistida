@@ -11,6 +11,7 @@ from lxml import html as lxml_html
 from radicacion.p1_recepcion.formatos.base import Aviso, Contexto, DocumentoExtraido, Formato, PaginaExtraida
 from radicacion.p1_recepcion.formatos.despacho import extraer_hijo, incorporar_hijo
 from radicacion.p1_recepcion.formatos.texto import decodificar
+from radicacion.seguridad.instrucciones import motivo_oculto
 
 MIME_HTML = "text/html"
 MIME_SVG = "image/svg+xml"
@@ -23,8 +24,6 @@ _DESCARTADOS = frozenset({"head", "script", "style", "noscript", "template", "if
 _BLOQUES = ("p", "div", "tr", "li", "h1", "h2", "h3", "h4", "h5", "h6", "table", "thead", "tbody", "tfoot",
             "section", "article", "header", "footer", "nav", "aside", "main", "blockquote", "pre", "ul", "ol", "dl",
             "dt", "dd", "hr", "form", "fieldset", "address", "figure", "figcaption", "caption", "center")
-_ESTILO_OCULTO = re.compile(r"display\s*:\s*none|visibility\s*:\s*hidden|(?:font-size|opacity)\s*:\s*"
-                            r"(?:0+(?:\.0*)?|\.0+)\s*(?:px|pt|em|rem|%)?\s*(?:;|!|$)", re.IGNORECASE)
 _DATA_IMAGEN = re.compile(r"^\s*data:image/([a-z0-9.+-]{1,20});base64,", re.IGNORECASE)
 _SEPARADOR_CELDA = re.compile(r"^(?:\s*\|\s*)+|(?:\s*\|\s*)+$")
 _PARSER = lxml_html.HTMLParser(encoding="utf-8", no_network=True, remove_comments=True, remove_pis=True)
@@ -39,7 +38,8 @@ def _leer(contenido: str) -> tuple[str, list[tuple[str, str]]]:
         raiz = lxml_html.document_fromstring(contenido.encode("utf-8", errors="replace"), parser=_PARSER)
     except (etree.LxmlError, ValueError):
         return "", []
-    descartar = [e for e in raiz.iter() if not isinstance(e.tag, str) or e.tag in _DESCARTADOS or _oculto(e)]
+    descartar = [e for e in raiz.iter() if not isinstance(e.tag, str) or e.tag in _DESCARTADOS
+                  or motivo_oculto(e)]
     for elemento in descartar:
         if elemento.getparent() is not None:
             elemento.drop_tree()
@@ -57,11 +57,6 @@ def _leer(contenido: str) -> tuple[str, list[tuple[str, str]]]:
         bloque.tail = "\n" + (bloque.tail or "")
     lineas = (_SEPARADOR_CELDA.sub("", " ".join(linea.split())) for linea in raiz.text_content().split("\n"))
     return "\n".join(linea for linea in lineas if linea), fuentes
-
-
-def _oculto(elemento) -> bool:
-    return (elemento.get("hidden") is not None or (elemento.get("aria-hidden") or "").lower() == "true"
-            or bool(_ESTILO_OCULTO.search(elemento.get("style") or "")))
 
 
 def extraer_html(contenido: bytes, ctx: Contexto) -> DocumentoExtraido:

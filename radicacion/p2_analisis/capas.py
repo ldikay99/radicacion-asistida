@@ -19,7 +19,15 @@ from radicacion.campos import (
     validar,
     valor_en_cita,
 )
-from radicacion.campos.contacto import REVISIONES_DE_FORMA, completar_indicativo, es_dominio_publico, mismo_dominio
+from radicacion.campos.contacto import (
+    REVISIONES_DE_FORMA,
+    _VARIOS as _VARIOS_TELEFONOS,
+    completar_indicativo,
+    es_dominio_publico,
+    misma_raiz,
+    mismo_dominio,
+    mismo_telefono,
+)
 from radicacion.campos.documentos import NIT
 from radicacion.campos.esquema import (
     CANAL,
@@ -93,8 +101,6 @@ _CONTACTO_QUE_CAMBIA = frozenset({"municipio", "direccion", "correo", "telefono"
 _AVISOS = frozenset({"evento_sin_siniestro_confirmado"})
 _DOCUMENTOS_COLOMBIANOS = frozenset({"CC", "TI", "RC", "CE", "PE", "PT"})
 _ROLES = ("afectado", "remitente")
-_RADICADOS_PARA_COSTUMBRE = 5
-_COSTUMBRE_FIRME = 0.8
 _COPIADO_DEL_AFECTADO = "copiado_del_afectado"
 _ROLES_DE_TERCERO = frozenset({"apoderado", "familiar"})
 _LECTURA_SENSIBLE = frozenset({"documento", "nit", "siniestro", "radicado", "radicado_judicial", "fecha"})
@@ -151,6 +157,40 @@ def _correo_abreviado(correo: str, palabras: list[str]) -> bool:
 def _palabras_en_correo(correo: str, palabras: list[str]) -> int:
     local = plegar(correo.partition("@")[0])
     return sum(1 for p in set(palabras) if p in local)
+
+
+def _misma_direccion(a: str, b: str) -> bool:
+    if colapsar_espacios(plegar(a)) == colapsar_espacios(plegar(b)):
+        return True
+    corta, larga = sorted((re.findall(r"\d+", a), re.findall(r"\d+", b)), key=len)
+    return len(corta) >= 3 and larga[:len(corta)] == corta
+
+
+def _nombre_en_correo(correo: str, palabras: list[str]) -> bool:
+    largas = [p for p in palabras if len(p) >= 4]
+    return bool(palabras) and (_palabras_en_correo(correo, largas) >= 2 or _correo_abreviado(correo, palabras))
+
+
+def _otros_en_la_cita(dato: str, validador: str, valor: str, cita: str) -> list[str]:
+    cifras = solo_digitos(valor)[-7:]
+    linea = next((x for x in cita.splitlines() if (valor.lower() in x.lower() if dato == "correo"
+                                                     else cifras and cifras in solo_digitos(x))), None)
+    if linea is None:
+        return []
+    if dato == "correo":
+        candidatos = [m.group(0).strip(".") for m in _CORREO_EN_TEXTO.finditer(linea)]
+    else:
+        candidatos = [p for p in _VARIOS_TELEFONOS.split(linea) if len(solo_digitos(p)) >= 7]
+    validos = (validar(validador, c) for c in candidatos)
+    return list(dict.fromkeys(r.normalizado for r in validos if r.utilizable and r.normalizado))
+
+
+def _mismo_contacto(dato: str, a: str, b: str) -> bool:
+    if dato == "telefono":
+        return a.endswith(b) or b.endswith(a) or mismo_telefono(a, b)
+    if dato == "direccion":
+        return _misma_direccion(a, b)
+    return a.strip().lower() == b.strip().lower()
 
 
 _NOMBRE_Y_CORREO = re.compile(r"(?P<nombre>[^\W\d_][^<>;,:\n|\[\]]{3,80}?)\s*<(?P<correo>[\w.+-]+@[\w-]+(?:\.[\w-]+)+)>")
@@ -335,7 +375,6 @@ class Resolutor:
         self._correos_con_nombre: set[str] = set()
         self._por_convencion = False
         self._nit_por_mencion: str | None = None
-        self._nit_por_buzon: str | None = None
         self._ops: dict[str, list[Opcion]] = {}
         self._elegidos: dict[str, _Eleccion | None] = {}
         self._rechazados: dict[str, Resultado] = {}
@@ -344,8 +383,6 @@ class Resolutor:
         self._confirmados: set[str] = set()
         self._advertencias: dict[str, list[str]] = {}
         self._opciones_revision: dict[str, list[str]] = {}
-        self._correos_registrados: tuple[str, ...] = ()
-        self._uso_correos: tuple[tuple[str, int], ...] = ()
         self._referencias: dict[str, str] = {}
         self._nombre_de_fuente: set[str] = set()
         self._confianzas: dict[str, float] = {}
@@ -448,7 +485,7 @@ class Resolutor:
             return
         tipo = self._tipo_de(primera)
         if tipo:
-            self._derivar(campo_tipo, tipo, (campo_doc,), "tipo_escrito_con_el_numero")
+            self._derivar(campo_tipo, tipo, (campo_doc,), self._regla_del_tipo(primera, tipo))
         tipo_pedido = normalizar_tipo(next((o.valor for o in self._ordenadas(campo_tipo)), None))
         numero = separar_tipo(primera.valor)[1]
         if tipo_pedido == NIT:
@@ -529,9 +566,6 @@ class Resolutor:
                                     efecto=lambda: self._no_identificada(rol))
             return
         self._institucionales(rol, empresa)
-        if rol == "remitente":
-            self._correos_registrados = tuple(empresa.correos_registrados)
-            self._uso_correos = empresa.uso_correos
         self._agregar_institucional(f"tipo_documento_{rol}", NIT)
         if empresa.razon_social:
             self._tomar_razon_social(rol, empresa.razon_social)
@@ -563,8 +597,6 @@ class Resolutor:
             positivos.append("junta_por_nit")
         if rol == "remitente" and clave_nit(numero) == self._nit_por_mencion:
             positivos.append("dominio_y_mencion")
-        if clave_nit(numero) == self._nit_por_buzon:
-            positivos.append("buzon_de_la_entidad")
         dominio = None if self._canal_digitado else self._dominio_de_la_empresa(empresa)
         if "razon_social" not in positivos and dominio is False:
             if self._nit_citado(rol, numero) and self._correo_citado(
@@ -578,9 +610,7 @@ class Resolutor:
 
     def _dominio_de_la_empresa(self, empresa: EmpresaInstitucional) -> bool | None:
         propio = mismo_dominio(self._canal, empresa.correo)
-        if propio is not True and any(mismo_dominio(self._canal, c) is True for c in empresa.correos_registrados):
-            return True
-        return propio
+        return True if propio is False and misma_raiz(self._canal, empresa.correo) else propio
 
     def _nit_citado(self, rol: str, numero: str) -> bool:
         """El NIT está escrito en la solicitud (cita del documento o del formulario), no derivado de otro dato."""
@@ -788,7 +818,7 @@ class Resolutor:
                               "nit_de_la_entidad_que_remite")
                 self._razon_social_junto_al_nit(elegido.opcion)
                 break
-        for paso in (self._empresa_por_nombre, self._empresa_por_su_buzon, self._empresa_por_dominio_y_mencion, self._afectado_por_nombre_del_buzon,
+        for paso in (self._empresa_por_nombre, self._empresa_por_dominio_y_mencion, self._afectado_por_nombre_del_buzon,
                      self._persona_sin_documento_como_afectado):
             if self._primera("documento_remitente") is None:
                 paso()
@@ -973,12 +1003,11 @@ class Resolutor:
     def _correo_del_remitente(self) -> None:
         canal, registro = self._opcion_canal, self._correo_registro
         elegido: Opcion | None = None
-        if self._correo_habitual(canal):
-            return
         if registro:
-            if canal is not None and (mismo_dominio(canal.valor, registro) is not False or canal.valor.strip().lower()
-                                      in {c.strip().lower() for c in self._correos_registrados}):
+            if canal is not None and (mismo_dominio(canal.valor, registro) is not False or misma_raiz(canal.valor, registro)):
                 elegido = canal
+                if canal.valor.strip().lower() != str(registro).strip().lower():
+                    self._opciones_revision["correo_remitente"] = [canal.valor, str(registro)]
             else:
                 elegido = (self._correo_citado(lambda c: mismo_dominio(c, registro) is True)
                            or Opcion(str(registro), INSTITUCIONAL, INSTITUCIONAL,
@@ -995,23 +1024,13 @@ class Resolutor:
                     self._hallazgos.append(("correo_del_canal_es_de_un_tercero", None))
                     if _palabras_en_correo(elegido.valor, palabras) < len(set(palabras)):
                         elegido = replace(elegido, advertencia="correo_con_parte_del_nombre")
-        otros = self._otros_correos_registrados(canal, registro) if elegido in (None, canal) else []
-        if otros:
-            marcado = replace(canal, advertencia="varios_correos_registrados")
-            self._opciones_revision["correo_remitente"] = [canal.valor, *(o.valor for o in otros)]
-            if elegido is None:
-                self._ops["correo_remitente"] = [marcado if o is canal else o
-                                                 for o in self._ops.get("correo_remitente", [])] + otros
-                self._elegidos.pop("correo_remitente", None)
-                return
-            elegido = marcado
         if elegido is None:
             return
         prioridad = self._esquema.campos["correo_remitente"].prioridad
         resto = [o for o in self._ops.get("correo_remitente", [])
                  if o is not elegido and o.fuente not in (CANAL, INSTITUCIONAL)
                  and prioridad(o.fuente) > prioridad(elegido.fuente)]
-        self._ops["correo_remitente"] = [elegido, *resto, *otros]
+        self._ops["correo_remitente"] = [elegido, *resto]
         self._elegidos.pop("correo_remitente", None)
 
     def _buzon_propio(self, correo: str, palabras: list[str]) -> bool:
@@ -1019,39 +1038,6 @@ class Resolutor:
         visible = self._canal_nombre or ""
         return (_correo_abreviado(correo, palabras) or bool(visible) and not es_razon_social(visible)
                 and (nombre_abreviado_de(visible, nombre) or nombre_abreviado_de(nombre, visible)))
-
-    def _correo_habitual(self, canal: Opcion | None) -> bool:
-        """Cada entidad se radica casi siempre con el mismo correo."""
-        total = sum(veces for _, veces in self._uso_correos)
-        if total < _RADICADOS_PARA_COSTUMBRE or self._canal_digitado:
-            return False
-        buzon = canal.valor.strip().lower() if canal is not None else None
-        correo, veces = max(self._uso_correos, key=lambda u: (u[1], u[0] == buzon))
-        if correo == buzon:
-            elegido = canal
-        else:
-            elegido = Opcion(correo, INSTITUCIONAL, INSTITUCIONAL, evidencia_sistema(FRAGMENTO_INSTITUCIONAL, correo),
-                             self._registrada("correo_remitente"))
-            self._hallazgos.append(("correo_habitual_de_la_entidad", None))
-        if veces < _COSTUMBRE_FIRME * total:
-            elegido = replace(elegido, advertencia="varios_correos_registrados")
-            opciones = [correo, *([canal.valor] if buzon and buzon != correo else []),
-                        *(c for c, _ in self._uso_correos[:4] if c not in (correo, buzon))]
-            self._opciones_revision["correo_remitente"] = opciones
-        self._ops["correo_remitente"] = [elegido, *(o for o in self._ops.get("correo_remitente", [])
-                                                   if o.fuente == FORMULARIO)]
-        self._elegidos.pop("correo_remitente", None)
-        return True
-
-    def _otros_correos_registrados(self, canal: Opcion | None, registro: str | None) -> list[Opcion]:
-        if canal is None or self._canal_digitado:
-            return []
-        registrados = list(dict.fromkeys(c.strip().lower() for c in (registro, *self._correos_registrados) if c))
-        if len(registrados) < 2:
-            return []
-        propio = canal.valor.strip().lower()
-        return [Opcion(c, INSTITUCIONAL, INSTITUCIONAL, evidencia_sistema(FRAGMENTO_INSTITUCIONAL, c),
-                       self._registrada("correo_remitente")) for c in registrados if c != propio]
 
     def _correo_citado(self, condicion) -> Opcion | None:
         for f in self._fragmentos:
@@ -1140,15 +1126,6 @@ class Resolutor:
         self._derivar("documento_remitente", f"{NIT} {clave_nit(empresa.nit)}", ("nombre_remitente",),
                       "entidad_del_buzon")
         self._nit_por_mencion = clave_nit(empresa.nit)
-
-    def _empresa_por_su_buzon(self) -> None:
-        consulta = getattr(self._fuente, "entidad_del_correo", None) if self._fuente else None
-        if consulta is None or not self._canal or self._canal_digitado or self._rol_citado() in ("apoderado", "familiar"):
-            return
-        exito, empresa = self._consultar(lambda: consulta(self._canal))
-        if exito and empresa is not None:
-            self._nit_por_buzon = clave_nit(empresa.nit)
-            self._derivar("documento_remitente", f"{NIT} {self._nit_por_buzon}", ("correo_remitente",), "buzon_de_la_entidad")
 
     def _empresa_por_dominio_y_mencion(self) -> None:
         entidad = self._entidad_del_buzon()
@@ -1391,6 +1368,8 @@ class Resolutor:
             eleccion.advertencias.append("lectura_dudosa")
         self._discrepancias(campo, eleccion, validas[1:])
         self._contacto_distinto(campo, eleccion, validas[1:])
+        self._varios_en_la_cita(campo, eleccion)
+        self._correo_de_otra_persona(campo, eleccion)
         self._contacto_sin_contraste(campo, eleccion, validas[1:])
         referencia = self._referencias.get(campo)
         if referencia and opcion.fuente == INSTITUCIONAL:
@@ -1491,18 +1470,53 @@ class Resolutor:
 
     def _contacto_distinto(self, campo: str, eleccion: _Eleccion, otras: list[tuple[Opcion, Resultado]]) -> None:
         """La solicitud trae un teléfono o un correo y la fuente tiene otro: puede haber cambiado o ser de otro uso."""
-        if campo.rpartition("_")[0] not in _CONTACTO_DEL_TEXTO or eleccion.opcion.fuente not in (DOCUMENTO, INSTITUCIONAL):
+        dato, _, rol = campo.rpartition("_")
+        entidad = self._es_entidad(rol)
+        if dato not in (*_CONTACTO_DEL_TEXTO, *(("direccion",) if entidad else ())) \
+                or eleccion.opcion.fuente not in (DOCUMENTO, INSTITUCIONAL):
             return
         propio = eleccion.resultado.normalizado or eleccion.opcion.valor
         distintos = [r.normalizado or o.valor for o, r in otras
                      if {o.fuente, eleccion.opcion.fuente} == {DOCUMENTO, INSTITUCIONAL}]
-        distintos = [v for v in dict.fromkeys(distintos) if not (v.endswith(propio) or propio.endswith(v))]
+        distintos = [v for v in dict.fromkeys(distintos) if not _mismo_contacto(dato, v, propio)]
         if distintos:
             self._opciones_revision[campo] = [propio, *distintos]
-            if eleccion.opcion.fuente == INSTITUCIONAL and campo.startswith("telefono_"):
+            if eleccion.opcion.fuente == INSTITUCIONAL and (dato == "telefono" or entidad):
                 self._hallazgos.append((f"fuente:contacto_distinto:{campo}", None))
             else:
                 eleccion.advertencias.append("contacto_distinto_al_registrado")
+
+    def _varios_en_la_cita(self, campo: str, eleccion: _Eleccion) -> None:
+        dato = campo.rpartition("_")[0]
+        if dato not in _CONTACTO_DEL_TEXTO or eleccion.opcion.fuente != DOCUMENTO:
+            return
+        propio = eleccion.resultado.normalizado or eleccion.opcion.valor
+        otros = [v for v in _otros_en_la_cita(dato, self._esquema.campos[campo].validador, propio,
+                                              eleccion.opcion.evidencia.cita or "")
+                 if not _mismo_contacto(dato, v, propio)]
+        if otros:
+            self._opciones_revision[campo] = list(dict.fromkeys([*(self._opciones_revision.get(campo) or [propio]),
+                                                                 *otros]))
+
+    def _correo_de_otra_persona(self, campo: str, eleccion: _Eleccion) -> None:
+        if campo != "correo_afectado" or eleccion.opcion.fuente not in (DOCUMENTO, DERIVADO):
+            return
+        correo = eleccion.resultado.normalizado or eleccion.opcion.valor
+        if _nombre_en_correo(correo, self._palabras_del_nombre("afectado")):
+            return
+        afectado = self._nombre_solicitud("afectado", None) or self._referencias.get("nombre_afectado") or ""
+        for opcion in self._ops.get("nombre_remitente", []):
+            nombre = opcion.valor
+            if es_razon_social(nombre) or (afectado and contrastar_nombres(nombre, afectado) != DISTINTO):
+                continue
+            palabras = [p for p in re.findall(r"[a-z]+", plegar(nombre)) if p not in _palabras_nombre_omitidas()]
+            if _nombre_en_correo(correo, palabras):
+                eleccion.advertencias.append("correo_de_otra_persona")
+                return
+
+    def _es_entidad(self, rol: str) -> bool:
+        consulta = self._consultas.get(rol)
+        return rol == "remitente" and consulta is not None and consulta.empresa and consulta.encontrado
 
     def _otra_lectura_del_documento(self, campo: str, elegido: Resultado, opcion: Opcion, resultado: Resultado) -> bool:
         a, b = _comparable("documento", elegido), _comparable("documento", resultado)
@@ -1543,6 +1557,8 @@ class Resolutor:
                 self._hallazgos.append((f"lectura_sin_confirmar:{campo}", None))
         if opcion.fuente == DERIVADO and opcion.regla == _COPIADO_DEL_AFECTADO:
             confianza = min(confianza, self._confianza("documento_remitente"))
+        if eleccion.resultado.severidad == REVISION:
+            confianza = min(confianza, self._cf.aviso)
         for rol in _ROLES:
             consulta = self._consultas.get(rol)
             no_encontrada_empresa = consulta is not None and consulta.empresa and not consulta.encontrado
@@ -1576,11 +1592,35 @@ class Resolutor:
             return EstadoCampo(campo=campo, obligatorio=obligatorio, validacion=_validacion(rechazado))
         return EstadoCampo(
             campo=campo, obligatorio=obligatorio, valor=eleccion.resultado.normalizado,
-            fuente=eleccion.opcion.fuente, metodo=eleccion.opcion.metodo, evidencia=eleccion.opcion.evidencia,
+            fuente=eleccion.opcion.fuente, metodo=eleccion.opcion.metodo,
+            evidencia=self._escrito_igual(campo, eleccion) or eleccion.opcion.evidencia,
             derivado_de=list(eleccion.opcion.origenes), regla=eleccion.opcion.regla,
             validacion=_validacion(eleccion.resultado), confianza=self._confianza(campo),
             advertencias=list(dict.fromkeys(eleccion.advertencias)),
             opciones=self._opciones_de(campo, eleccion), documentos=eleccion.documentos)
+
+    def _escrito_igual(self, campo: str, eleccion: _Eleccion) -> Evidencia | None:
+        if eleccion.opcion.fuente not in (INSTITUCIONAL, REGISTRO_PUBLICO) \
+                or eleccion.opcion.evidencia.fragmento_id not in _NOMBRES_EVIDENCIA:
+            return None
+        d = self._esquema.campos[campo]
+        dato = campo.rpartition("_")[0]
+        for opcion in self._ordenadas(campo):
+            if opcion.fuente not in (DOCUMENTO, FORMULARIO) or opcion.dudosa:
+                continue
+            resultado = validar(d.validador, opcion.valor)
+            if not resultado.utilizable:
+                continue
+            if dato in ("telefono", "direccion", "correo"):
+                igual = _mismo_contacto(dato, resultado.normalizado or opcion.valor,
+                                        eleccion.resultado.normalizado or eleccion.opcion.valor)
+            elif d.validador in _NOMBRES:
+                igual = contrastar_nombres(opcion.valor, eleccion.opcion.valor) == IGUAL
+            else:
+                igual = _comparable(d.validador, resultado) == _comparable(d.validador, eleccion.resultado)
+            if igual:
+                return opcion.evidencia
+        return None
 
     def _opciones_de(self, campo: str, eleccion: _Eleccion) -> list[str]:
         if campo in self._opciones_revision:
@@ -1643,6 +1683,20 @@ class Resolutor:
         if opcion.fuente != DOCUMENTO:
             return None
         return tipo_en_cita(opcion.evidencia.cita, numero) or self._tipo_junto_al_numero(numero)
+
+    def _regla_del_tipo(self, opcion: Opcion, tipo: str) -> str:
+        numero = separar_tipo(opcion.valor)[1]
+        if opcion.fuente == FORMULARIO:
+            return "tipo_escrito_con_el_numero"
+        origen = self._primera(opcion.origenes[0]) if opcion.fuente == DERIVADO and opcion.origenes else opcion
+        if origen is not None and origen.fuente in (DOCUMENTO, FORMULARIO) \
+                and normalizar_tipo(tipo_en_cita(origen.evidencia.cita, numero)) == normalizar_tipo(tipo):
+            return "tipo_escrito_con_el_numero"
+        if opcion.fuente == DERIVADO and normalizar_tipo(tipo) == NIT:
+            return "entidad_se_identifica_con_nit"
+        if self._tipo_junto_al_numero(numero) == tipo:
+            return "tipo_escrito_en_otra_parte"
+        return "tipo_dado_con_el_numero"
 
     def _tipo_junto_al_numero(self, numero: str) -> str | None:
         """Una tabla cita la fila sin la etiqueta; el mismo número con su etiqueta en otra parte de la solicitud la dice."""

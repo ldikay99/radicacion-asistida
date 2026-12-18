@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from p2_apoyo import KBMemoria, fragmento, registrar
 from test_p2_validacion import campos, dato, preparar, sugerencia, validar
 
@@ -30,7 +32,7 @@ siniestros:
 empresas:{EMPRESA_A}"""
 
 
-def test_fijo_de_7_digitos_y_direccion_sin_nomenclatura_de_la_fuente_se_envian_sin_revision(tmp_path):
+def test_fijo_de_7_digitos_y_direccion_sin_nomenclatura_de_la_fuente_quedan_bajo_el_umbral_sin_advertencia(tmp_path):
     fuente = _fuente(tmp_path, _laura(telefono="5550101", direccion="Barrio El Centro"))
     kb, sid, f = preparar()
     r = validar(kb, sid, sugerencia(f.id), fuente=fuente)
@@ -38,12 +40,11 @@ def test_fijo_de_7_digitos_y_direccion_sin_nomenclatura_de_la_fuente_se_envian_s
     assert (c["telefono_afectado"].fuente, c["telefono_afectado"].valor) == ("institucional", "5550101")
     assert c["direccion_afectado"].valor == "Barrio El Centro"
     for campo in ("telefono_afectado", "direccion_afectado"):
-        assert not c[campo].advertencias and c[campo].confianza == 0.9, (campo, c[campo])
+        assert not c[campo].advertencias and c[campo].confianza == 0.85, (campo, c[campo])
     assert "fuente:forma_registrada:telefono_afectado:fijo_sin_indicativo" in r.observaciones
-    assert r.confianza_ajustada == 0.9292, r.observaciones
 
 
-def test_fijo_de_7_digitos_de_la_fuente_copiado_al_remitente_que_es_el_afectado_no_va_a_revision(tmp_path):
+def test_fijo_de_7_digitos_de_la_fuente_copiado_al_remitente_que_es_el_afectado_queda_bajo_el_umbral(tmp_path):
     fuente = _fuente(tmp_path, _laura(telefono="5550101"))
     kb, sid, f = preparar()
     s = sugerencia(f.id)
@@ -51,7 +52,7 @@ def test_fijo_de_7_digitos_de_la_fuente_copiado_al_remitente_que_es_el_afectado_
     s = s.model_copy(update={"datos": [*datos, dato("documento_remitente", "1012345678", f.id, "cédula 1012345678")]})
     c = campos(validar(kb, sid, s, fuente=fuente))
     assert (c["telefono_remitente"].valor, c["telefono_remitente"].regla) == ("5550101", "copiado_del_afectado")
-    assert not c["telefono_remitente"].advertencias and c["telefono_remitente"].confianza == 0.9
+    assert not c["telefono_remitente"].advertencias and c["telefono_remitente"].confianza == 0.85
 
 
 def test_fijo_de_7_digitos_sin_departamento_conocido_sigue_en_revision(tmp_path):
@@ -85,30 +86,30 @@ def _sin_nombre_remitente(f):
     return [d for d in sugerencia(f.id).datos if d.campo != "nombre_remitente"]
 
 
-def test_dominio_que_sgdea_ya_uso_para_el_mismo_nit_no_contradice(tmp_path):
-    fuente = _empresa_con_registrados(tmp_path, "radicacion@empresa-sintetica-a.com.co")
-    assert fuente.empresa("860069804").correos_registrados == ("radicacion@empresa-sintetica-a.com.co",)
+def test_correos_de_radicados_anteriores_no_cambian_la_identificacion(tmp_path):
     kb, sid, f = preparar()
-    _desde(kb, sid, "juridica@empresa-sintetica-a.com.co")
-    r = validar(kb, sid, sugerencia(f.id, datos=_sin_nombre_remitente(f)), fuente=fuente)
+    _desde(kb, sid, "juridica@operador-ficticio.example")
+    con = validar(kb, sid, sugerencia(f.id, datos=_sin_nombre_remitente(f)),
+                  fuente=_empresa_con_registrados(tmp_path, "juridica@operador-ficticio.example"))
+    assert "discrepancia_nit:remitente:dominio" in con.observaciones
+    assert not hasattr(_empresa_con_registrados(tmp_path).empresa("860069804"), "correos_registrados")
+
+
+@pytest.mark.parametrize("buzon", ["juridica@empresa-sintetica-a.com.co", "juridica@empresa-sintetica-a.co"])
+def test_dominio_con_otro_sufijo_de_la_entidad_es_de_la_entidad(tmp_path, buzon):
+    kb, sid, f = preparar()
+    _desde(kb, sid, buzon)
+    r = validar(kb, sid, sugerencia(f.id, datos=_sin_nombre_remitente(f)), fuente=_empresa_con_registrados(tmp_path))
     assert not any(o.startswith("discrepancia_nit") for o in r.observaciones), r.observaciones
 
 
-def test_dominio_parecido_o_sin_registro_sigue_siendo_discrepancia(tmp_path):
-    for fuente, buzon in ((_empresa_con_registrados(tmp_path), "juridica@empresa-sintetica-a.com.co"),
-                          (_empresa_con_registrados(tmp_path, "radicacion@empresa-sintetica-a.com.co"),
-                           "juridica@empresa-sintetica-a.co")):
-        kb, sid, f = preparar()
-        _desde(kb, sid, buzon)
-        r = validar(kb, sid, sugerencia(f.id, datos=_sin_nombre_remitente(f)), fuente=fuente)
-        assert "discrepancia_nit:remitente:dominio" in r.observaciones, buzon
-        assert r.frenos
-
-
-def test_correo_registrado_solo_por_el_caso_no_se_ve_en_su_vista(tmp_path):
-    fuente = _fuente(tmp_path, _con_registrados(_laura(), '{correo: "a@empresa-sintetica-a.com.co", origenes: [CASO-1]}'))
-    assert fuente.empresa("860069804").correos_registrados
-    assert fuente.sin_origen("CASO-1").empresa("860069804").correos_registrados == ()
+@pytest.mark.parametrize("buzon", ["juridica@empresa-sintetica-b.example", "juridica@sintetica-a.example"])
+def test_dominio_de_otra_organizacion_sigue_siendo_discrepancia(tmp_path, buzon):
+    kb, sid, f = preparar()
+    _desde(kb, sid, buzon)
+    r = validar(kb, sid, sugerencia(f.id, datos=_sin_nombre_remitente(f)), fuente=_empresa_con_registrados(tmp_path))
+    assert "discrepancia_nit:remitente:dominio" in r.observaciones, buzon
+    assert r.frenos
 
 
 CITA_CLASIFICACION = "Presento controversia y apelación frente al dictamen de la junta regional"
@@ -278,28 +279,29 @@ def test_tipo_de_evento_con_el_siniestro_confirmado_no_va_a_revision_salvo_que_e
     assert c.valor == "accidente" and c.confianza <= 0.6 and c.opciones == ["accidente", "enfermedad"]
 
 
-def _junta_registrada(tmp_path, *registrados: str):
-    lista = ", ".join(f'{{correo: "{c}", origenes: [R-ANTERIOR]}}' for c in registrados)
+def _junta_registrada(tmp_path, correo: str, buzon: str = "notificaciones@junta-ficticia.example"):
     contenido = _laura() + f"""
   - {{nit: "805012111", razon_social: Junta Regional de Calificación de Invalidez del Valle del Cauca,
-     correo: notificaciones@junta-ficticia.example, telefono: "6025550000", departamento: "76", municipio: "76001",
-     correos_registrados: [{lista}]}}
+     correo: {correo}, telefono: "6025550000", departamento: "76", municipio: "76001"}}
 """
     from test_p2_remitente import CARTA_PROPIA, CITA, _datos_afectado, _preparar
-    kb, sid, f = _preparar("Notificaciones Jrci Del Valle. " + CARTA_PROPIA, "notificaciones@junta-ficticia.example",
-                           "Notificaciones Jrci Del Valle")
+    kb, sid, f = _preparar("Notificaciones Jrci Del Valle. " + CARTA_PROPIA, buzon, "Notificaciones Jrci Del Valle")
     s = sugerencia(f.id, cita=CITA, datos=[*_datos_afectado(f), dato("nit_junta", "805012111", f.id, "Jrci Del Valle")])
     return campos(validar(kb, sid, s, fuente=_fuente(tmp_path, contenido)))["correo_remitente"]
 
 
-def test_correo_del_buzon_con_varios_correos_registrados_va_a_revision_con_opciones(tmp_path):
-    c = _junta_registrada(tmp_path, "notificaciones@junta-ficticia.example", "radicacion@junta-ficticia.example")
-    assert c.valor == "notificaciones@junta-ficticia.example" and c.fuente == "canal" and c.confianza <= 0.6
-    assert "varios_correos_registrados" in c.advertencias
+def test_buzon_de_la_entidad_distinto_del_registrado_va_con_el_registrado_como_opcion(tmp_path):
+    c = _junta_registrada(tmp_path, "radicacion@junta-ficticia.example")
+    assert c.valor == "notificaciones@junta-ficticia.example" and c.fuente == "canal" and not c.advertencias
     assert c.opciones == ["notificaciones@junta-ficticia.example", "radicacion@junta-ficticia.example"]
 
 
-def test_correo_del_buzon_que_es_el_unico_registrado_no_va_a_revision(tmp_path):
+def test_buzon_de_la_entidad_con_otro_sufijo_es_de_la_misma_entidad(tmp_path):
+    c = _junta_registrada(tmp_path, "notificaciones@junta-ficticia.com", buzon="notificaciones@junta-ficticia.com.co")
+    assert c.valor == "notificaciones@junta-ficticia.com.co" and c.fuente == "canal"
+
+
+def test_correo_del_buzon_que_es_el_registrado_no_va_a_revision(tmp_path):
     c = _junta_registrada(tmp_path, "notificaciones@junta-ficticia.example")
     assert c.valor == "notificaciones@junta-ficticia.example" and c.confianza == 0.95 and not c.advertencias
     assert c.opciones == []

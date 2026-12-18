@@ -77,6 +77,8 @@ def _rol(campo: str) -> str | None:
 
 
 REGISTROS = {"institucional": "Radicados anteriores", "registro_publico": "Registro público"}
+_TAMBIEN_EN = {"institucional": "También está en radicados anteriores.",
+               "registro_publico": "También está en el registro público."}
 _TIPO_DEL_REGISTRO = "Tipo según radicados anteriores"
 _SE_BUSCAN = ("correo_", "telefono_", "direccion_", "nombre_", "documento_", "numero_")
 
@@ -98,7 +100,7 @@ def _escrito(f: dict, documentos: dict) -> dict | None:
     if re.fullmatch(r"[\d.\s,+()-]+", valor):
         patron = r"(?<!\d)(?<!\d[.,-])" + r"[.\s,-]?".join(ubicacion.digitos(valor)) + r"(?!\d|[.,-]\d)"
     else:
-        patron = r"[\W_]+".join(re.escape(x) for x in re.findall(r"[^\W_]+", _plano(valor)))
+        patron = r"(?<![^\W_])" + r"[\W_]+".join(re.escape(x) for x in re.findall(r"[^\W_]+", _plano(valor))) + r"(?![^\W_])"
     for d in documentos.values():
         for p in d.get("paginas") or []:
             for x in p.get("fragmentos") or []:
@@ -137,7 +139,8 @@ def respaldo(f: dict, a: dict, documentos: dict | None = None, _vistos: frozense
     if f.get("cita") and ub.get("documento"):
         literal = fuente != "clasificacion" and _aparece(f, f["cita"])
         return {"documento": ub["documento"], "nombre": ub.get("nombre"), "pagina": ub.get("pagina") or 1,
-                "cita": f["cita"], **propio, "tipo": "escrito" if literal else "entendido", "nota": ""}
+                "cita": f["cita"], **propio, "tipo": "escrito" if literal else "entendido",
+                "nota": _TAMBIEN_EN.get(fuente, "")}
     mensaje = {"documento": "cuerpo", "nombre": "Mensaje del correo", "pagina": 1, "cita": None, **propio}
     if fuente == "canal":
         return {**mensaje, "tipo": "correo", "marca": "de", "nota": "Es la dirección desde la que llegó el correo."}
@@ -236,8 +239,7 @@ def estado_dato(f: dict, a: dict, revision: dict[str, str]) -> dict:
         motivo = (f.get("advertencias") or [None])[0] or revision.get(f["campo"])
         if motivo is None and f.get("pendiente"):
             motivo = "Sin frase que lo respalde"
-        registrada = any(c.startswith(f"fuente:forma_registrada:{f['campo']}:") for c in a.get("codigos") or [])
-        if motivo is None and f.get("valido") is False and not registrada:
+        if motivo is None and f.get("valido") is False:
             motivo = nota or "Formato raro"
         if motivo == _CITA_RECHAZADA and fuente != "documento":
             motivo = _SIN_FRASE_PROPIA
@@ -245,7 +247,7 @@ def estado_dato(f: dict, a: dict, revision: dict[str, str]) -> dict:
             codigo, linea = "revisar", legible(motivo)
         elif (veces := f.get("documentos") or 0) > 1:
             linea += f" · Está en {veces} documentos"
-        if not motivo and f["campo"].startswith("telefono_") and f.get("otros_valores"):
+        if not motivo and f["campo"].startswith(("telefono_", "correo_", "direccion_")) and f.get("otros_valores"):
             linea += f" · La solicitud trae otro: {', '.join(f['otros_valores'])}"
     rotulo, nivel = ESTADOS.get(codigo, ("", "neutra"))
     return {"codigo": codigo, "rotulo": rotulo, "nivel": nivel, "quien": quien, "linea": linea}
@@ -339,20 +341,26 @@ _POR_DATO = {"identidad_no_confirmada": ("fuente:identidad_no_confirmada:", "doc
              "cita_rechazada": ("cita_rechazada:", "", "frase no encontrada")}
 
 
-def _motivo_con_dato(codigo: str, observaciones: list[str]) -> str | None:
-    """«Documento del afectado: no está en radicados anteriores», con el dato al que se refiere el motivo."""
+def _datos_del_motivo(codigo: str, observaciones: list[str], d: dict,
+                      campos: list[dict]) -> tuple[list[str], str] | None:
+    if codigo == "dato_bajo_el_minimo":
+        umbral = d.get("umbral") or 0
+        bajos = sorted((f for f in campos if f.get("valor") and f.get("confianza") is not None
+                        and f["confianza"] < umbral), key=lambda f: f["confianza"])
+        return ([bajos[0].get("etiqueta") or vista.etiqueta(bajos[0]["campo"])],
+                f"seguridad baja ({_pct(bajos[0]['confianza'])})") if bajos else None
     if codigo not in _POR_DATO:
         return None
     prefijo, antes, que = _POR_DATO[codigo]
-    campos = list(dict.fromkeys(antes + o[len(prefijo):].split(":")[0] for o in observaciones if o.startswith(prefijo)))
-    return f"{_lista([vista.etiqueta(c) for c in campos], 2)}: {que}" if campos else None
+    nombres = list(dict.fromkeys(antes + o[len(prefijo):].split(":")[0] for o in observaciones if o.startswith(prefijo)))
+    return ([vista.etiqueta(c) for c in nombres], que) if nombres else None
 
 
 def _meta(d: dict) -> str:
     return f"Seguridad {_pct(d.get('confianza'))}, meta {_pct(d.get('umbral'))}"
 
 
-def razones(d: dict, datos: dict, tipo: dict | None) -> dict:
+def razones(d: dict, datos: dict, tipo: dict | None, campos: list[dict] | None = None) -> dict:
     """Las razones de la ruta en palabras simples, la más importante primero (la pantalla muestra hasta tres)."""
     codigos = list(d.get("motivos_codigos") or [])
     textos = list(d.get("motivos") or [])
@@ -370,19 +378,34 @@ def razones(d: dict, datos: dict, tipo: dict | None) -> dict:
                           "detalle": _lista([r["etiqueta"] for r in datos["revisar"]]), "nivel": "aviso"}))
     hay_datos = bool(datos["faltan"] or datos["revisar"])
     alineados = len(textos) == len(codigos)
+    por_dato: dict[str, list[tuple[int, str]]] = {}
     for i, codigo in enumerate(codigos):
-        texto = _motivo_con_dato(codigo, observaciones) or legible(textos[i] if alineados else
-                                                                   vista.MOTIVOS.get(codigo, codigo))
         if codigo in _MOTIVOS_DE_DATOS and (hay_datos or d.get("incompleto")):
             continue
+        if codigo == "confianza_bajo_umbral" and (hay_datos or d.get("incompleto")):
+            continue
+        prioridad = _PRIORIDAD.get(codigo, 7)
+        del_dato = _datos_del_motivo(codigo, observaciones, d, campos or [])
+        en_revision = {r["etiqueta"] for r in datos["revisar"]}
+        if del_dato and codigo == "dato_bajo_el_minimo" and set(del_dato[0]) <= en_revision:
+            continue
+        if del_dato:
+            for etiqueta in del_dato[0]:
+                por_dato.setdefault(etiqueta, []).append((prioridad, del_dato[1]))
+            continue
+        texto = legible(textos[i] if alineados else vista.MOTIVOS.get(codigo, codigo))
         if codigo == "confianza_bajo_umbral":
-            if hay_datos or d.get("incompleto"):
-                continue
             texto = _meta(d)
         if codigo == "tipo_no_determinado" or (codigo == "sin_sugerencia" and not tipo):
             texto = vista.MOTIVOS["tipo_no_determinado"]
         nivel = "falta" if codigo in _MOTIVOS_SEGURIDAD or codigo.startswith("discrepancia") else "aviso"
-        lista.append((_PRIORIDAD.get(codigo, 7), {"texto": texto, "nivel": nivel}))
+        lista.append((prioridad, {"texto": texto, "nivel": nivel}))
+    juntos: dict[tuple[str, ...], list[str]] = {}
+    for etiqueta, motivos in por_dato.items():
+        juntos.setdefault(tuple(dict.fromkeys(que for _, que in sorted(motivos))), []).append(etiqueta)
+    for ques, etiquetas in juntos.items():
+        prioridad = min(p for e in etiquetas for p, _ in por_dato[e])
+        lista.append((prioridad, {"texto": f"{_lista(etiquetas, 2)}: {'; '.join(ques)}", "nivel": "aviso"}))
     if tipo and not tipo.get("evidencias") and "sin_evidencia_clasificacion" in observaciones:
         lista.append((4, {"texto": "Trámite sin frase que lo respalde", "nivel": "aviso"}))
     ordenadas = [r for _, r in sorted(lista, key=lambda x: x[0])]
@@ -402,6 +425,7 @@ def _lista(nombres: list[str], tope: int = 4) -> str:
 _EXPLICACION_HALLAZGO = {
     "pdf_texto_oculto": "Puede no verse al abrir el PDF; nunca se sigue como orden.",
     "instruccion_oculta": "Nunca se obedece; el caso va a una Persona.",
+    "texto_oculto_correo": "Texto que no se ve al abrir el correo; no trae órdenes y no se lee.",
 }
 
 
@@ -491,7 +515,7 @@ def corrida(datos: dict) -> dict:
         "tramite": nombre_tramite(t.get("codigo"), t.get("nombre"), t.get("subtipo")),
         "datos": resumen,
         "porcentajes": porcentajes(r, resumen),
-        "razones": razones(d, resumen, tipo) if d else None,
+        "razones": razones(d, resumen, tipo, a.get("campos")) if d else None,
         "seguridad": seguridad(r.get("recepcion") or {}),
         "lectura": lectura(r),
         "clasificacion": clasificacion(a),
@@ -538,7 +562,7 @@ def resumen_caso(resultado: dict | None) -> dict | None:
     datos = resumen_datos(a)
     d = resultado.get("decision") or {}
     t = a.get("tipo") or {}
-    principales = razones(d, datos, t)["principales"] if d.get("ruta") != "automatica" else []
+    principales = razones(d, datos, t, a.get("campos"))["principales"] if d.get("ruta") != "automatica" else []
     return {"ruta": d.get("ruta"), "tipo": t.get("nombre"), "subtipo": t.get("subtipo"),
             "tramite": nombre_tramite(t.get("codigo"), t.get("nombre"), t.get("subtipo")),
             "faltan": len(datos["faltan"]), "revisar": len(datos["revisar"]), "frase": datos["frase"],

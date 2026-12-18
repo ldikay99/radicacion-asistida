@@ -221,7 +221,7 @@ def test_un_dato_pendiente_dice_que_le_pasa():
                            "fuente:formato_invalido:genero_afectado"])
     presentacion.resumen_datos(a)
     linea = {f["campo"]: (f["estado"]["codigo"], f["estado"]["linea"]) for f in a["campos"]}
-    assert linea["telefono_remitente"][0] == "institucional"
+    assert linea["telefono_remitente"] == ("revisar", "Es un fijo sin indicativo")
     assert linea["genero_afectado"][0] == "falta" and "radicados anteriores" in linea["genero_afectado"][1]
     assert linea["correo_remitente"] == ("revisar", "Formato raro")
 
@@ -355,3 +355,39 @@ def test_los_porcentajes_del_caso_salen_siempre_y_el_total_solo_cuando_se_puede_
     vacio = {"total": 0, "atencion": 0}
     assert presentacion.porcentajes({"analisis": {}, "documentos": {}, "decision": None}, vacio)["datos"] is None
     assert presentacion.resumen_caso({"analisis": a, "decision": r["decision"]})["listos"] == 0.75
+
+
+def test_una_cita_solo_respalda_si_trae_el_valor_completo():
+    docs = {"cuerpo": {"id": "cuerpo", "nombre": "cuerpo", "paginas": [
+        {"numero": 1, "fragmentos": [{"texto": "De: Junta <radicacion@junta.com>"}]}]}}
+    a = _analisis(_campo("correo_remitente", "radicacion@junta.co", fuente="institucional", metodo="institucional"))
+    assert presentacion.respaldo(a["campos"][0], a, docs)["tipo"] == "registro"
+
+
+def test_un_dato_del_registro_igual_al_documento_abre_el_documento_y_dice_que_coincide():
+    a = _persona(_campo("genero_afectado", "MUJER", fuente="institucional", metodo="institucional", cita="sexo femenino",
+                        ubicacion={"documento": "anx_1", "nombre": "a.pdf", "pagina": 2}),
+                 _campo("direccion_remitente", "Carrera 7 # 71-21", fuente="institucional", metodo="institucional",
+                        cita="Carrera 7 # 71-21", ubicacion={"documento": "anx_1", "nombre": "a.pdf", "pagina": 1}))
+    r = _respaldos(a)
+    assert (r["genero_afectado"]["documento"], r["genero_afectado"]["tipo"]) == ("anx_1", "entendido")
+    assert (r["direccion_remitente"]["tipo"], r["direccion_remitente"]["nota"]) == \
+        ("escrito", "También está en radicados anteriores.")
+
+
+def test_otra_direccion_o_correo_de_la_solicitud_se_dice_en_la_linea():
+    a = _analisis(_campo("direccion_remitente", "Carrera 7 # 71-21", fuente="institucional", metodo="institucional",
+                         otros_valores=["Calle 1 # 2-3"]))
+    presentacion.resumen_datos(a)
+    assert "La solicitud trae otro: Calle 1 # 2-3" in a["campos"][0]["estado"]["linea"]
+
+
+def test_razones_del_mismo_dato_van_juntas_y_el_dato_bajo_el_minimo_se_nombra():
+    d = {"ruta": "radicador", "umbral": 0.9, "motivos_codigos": ["identidad_no_confirmada", "dato_bajo_el_minimo"],
+         "motivos": ["x", "y"]}
+    campos_ = [{"campo": "telefono_remitente", "etiqueta": "Teléfono de quien envía", "valor": "1", "confianza": 0.85},
+               {"campo": "nombre_afectado", "etiqueta": "Nombre del afectado", "valor": "A", "confianza": 0.95}]
+    r = presentacion.razones(d, {"faltan": [], "revisar": []}, None, campos_)
+    textos = [x["texto"] for x in r["principales"] + r["resto"]]
+    assert "Teléfono de quien envía: seguridad baja (85 %)" in textos
+    assert "Un dato con seguridad baja" not in textos

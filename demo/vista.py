@@ -48,7 +48,7 @@ VALORES = {
 }
 MOTIVOS = {
     "asignacion_automatica_desactivada": "Radicación automática apagada",
-    "hallazgo_seguridad": "Un anexo tiene un riesgo de seguridad",
+    "hallazgo_seguridad": "La solicitud tiene un riesgo de seguridad",
     "duplicado": "Es igual a una solicitud ya recibida",
     "ia_no_disponible": "La IA no respondió: reprocese más tarde",
     "sin_sugerencia": "La IA no dio una propuesta",
@@ -80,12 +80,14 @@ MOTIVOS = {
 HALLAZGOS = {
     "pdf_texto_oculto": "Texto oculto en el PDF",
     "instruccion_oculta": "Órdenes ocultas para la IA",
+    "texto_oculto_correo": "Texto oculto en el correo",
     "tipo_no_permitido": "Tipo de archivo no permitido",
     "enlace_externo": "Trae un enlace: no se abre",
     "documentos_solo_por_enlace": "Los documentos vienen solo por enlace: pídalos",
     "anexo_sin_lectura_completa": "No se leyó completo",
 }
 _SIN_MOSTRAR = {"extension_corregida"}
+_INFORMATIVOS_VISIBLES = {"enlace_externo", "texto_oculto_correo"}
 AVISOS = {
     "texto_oculto_con_datos": ("Texto oculto con datos u órdenes: no se usa", "alerta"),
     "texto_oculto_omitido": ("Texto oculto: no se usa", "info"),
@@ -143,10 +145,13 @@ ADVERTENCIAS = {
     "remitente_registrado_como_afectado": "Se usa el documento del afectado",
     "remitente_sin_documento": "Quien envía no da documento",
     "siniestro_con_varios_tipos_de_evento": "El siniestro tiene varios tipos: elija",
+    "correo_de_otra_persona": "Lleva el nombre de otra persona: confírmelo",
 }
 REGLAS = {
     "correo_de_quien_envia": "Es el afectado: escribe desde su correo",
     "tipo_escrito_con_el_numero": "Escrito junto al número",
+    "tipo_escrito_en_otra_parte": "Escrito junto al número en otra parte de la solicitud",
+    "tipo_dado_con_el_numero": "Dado con el número; la frase no trae la sigla",
     "tipo_por_la_forma_del_numero": "Deducido por la forma del número",
     "nit_de_la_entidad_que_remite": "NIT de la entidad que envía",
     "mismo_documento_que_el_afectado": "Mismo documento: es el afectado",
@@ -245,7 +250,8 @@ def armar(e, solicitud_id: str | None, eventos: list[dict], caso: dict,
         "documentos": documentos,
         "analisis": _analisis(e, caso, por_id, documentos, eventos) if caso else None,
         "decision": _decision(e, caso, solicitud) if caso else None,
-        "linea_de_tiempo": linea_de_tiempo(eventos, verificacion=verificacion, tiempos=tiempos),
+        "linea_de_tiempo": linea_de_tiempo(eventos, verificacion=verificacion, tiempos=tiempos,
+                                           nombres={a.id: a.nombre for a in solicitud.anexos}),
     }
 
 
@@ -333,6 +339,15 @@ def _mensaje(s) -> dict:
             "campos": [{"etiqueta": _humano(k), "valor": v} for k, v in s.campos.items()]}
 
 
+_FIRMA_SIN_RAICES = ("Firma sin verificar", "info")
+
+
+def _aviso(err: dict) -> tuple[str, str]:
+    if err.get("codigo") == "firma_integra_sin_confianza" and "sin_raices_configuradas" in str(err.get("detalle")):
+        return _FIRMA_SIN_RAICES
+    return AVISOS.get(err.get("codigo"), (_humano(str(err.get("codigo"))), "aviso"))
+
+
 def _avisos_por_anexo(eventos: list[dict]) -> dict[str, list[dict]]:
     salida: dict[str, list[dict]] = defaultdict(list)
     for ev in eventos:
@@ -340,8 +355,14 @@ def _avisos_por_anexo(eventos: list[dict]) -> dict[str, list[dict]]:
             continue
         for err in ev["detalle"].get("errores") or []:
             anexo = str(err.get("documento_id", "")).split(":", 1)[0]
-            texto, nivel = AVISOS.get(err.get("codigo"), (_humano(str(err.get("codigo"))), "aviso"))
-            salida[anexo].append({"codigo": err.get("codigo"), "texto": texto, "nivel": nivel})
+            texto, nivel = _aviso(err)
+            previo = next((a for a in salida[anexo] if a["codigo"] == err.get("codigo") and a["base"] == texto), None)
+            if previo is not None and str(err.get("codigo")).startswith("firma_"):
+                previo["veces"] += 1
+                previo["texto"] = f"{texto}: {previo['veces']} firmas"
+                continue
+            salida[anexo].append({"codigo": err.get("codigo"), "texto": texto, "nivel": nivel, "base": texto,
+                                  "veces": 1})
     return salida
 
 
@@ -359,7 +380,7 @@ def _hallazgos(eventos: list[dict]) -> list[dict]:
             if h.get("anexo_id") in abiertos and h.get("codigo") in _DE_CLAVE:
                 continue
             if (h.get("codigo"), h.get("anexo_id")) in vistos or h.get("codigo") in _SIN_MOSTRAR or (
-                    h.get("severidad") == "informativo" and h.get("codigo") != "enlace_externo"):
+                    h.get("severidad") == "informativo" and h.get("codigo") not in _INFORMATIVOS_VISIBLES):
                 continue
             vistos.add((h.get("codigo"), h.get("anexo_id")))
             salida.append({"anexo_id": h.get("anexo_id"), "codigo": h.get("codigo"), "severidad": h.get("severidad"),
@@ -747,27 +768,43 @@ def _formulario(r: dict, catalogo) -> dict:
 
 
 def linea_de_tiempo(eventos: list[dict], *, verificacion: dict | None = None,
-                    tiempos: list[float] | tuple = ()) -> list[dict]:
+                    tiempos: list[float] | tuple = (), nombres: dict[str, str] | None = None) -> list[dict]:
     """Pasos del historial real de la corrida, en lenguaje de negocio."""
-    pasos, pendiente, n_verificacion = [], None, 0
+    pasos, pendiente, n_verificacion, propuestos = [], None, 0, None
     for ev in eventos:
         if ev["etapa"] == "p2.verificacion":
             tiempo = tiempos[n_verificacion] if n_verificacion < len(tiempos) else None
             pendiente, n_verificacion = (ev, tiempo), n_verificacion + 1
             continue
+        if ev["etapa"] == "p2.sugerencia" and ev.get("accion") == "recibida":
+            propuestos = list((ev.get("detalle") or {}).get("datos") or [])
         if ev["etapa"] == "p2.validacion":
             d = ev.get("detalle") or {}
+            if propuestos is not None:
+                _datos_con_frase(pasos, propuestos, d.get("observaciones") or [])
+                propuestos = None
             if pendiente is not None:
                 pasos.append(paso_verificacion(pendiente[0], d.get("observaciones") or [], pendiente[1],
                                                verificacion or {}))
                 pendiente = None
             elif verificacion:
                 pasos.append(_sin_verificacion(d))
-        paso = _paso(ev)
+        paso = _paso(ev, nombres)
         if paso:
             paso["momento"] = ev.get("momento")
             pasos.append(paso)
     return pasos
+
+
+def _detalle_ia(n: int) -> str:
+    return f"trámite y {_plural(n, 'dato')}, cada uno con su frase"
+
+
+def _datos_con_frase(pasos: list[dict], propuestos: list[str], observaciones: list[str]) -> None:
+    descartados = {o.split(":")[2] for o in observaciones if o.startswith("ia:") and len(o.split(":")) >= 3}
+    paso = next((p for p in reversed(pasos) if p.get("clave") == "sugerencia" and p.get("nivel") == "ok"), None)
+    if paso is not None:
+        paso["detalle"] = _detalle_ia(sum(1 for c in propuestos if c not in descartados))
 
 
 def _nombre_fuentes(codigos) -> str:
@@ -821,7 +858,15 @@ def _plural(n: int, singular: str, plural: str | None = None) -> str:
     return f"{n} {singular if n == 1 else (plural or singular + 's')}"
 
 
-def _paso(ev: dict) -> dict | None:
+def _aviso_agrupado(texto: str, anexo: str | None, n: int, nombres: dict[str, str]) -> str:
+    if anexo is None:
+        return f"{texto} ({n})" if n > 1 else texto
+    if anexo not in nombres:
+        return f"{texto}: {_plural(n, 'firma')}" if n > 1 else texto
+    return f"{texto}: {_plural(n, 'firma')} en «{nombres[anexo]}»" if n > 1 else f"{texto} en «{nombres[anexo]}»"
+
+
+def _paso(ev: dict, nombres: dict[str, str] | None = None) -> dict | None:
     etapa, accion, d = ev["etapa"], ev["accion"], ev.get("detalle") or {}
     if etapa == "p1.registro" and accion == "registrada":
         n = d.get("anexos", 0)
@@ -839,12 +884,14 @@ def _paso(ev: dict) -> dict | None:
     if etapa == "p1.lectura" and accion.startswith("fase_"):
         if not d.get("textos"):
             return None
-        avisos = [AVISOS.get(x.get("codigo"), (_humano(str(x.get("codigo"))), "aviso")) for x in d.get("errores") or []]
+        errores = d.get("errores") or []
+        avisos = [_aviso(x) for x in errores]
         partes = []
         if d.get("fragmentos_sospechosos"):
             partes.append("Texto oculto con órdenes: se ignora")
-        conteo = Counter(a[0] for a in avisos)
-        resumidos = [f"{texto} ({n})" if n > 1 else texto for texto, n in conteo.most_common()]
+        conteo = Counter((texto, str(x.get("documento_id", "")).split(":", 1)[0]
+                          if str(x.get("codigo")).startswith("firma_") else None) for (texto, _), x in zip(avisos, errores))
+        resumidos = [_aviso_agrupado(texto, anexo, n, nombres or {}) for (texto, anexo), n in conteo.most_common()]
         partes += resumidos[:2] + ([f"y {_plural(len(resumidos) - 2, 'aviso')} más"] if len(resumidos) > 2 else [])
         if not partes:
             return None
@@ -857,8 +904,7 @@ def _paso(ev: dict) -> dict | None:
     if etapa == "p2.sugerencia":
         if accion == "recibida":
             n = len(d.get("datos") or [])
-            return {"clave": "sugerencia", "fase": "P2", "titulo": "IA",
-                    "detalle": f"trámite y {_plural(n, 'dato')}, cada uno con su frase", "nivel": "ok"}
+            return {"clave": "sugerencia", "fase": "P2", "titulo": "IA", "detalle": _detalle_ia(n), "nivel": "ok"}
         if accion == "falla_ia":
             return {"clave": "sugerencia", "fase": "P2", "titulo": "La IA no respondió",
                     "detalle": "reprocese más tarde", "nivel": "alerta"}

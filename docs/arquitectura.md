@@ -399,7 +399,7 @@ Cuando el canal es de un tercero queda la observación `correo_del_canal_es_de_u
 
 **Motivos de revisión obligatorios.** El umbral de confianza es configurable (de 0,5 a 1), así que las defensas de la identidad y de la lectura no dependen de él: `identidad_no_confirmada`, `discrepancia_documento`, `discrepancia_nit`, `lectura_ocr_sin_confirmar`, `cita_rechazada`, `afectado_sin_documento`, `registro_publico_nombre_no_coincide`, `registro_publico_no_registrado` y `registro_publico_cancelada_por_muerte` envían el caso al formulario con cualquier umbral.
 
-**Tipo de documento sin número.** Con el tipo "Ninguno" (NG) el número no se exige y se envía vacío a SGDEA. En medicina laboral, un afectado sin documento no se puede contrastar con la fuente: el caso va a revisión (`afectado_sin_documento`). En medicina laboral el afectado es un trabajador y un NIT no se toma como su documento.
+**Tipo de documento sin número.** Con el tipo "Ninguno" (NG) el número no se exige, pero SGDEA deja sin completar un radicado con ese tipo: el caso no se radica por API y va al formulario. En medicina laboral, un afectado sin documento no se puede contrastar con la fuente: el caso va a revisión (`afectado_sin_documento`). En medicina laboral el afectado es un trabajador y un NIT no se toma como su documento.
 
 ## Radicación sin duplicados
 

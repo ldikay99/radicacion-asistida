@@ -18,6 +18,8 @@ rutas:
   buscar_radicados: null
   trazabilidad_radicado: null
   formulario_validacion: null
+  presign: /api/v1/documentos/presign       # null: los archivos viajan en el mismo envío de la radicación
+  confirmar_documento: /api/v1/documentos/confirm
 
 # Tipos de gestión que se radican en SGDEA.
 tramites:
@@ -50,8 +52,10 @@ sistema:
     nombre: Radicación automática
     comentario: Radicación automática
   cabecera_idempotencia: null              # p. ej. Idempotency-Key: lleva el id de la solicitud
+  omitir_sin_dato: [numero_siniestro]      # sin dato el campo no se envía (un texto de relleno quedaría como dato)
 
-# Valor que se envía cuando un campo no obligatorio no tiene dato. Cada uso queda en la auditoría del caso.
+# Valor que se envía cuando un campo no obligatorio no tiene dato (y el que SGDEA muestra en radicados anteriores).
+# Cada uso queda en la auditoría del caso.
 si_falta:
   fecha_dictamen: "null"
   radicado_referenciado: ""
@@ -80,3 +84,38 @@ paginacion:
 personas:
   catalogo_genero: sgdea_personas          # valores.yaml → genero_por_fuente
   alternativas: [CC, TI, CE, PT, PE, PA]    # orden de prueba cuando el tipo de documento es dudoso
+
+# Soportes: se reservan, se cargan a la URL firmada y se confirman antes de radicar; la radicación lleva sus ids.
+almacenamiento:
+  modulo: MEDICINA
+  origen_tipo: RADICACION_TEMP
+  tipo_documento: ENTRADA
+  max_bytes_archivo: 52428800
+  max_bytes_total: 52428800                # suma de los soportes de una radicación
+  max_archivos: 30
+  extensiones: [pdf, doc, docx, xls, xlsx, xlsm, ppt, pptx, odt, ods, odp, rtf, txt, csv, xml, json, zip, rar, 7z,
+                jpg, jpeg, png, gif, bmp, tif, tiff, webp, heic, msg, eml, mp3, mp4, wav, m4a, ogg, p7m, p7s, p7z,
+                p12, pfx, cer, crt]
+
+# Constancia de ejecutoria: en SGDEA cierra el caso y lo envía al gestor de forma automática. Solo viaja junto con
+# la oficina automática y el tipo de solicitud de juntas; si no, va la oficina de respaldo y la constancia en false.
+constancia:
+  tipo_solicitud: 5
+  oficina_automatica: "14"
+  oficina_respaldo: "13"
+
+# Códigos que SGDEA admite en su catálogo pero que dejan el caso sin completar: no se radican automáticamente.
+no_radicables:
+  tipo_solicitud: [8]                       # Genérica
+  tipo_documento_remitente: [12]            # Ninguno
+  tipo_documento_afectado: [12]
+
+# Errores de la radicación. Toda falla llega como 400; el radicado puede quedar creado según la causa.
+errores:
+  antes_de_crear: [ML-VALIDATION, GLOBAL-MULTIPART, GLOBAL-HTTP]   # prefijos de códigos rechazados sin crear nada
+  codigo_radicacion: ML-RADICAR-0001
+  # Causas de ese código (inicio del mensaje, sin tildes ni el prefijo "Error al radicar entrada:") que SGDEA confirme
+  # que ocurren antes de crear el radicado: van al formulario (dato) o abren alerta (configuración). Mientras no lo
+  # confirme, toda causa queda por verificar y nunca se reenvía. Ej.: "no se encontro el evento": [tipo_evento]
+  causas_de_dato: {}
+  causas_de_configuracion: []

@@ -15,9 +15,9 @@ import httpx
 import pytest
 
 from demo.buzon import PRINCIPAL, Buzones
-from demo.llaves import Llaves
+from demo.llaves import LlaveApagada, Llaves
 from demo.motor import Motor
-from demo.radicacion_real import NoSeRadica, RadicacionReal, Registro
+from demo.radicacion_real import NoSeRadica, RadicacionReal, Registro, SalidaConLlave
 from demo.servidor import crear_servidor
 from tests.microsoft_falso import MicrosoftFalso
 from tests.unit import sgdea_apoyo as apoyo
@@ -500,3 +500,23 @@ def test_dos_servidores_no_comparten_la_carpeta_de_trabajo(tmp_path):
     assert primera is not None and _reservar(tmp_path / "t") is None
     primera.close()
     assert _reservar(tmp_path / "t") is not None
+
+
+def test_mientras_se_cargan_soportes_solo_salen_la_carga_y_su_confirmacion(tmp_path):
+    llaves = Llaves(tmp_path / "interruptores.jsonl")
+    salida = SalidaConLlave(llaves, frozenset({apoyo.RUTA_RADICAR}), apoyo.TOKEN_URL,
+                            httpx.MockTransport(lambda r: httpx.Response(200)),
+                            ruta_reserva=apoyo.RUTA_PRESIGN, ruta_confirmacion=apoyo.RUTA_CONFIRMAR)
+    cliente = httpx.Client(transport=salida)
+    with pytest.raises(LlaveApagada):
+        cliente.post(apoyo.URL + apoyo.RUTA_PRESIGN)
+    llaves.poner("radicar", True)
+    cliente.post(apoyo.URL + apoyo.RUTA_PRESIGN)
+    cliente.put(apoyo.ALMACEN_FIRMADO + "st-1")
+    cliente.post(apoyo.URL + apoyo.RUTA_CONFIRMAR)
+    for metodo, url in (("POST", "https://cualquiera.example/otra"), ("POST", apoyo.URL + "/trazabilidad/crear")):
+        with pytest.raises(LlaveApagada):
+            cliente.request(metodo, url)
+    llaves.poner("radicar", False)
+    with pytest.raises(LlaveApagada):
+        cliente.post(apoyo.URL + apoyo.RUTA_RADICAR)

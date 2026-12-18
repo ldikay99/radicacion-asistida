@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import threading
 from dataclasses import dataclass, field
 from email import policy
@@ -67,10 +68,14 @@ class RadicacionDemostracion:
         motivos = motivos_bloqueo_desde_auditoria(self.auditoria) if self.auditoria else None
         self._real = RadicacionSGDEA(cliente, self.almacen, self.catalogo, parametros, motivos_bloqueo=motivos)
         self._solicitud_actual: str | None = None
+        self._soportes: dict[str, dict] = {}
+        rutas = cliente.catalogo.rutas
+        self._presign, self._confirmar = rutas.presign, rutas.confirmar_documento
 
     def radicar(self, caso: Caso, solicitud: Solicitud) -> ResultadoRadicacion:
         with self._candado:
             self._solicitud_actual = solicitud.id
+            self._soportes.clear()
             try:
                 resultado = self._real.radicar(caso, solicitud)
             except EnvioDetenido:
@@ -90,14 +95,37 @@ class RadicacionDemostracion:
         if not url.startswith(URL_FICTICIA + "/"):
             self.intentos_de_salida += 1
             raise SalidaNoPermitida("destino fuera de la demostración")
+        simulada = self._carga_previa(solicitud)
+        if simulada is not None:
+            return simulada
         if solicitud.method != "POST":
             self.intentos_de_salida += 1
             raise EnvioDetenido()
-        self.cargas.append(_carga(solicitud, self._solicitud_actual))
+        self.cargas.append(_carga(solicitud, self._solicitud_actual, self._soportes))
         raise EnvioDetenido()
 
+    def _carga_previa(self, solicitud: httpx.Request) -> httpx.Response | None:
+        """Reserva, carga y confirmación de soportes, simuladas: lo que se detiene es la creación del radicado."""
+        ruta = solicitud.url.path
+        if solicitud.method == "POST" and self._presign and ruta.endswith(self._presign):
+            reservas = []
+            for archivo in json.loads(solicitud.read())["archivos"]:
+                sid = f"demo-{len(self._soportes) + 1}"
+                self._soportes[sid] = {"campo": "storageIds", "nombre": archivo["nombre"],
+                                       "tipo": archivo["contentType"], "tamano_bytes": archivo["tamanoBytes"]}
+                reservas.append({"storageId": sid, "putUrl": f"{URL_FICTICIA}/firmada/{sid}", "rechazado": False})
+            return httpx.Response(200, json=reservas)
+        if solicitud.method == "PUT" and "/firmada/" in ruta:
+            soporte = self._soportes.get(ruta.rsplit("/", 1)[-1])
+            if soporte is not None:
+                soporte["sha256"] = hashlib.sha256(solicitud.read()).hexdigest()
+            return httpx.Response(200)
+        if solicitud.method == "POST" and self._confirmar and ruta.endswith(self._confirmar):
+            return httpx.Response(200, json={})
+        return None
 
-def _carga(solicitud: httpx.Request, solicitud_id: str | None) -> Carga:
+
+def _carga(solicitud: httpx.Request, solicitud_id: str | None, soportes: dict[str, dict]) -> Carga:
     cuerpo = solicitud.read()
     tipo = solicitud.headers.get("content-type", "")
     campos: dict[str, str] = {}
@@ -109,7 +137,9 @@ def _carga(solicitud: httpx.Request, solicitud_id: str | None) -> Carga:
             nombre = parte.get_param("name", header="content-disposition")
             contenido = parte.get_payload(decode=True) or b""
             archivo = parte.get_filename()
-            if archivo is None:
+            if archivo is None and nombre == "storageIds":
+                archivos.append(soportes.get(contenido.decode(), {"campo": nombre, "nombre": contenido.decode()}))
+            elif archivo is None:
                 campos[str(nombre)] = contenido.decode("utf-8", errors="replace")
             else:
                 archivos.append({"campo": nombre, "nombre": archivo, "tipo": parte.get_content_type(),

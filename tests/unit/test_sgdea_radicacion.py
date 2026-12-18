@@ -28,6 +28,8 @@ from radicacion.transversal.resiliencia import CortaCircuitos
 from sgdea_apoyo import (
     ID_RADICADO,
     NUMERO,
+    RUTA_CONFIRMAR,
+    RUTA_PRESIGN,
     RUTA_RADICAR,
     SECRETO,
     SGDEAFalso,
@@ -35,8 +37,10 @@ from sgdea_apoyo import (
     caso,
     catalogo_con,
     falla,
+    ids_soporte,
     partes,
     radicacion,
+    reservados,
     respuesta,
     solicitud,
 )
@@ -50,7 +54,7 @@ ESPERADO = {
     "generoId": "2", "paisAfectado": "425", "departamentoAfectado": "6", "municipioAfectado": "149",
     "direccionAfectado": "KR 7 32 16", "emailAfectado": "ana.perez@correo.test", "telefonoAfectado": "6015550101",
     "tipoTramite": "Medicina laboral", "tipoSolicitud": "4", "tipoEvento": "2", "fechaDictamen": "15/03/2026",
-    "radicadoRelacionado": "ENT20260000123456", "constancia": "true", "numeroSiniestro": "501234563",
+    "radicadoRelacionado": "ENT20260000123456", "constancia": "false", "numeroSiniestro": "501234563",
     "canalRadicacion": "5", "usuarioCreador": "77", "medioRespuesta": "1", "autorizacionDatos": "false",
     "oficina": "13",
 }
@@ -67,13 +71,18 @@ def test_formulario_completo_con_los_27_campos_y_sus_codigos(tmp_path):
     _, resultado = _radicar(servidor, tmp_path)
     assert resultado.desenlace == Desenlace.RADICADO and resultado.numero_radicado == NUMERO
     assert resultado.id_sgdea == ID_RADICADO and resultado.exitoso
-    campos, archivos = partes(servidor.a("POST", RUTA_RADICAR)[0])
-    assert {k: v for k, v in campos.items() if k != "descripcion"} == ESPERADO
+    [envio] = servidor.a("POST", RUTA_RADICAR)
+    campos, archivos = partes(envio)
+    assert {k: v for k, v in campos.items() if k not in ("descripcion", "storageIds")} == ESPERADO
     nombres_sgdea = {d.sgdea for d in cargar_esquema().campos.values() if d.sgdea}
     assert len(nombres_sgdea) == 27 and nombres_sgdea <= set(campos)
     assert campos["descripcion"].startswith("[RAD-IA:sol_sintetica0001]\nRecibido: ")
-    assert [n for n, _ in archivos] == ["solicitud.txt", "acta.pdf"]
-    assert b"Solicito controversia" in archivos[0][1]
+    assert archivos == [] and reservados(servidor) == ["solicitud.txt", "acta.pdf"]
+    assert ids_soporte(envio) == ["st-1", "st-2"] and len(servidor.a("POST", RUTA_CONFIRMAR)) == 2
+    contenido, tipo = servidor.cargados["st-1"]
+    assert b"Solicito controversia" in contenido and tipo == "text/plain"
+    assert servidor.llamadas.index(envio) > servidor.llamadas.index(servidor.a("POST", RUTA_CONFIRMAR)[-1])
+    assert "constancia_sin_cierre_automatico" in resultado.observaciones
     [trazabilidad] = servidor.a("POST", "/trazabilidad/crear")
     assert "[RAD-IA:sol_sintetica0001]" in json.loads(trazabilidad.content)["comentario"]
     assert resultado.adjuntos_pendientes == []
@@ -155,8 +164,8 @@ def test_sin_fecha_de_dictamen_va_null_y_la_constancia_baja_a_false(tmp_path):
                                                   "radicado_referenciado": None})
     campos, _ = partes(servidor.a("POST", RUTA_RADICAR)[0])
     assert campos["fechaDictamen"] == "null" and campos["constancia"] == "false"
-    assert campos["numeroSiniestro"] == "No aplica" and campos["radicadoRelacionado"] == ""
-    assert {"valor_por_defecto:fecha_dictamen", "valor_por_defecto:numero_siniestro",
+    assert "numeroSiniestro" not in campos and campos["radicadoRelacionado"] == ""
+    assert {"valor_por_defecto:fecha_dictamen", "sin_dato_omitido:numero_siniestro",
             "constancia_sin_fecha_dictamen"} <= set(resultado.observaciones)
 
 
@@ -206,15 +215,15 @@ def test_nombres_de_archivo_deduplicados_y_truncados(tmp_path):
     largo = "historia clinica " * 8 + ".pdf"
     servidor = SGDEAFalso()
     _radicar(servidor, tmp_path, anexos=[("acta.pdf", b"1"), ("ACTA.pdf", b"2"), (largo, b"3"), ("solicitud.txt", b"4")])
-    _, archivos = partes(servidor.a("POST", RUTA_RADICAR)[0])
-    nombres = [n for n, _ in archivos]
+    nombres = reservados(servidor)
     assert nombres[:3] == ["solicitud.txt", "acta.pdf", "ACTA_2.pdf"]
     assert len(nombres[3]) == 90 and nombres[3].endswith(".pdf") and nombres[4] == "solicitud_2.txt"
     assert nombres_archivo(["x" * 95 + ".pdf", "x" * 95 + ".pdf"], 90)[1].endswith("_2.pdf")
+    assert nombres_archivo(['acta: final?.v2.pdf', 'a<b>"c|d*.docx'], 90) == ["acta_ final__v2.pdf", "a_b__c_d_.docx"]
 
 
-def _con_cabecera(nombre: str | None):
-    cat = catalogo_con()
+def _con_cabecera(nombre: str | None, **rutas):
+    cat = catalogo_con(**rutas)
     return cat.model_copy(update={"sistema": cat.sistema.model_copy(update={"cabecera_idempotencia": nombre})})
 
 
@@ -223,9 +232,10 @@ def test_llave_de_idempotencia_opcional_en_la_radicacion(tmp_path):
     _radicar(servidor, tmp_path, catalogo=_con_cabecera(None))
     assert "idempotency-key" not in servidor.a("POST", RUTA_RADICAR)[0].headers
     servidor = SGDEAFalso()
-    servidor.en("POST", RUTA_RADICAR, respuesta(422, {"campo": "fechaDictamen", "mensaje": "formato"}),
+    servidor.en("POST", RUTA_RADICAR, respuesta(400, {"code": "GLOBAL-MULTIPART-0001", "message": "archivo"}),
                 servidor._radicar)
-    _, resultado = _radicar(servidor, tmp_path / "b", catalogo=_con_cabecera("Idempotency-Key"))
+    _, resultado = _radicar(servidor, tmp_path / "b", anexos=[("x" * 80 + ".pdf", b"1")],
+                            catalogo=_con_cabecera("Idempotency-Key", **SIN_CARGA_PREVIA))
     assert resultado.desenlace == Desenlace.RADICADO
     primero, correccion = servidor.a("POST", RUTA_RADICAR)
     assert primero.headers["idempotency-key"] == "sol_sintetica0001"
@@ -348,23 +358,92 @@ def test_403_es_error_de_configuracion_abre_el_circuito_y_alerta(tmp_path, caplo
     assert len(servidor.a("POST", RUTA_RADICAR)) == 1
 
 
-def test_400_de_formato_se_corrige_y_reenvia_una_vez(tmp_path):
+SIN_CARGA_PREVIA = {"presign": None, "confirmar_documento": None}
+MULTIPART_INVALIDO = {"code": "GLOBAL-MULTIPART-0001", "message": "Error en el envío del archivo"}
+
+
+def test_multipart_rechazado_se_corrige_y_reenvia_una_vez(tmp_path):
     servidor = SGDEAFalso()
     radicar_ok = servidor.colas[("POST", RUTA_RADICAR)][0]
-    error = {"codigo": "ML-VALIDATION-0001", "campo": "fechaDictamen", "mensaje": "formato de fecha"}
-    servidor.en("POST", RUTA_RADICAR, respuesta(400, error), radicar_ok)
-    _, resultado = _radicar(servidor, tmp_path)
+    servidor.en("POST", RUTA_RADICAR, respuesta(400, MULTIPART_INVALIDO), radicar_ok)
+    _, resultado = _radicar(servidor, tmp_path, anexos=[("x" * 80 + ".pdf", b"1")],
+                            catalogo=catalogo_con(**SIN_CARGA_PREVIA))
     assert resultado.desenlace == Desenlace.RADICADO
-    envios = servidor.a("POST", RUTA_RADICAR)
-    assert [partes(r)[0]["fechaDictamen"] for r in envios] == ["15/03/2026", "2026-03-15"]
-    assert "correccion_formato:fechaDictamen" in resultado.observaciones
+    largos = [len(partes(r)[1][1][0]) for r in servidor.a("POST", RUTA_RADICAR)]
+    assert largos == [84, 60] and "correccion_formato:files" in resultado.observaciones
+
+
+def test_la_fecha_solo_viaja_en_su_formato_y_un_rechazo_no_se_corrige_con_otro(tmp_path):
+    servidor = SGDEAFalso()
+    error = {"code": "ML-VALIDATION-0001", "message": "Parámetros inválidos: fechaDictamen"}
+    servidor.en("POST", RUTA_RADICAR, respuesta(400, error))
+    _, resultado = _radicar(servidor, tmp_path)
+    assert resultado.desenlace == Desenlace.RECHAZO_DATO
+    assert [partes(r)[0]["fechaDictamen"] for r in servidor.a("POST", RUTA_RADICAR)] == ["15/03/2026"]
+    assert [c.campo for c in resultado.rechazos] == ["fecha_dictamen"]
+
+
+@pytest.mark.parametrize("causa", ["Error al subir archivos: Usuario no encontrado", "Municipio no encontrado",
+                                   "Departamento no encontrado", "Error al generar la secuencia", "null"])
+def test_400_tardio_puede_dejar_el_radicado_creado_y_queda_por_verificar_sin_reenviar(tmp_path, causa):
+    servidor = SGDEAFalso()
+    servidor.en("POST", RUTA_RADICAR, respuesta(400, {"code": "ML-RADICAR-0001",
+                                                      "message": f"Error al radicar entrada: {causa}"}))
+    _, resultado = _radicar(servidor, tmp_path)
+    assert resultado.desenlace == Desenlace.POR_VERIFICAR and len(servidor.a("POST", RUTA_RADICAR)) == 1
+    assert "error_sgdea:ML-RADICAR-0001" in resultado.observaciones
+
+
+def test_400_sin_codigo_queda_por_verificar(tmp_path):
+    servidor = SGDEAFalso()
+    servidor.en("POST", RUTA_RADICAR, respuesta(400, texto="Bad Request"))
+    _, resultado = _radicar(servidor, tmp_path)
+    assert resultado.desenlace == Desenlace.POR_VERIFICAR and len(servidor.a("POST", RUTA_RADICAR)) == 1
+
+
+def _error_radicar(causa: str):
+    return respuesta(400, {"timestamp": "x", "status": 400, "message": f"Error al radicar entrada: {causa}",
+                           "path": RUTA_RADICAR, "code": "ML-RADICAR-0001"})
+
+
+@pytest.mark.parametrize("causa", ["No se encontró el tipo de documento de identificación", "No se encontró la oficina",
+                                   "Error al subir archivos: GLOBAL-HTTP-404 Tipo de trámite.pdf"])
+def test_sin_confirmar_el_orden_en_sgdea_toda_causa_queda_por_verificar(tmp_path, causa):
+    for i, cat in enumerate((catalogo_con(), catalogo_con(**SIN_CARGA_PREVIA))):
+        servidor = SGDEAFalso()
+        servidor.en("POST", RUTA_RADICAR, _error_radicar(causa))
+        _, resultado = _radicar(servidor, tmp_path / str(i), anexos=[("x" * 80 + ".pdf", b"1")], catalogo=cat)
+        assert resultado.desenlace == Desenlace.POR_VERIFICAR and len(servidor.a("POST", RUTA_RADICAR)) == 1
+
+
+def _con_causas(dato: dict, configuracion: list):
+    cat = catalogo_con()
+    return cat.model_copy(update={"errores": cat.errores.model_copy(
+        update={"causas_de_dato": dato, "causas_de_configuracion": configuracion})})
+
+
+def test_causas_confirmadas_antes_de_crear_van_al_formulario_o_a_configuracion(tmp_path):
+    cat = _con_causas({"no se encontro el evento": ["tipo_evento"]}, ["no se encontro la oficina"])
+    servidor = SGDEAFalso()
+    servidor.en("POST", RUTA_RADICAR, _error_radicar("No se encontró el evento"))
+    _, resultado = _radicar(servidor, tmp_path / "a", catalogo=cat)
+    assert resultado.desenlace == Desenlace.RECHAZO_DATO and [c.campo for c in resultado.rechazos] == ["tipo_evento"]
+    servidor = SGDEAFalso()
+    servidor.en("POST", RUTA_RADICAR, _error_radicar("No se encontró la oficina"))
+    _, resultado = _radicar(servidor, tmp_path / "b", catalogo=cat)
+    assert resultado.desenlace == Desenlace.ERROR_CONFIGURACION
+    servidor = SGDEAFalso()
+    servidor.en("POST", RUTA_RADICAR, _error_radicar("Error al subir archivos: No se encontró la oficina.pdf"))
+    _, resultado = _radicar(servidor, tmp_path / "c", catalogo=cat)
+    assert resultado.desenlace == Desenlace.POR_VERIFICAR
 
 
 @pytest.mark.parametrize("mensaje", ["caracter no permitido", "el campo excede 100 caracteres",
                                      "encoding UTF-8 inválido", "no se admiten tildes"])
 def test_400_por_caracteres_nunca_quita_tildes(tmp_path, mensaje):
     servidor = SGDEAFalso()
-    servidor.en("POST", RUTA_RADICAR, respuesta(400, {"campo": "nombreAfectado", "mensaje": mensaje}))
+    servidor.en("POST", RUTA_RADICAR, respuesta(400, {"code": "ML-VALIDATION-0001", "campo": "nombreAfectado",
+                                                      "mensaje": mensaje}))
     a = almacen(tmp_path)
     final = radicar(caso(), solicitud(a), radicacion(servidor, a))
     enviados = [partes(r)[0]["nombreAfectado"] for r in servidor.a("POST", RUTA_RADICAR)]
@@ -389,10 +468,10 @@ def test_400_de_dato_de_negocio_devuelve_el_campo(tmp_path):
 
 def test_400_que_persiste_tras_la_correccion_es_rechazo(tmp_path):
     servidor = SGDEAFalso()
-    servidor.en("POST", RUTA_RADICAR, respuesta(400, {"campo": "fechaDictamen"}))
-    _, resultado = _radicar(servidor, tmp_path)
+    servidor.en("POST", RUTA_RADICAR, respuesta(400, MULTIPART_INVALIDO))
+    _, resultado = _radicar(servidor, tmp_path, anexos=[("x" * 80 + ".pdf", b"1")],
+                            catalogo=catalogo_con(**SIN_CARGA_PREVIA))
     assert resultado.desenlace == Desenlace.RECHAZO_DATO and len(servidor.a("POST", RUTA_RADICAR)) == 2
-    assert resultado.rechazos[0].campo == "fecha_dictamen"
 
 
 def test_409_asocia_el_radicado_existente(tmp_path):
@@ -493,7 +572,7 @@ def test_sin_consulta_por_referencia_la_ambiguedad_va_al_radicador(tmp_path):
 def test_adjuntos_faltantes_se_vuelven_a_subir(tmp_path):
     servidor = SGDEAFalso()
     servidor.guardar_adjuntos = False
-    _, resultado = _radicar(servidor, tmp_path)
+    _, resultado = _radicar(servidor, tmp_path, catalogo=catalogo_con(**SIN_CARGA_PREVIA))
     subida = servidor.a("POST", f"/radicados/{ID_RADICADO}/adjuntos")
     assert len(subida) == 1 and [n for n, _ in partes(subida[0])[1]] == ["solicitud.txt", "acta.pdf"]
     assert resultado.adjuntos_pendientes == [] and resultado.intentos_adjuntos == 1
@@ -505,11 +584,11 @@ def test_falla_de_adjuntos_reintenta_solo_los_adjuntos_hasta_el_maximo(tmp_path)
     servidor.en("POST", f"/radicados/{ID_RADICADO}/adjuntos", respuesta(500))
     a = almacen(tmp_path)
     s = solicitud(a)
-    actual = radicar(caso(), s, radicacion(servidor, a, max_intentos_adjuntos=2))
+    actual = radicar(caso(), s, radicacion(servidor, a, catalogo_con(**SIN_CARGA_PREVIA), max_intentos_adjuntos=2))
     assert actual.estado == EstadoSolicitud.RADICADA and len(actual.radicacion.adjuntos_pendientes) == 2
-    actual = radicar(actual, s, radicacion(servidor, a, max_intentos_adjuntos=2))
+    actual = radicar(actual, s, radicacion(servidor, a, catalogo_con(**SIN_CARGA_PREVIA), max_intentos_adjuntos=2))
     assert actual.radicacion.intentos_adjuntos == 2 and len(actual.radicacion.adjuntos_pendientes) == 2
-    actual = radicar(actual, s, radicacion(servidor, a, max_intentos_adjuntos=2))
+    actual = radicar(actual, s, radicacion(servidor, a, catalogo_con(**SIN_CARGA_PREVIA), max_intentos_adjuntos=2))
     assert actual.radicacion.adjuntos_pendientes == [] and actual.radicacion.motivo == "adjuntos_incompletos"
     assert len(servidor.a("POST", RUTA_RADICAR)) == 1
     assert len(servidor.a("POST", f"/radicados/{ID_RADICADO}/adjuntos")) == 2
@@ -523,9 +602,10 @@ def test_falla_de_adjuntos_recupera_en_la_siguiente_corrida(tmp_path):
     servidor.en("POST", f"/radicados/{ID_RADICADO}/adjuntos", falla(httpx.ReadTimeout), adjuntar_ok)
     a = almacen(tmp_path)
     s = solicitud(a)
-    actual = radicar(caso(), s, radicacion(servidor, a))
+    sin_previa = catalogo_con(**SIN_CARGA_PREVIA)
+    actual = radicar(caso(), s, radicacion(servidor, a, sin_previa))
     assert actual.radicacion.adjuntos_pendientes == ["soporte", s.anexos[0].id]
-    actual = radicar(actual, s, radicacion(servidor, a))
+    actual = radicar(actual, s, radicacion(servidor, a, sin_previa))
     assert actual.radicacion.adjuntos_pendientes == [] and actual.radicacion.motivo is None
     assert len(servidor.a("POST", RUTA_RADICAR)) == 1
     subidos = partes(servidor.a("POST", f"/radicados/{ID_RADICADO}/adjuntos")[1])[1]
@@ -542,8 +622,8 @@ def test_anexos_en_cuarentena_no_se_suben_y_quedan_como_constancia(tmp_path):
     auditoria.registrar(EventoAuditoria(solicitud_id=s.id, etapa="p1.seguridad", accion="aprobada", detalle={
         "hallazgos": [{"codigo": "macros_vba", "severidad": "bloqueante", "anexo_id": "anx_peligroso"}]}))
     resultado = radicacion(servidor, a, motivos_bloqueo=motivos_bloqueo_desde_auditoria(auditoria)).radicar(caso(), s)
-    campos, archivos = partes(servidor.a("POST", RUTA_RADICAR)[0])
-    assert [n for n, _ in archivos] == ["solicitud.txt", "acta.pdf"]
+    campos, _ = partes(servidor.a("POST", RUTA_RADICAR)[0])
+    assert reservados(servidor) == ["solicitud.txt", "acta.pdf"]
     assert "macro.docm (macros_vba)" in campos["descripcion"] and "doc-777" in campos["descripcion"]
     traza = json.loads(servidor.a("POST", "/trazabilidad/crear")[0].content)
     assert "macro.docm" not in traza["descripcion"]
@@ -608,16 +688,93 @@ def test_anexo_con_extension_corregida_se_sube_con_la_extension_real(tmp_path):
                   for n, m in (("factura.pdf", "text/plain"), ("soportes.docx", "application/zip"),
                                ("carta.doc", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"))]
     radicacion(servidor, a).radicar(caso(), solicitud(a, anexos_extra=corregidos))
-    _, archivos = partes(servidor.a("POST", RUTA_RADICAR)[0])
-    assert [n for n, _ in archivos] == ["solicitud.txt", "acta.pdf", "factura.txt", "soportes.zip", "carta.docx"]
+    assert reservados(servidor) == ["solicitud.txt", "acta.pdf", "factura.txt", "soportes.zip", "carta.docx"]
 
 
-def test_documento_sin_numero_con_tipo_ninguno_se_envia_vacio(tmp_path):
+@pytest.mark.parametrize("valores,subtipo,campo", [
+    ({"tipo_documento_remitente": "NG", "documento_remitente": None}, "controversia", "tipo_documento_remitente"),
+    ({}, "otro", "tipo_solicitud"),
+])
+def test_codigos_que_dejan_el_caso_sin_completar_no_se_radican(tmp_path, valores, subtipo, campo):
     servidor = SGDEAFalso()
-    _, resultado = _radicar(servidor, tmp_path, {"tipo_documento_remitente": "NG", "documento_remitente": None})
-    assert resultado.desenlace == Desenlace.RADICADO
+    a = almacen(tmp_path)
+    resultado = radicacion(servidor, a).radicar(caso(valores, subtipo=subtipo), solicitud(a))
+    assert resultado.desenlace == Desenlace.RECHAZO_DATO and servidor.llamadas == []
+    assert [(c.campo, c.motivo) for c in resultado.rechazos] == [(campo, "codigo_no_radicable")]
+
+
+def _en_oficina(c, oficina: str):
+    return c.model_copy(update={"asignacion": c.asignacion.model_copy(update={"codigo_oficina": oficina})})
+
+
+@pytest.mark.parametrize("subtipo,oficina,constancia,oficina_enviada", [
+    ("comunicaciones_juntas", "14", "true", "14"),
+    ("controversia", "14", "false", "13"),
+    ("comunicaciones_juntas", "13", "false", "13"),
+])
+def test_constancia_y_oficina_automatica_solo_van_juntas_y_para_juntas(tmp_path, subtipo, oficina, constancia,
+                                                                         oficina_enviada):
+    servidor = SGDEAFalso()
+    a = almacen(tmp_path)
+    radicacion(servidor, a).radicar(_en_oficina(caso(subtipo=subtipo), oficina), solicitud(a))
     campos, _ = partes(servidor.a("POST", RUTA_RADICAR)[0])
-    assert campos["numeroDocumentoRemitente"] == "" and campos["tipoDocumentoRemitente"] == "12"
+    assert (campos["constancia"], campos["oficina"]) == (constancia, oficina_enviada)
+
+
+def test_soportes_rechazados_al_reservar_o_confirmar_no_dejan_radicado(tmp_path):
+    servidor = SGDEAFalso()
+    servidor.en("POST", RUTA_PRESIGN, respuesta(200, [{"storageId": "st-1", "rechazado": False, "putUrl": "https://a.test/firmada/st-1"},
+                                                     {"rechazado": True, "motivo": "no permitido"}]))
+    _, resultado = _radicar(servidor, tmp_path)
+    assert resultado.desenlace == Desenlace.RECHAZO_DATO and servidor.a("POST", RUTA_RADICAR) == []
+    assert [c.motivo for c in resultado.rechazos] == ["anexo_rechazado_por_sgdea"]
+    servidor = SGDEAFalso()
+    servidor.en("POST", RUTA_CONFIRMAR, respuesta(400, {"code": "GLOBAL-CUSTOM", "message": "PDF con JavaScript"}))
+    _, resultado = _radicar(servidor, tmp_path / "b")
+    assert resultado.desenlace == Desenlace.RECHAZO_DATO and servidor.a("POST", RUTA_RADICAR) == []
+    assert [c.motivo for c in resultado.rechazos] == ["anexo_no_valido_para_sgdea"]
+
+
+@pytest.mark.parametrize("ruta,falla,desenlace", [
+    (RUTA_PRESIGN, respuesta(503), Desenlace.APLAZADO),
+    (RUTA_CONFIRMAR, respuesta(503), Desenlace.APLAZADO),
+    ("/firmada/*", respuesta(503), Desenlace.APLAZADO),
+    ("/firmada/*", respuesta(403), Desenlace.ERROR_CONFIGURACION),
+    (RUTA_CONFIRMAR, respuesta(400, {"message": "No fue posible verificar el archivo cargado. Intente nuevamente."}),
+     Desenlace.APLAZADO),
+])
+def test_falla_al_cargar_soportes_no_radica(tmp_path, ruta, falla, desenlace):
+    servidor = SGDEAFalso()
+    servidor.en("POST" if ruta != "/firmada/*" else "PUT", ruta, falla)
+    _, resultado = _radicar(servidor, tmp_path)
+    assert resultado.desenlace == desenlace and servidor.a("POST", RUTA_RADICAR) == []
+
+
+def test_con_soportes_vinculados_no_se_vuelven_a_subir_por_otra_ruta(tmp_path):
+    servidor = SGDEAFalso()
+    servidor.guardar_adjuntos = False
+    _, resultado = _radicar(servidor, tmp_path)
+    assert resultado.desenlace == Desenlace.RADICADO and resultado.adjuntos_pendientes == []
+    assert servidor.a("POST", f"/radicados/{ID_RADICADO}/adjuntos") == []
+
+
+def test_soportes_por_encima_del_limite_no_se_radican(tmp_path):
+    cat = catalogo_con()
+    cat = cat.model_copy(update={"almacenamiento": cat.almacenamiento.model_copy(update={"max_bytes_total": 20})})
+    servidor = SGDEAFalso()
+    _, resultado = _radicar(servidor, tmp_path, catalogo=cat)
+    assert resultado.desenlace == Desenlace.RECHAZO_DATO and servidor.llamadas == []
+    assert [c.motivo for c in resultado.rechazos] == ["anexos_superan_limite"]
+
+
+def test_formato_no_admitido_no_se_envia_y_queda_como_constancia(tmp_path):
+    servidor = SGDEAFalso()
+    a = almacen(tmp_path)
+    firma = Anexo(nombre="firma.htm", tipo_mime_real="text/html", ruta_almacen=a.guardar("s", "firma", b"<p>x</p>"))
+    radicacion(servidor, a).radicar(caso(), solicitud(a, anexos_extra=[firma]))
+    campos, _ = partes(servidor.a("POST", RUTA_RADICAR)[0])
+    assert reservados(servidor) == ["solicitud.txt", "acta.pdf"]
+    assert "firma.htm (formato_no_admitido)" in campos["descripcion"]
 
 
 def test_el_canal_sale_del_catalogo_del_tramite(tmp_path):

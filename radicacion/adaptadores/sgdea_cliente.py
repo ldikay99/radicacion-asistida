@@ -136,6 +136,16 @@ class ClienteSGDEA:
                 raise ErrorConfiguracion(operacion, respuesta.status_code)
             return respuesta
 
+    def subir_firmado(self, url: str, contenido: bytes, tipo: str) -> int:
+        """Carga a una URL firmada: sin credenciales y con el mismo tipo de contenido que se declaró al reservar."""
+        if not _https(url):
+            raise ErrorConfiguracion("subida_firmada")
+        try:
+            return self._http.put(url, content=contenido, headers={"Content-Type": tipo},
+                                  timeout=self.cfg.timeout_radicacion_s).status_code
+        except httpx.TransportError:
+            raise SinConexion("subida_firmada") from None
+
     def invalidar_token(self) -> None:
         with self._candado:
             self._token, self._vence = None, 0.0

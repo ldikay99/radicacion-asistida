@@ -27,6 +27,7 @@ _CODIFICADOS = frozenset({"tipo_documento", "genero", "tipo_remitente", "tipo_ev
                           "municipio"})
 _CABECERA = re.compile(r"[A-Za-z0-9-]{1,64}")
 _NO_ALFANUMERICO = re.compile(r"[^0-9A-Za-z]")
+_NO_ADMITIDOS_EN_NOMBRE = re.compile(r"[<>:\"|?*]")
 
 EXCEDE_LONGITUD = "excede_longitud_sgdea"
 Codigos = Callable[[str, str, TipoGestion | None], int | None]
@@ -48,6 +49,32 @@ class Rutas(_Base):
     buscar_radicados: str | None = None
     trazabilidad_radicado: str | None = None
     formulario_validacion: str | None = None
+    presign: str | None = None
+    confirmar_documento: str | None = None
+
+
+class Almacenamiento(_Base):
+    """Subida previa de soportes: reserva, carga a la URL firmada y confirmación; la radicación lleva sus ids."""
+    modulo: str
+    origen_tipo: str
+    tipo_documento: str
+    max_bytes_archivo: int
+    max_bytes_total: int
+    max_archivos: int
+    extensiones: list[str]
+
+
+class ReglaConstancia(_Base):
+    tipo_solicitud: int
+    oficina_automatica: str
+    oficina_respaldo: str
+
+
+class Errores(_Base):
+    antes_de_crear: list[str]
+    codigo_radicacion: str
+    causas_de_dato: dict[str, list[str]]
+    causas_de_configuracion: list[str]
 
 
 class Tramite(_Base):
@@ -76,6 +103,7 @@ class Sistema(_Base):
     campo_referencia: str
     trazabilidad: TextosTrazabilidad
     cabecera_idempotencia: str | None = None
+    omitir_sin_dato: list[str] = []
 
     @model_validator(mode="after")
     def _cabecera(self) -> "Sistema":
@@ -124,6 +152,10 @@ class CatalogoSGDEA(_Base):
     personas: Personas
     paginacion: Paginacion = Paginacion()
     canal_radicacion: dict[TipoGestion, int] = {}
+    almacenamiento: Almacenamiento | None = None
+    constancia: ReglaConstancia | None = None
+    errores: Errores | None = None
+    no_radicables: dict[str, list[int]] = {}
 
     @model_validator(mode="after")
     def _coherente(self) -> "CatalogoSGDEA":
@@ -131,9 +163,12 @@ class CatalogoSGDEA(_Base):
         if sin_canal:
             raise ValueError(f"canal_radicacion: trámite sin código de canal: {sin_canal}")
         campos = cargar_esquema().campos
-        for campo in self.si_falta:
+        for campo in [*self.si_falta, *self.sistema.omitir_sin_dato, *self.no_radicables,
+                      *(c for lista in (self.errores.causas_de_dato.values() if self.errores else ()) for c in lista)]:
             if campo not in campos or not campos[campo].sgdea:
-                raise ValueError(f"si_falta: campo sin nombre SGDEA: {campo}")
+                raise ValueError(f"campo sin nombre SGDEA: {campo}")
+        if bool(self.rutas.presign) != bool(self.rutas.confirmar_documento and self.almacenamiento):
+            raise ValueError("presign exige confirmar_documento y la sección almacenamiento")
         if self.personas.catalogo_genero not in catalogos_genero():
             raise ValueError(f"catálogo de género desconocido: {self.personas.catalogo_genero}")
         tipos = catalogo_tipos().tipos
@@ -303,9 +338,12 @@ def clave_archivo(nombre: str) -> str:
 
 
 def _limpiar(nombre: str) -> str:
+    """Sin rutas, caracteres de control ni los que SGDEA no admite; el único punto es el de la extensión."""
     base = (nombre or "").replace("\\", "/").rsplit("/", 1)[-1]
     base = colapsar_espacios("".join(c for c in base if not unicodedata.category(c).startswith("C"))).strip(" .")
-    return base or "anexo"
+    base = _NO_ADMITIDOS_EN_NOMBRE.sub("_", base)
+    raiz, punto, extension = base.rpartition(".")
+    return (raiz.replace(".", "_") + punto + extension if raiz else base) or "anexo"
 
 
 def _truncar(nombre: str, maximo: int, sufijo: str = "") -> str:

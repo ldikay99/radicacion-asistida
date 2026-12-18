@@ -92,6 +92,8 @@ def test_la_radicacion_nunca_hace_una_llamada_de_red(procesados):
     assert e.radicacion.intentos_de_salida == 0
     carga = e.radicacion.carga(automatica.contexto["solicitud_id"])
     assert carga is not None and carga.ruta == "/medicina/radicar-entrada"
+    assert carga.archivos and all(a["campo"] == "storageIds" and a.get("sha256") for a in carga.archivos)
+    assert "storageIds" not in carga.campos
     caso = e.kb.obtener_caso(automatica.contexto["solicitud_id"])
     assert caso.radicacion.motivo == MOTIVO_DEMO and not caso.radicacion.exitoso
     assert caso.radicacion.numero_radicado is None
@@ -124,8 +126,9 @@ def test_desenlaces_esperados(procesados):
     assert firma["codigo"] == "firma_valida"
     assert auto["decision"]["incompleto"] is None
     foto = corridas["foto-celular"].resultado["decision"]
-    assert foto["incompleto"]["cantidad"] == len(foto["incompleto"]["datos"]) > 0
-    assert foto["formulario"]["incompleto"]["datos"]
+    assert {"obligatorio_sin_evidencia", "datos_pendientes"} <= set(foto["motivos_codigos"])
+    assert 0 < foto["confianza"] < foto["umbral"] and foto["incompleto"] is None
+    assert any(c["obligatorio"] and c["valor"] is None for c in foto["formulario"]["campos"])
     ambigua = corridas["consulta-ambigua"].resultado["decision"]
     assert ambigua["confianza"] < ambigua["umbral"] and ambigua["formulario"]
     seguridad = corridas["manipulacion"].resultado["recepcion"]["seguridad"]["hallazgos"]

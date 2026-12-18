@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import email
+import json
 from collections.abc import Callable
 from pathlib import Path
 
@@ -33,6 +34,9 @@ TOKEN_URL = "https://auth.ejemplo.test/realms/sintetico/protocol/openid-connect/
 SECRETO = "secreto-sintetico-123"
 CATALOGO = cargar_catalogo(RAIZ / "radicacion" / "reglas" / "catalogos")
 RUTA_RADICAR = "/medicina/radicar-entrada"
+RUTA_PRESIGN = "/api/v1/documentos/presign"
+RUTA_CONFIRMAR = "/api/v1/documentos/confirm"
+ALMACEN_FIRMADO = "https://almacen.ejemplo.test/firmada/"
 NUMERO = "ENT20269900000001"
 ID_RADICADO = "991"
 
@@ -85,6 +89,17 @@ def partes(request: httpx.Request) -> tuple[dict[str, str], list[tuple[str, byte
     return campos, archivos
 
 
+def ids_soporte(request: httpx.Request) -> list[str]:
+    cabecera = b"Content-Type: " + request.headers["content-type"].encode() + b"\r\n\r\n"
+    return [p.get_payload(decode=True).decode() for p in email.message_from_bytes(cabecera + request.content).get_payload()
+            if p.get_param("name", header="content-disposition") == "storageIds"]
+
+
+def reservados(servidor: "SGDEAFalso") -> list[str]:
+    """Nombres de los soportes reservados antes de radicar."""
+    return [a["nombre"] for r in servidor.a("POST", RUTA_PRESIGN) for a in json.loads(r.content)["archivos"]]
+
+
 class SGDEAFalso:
     def __init__(self) -> None:
         self.tokens = 0
@@ -94,7 +109,12 @@ class SGDEAFalso:
         self.documentos: dict[str, list[str]] = {}
         self.guardar_adjuntos = True
         self.colas: dict[tuple[str, str], list[Callable]] = {}
+        self.soportes: dict[str, str] = {}
+        self.cargados: dict[str, tuple[bytes, str]] = {}
         self.en("POST", RUTA_RADICAR, self._radicar)
+        self.en("POST", RUTA_PRESIGN, self._reservar)
+        self.en("POST", RUTA_CONFIRMAR, respuesta(200, {"id": 1}))
+        self.en("PUT", "/firmada/*", self._cargar)
         self.en("POST", "/trazabilidad/crear", respuesta(200, {"ok": True}))
         self.en("GET", f"/medicina/documentos/{ID_RADICADO}", self._listar)
         self.en("POST", f"/radicados/{ID_RADICADO}/adjuntos", self._adjuntar)
@@ -114,15 +134,31 @@ class SGDEAFalso:
                 return self.respuesta_token(request)
             return httpx.Response(200, json={"access_token": f"tok-{self.tokens}-sintetico", "expires_in": 300})
         self.llamadas.append(request)
-        cola = self.colas.get((request.method, request.url.path))
+        ruta = request.url.path
+        cola = self.colas.get((request.method, "/firmada/*" if ruta.startswith("/firmada/") else ruta))
         if not cola:
             return httpx.Response(404, json={"error": "no existe"})
         manejador = cola.pop(0) if len(cola) > 1 else cola[0]
         return manejador(request)
 
+    def _reservar(self, request: httpx.Request) -> httpx.Response:
+        archivos = json.loads(request.content)["archivos"]
+        reservas = []
+        for a in archivos:
+            sid = f"st-{len(self.soportes) + 1}"
+            self.soportes[sid] = a["nombre"]
+            reservas.append({"storageId": sid, "nombre": a["nombre"], "putUrl": ALMACEN_FIRMADO + sid,
+                             "rechazado": False, "motivo": None})
+        return httpx.Response(200, json=reservas)
+
+    def _cargar(self, request: httpx.Request) -> httpx.Response:
+        self.cargados[request.url.path.rsplit("/", 1)[-1]] = (request.content, request.headers.get("content-type"))
+        return httpx.Response(200)
+
     def _radicar(self, request: httpx.Request) -> httpx.Response:
         _, archivos = partes(request)
-        self.documentos[ID_RADICADO] = [f"{NUMERO}.pdf"] + ([n for n, _ in archivos] if self.guardar_adjuntos else [])
+        nombres = [self.soportes[s] for s in ids_soporte(request) if s in self.soportes] or [n for n, _ in archivos]
+        self.documentos[ID_RADICADO] = [f"{NUMERO}.pdf"] + (nombres if self.guardar_adjuntos else [])
         return httpx.Response(200, json={"id": int(ID_RADICADO), "idRadicado": NUMERO})
 
     def _listar(self, request: httpx.Request) -> httpx.Response:

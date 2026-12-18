@@ -26,33 +26,46 @@ ENVIANDO, RADICADO, POR_VERIFICAR, SIN_RADICAR = "enviando", "radicado", "por_ve
 _PASADAS_ADJUNTOS = 3
 
 
+_SOPORTES, _COMPLETA = "soportes", "completa"
+
+
 class NoSeRadica(RuntimeError):
     """El mensaje se le muestra a la persona."""
 
 
 class SalidaConLlave(httpx.BaseTransport):
-    """Última puerta antes de la red. Crear un radicado exige el interruptor en ese instante; lo que completa ese mismo
-    radicado (anexos y traza) termina aunque se apague en el camino, para no dejarlo a medias."""
+    """Última puerta antes de la red. Empezar una radicación (reservar sus soportes o crear el radicado) exige el
+    interruptor en ese instante; lo que la completa (carga de soportes, anexos y traza) termina aunque se apague en el
+    camino, para no dejarla a medias."""
 
     def __init__(self, llaves: Llaves, rutas_radicar: frozenset[str], url_token: str,
-                 interno: httpx.BaseTransport | None = None) -> None:
+                 interno: httpx.BaseTransport | None = None, *, ruta_reserva: str | None = None,
+                 ruta_confirmacion: str | None = None) -> None:
         self._llaves, self._rutas, self._token = llaves, rutas_radicar, httpx.URL(url_token)
+        self._reserva, self._confirmacion = ruta_reserva, ruta_confirmacion
         self._interno = interno or httpx.HTTPTransport()
         self._hilo = threading.local()
 
     def empezar(self, completando: bool = False) -> None:
         self._llaves.exigir(RADICAR)
-        self._hilo.abierta = completando
+        self._hilo.modo = _COMPLETA if completando else None
 
     def terminar(self) -> None:
-        self._hilo.abierta = False
+        self._hilo.modo = None
 
     def handle_request(self, solicitud: httpx.Request) -> httpx.Response:
         if solicitud.method != "GET" and solicitud.url != self._token:
-            if solicitud.url.path.endswith(tuple(self._rutas)):
+            ruta, modo = solicitud.url.path, getattr(self._hilo, "modo", None)
+            if ruta.endswith(tuple(self._rutas)):
                 self._llaves.exigir(RADICAR)
-                self._hilo.abierta = True
-            elif not getattr(self._hilo, "abierta", False):
+                self._hilo.modo = _COMPLETA
+            elif self._reserva and ruta.endswith(self._reserva):
+                self._llaves.exigir(RADICAR)
+                self._hilo.modo = _SOPORTES
+            elif modo == _SOPORTES and (solicitud.method == "PUT" or
+                                        (self._confirmacion and ruta.endswith(self._confirmacion))):
+                pass
+            elif modo != _COMPLETA:
                 raise LlaveApagada("Envío sin una radicación en curso.")
         return self._interno.handle_request(solicitud)
 
@@ -141,8 +154,10 @@ class RadicacionReal:
         self.registro = registro
         self._usuario = usuario_creador
         self._catalogo = cargar_catalogo_sgdea()
+        rutas = self._catalogo.rutas
         self._salida = SalidaConLlave(llaves, frozenset(t.radicar for t in self._catalogo.tramites.values()),
-                                      config.token_url, transporte)
+                                      config.token_url, transporte, ruta_reserva=rutas.presign,
+                                      ruta_confirmacion=rutas.confirmar_documento)
         self._cliente = ClienteSGDEA(config, catalogo=self._catalogo, http=httpx.Client(
             transport=self._salida, timeout=config.timeout_s, follow_redirects=False))
 
@@ -172,7 +187,7 @@ class RadicacionReal:
                     break
         except LlaveApagada:
             self.registro.anotar(caso_id, previo or {"estado": SIN_RADICAR, "resultado": {}, "numero": None,
-                                                     "motivo": "El interruptor se apagó antes de enviar: no salió nada."})
+                                                     "motivo": "El interruptor se apagó antes de radicar: no se creó ningún radicado."})
             raise
         except Exception:
             self.registro.anotar(caso_id, _anotacion(caso.radicacion) if caso.radicacion and caso.radicacion.exitoso

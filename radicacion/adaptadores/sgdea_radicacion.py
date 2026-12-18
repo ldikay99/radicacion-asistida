@@ -3,9 +3,9 @@ from __future__ import annotations
 
 import logging
 import re
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
-from datetime import datetime
 
 import httpx
 
@@ -29,6 +29,7 @@ from radicacion.campos.sgdea import (
     clave_archivo,
     codificar,
     nombres_archivo,
+    sin_tildes,
 )
 from radicacion.campos.documentos import exige_numero
 from radicacion.campos.validadores import codigo_sgdea
@@ -53,10 +54,13 @@ log = logging.getLogger(__name__)
 
 SOPORTE = ADJUNTO_SOPORTE
 SIN_IDENTIFICAR = "sin_identificar"
+NO_RADICABLE = "codigo_no_radicable"
 _CODIGO_ERROR = re.compile(r"\b[A-Z]{2,10}-[A-Z]{2,20}-\d{3,5}\b")
 _YA_EXISTE = re.compile(r"already exists|ya existe|duplicad", re.IGNORECASE)
 _PISTAS_ARCHIVO = re.compile(r"archivo|filename|file name|nombre del documento", re.IGNORECASE)
 _MAX_TEXTO_ERROR = 8000
+_PREFIJO_CAUSA = "error al radicar entrada:"
+_REINTENTAR = re.compile(r"intente nuevamente", re.IGNORECASE)
 
 CANAL = "canalRadicacion"
 MEDIO_RESPUESTA = "medioRespuesta"
@@ -65,6 +69,7 @@ AUTORIZACION_DATOS = "autorizacionDatos"
 OFICINA = "oficina"
 DESCRIPCION = "descripcion"
 ARCHIVOS = "files"
+SOPORTES = "storageIds"
 
 
 @dataclass(frozen=True)
@@ -112,6 +117,7 @@ class _ErrorValidacion:
     campos_sgdea: list[str]
     codigo: str | None
     texto: str
+    causa: str = ""
 
 
 MotivosBloqueo = Callable[[str], dict[str, str]]
@@ -206,6 +212,17 @@ class RadicacionSGDEA:
             return _aplazado(f"preparacion:{type(error).__name__}")
         if formulario.rechazos:
             return _rechazo(formulario.rechazos, formulario.observaciones)
+        soportes: list[str] | None = None
+        if self._cat.rutas.presign:
+            try:
+                subida = self._subir_soportes(documentos.adjuntos, formulario.observaciones)
+            except ErrorConfiguracion:
+                raise
+            except ErrorSGDEA as error:
+                return _aplazado(f"soportes:{error.clase}", formulario.observaciones)
+            if isinstance(subida, ResultadoRadicacion):
+                return subida
+            soportes = subida
         formulario.campos.update({
             CANAL: str(canal), USUARIO_CREADOR: str(self._p.usuario_creador),
             MEDIO_RESPUESTA: str(self._cat.sistema.medio_respuesta), OFICINA: oficina,
@@ -213,30 +230,41 @@ class RadicacionSGDEA:
             DESCRIPCION: descripcion_radicado(solicitud, documentos),
         })
         self._marcar_referencia(formulario, solicitud)
-        return self._enviar(caso, solicitud, tramite, formulario, documentos)
+        self._regla_oficina(formulario)
+        return self._enviar(caso, solicitud, tramite, formulario, documentos, soportes)
 
     def _enviar(self, caso: Caso, solicitud: Solicitud, tramite: Tramite, formulario: _Formulario,
-                documentos: Documentos) -> ResultadoRadicacion:
+                documentos: Documentos, soportes: list[str] | None = None) -> ResultadoRadicacion:
         campos, adjuntos, observaciones = dict(formulario.campos), list(documentos.adjuntos), list(formulario.observaciones)
         url = self._cliente.url("api", tramite.radicar)
         for intento in (0, 1):
+            envio = {"data": campos, "files": multipart(adjuntos)} if soportes is None \
+                else {"files": partes_texto(campos, soportes)}
             try:
-                respuesta = self._cliente.solicitar("POST", url, operacion="radicar", data=campos,
-                                                    files=multipart(adjuntos), cabeceras=self._idempotencia(
-                                                        solicitud, intento),
+                respuesta = self._cliente.solicitar("POST", url, operacion="radicar", **envio,
+                                                    cabeceras=self._idempotencia(solicitud, intento),
                                                     timeout=self._cliente.cfg.timeout_radicacion_s)
             except RespuestaIncierta:
                 return _por_verificar("sin_respuesta_tras_envio", observaciones)
             estado = respuesta.status_code
+            vinculados = adjuntos if soportes is None else []  # con storageIds SGDEA los vincula al radicar
             if 200 <= estado < 300:
-                return self._radicado(respuesta, caso, tramite, adjuntos, observaciones)
+                return self._radicado(respuesta, caso, tramite, vinculados, observaciones)
             if estado == 409 or (estado in (400, 422) and _YA_EXISTE.search(respuesta.text[:_MAX_TEXTO_ERROR])):
-                return self._asociar(solicitud, adjuntos, observaciones, f"http_{estado}")
+                return self._asociar(solicitud, vinculados, observaciones, f"http_{estado}")
             if estado >= 500:
                 return _por_verificar(f"http_{estado}", observaciones)
             if estado in (400, 422):
                 error = self._error_validacion(respuesta)
-                corregido = self._corregir(error, campos, adjuntos) if intento == 0 else None
+                clase, campos_dato = self._clase_error(error)
+                if clase == "incierto":
+                    return _por_verificar(f"http_{estado}", [*observaciones, f"error_sgdea:{error.codigo or 'sin_codigo'}"])
+                if clase == "configuracion":
+                    return self._configuracion(f"radicar:{error.codigo}", observaciones)
+                if clase == "dato":
+                    return _rechazo([CampoRechazado(campo=c, motivo=error.codigo or "validacion_sgdea")
+                                     for c in campos_dato], observaciones)
+                corregido = self._corregir(error, campos, adjuntos, soportes is None) if intento == 0 else None
                 if corregido is None:
                     return _rechazo(self._rechazos(error), observaciones)
                 campos, adjuntos, nota = corregido
@@ -246,6 +274,79 @@ class RadicacionSGDEA:
                 return _aplazado(f"http_{estado}", observaciones)
             return self._configuracion(f"radicar:{estado}", observaciones)
         raise AssertionError("inalcanzable")
+
+    def _clase_error(self, error: _ErrorValidacion) -> tuple[str, list[str]]:
+        """Toda falla de la radicación llega como 400: solo las que ocurren antes de crear el radicado se corrigen;
+        cualquier otra pudo dejarlo creado y queda por verificar (reenviar crearía otro)."""
+        reglas = self._cat.errores
+        if reglas is None:
+            return "formato", []
+        if error.codigo is None:
+            return "incierto", []
+        if any(error.codigo.startswith(p) for p in reglas.antes_de_crear):
+            return "formato", []
+        if error.codigo != reglas.codigo_radicacion:
+            return "incierto", []
+        if any(error.causa.startswith(c) for c in reglas.causas_de_configuracion):
+            return "configuracion", []
+        for causa, campos in reglas.causas_de_dato.items():
+            if error.causa.startswith(causa):
+                return "dato", campos
+        return "incierto", []
+
+    def _subir_soportes(self, adjuntos: list[DocumentoAdjunto],
+                        observaciones: list[str]) -> list[str] | ResultadoRadicacion:
+        """Reserva, carga y confirma cada soporte antes de radicar: un soporte que SGDEA no acepta no deja un
+        radicado a medias."""
+        alm = self._cat.almacenamiento
+        pesos = [len(d.contenido) for d in adjuntos]
+        if len(adjuntos) > alm.max_archivos or sum(pesos) > alm.max_bytes_total or \
+                any(p > alm.max_bytes_archivo for p in pesos):
+            return _rechazo([CampoRechazado(campo="anexos", motivo="anexos_superan_limite")], observaciones)
+        cuerpo = {"modulo": alm.modulo, "origenTipo": alm.origen_tipo, "origenId": 0,
+                  "tipoDocumento": alm.tipo_documento, "correlationId": f"TMP-{uuid.uuid4()}",
+                  "archivos": [{"nombre": d.nombre, "contentType": d.mime, "tamanoBytes": len(d.contenido)}
+                               for d in adjuntos]}
+        respuesta = self._cliente.solicitar("POST", self._cliente.url("api", self._cat.rutas.presign),
+                                            operacion="presign", json=cuerpo)
+        if respuesta.status_code != 200:
+            return self._falla_previa("presign", respuesta.status_code, observaciones)
+        reservas = lista_registros(json_respuesta(respuesta, "presign"))
+        if len(reservas) != len(adjuntos):
+            return self._configuracion("presign:respuesta_incompleta", observaciones)
+        rechazados = sum(1 for r in reservas if r.get("rechazado") is True)
+        if rechazados:
+            return _rechazo([CampoRechazado(campo="anexos", motivo="anexo_rechazado_por_sgdea")],
+                            [*observaciones, f"anexos_rechazados:{rechazados}"])
+        ids: list[str] = []
+        for documento, reserva in zip(adjuntos, reservas):
+            id_soporte, destino = primero(reserva, ["storageId"]), primero(reserva, ["putUrl"])
+            if not id_soporte or not destino:
+                return self._configuracion("presign:sin_destino", observaciones)
+            if reserva.get("nombre") not in (None, documento.nombre):
+                return self._configuracion("presign:orden_distinto", observaciones)
+            estado = self._cliente.subir_firmado(destino, documento.contenido, documento.mime)
+            if not 200 <= estado < 300:
+                return self._falla_previa("subida_soporte", estado, observaciones)
+            ids.append(id_soporte)
+        url = self._cliente.url("api", self._cat.rutas.confirmar_documento)
+        for id_soporte in ids:
+            respuesta = self._cliente.solicitar("POST", url, operacion="confirmar_documento",
+                                                json={"modulo": alm.modulo, "storageId": id_soporte})
+            if respuesta.status_code == 400 and _REINTENTAR.search(respuesta.text[:_MAX_TEXTO_ERROR]):
+                return _aplazado("confirmar_documento:reintentar", observaciones)
+            if respuesta.status_code == 400:
+                return _rechazo([CampoRechazado(campo="anexos", motivo="anexo_no_valido_para_sgdea")],
+                                observaciones)
+            if respuesta.status_code != 200:
+                return self._falla_previa("confirmar_documento", respuesta.status_code, observaciones)
+        return ids
+
+    def _falla_previa(self, operacion: str, estado: int, observaciones: list[str]) -> ResultadoRadicacion:
+        """Falla antes de radicar: nada quedó creado, se repite en otra corrida salvo que sea de configuración."""
+        if estado >= 500 or estado in (408, 429):
+            return _aplazado(f"{operacion}:{estado}", observaciones)
+        return self._configuracion(f"{operacion}:{estado}", observaciones)
 
     def _idempotencia(self, solicitud: Solicitud, intento: int) -> dict[str, str] | None:
         """Llave de idempotencia (si está configurada): el id de la solicitud; el reenvío corregido, `<id>-2`."""
@@ -413,6 +514,8 @@ class RadicacionSGDEA:
                 codigo = self._codigo_subtipo(tipo, subtipo)
                 if codigo is None:
                     f.rechazos.append(CampoRechazado(campo=nombre, motivo=SIN_CODIGO if subtipo else SIN_VALOR))
+                elif self._no_radicable(nombre, codigo):
+                    f.rechazos.append(CampoRechazado(campo=nombre, motivo=NO_RADICABLE))
                 else:
                     f.campos[d.sgdea] = codigo
                 continue
@@ -422,6 +525,9 @@ class RadicacionSGDEA:
                 f.campos[d.sgdea] = ""
                 f.observaciones.append(f"sin_numero:{nombre}")
                 continue
+            if valor is None and nombre in sistema.omitir_sin_dato and nombre not in obligatorios:
+                f.observaciones.append(f"sin_dato_omitido:{nombre}")
+                continue
             if valor is None and nombre in self._cat.si_falta and nombre not in obligatorios:
                 defecto = self._cat.si_falta[nombre]
                 f.campos[d.sgdea] = ("true" if defecto else "false") if isinstance(defecto, bool) else defecto
@@ -430,6 +536,8 @@ class RadicacionSGDEA:
             codificado = codificar(d, valor, sistema.formato_fecha, self._codigos, tramite=tipo)
             if codificado.valor is None:
                 f.rechazos.append(CampoRechazado(campo=nombre, motivo=codificado.motivo or SIN_VALOR))
+            elif self._no_radicable(nombre, codificado.valor):
+                f.rechazos.append(CampoRechazado(campo=nombre, motivo=NO_RADICABLE))
             else:
                 f.campos[d.sgdea] = codificado.valor
         self._regla_constancia(f)
@@ -451,6 +559,24 @@ class RadicacionSGDEA:
             f.campos[constancia] = "false"
             f.observaciones.append("constancia_sin_fecha_dictamen")
 
+    def _no_radicable(self, nombre: str, codigo: str) -> bool:
+        return codigo.isdigit() and int(codigo) in self._cat.no_radicables.get(nombre, ())
+
+    def _regla_oficina(self, f: _Formulario) -> None:
+        """La constancia y la oficina automática cierran el caso en SGDEA: van juntas y solo para juntas."""
+        regla = self._cat.constancia
+        if regla is None:
+            return
+        constancia = self._catalogo.campos["constancia_ejecutoria"].sgdea
+        tipo = self._catalogo.campos["tipo_solicitud"].sgdea
+        automatica = f.campos.get(OFICINA) == regla.oficina_automatica
+        if f.campos.get(constancia) == "true" and not (automatica and f.campos.get(tipo) == str(regla.tipo_solicitud)):
+            f.campos[constancia] = "false"
+            f.observaciones.append("constancia_sin_cierre_automatico")
+        if automatica and f.campos.get(constancia) != "true":
+            f.campos[OFICINA] = regla.oficina_respaldo
+            f.observaciones.append("oficina_automatica_sin_constancia")
+
     def _codigo_subtipo(self, tipo: TipoGestion, subtipo: str | None) -> str | None:
         definicion = self._catalogo.tipo(tipo)
         if not subtipo or definicion is None or subtipo not in definicion.subtipos:
@@ -465,12 +591,24 @@ class RadicacionSGDEA:
         formulario.campos[campo] = "\n".join(t for t in (marca, formulario.campos.get(campo)) if t)
 
     def _error_validacion(self, respuesta: httpx.Response) -> _ErrorValidacion:
+        """Código y causa de los campos `code` y `message` del cuerpo; el patrón del código solo si no es JSON
+        (un código citado dentro de la causa no es el de la respuesta)."""
         texto = respuesta.text[:_MAX_TEXTO_ERROR]
         nombres = [*self._por_sgdea, CANAL, MEDIO_RESPUESTA, USUARIO_CREADOR, AUTORIZACION_DATOS, OFICINA,
                    DESCRIPCION, ARCHIVOS]
         campos = [n for n in nombres if re.search(rf"(?<![A-Za-z]){re.escape(n)}(?![A-Za-z])", texto)]
-        codigo = _CODIGO_ERROR.search(texto)
-        return _ErrorValidacion(campos, codigo.group(0) if codigo else None, texto)
+        try:
+            cuerpo = respuesta.json()
+        except ValueError:
+            cuerpo = None
+        if isinstance(cuerpo, dict):
+            codigo = primero(cuerpo, ["code", "codigo"])
+            causa = primero(cuerpo, ["message", "mensaje"]) or ""
+        else:
+            hallado = _CODIGO_ERROR.search(texto)
+            codigo, causa = (hallado.group(0) if hallado else None), texto
+        causa = sin_tildes(causa).casefold().removeprefix(_PREFIJO_CAUSA).strip()
+        return _ErrorValidacion(campos, codigo, texto, causa)
 
     def _rechazos(self, error: _ErrorValidacion) -> list[CampoRechazado]:
         motivo = error.codigo or "validacion_sgdea"
@@ -478,21 +616,16 @@ class RadicacionSGDEA:
             return [CampoRechazado(campo=SIN_IDENTIFICAR, motivo=motivo)]
         return [CampoRechazado(campo=self._por_sgdea.get(n, n), motivo=motivo) for n in error.campos_sgdea]
 
-    def _corregir(self, error: _ErrorValidacion, campos: dict[str, str],
-                  adjuntos: list[DocumentoAdjunto]) -> tuple[dict[str, str], list[DocumentoAdjunto], str] | None:
-        """Correcciones de formato (una sola vez): teléfonos solo dígitos."""
+    def _corregir(self, error: _ErrorValidacion, campos: dict[str, str], adjuntos: list[DocumentoAdjunto],
+                  archivos_en_envio: bool) -> tuple[dict[str, str], list[DocumentoAdjunto], str] | None:
+        """Correcciones de formato (una sola vez): teléfonos solo dígitos y nombres de archivo más cortos."""
         nuevos, documentos, aplicadas = dict(campos), list(adjuntos), []
         for nombre in error.campos_sgdea:
             definicion = self._catalogo.campos.get(self._por_sgdea.get(nombre, ""))
             if definicion and definicion.validador == "telefono" and solo_digitos(nuevos.get(nombre, "")) != nuevos.get(nombre):
                 nuevos[nombre] = solo_digitos(nuevos[nombre])
                 aplicadas.append(nombre)
-            if definicion and definicion.validador == "fecha":
-                alterna = self._fecha_alterna(nuevos.get(nombre, ""))
-                if alterna:
-                    nuevos[nombre] = alterna
-                    aplicadas.append(nombre)
-        if ARCHIVOS in error.campos_sgdea or _PISTAS_ARCHIVO.search(error.texto):
+        if archivos_en_envio and (ARCHIVOS in error.campos_sgdea or _PISTAS_ARCHIVO.search(error.texto)):
             cortos = nombres_archivo([d.nombre for d in documentos], self._cat.sistema.max_nombre_archivo_corto)
             if cortos != [d.nombre for d in documentos]:
                 documentos = [replace(d, nombre=n) for d, n in zip(documentos, cortos)]
@@ -500,18 +633,6 @@ class RadicacionSGDEA:
         if not aplicadas:
             return None
         return nuevos, documentos, "correccion_formato:" + ",".join(dict.fromkeys(aplicadas))
-
-    def _fecha_alterna(self, valor: str) -> str | None:
-        sistema = self._cat.sistema
-        try:
-            fecha = datetime.strptime(valor, sistema.formato_fecha)
-        except ValueError:
-            return None
-        for formato in sistema.formatos_fecha_alternos:
-            alterna = fecha.strftime(formato)
-            if alterna != valor:
-                return alterna
-        return None
 
     def _trazabilidad(self, caso: Caso, tramite: Tramite, numero: str, id_radicado: str | None) -> bool:
         """Textos fijos y cortos del sistema; el comentario lleva la marca de la solicitud."""
@@ -553,11 +674,13 @@ def _rechazo(rechazos: list[CampoRechazado], observaciones: list[str]) -> Result
 def documentos_solicitud(solicitud: Solicitud, almacen: AlmacenDocumentos, cat: CatalogoSGDEA,
                          motivos_bloqueo: MotivosBloqueo | None = None) -> Documentos:
     motivos = motivos_bloqueo(solicitud.id) if motivos_bloqueo and any(a.bloqueado for a in solicitud.anexos) else {}
-    candidatos = [DocumentoAdjunto(cat.sistema.nombre_soporte, _soporte(solicitud), "text/plain; charset=utf-8",
+    candidatos = [DocumentoAdjunto(cat.sistema.nombre_soporte, _soporte(solicitud), "text/plain",
                                    SOPORTE)]
     cuarentena: list[tuple[str, str]] = []
     en_sgdea: list[str] = []
     sin_original: list[str] = []
+    admitidas = {e.casefold() for e in cat.almacenamiento.extensiones} \
+        if cat.rutas.presign and cat.almacenamiento else None
     for anexo in solicitud.anexos:
         if anexo.id_sgdea:
             en_sgdea.append(anexo.id_sgdea)
@@ -566,14 +689,16 @@ def documentos_solicitud(solicitud: Solicitud, almacen: AlmacenDocumentos, cat: 
         elif not anexo.ruta_almacen:
             sin_original.append(anexo.id)
         else:
+            nombre = nombre_con_extension_real(anexo.nombre, anexo.tipo_mime_real)
             contenido = almacen.leer(anexo.ruta_almacen)
-            if contenido:
-                candidatos.append(DocumentoAdjunto(nombre_con_extension_real(anexo.nombre, anexo.tipo_mime_real),
-                                                   contenido, anexo.tipo_mime_real
+            if not contenido:
+                cuarentena.append((anexo.nombre, "sin_contenido"))
+            elif admitidas is not None and nombre.rpartition(".")[2].casefold() not in admitidas:
+                cuarentena.append((anexo.nombre, "formato_no_admitido"))
+            else:
+                candidatos.append(DocumentoAdjunto(nombre, contenido, anexo.tipo_mime_real
                                                    or anexo.tipo_mime_declarado or "application/octet-stream",
                                                    anexo.id))
-            else:
-                cuarentena.append((anexo.nombre, "sin_contenido"))
     nombres = nombres_archivo([d.nombre for d in candidatos], cat.sistema.max_nombre_archivo)
     return Documentos([replace(d, nombre=n) for d, n in zip(candidatos, nombres)], cuarentena, en_sgdea, sin_original)
 
@@ -591,6 +716,11 @@ def descripcion_radicado(solicitud: Solicitud, documentos: Documentos) -> str:
 
 def multipart(documentos: list[DocumentoAdjunto]) -> list[tuple[str, tuple[str, bytes, str]]]:
     return [(ARCHIVOS, (d.nombre, d.contenido, d.mime)) for d in documentos]
+
+
+def partes_texto(campos: dict[str, str], soportes: list[str]) -> list[tuple[str, tuple[None, str]]]:
+    """Multipart solo de texto (SGDEA no acepta otro tipo de contenido): los campos y un id por soporte."""
+    return [*((k, (None, v)) for k, v in campos.items()), *((SOPORTES, (None, s)) for s in soportes)]
 
 
 def _soporte(solicitud: Solicitud) -> bytes:

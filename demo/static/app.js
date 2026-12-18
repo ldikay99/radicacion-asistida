@@ -373,7 +373,7 @@ function vistaBandeja() {
       ${hechos ? cifra("documento", "Escaneados", escaneados) : ""}
       ${cifra("check", "Procesados", `${hechos} de ${total}`)}
     </div>
-    <div class="tarjeta tarjeta--lista">${items ? `<ul class="correos">${items}</ul>` : `<p class="vacio" style="padding:20px">${real && !b.activo.completa ? "Trayendo los correos del buzón…" : buzon.buscar ? "Ningún correo coincide con la búsqueda." : "No hay mensajes."}</p>`}</div>
+    <div class="tarjeta tarjeta--lista">${items ? `<ul class="correos">${items}</ul>` : `<p class="vacio" style="padding:1.25rem">${real && !b.activo.completa ? "Trayendo los correos del buzón…" : buzon.buscar ? "Ningún correo coincide con la búsqueda." : "No hay mensajes."}</p>`}</div>
     ${g.coinciden > g.bandeja.length ? `<div class="buzon__mas"><button class="boton boton--secundario" onclick="masBuzon(this)">Ver más (${g.bandeja.length} de ${g.coinciden})</button></div>` : ""}`}`;
   const campo = foco == null ? null : document.getElementById("buzon-buscar");
   if (campo) { campo.focus(); campo.setSelectionRange(foco, foco); }
@@ -1693,14 +1693,14 @@ function despuesReal(c, r) {
   return `<div class="pila">
     <section class="tarjeta aparece"><div class="marcador">${dona(r.acierto, titulo)}
       <div><div class="marcador__titulo">${esc(titulo)}</div><p class="marcador__texto">${esc(texto)}</p>
-        <div style="margin-top:14px">${barraCategorias(categorias)}</div></div></div></section>
+        <div style="margin-top:.875rem">${barraCategorias(categorias)}</div></div></div></section>
     ${k.difiere ? `<section class="tarjeta lista-tarjeta aparece"><div class="tarjeta__cabeza"><h2>${icono("persona")}Se radicó distinto</h2><span class="tarjeta__nota">propuesto → radicado</span></div>
       <div class="comparacion">${por("difiere").map(x => cambioHtml(x)).join("")}</div></section>` : ""}
     ${k.falto ? `<section class="tarjeta lista-tarjeta aparece"><div class="tarjeta__cabeza"><h2>${icono("cruz")}Lo agregó la Persona</h2></div>
       <div class="comparacion">${por("falto").map(x => cambioHtml(x)).join("")}</div></section>` : ""}
     ${k.coincide ? `<section class="tarjeta aparece"><div class="tarjeta__cabeza"><h2>${icono("check")}Iguales a lo radicado</h2><span class="tarjeta__nota">${plural(k.coincide, "dato")}</span></div>${aciertosHtml(por("coincide"))}</section>` : ""}
     ${otros.length ? `<div class="tarjeta"><details class="plegable"><summary>${plural(otros.length, "dato sin comparar", "datos sin comparar")}</summary>
-      <div class="comparacion" style="margin-top:10px">${otros.map(x => `<div class="cambio"><span class="cambio__nombre">${esc(x.etiqueta)}</span><span class="cambio__valores">${esc(x.sugerido ?? x.final ?? "")} <span class="nota">· ${esc(x.nota)}</span></span></div>`).join("")}</div></details></div>` : ""}
+      <div class="comparacion" style="margin-top:.625rem">${otros.map(x => `<div class="cambio"><span class="cambio__nombre">${esc(x.etiqueta)}</span><span class="cambio__valores">${esc(x.sugerido ?? x.final ?? "")} <span class="nota">· ${esc(x.nota)}</span></span></div>`).join("")}</div></details></div>` : ""}
     ${volverBandeja()}
   </div>`;
 }

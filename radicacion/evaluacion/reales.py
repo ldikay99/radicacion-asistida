@@ -170,27 +170,39 @@ class IAConCache:
         return respuesta
 
     def generar_con_herramientas(self, instrucciones_sistema: str, contenido_usuario: str, herramientas) -> str:
+        from radicacion.p2_analisis import herramientas as declaradas
         reales = _ids_de_fragmentos(herramientas.fragmentos)
         canonico = _reemplazar(contenido_usuario, reales)
         modelo = getattr(self._ia, "huella", None) or getattr(self._ia, "modelo", self.nombre)
+        # Otra descripción de las herramientas cambia lo que la IA consulta: no reutiliza la respuesta guardada.
         llave = hashlib.sha256("\0".join([str(modelo), "herramientas", instrucciones_sistema, canonico,
-                                           herramientas.huella()]).encode("utf-8")).hexdigest()
+                                           herramientas.huella(), json.dumps(declaradas.DECLARACIONES, sort_keys=True)]
+                                          ).encode("utf-8")).hexdigest()
         ruta = self._carpeta / f"{llave}.json"
+        from radicacion.adaptadores.consumo_ia import consumo_del_hilo, sumar_al_proceso
         if ruta.is_file():
             self.aciertos += 1
-            guardada = json.loads(ruta.read_text(encoding="utf-8"))["respuesta"]
-            return _reemplazar(guardada, {c: r for r, c in reales.items()})
+            guardado = json.loads(ruta.read_text(encoding="utf-8"))
+            sumar_al_proceso(guardado.get("consumo") or {}, herramientas=guardado.get("llamadas_herramientas", 0),
+                             vacias=guardado.get("busquedas_vacias", 0), pedidos=1,
+                             segundos_ia=guardado.get("segundos", 0.0))
+            return _reemplazar(guardado["respuesta"], {c: r for r, c in reales.items()})
         self.llamadas += 1
-        from radicacion.adaptadores.consumo_ia import consumo_del_hilo
         consumo_del_hilo(reiniciar=True)
+        inicio = time.perf_counter()
         respuesta = self._ia.generar_con_herramientas(instrucciones_sistema, contenido_usuario, herramientas)
+        segundos = round(time.perf_counter() - inicio, 2)
         consumo = dict(consumo_del_hilo())
+        sumar_al_proceso(consumo, herramientas=herramientas.llamadas, vacias=getattr(herramientas, "vacias", 0),
+                         pedidos=1, segundos_ia=segundos)
         from radicacion.p2_analisis.sugerencia import extraer_respuesta
         if extraer_respuesta(respuesta) is None:
             return respuesta
         temporal = ruta.with_suffix(".tmp")
         temporal.write_text(json.dumps({"respuesta": _reemplazar(respuesta, reales),
-                                        "llamadas_herramientas": herramientas.llamadas, "consumo": consumo},
+                                        "llamadas_herramientas": herramientas.llamadas,
+                                        "busquedas_vacias": getattr(herramientas, "vacias", 0),
+                                        "consumo": consumo, "segundos": segundos},
                                        ensure_ascii=False),
                             encoding="utf-8")
         temporal.replace(ruta)
@@ -257,6 +269,7 @@ class ResultadoCaso:
     tipo_gestion: str | None = None
     error: str | None = None
     segundos: float = 0.0
+    consumo: dict = field(default_factory=dict)
 
 
 def ejecutar(casos: list[CasoReal], trabajo: Path, base: Config, opciones: Opciones) -> list[ResultadoCaso]:
@@ -460,9 +473,14 @@ def correr_caso(caso: CasoReal, carpeta: Path, base: Config, opciones: Opciones)
                               MotorReglas(cfg.dir_catalogos), parametros=parametros,
                               ejemplos=_ejemplos(cfg, opciones),
                               verificacion=_verificacion(cfg, carpeta.parent))
+        from radicacion.adaptadores.consumo_ia import consumo_del_proceso
+        consumo_del_proceso(reiniciar=True)
+        inicio = time.perf_counter()
         for pendiente in kb.solicitudes_por_analizar(10):
             p2.analizar(pendiente.solicitud_id, pendiente.lectura_version)
-        return _observar(caso, kb, sid, OrigenDecision.AUTOMATICA)
+        resultado = _observar(caso, kb, sid, OrigenDecision.AUTOMATICA)
+        resultado.consumo = {**consumo_del_proceso(), "segundos_p2": round(time.perf_counter() - inicio, 2)}
+        return resultado
     finally:
         kb.cerrar()
 

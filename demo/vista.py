@@ -145,6 +145,8 @@ ADVERTENCIAS = {
     "remitente_registrado_como_afectado": "Se usa el documento del afectado",
     "remitente_sin_documento": "Quien envía no da documento",
     "siniestro_con_varios_tipos_de_evento": "El siniestro tiene varios tipos: elija",
+    "siniestro_unico_registrado": "Único siniestro del afectado: confírmelo",
+    "siniestro_mas_reciente_registrado": "El más reciente de sus siniestros: elija",
     "correo_de_otra_persona": "Lleva el nombre de otra persona: confírmelo",
 }
 REGLAS = {

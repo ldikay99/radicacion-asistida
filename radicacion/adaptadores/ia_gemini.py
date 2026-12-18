@@ -144,7 +144,8 @@ def _registrar_consumo(respuesta: Any, modelo: str) -> None:
     uso = getattr(respuesta, "usage_metadata", None)
     if uso is not None:
         anotar("gemini", modelo, entrada=getattr(uso, "prompt_token_count", 0),
-               salida=getattr(uso, "candidates_token_count", 0), razonamiento=getattr(uso, "thoughts_token_count", 0))
+               salida=getattr(uso, "candidates_token_count", 0), razonamiento=getattr(uso, "thoughts_token_count", 0),
+               cacheados=getattr(uso, "cached_content_token_count", 0))
 
 
 def _cortada(respuesta: Any) -> bool:

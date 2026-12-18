@@ -27,7 +27,7 @@ El esquema combina columnas, para filtrar y ordenar, con el modelo completo en u
 | | Exclusión de corridas: `candados_corrida` | P1 y P2 (su fila) | P1 y P2 |
 | | Parámetros de negocio: `parametros_negocio` | El negocio (inserción manual) | P2 |
 | | Caché de la verificación externa: `verificaciones_externas` | P2 | P2 |
-| | Ejemplos de clasificación: `ejemplos_clasificacion` (opcional) | La carga (`cli cargar-ejemplos`) | P2 |
+| | Ejemplos de clasificación: `ejemplos_clasificacion` y `ejemplos_lexico` (opcionales) | La carga (`cli cargar-ejemplos`) | P2 |
 | **BigQuery** (dataset de resguardo) | Instantáneas diarias de `eventos_auditoria` | La consulta programada del resguardo | Operación |
 | **SQLite o Firestore** (servicio, opcional) | Trabajos, avance, solicitudes y entregas ([`servicio.md`](servicio.md#datos-y-retención)) | El servicio | El servicio |
 | **Cloud Storage** (bucket `RAD_BUCKET_DOCUMENTOS`) | Documentos originales de cada anexo, sin modificar | P1 | P1 (lectura) y P2 (radicación, adjuntos y formulario) |
@@ -74,6 +74,7 @@ SQLite usa los mismos nombres de tabla y la misma semántica que BigQuery. Las d
 | `casos` | `solicitud_id`, `datos`, `actualizado_en`; los filtros leen el JSON (`json_extract`) |
 | `lecturas_completas`, `cola_analisis` | Sin `fecha_recepcion` |
 | `ejemplos_clasificacion` | Archivo aparte (`RAD_RUTA_EJEMPLOS`), con tablas `ejemplos`, `ejemplos_fts`, `vectores` y `meta` |
+| `ejemplos_lexico` | Tabla `lexico` del mismo archivo |
 | `referencias_recepcion` | Sin `fecha_registro`; único por `huella, solicitud_id`; orden por `secuencia` |
 | `verificaciones_externas` | Sin `fecha_consulta`; `datos` como texto JSON; orden por `secuencia`. Sin `RAD_LLAVE_SEUDONIMO`, la huella usa una llave fija de desarrollo |
 | `paginas_leidas` | Sin `fecha_recepcion` ni `insertado_en`: una fila por `solicitud_id, documento_id, pagina`, que la lectura nueva reemplaza |
@@ -110,7 +111,7 @@ Fuente: [`diagramas/ciclo_de_datos.mmd`](diagramas/ciclo_de_datos.mmd).
 | 6b. Relectura | P1 | `solicitudes` · Cloud Storage · `fragmentos` · `paginas_leidas` · `datos_extraidos` · `cola_analisis` | Lista las que tienen `relectura_pendiente`, lee solo lo que quedó sin leer por tiempo y marca la cola si hay lectura nueva |
 | 7. Solicitudes por analizar | P2 | `cola_analisis` · `casos` | Sin caso o con `lectura_version` mayor que `casos.lectura_evaluada` |
 | 8. Reclamo del caso | P2 | `casos` | `MERGE` condicionado por versión (`reclamado_por`, `reclamado_hasta`) |
-| 9. Análisis | P2 | `solicitudes` · `fragmentos` · `datos_extraidos` · `lecturas_completas` · `parametros_negocio` · `ejemplos_clasificacion` (opcional) · SGDEA | Una consulta trae la solicitud y su contenido; búsqueda, citas y validación en memoria |
+| 9. Análisis | P2 | `solicitudes` · `fragmentos` · `datos_extraidos` · `lecturas_completas` · `parametros_negocio` · `ejemplos_clasificacion` y `ejemplos_lexico` (opcionales) · SGDEA | Una consulta trae la solicitud y su contenido; búsqueda, citas y validación en memoria |
 | 9b. Verificación externa (opcional) | P2 | `verificaciones_externas` · registros públicos | Una consulta por caso con las huellas que necesita; consulta los registros de lo que no está vigente; inserta las respuestas definitivas |
 | 10. Radicación o formulario | P2 | Cloud Storage · `casos` · SGDEA | Lee los originales · `MERGE` condicionado por versión |
 | 11. Pendientes | P2 | `casos` | Lista por estado y escribe con `MERGE` condicionado por versión |
@@ -492,6 +493,17 @@ Estructura de `datos` (`Caso`):
 | `cargado_en` | TIMESTAMP | Sí | Momento de la carga |
 
 **Datos personales:** seudonimizados; el texto conserva contenido de salud (`dato_personal_sensible`).
+
+### `ejemplos_lexico`
+
+**Propósito.** Palabras sueltas de los nombres de las personas registradas en SGDEA con que la carga seudonimizó el índice. P2 las lee una vez por corrida y seudonimiza igual el texto con que busca los casos parecidos, para que la consulta y el índice queden en la misma forma. La escribe solo la carga; solo agregar.
+
+| Columna | Tipo | Obligatoria | Descripción |
+|---|---|---|---|
+| `palabra` | STRING | Sí | Palabra en minúsculas, sin vínculo con ninguna persona ni radicado |
+| `cargado_en` | TIMESTAMP | Sí | Momento de la carga |
+
+**Datos personales:** palabras sueltas sin vínculo con una persona (`interno`).
 
 ## Volumen y costo estimado
 

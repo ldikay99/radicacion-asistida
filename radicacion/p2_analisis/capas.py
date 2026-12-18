@@ -74,6 +74,7 @@ from radicacion.p2_analisis.fuentes import (
     EmpresaInstitucional,
     FuenteInstitucional,
     PersonaInstitucional,
+    SiniestroInstitucional,
     UsoCorreo,
 )
 from radicacion.p2_analisis.lugares import lugar_junto, municipios_de
@@ -424,6 +425,7 @@ class Resolutor:
         self._identificar("afectado")
         self._remitente()
         self._otra_persona_con_mas_respaldo()
+        self._siniestro_registrado(tipo)
         self._correo_del_remitente()
         self._correo_con_su_nombre("afectado")
         for rol in _ROLES:
@@ -684,6 +686,38 @@ class Resolutor:
                 self._opciones_revision["tipo_evento"] = tipos
         return True
 
+    def _siniestro_registrado(self, tipo: TipoGestion) -> None:
+        # solo donde el evento es obligatorio: sin siniestro citado ese caso ya va al radicador, no se frena uno automático
+        if self._ops.get("numero_siniestro") or INSTITUCIONAL not in self._esquema.campos["numero_siniestro"].fuentes \
+                or tipo not in self._esquema.campos["tipo_evento"].obligatorio:
+            return
+        afectado = self._elegir("documento_afectado")
+        consulta = self._consultas.get("afectado")
+        if afectado is None or afectado.advertencias or consulta is None or not consulta.confirma:
+            return
+        numero = separar_tipo(afectado.resultado.normalizado or afectado.opcion.valor)[1]
+        exito, siniestros = self._consultar(lambda: self._fuente.siniestros(numero))
+        if not exito or not siniestros:
+            return
+        citados = {validar("tipo_evento", o.valor).normalizado for o in self._ops.get("tipo_evento", [])
+                   if o.fuente in (DOCUMENTO, FORMULARIO)} - {None}
+        propios = {solo_digitos(s.numero): s for s in siniestros if solo_digitos(s.numero)}
+        # si la solicitud cita un evento, solo sirven los siniestros de ese evento; si no queda ninguno, puede ser nuevo
+        candidatos = sorted((s for s in propios.values() if not citados or citados & set(_tipos_evento(s))),
+                            key=lambda s: (len(solo_digitos(s.numero)), solo_digitos(s.numero)), reverse=True)
+        if not candidatos:
+            return
+        elegido = candidatos[0]
+        aviso = "siniestro_unico_registrado" if len(propios) == 1 else "siniestro_mas_reciente_registrado"
+        self._agregar_institucional("numero_siniestro", elegido.numero)
+        self._advertir("numero_siniestro", aviso)
+        if len(candidatos) > 1:
+            self._opciones_revision["numero_siniestro"] = [s.numero for s in candidatos]
+        tipos = _tipos_evento(elegido)
+        if len(tipos) == 1 and not citados:
+            self._agregar_institucional("tipo_evento", tipos[0])
+            self._advertir("tipo_evento", aviso)
+
     def _no_identificada(self, rol: str) -> None:
         self._hallazgos.append((f"fuente:identidad_no_confirmada:{rol}", self._topes.identidad_no_confirmada))
         self._advertir(f"documento_{rol}", "identidad_no_confirmada")
@@ -825,7 +859,9 @@ class Resolutor:
                                          if not (o.fuente == DOCUMENTO and _ES_ENCABEZADO.match(o.evidencia.cita or ""))]
         self._elegidos.pop("nombre_remitente", None)
         self._persona_citada_desde_buzon_de_entidad()
-        for campo_nit in ("nit_remitente", "nit_junta"):
+        # el afectado que escribe desde el buzón de su empleador firma con el membrete y el NIT de la entidad
+        self._afectado_por_nombre_del_buzon()
+        for campo_nit in ("nit_remitente", "nit_junta") if self._primera("documento_remitente") is None else ():
             elegido = self._elegir(campo_nit)
             if elegido and campo_nit == "nit_junta" \
                     and not self._junta_envia(elegido.resultado.normalizado, nombres_ia):
@@ -1817,6 +1853,10 @@ def _mencion(razon_social: str, fragmentos: list[Fragmento], corta: bool = False
 def _palabras_nombre_omitidas() -> frozenset[str]:
     from radicacion.campos.personas import _palabras
     return _palabras()["formas_societarias"] | _palabras()["particulas"]
+
+
+def _tipos_evento(siniestro: SiniestroInstitucional) -> list[str]:
+    return list(dict.fromkeys(t for t in (siniestro.tipo_evento, *siniestro.tipos_evento) if t))
 
 
 def _validacion(resultado: Resultado | None) -> ValidacionCampo | None:

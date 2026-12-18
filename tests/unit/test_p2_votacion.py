@@ -81,11 +81,16 @@ def test_consumo_de_tokens_por_hilo():
     from radicacion.adaptadores import consumo_ia, ia_gemini
 
     consumo_ia.consumo_del_hilo(reiniciar=True)
-    uso = SimpleNamespace(prompt_token_count=1200, candidates_token_count=300, thoughts_token_count=500)
+    uso = SimpleNamespace(prompt_token_count=1200, candidates_token_count=300, thoughts_token_count=500,
+                          cached_content_token_count=None)
+    cacheado = SimpleNamespace(prompt_token_count=1000, candidates_token_count=0, thoughts_token_count=0,
+                               cached_content_token_count=800)
     for _ in range(2):
         ia_gemini._registrar_consumo(SimpleNamespace(usage_metadata=uso), "modelo")
+    ia_gemini._registrar_consumo(SimpleNamespace(usage_metadata=cacheado), "modelo")
     ia_gemini._registrar_consumo(SimpleNamespace(), "modelo")
-    assert consumo_ia.consumo_del_hilo() == {"llamadas": 2, "entrada": 2400, "salida": 600, "razonamiento": 1000}
+    assert consumo_ia.consumo_del_hilo() == {"llamadas": 3, "entrada": 3400, "cacheados": 800, "salida": 600,
+                                             "razonamiento": 1000}
     otro = {}
     hilo = threading.Thread(target=lambda: otro.update(consumo_ia.consumo_del_hilo()))
     hilo.start()

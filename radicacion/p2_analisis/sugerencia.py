@@ -249,7 +249,7 @@ def _sugerir_una(ia: ProveedorIA, contexto: Contexto, catalogo: Catalogo,
     avance.emitir("ia_pregunta", pedido=nombre)
     herramientas = contexto.herramientas
     if herramientas is not None:
-        herramientas = replace(herramientas, llamadas=0)
+        herramientas = replace(herramientas, llamadas=0, vacias=0)
     con_herramientas = getattr(ia, "generar_con_herramientas", None)
     if herramientas is not None and con_herramientas is not None:
         crudo = con_herramientas(sistema, usuario, herramientas)

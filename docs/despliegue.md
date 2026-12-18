@@ -144,7 +144,7 @@ En BigQuery los permisos se conceden por tabla con roles personalizados; `roles/
 | `eventos_auditoria` | Escritura sin lectura (la aplicación solo inserta, por streaming) | Escritura (la aplicación inserta, por streaming, y lee los motivos de los anexos en cuarentena) |
 | `parametros_negocio` | — | Lectura |
 | `verificaciones_externas` | — | Escritura (la aplicación solo agrega, por streaming, y lee la caché) |
-| `ejemplos_clasificacion` | — | Lectura (con `RAD_EJEMPLOS_CLASIFICACION=true`). La carga usa la cuenta de quien la ejecuta |
+| `ejemplos_clasificacion`, `ejemplos_lexico` | — | Lectura (con `RAD_EJEMPLOS_CLASIFICACION=true`). La carga usa la cuenta de quien la ejecuta |
 
 **Alcance de la escritura.** IAM de BigQuery no distingue la inserción de la modificación. `bigquery.tables.updateData` es el mismo permiso para la inserción por streaming, la Storage Write API, las cargas, las consultas con tabla de destino y el DML (`INSERT`, `UPDATE`, `DELETE`, `MERGE`, `TRUNCATE TABLE`); `bigquery.jobs.create` solo se concede por proyecto y los dos jobs lo necesitan para sus consultas. Con los dos, una cuenta puede modificar, borrar o reemplazar filas de cualquier tabla en la que escribe, incluida `eventos_auditoria`, aunque no tenga `bigquery.tables.getData`. "Solo agregar" y "solo inserción" describen lo que hace la aplicación, no una restricción de IAM. La auditoría lleva controles adicionales ([Protección de la auditoría](#protección-de-la-auditoría)).
 

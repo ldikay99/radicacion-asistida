@@ -8,7 +8,8 @@ from p2_apoyo import CATALOGO, KBMemoria, entorno, registrar
 from radicacion.config import Config
 from radicacion.dominio.modelos import DatoExtraido, Evidencia, SugerenciaIA, TipoGestion
 from radicacion.p2_analisis.clasificacion import (
-    DISCREPANCIA_CLASIFICACION, DISCREPANCIA_SUBTIPO, combinar, contenido_clasificacion, prompt_clasificacion,
+    DISCREPANCIA_CLASIFICACION, DISCREPANCIA_SUBTIPO, MAX_TEXTO_EJEMPLO, combinar, contenido_clasificacion,
+    prompt_clasificacion,
 )
 from radicacion.p2_analisis.recuperacion import armar_contexto
 from radicacion.p2_analisis.sugerencia import PREFIJO_VOTO, prompt_sistema, sugerir
@@ -122,8 +123,11 @@ def test_si_la_clasificacion_falla_queda_la_de_la_extraccion():
 
 
 class _Indice:
-    def __init__(self, falla=False):
-        self.falla, self.consultas = falla, []
+    def __init__(self, falla=False, lexico=frozenset()):
+        self.falla, self.consultas, self._lexico = falla, [], lexico
+
+    def lexico(self):
+        return self._lexico
 
     def parecidos(self, texto, k):
         self.consultas.append((texto, k))
@@ -142,6 +146,26 @@ def test_el_pipeline_consulta_el_indice_con_la_solicitud_seudonimizada(tmp_path)
     assert k == e.cfg.ejemplos_clasificacion_k and "1012345678" not in texto and "historia clínica" in texto
     eventos = [ev.accion for ev in e.auditoria.eventos(sid)]
     assert "ejemplos_recuperados" in eventos
+
+
+def test_la_consulta_se_seudonimiza_con_el_lexico_del_indice(tmp_path):
+    e = entorno(tmp_path)
+    indice = _Indice(lexico=frozenset({"ximena", "arbelaez"}))
+    e.p2._ejemplos = indice
+    sid = registrar(e.kb, ["Remito el caso de Ximena Arbelaez para la calificación de origen."])
+    e.p2.analizar(sid)
+    texto, _ = indice.consultas[0]
+    assert "Ximena" not in texto and "Arbelaez" not in texto and "[nombre]" in texto and "calificación" in texto
+
+
+def test_los_historicos_largos_se_recortan_en_el_pedido():
+    kb = KBMemoria()
+    sid = registrar(kb, ["Adjunto historia clínica para la calificación."])
+    contexto = armar_contexto(kb, sid, CATALOGO, Config())
+    largo = EjemploClasificacion(texto="historia clínica " * 200, tipo_gestion="medicina_laboral",
+                                 subtipo="aporte_pruebas")
+    texto = contenido_clasificacion(contexto, [largo, EJEMPLO], CATALOGO)
+    assert "[...]" in texto and texto.count("historia clínica ") < MAX_TEXTO_EJEMPLO // 10 and EJEMPLO.texto in texto
 
 
 def test_una_falla_del_indice_no_detiene_el_caso(tmp_path):

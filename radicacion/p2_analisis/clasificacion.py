@@ -14,6 +14,7 @@ from radicacion.seguridad import delimitar_como_datos
 DISCREPANCIA_CLASIFICACION = PREFIJO_VOTO + "tipo_tramite"
 DISCREPANCIA_SUBTIPO = PREFIJO_VOTO + "tipo_solicitud"
 CONFIANZA_SUBTIPO_EN_DUDA = 0.6
+MAX_TEXTO_EJEMPLO = 1000
 _DE_CLASIFICACION = frozenset({PREFIJO_VOTO + "clasificacion", DISCREPANCIA_SUBTIPO})
 
 _EJEMPLO = {
@@ -127,7 +128,15 @@ def _bloque_ejemplo(numero: int, ejemplo: EjemploClasificacion, catalogo: Catalo
     if ejemplo.tipo_remitente:
         registro += f" | remitente={ejemplo.tipo_remitente}"
     return f"HISTORICO {numero} | registrado en SGDEA como: {registro}\n" + delimitar_como_datos(
-        ejemplo.texto, f"HISTORICO {numero}")
+        _recortado(ejemplo.texto), f"HISTORICO {numero}")
+
+
+def _recortado(texto: str) -> str:
+    # Mediana del índice: 930 caracteres; el recorte solo toca los largos (cola de hasta 10.000).
+    if len(texto) <= MAX_TEXTO_EJEMPLO:
+        return texto
+    corte = texto.rfind(" ", 0, MAX_TEXTO_EJEMPLO)
+    return texto[:corte if corte > MAX_TEXTO_EJEMPLO // 2 else MAX_TEXTO_EJEMPLO].rstrip() + " [...]"
 
 
 def _nombre_subtipo(catalogo: Catalogo | None, ejemplo: EjemploClasificacion) -> str | None:

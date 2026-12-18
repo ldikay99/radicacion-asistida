@@ -75,6 +75,16 @@ def test_buzon_con_el_nombre_abreviado_del_afectado_es_el_afectado_en_revision()
     assert r.frenos
 
 
+def test_afectado_que_escribe_desde_el_buzon_de_su_empleador_con_su_membrete_es_el_afectado():
+    texto = "Empresa Sintética A S.A.S., NIT 860.069.804-2. " + CARTA_PROPIA
+    kb, sid, f = _preparar(texto, "laura.uno@empresa-sintetica-a.example", "Laura Uno")
+    datos = [*_datos_afectado(f), dato("nit_remitente", "860.069.804-2", f.id, "NIT 860.069.804-2"),
+             dato("nombre_remitente", "Empresa Sintética A S.A.S.", f.id, "Empresa Sintética A S.A.S.")]
+    c = campos(validar(kb, sid, sugerencia(f.id, cita=CITA, datos=datos)))
+    assert c["documento_remitente"].valor == "1012345678" and c["tipo_remitente"].valor == "afectado"
+    assert "remitente_por_nombre_del_buzon" in c["documento_remitente"].advertencias
+
+
 def test_buzon_de_otra_persona_no_se_toma_como_el_afectado():
     for nombre in ("Marta Uno", "Uno Laura", "Laura", "Empresa Sintética A S.A.S."):
         kb, sid, f = _preparar(CARTA_PROPIA, "buzon@correo.example", nombre)

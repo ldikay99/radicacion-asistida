@@ -31,6 +31,7 @@ class Historico(Protocol):
 class Destino(Protocol):
     def ids(self) -> set[str]: ...
     def guardar(self, ejemplos: Sequence[EjemploIndexado], vectores: Sequence[Sequence[float]], modelo: str) -> None: ...
+    def guardar_lexico(self, palabras: Iterable[str]) -> None: ...
 
 
 def id_ejemplo(id_radicado: str) -> str:
@@ -71,6 +72,7 @@ def cargar(historico: Historico, destino: Destino, embeddings: Embeddings, catal
            hasta: date, excluir: Sequence[str] = (), excluir_usuarios: Sequence[int] = (),
            canales: Sequence[int] = (CANAL_MAIL,)) -> dict:
     seudonimizar = Seudonimizador(historico.lexico_nombres())
+    destino.guardar_lexico(seudonimizar.lexico)
     existentes = destino.ids()
     conteo: Counter[str] = Counter()
     por_subtipo: Counter[str] = Counter()
@@ -97,4 +99,4 @@ def cargar(historico: Historico, destino: Destino, embeddings: Embeddings, catal
         destino.guardar(lote, embeddings.vectorizar([e.texto for e in lote]), embeddings.modelo)
         conteo["cargados"] += len(lote)
         log.info("ejemplos cargados=%d de %d", conteo["cargados"], len(nuevos))
-    return {"conteo": dict(conteo), "por_subtipo": dict(por_subtipo)}
+    return {"conteo": dict(conteo), "por_subtipo": dict(por_subtipo), "lexico": len(seudonimizar.lexico)}

@@ -140,6 +140,23 @@ def test_carga_seudonimiza_antes_de_guardar_y_cuenta_lo_descartado(tmp_path):
     assert again["conteo"]["ya_cargados"] == 2 and "cargados" not in again["conteo"]
 
 
+def test_la_carga_guarda_el_lexico_con_el_indice_y_el_indice_lo_entrega(tmp_path):
+    destino = EjemplosSQLite(tmp_path / "ejemplos.db")
+    r = cargar(_Historico(RADICADOS), destino, EmbeddingsLocal(), CATALOGO, desde=date(2026, 8, 1),
+               hasta=date(2026, 8, 31))
+    assert destino.lexico() == {"rosa", "quintanilla", "maria"} and r["lexico"] == 3
+    indice = IndiceEjemplos(destino, EmbeddingsLocal())
+    consulta = Seudonimizador(indice.lexico())("Envío los exámenes de María Quintanilla para la junta.")
+    assert "María" not in consulta and "Quintanilla" not in consulta and "junta" in consulta
+
+
+def test_sin_lexico_legible_el_indice_sigue(tmp_path):
+    almacen, indice = _indice(tmp_path, EJEMPLOS)
+    assert indice.lexico() == frozenset()
+    almacen.lexico = lambda: (_ for _ in ()).throw(ConnectionError("caído"))
+    assert indice.lexico() == frozenset() and indice.parecidos("recurso de apelación", 1)
+
+
 def test_codigos_de_sgdea_a_valores_internos_y_lotes_por_tamano():
     assert subtipo_ml(CATALOGO, 5) == "comunicaciones_juntas" and subtipo_ml(CATALOGO, 99) is None
     assert tipo_remitente(CATALOGO, 1) == "afectado" and tipo_remitente(CATALOGO, 3) == "tercero"
@@ -194,6 +211,18 @@ def test_bigquery_guarda_por_lotes_y_busca_en_memoria(monkeypatch):
     cliente.filas = {"modelo_vector FROM": [{"modelo_vector": emb.modelo}]}
     with pytest.raises(ValueError):
         almacen.guardar(EJEMPLOS[:1], [[0.0] * 256], "otro-modelo")
+
+
+def test_bigquery_guarda_y_lee_el_lexico_una_vez(monkeypatch):
+    instalar_modulo(monkeypatch)
+    cliente = _ClienteBQ({"ejemplos_lexico": [{"palabra": "rosa"}, {"palabra": "maria"}]})
+    almacen = EjemplosBigQuery("proyecto-ejemplo", "radicacion", cliente)
+    almacen.guardar_lexico(["rosa", "maria", "rosa", ""])
+    tabla, filas, ids = cliente.insertadas[0]
+    assert tabla == "proyecto-ejemplo.radicacion.ejemplos_lexico" and [f["palabra"] for f in filas] == ["maria", "rosa"]
+    assert ids == ["lexico:maria", "lexico:rosa"]
+    assert almacen.lexico() == {"rosa", "maria"} and almacen.lexico() == {"rosa", "maria"}
+    assert sum("ejemplos_lexico" in sql for sql, _ in cliente.consultas) == 1
 
 
 def test_apagado_por_defecto_y_sin_archivo_local(tmp_path):

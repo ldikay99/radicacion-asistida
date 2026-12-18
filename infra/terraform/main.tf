@@ -62,6 +62,7 @@ locals {
       parametros_negocio      = "lectura"
       verificaciones_externas = "escritura"
       ejemplos_clasificacion  = "lectura"
+      ejemplos_lexico         = "lectura"
     }
   }
 

@@ -224,7 +224,8 @@ class ProyectoAnalisis:
         from radicacion.base_conocimiento.ejemplos import Seudonimizador, texto_de_consulta
 
         if self._seudonimizar is None:
-            self._seudonimizar = Seudonimizador()
+            lexico = getattr(self._ejemplos, "lexico", None)
+            self._seudonimizar = Seudonimizador(lexico() if callable(lexico) else ())
         try:
             ejemplos = self._ejemplos.parecidos(texto_de_consulta(solicitud, self._seudonimizar),
                                                 self._cfg.ejemplos_clasificacion_k)

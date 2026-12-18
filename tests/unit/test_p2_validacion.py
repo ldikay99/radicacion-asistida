@@ -328,6 +328,68 @@ def test_fuente_institucional_siniestro_que_no_corresponde():
     assert "fuente:siniestro_no_corresponde" in r.observaciones and r.frenos
 
 
+def test_sin_siniestro_escrito_se_propone_el_unico_registrado_por_confirmar():
+    kb, sid, f = preparar(["Afectada Marta Sintética Dos, cédula 52123456, controversia del dictamen junta regional"])
+    s = sugerencia(f.id, datos=[dato("documento_afectado", "52123456", f.id, "cédula 52123456"),
+                                dato("nombre_afectado", "Marta Sintética Dos", f.id, "Afectada Marta Sintética Dos")],
+                   cita="controversia del dictamen junta regional")
+    c = campos(validar(kb, sid, s))
+    assert (c["numero_siniestro"].valor, c["numero_siniestro"].fuente) == ("502345670", "institucional")
+    assert "siniestro_unico_registrado" in c["numero_siniestro"].advertencias
+    assert c["numero_siniestro"].confianza <= 0.6
+    assert (c["tipo_evento"].valor, c["tipo_evento"].fuente) == ("enfermedad", "institucional")
+    assert c["tipo_evento"].confianza <= 0.6
+
+
+def test_siniestro_registrado_no_se_propone_si_el_evento_citado_es_otro_o_la_identidad_no_se_confirma():
+    kb, sid, f = preparar(["Afectada Marta Sintética Dos, cédula 52123456, accidente de trabajo, controversia junta regional"])
+    s = sugerencia(f.id, datos=[dato("documento_afectado", "52123456", f.id, "cédula 52123456"),
+                                dato("nombre_afectado", "Marta Sintética Dos", f.id, "Afectada Marta Sintética Dos"),
+                                dato("tipo_evento", "accidente", f.id, "accidente de trabajo")],
+                   cita="controversia junta regional")
+    assert campos(validar(kb, sid, s))["numero_siniestro"].valor is None
+    kb, sid, f = preparar(["Afectada Rosa Pérez Ejemplo, cédula 52123456, controversia del dictamen junta regional"])
+    s = sugerencia(f.id, datos=[dato("documento_afectado", "52123456", f.id, "cédula 52123456"),
+                                dato("nombre_afectado", "Rosa Pérez Ejemplo", f.id, "Afectada Rosa Pérez Ejemplo")],
+                   cita="controversia del dictamen junta regional")
+    assert campos(validar(kb, sid, s))["numero_siniestro"].valor is None
+
+
+class FuenteConVariosSiniestros:
+    def __init__(self, *siniestros):
+        self._siniestros = siniestros
+
+    def personas(self, documento, tipo=None):
+        return FUENTE.personas(documento, tipo)
+
+    def empresa(self, nit):
+        return FUENTE.empresa(nit)
+
+    def siniestros(self, documento, tipo=None):
+        from radicacion.p2_analisis.fuentes import SiniestroInstitucional
+        return [SiniestroInstitucional(numero=n, documento_afectado=documento, tipo_evento=t) for n, t in self._siniestros]
+
+
+def test_con_varios_siniestros_registrados_se_propone_el_mas_reciente_del_evento_citado_y_se_dan_las_opciones():
+    kb, sid, f = preparar(["Afectada Marta Sintética Dos, cédula 52123456, controversia del dictamen junta regional"])
+    datos = [dato("documento_afectado", "52123456", f.id, "cédula 52123456"),
+             dato("nombre_afectado", "Marta Sintética Dos", f.id, "Afectada Marta Sintética Dos")]
+    varios = FuenteConVariosSiniestros(("402345671", "accidente"), ("502345670", "enfermedad"), ("312345678", "accidente"))
+    c = campos(validar(kb, sid, sugerencia(f.id, datos=datos, cita="controversia del dictamen junta regional"),
+                       fuente=varios))
+    assert (c["numero_siniestro"].valor, c["numero_siniestro"].fuente) == ("502345670", "institucional")
+    assert "siniestro_mas_reciente_registrado" in c["numero_siniestro"].advertencias
+    assert c["numero_siniestro"].opciones == ["502345670", "402345671", "312345678"]
+    assert c["numero_siniestro"].confianza <= 0.6 and c["tipo_evento"].valor == "enfermedad"
+    kb, sid, f = preparar(["Afectada Marta Sintética Dos, cédula 52123456, accidente de trabajo, controversia junta regional"])
+    datos = [dato("documento_afectado", "52123456", f.id, "cédula 52123456"),
+             dato("nombre_afectado", "Marta Sintética Dos", f.id, "Afectada Marta Sintética Dos"),
+             dato("tipo_evento", "accidente", f.id, "accidente de trabajo")]
+    c = campos(validar(kb, sid, sugerencia(f.id, datos=datos, cita="controversia junta regional"), fuente=varios))
+    assert c["numero_siniestro"].valor == "402345671" and c["numero_siniestro"].opciones == ["402345671", "312345678"]
+    assert (c["tipo_evento"].valor, c["tipo_evento"].fuente) == ("accidente", "documento")
+
+
 class FuenteCaida:
     def personas(self, documento, tipo=None):
         raise ConnectionError("caida")

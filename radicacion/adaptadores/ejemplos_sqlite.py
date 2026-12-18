@@ -4,7 +4,7 @@ from __future__ import annotations
 import logging
 import sqlite3
 import threading
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -33,6 +33,7 @@ CREATE TABLE IF NOT EXISTS ejemplos (
 );
 CREATE VIRTUAL TABLE IF NOT EXISTS ejemplos_fts USING fts5(texto, tokenize = 'unicode61 remove_diacritics 2');
 CREATE TABLE IF NOT EXISTS vectores (id TEXT PRIMARY KEY, vector BLOB NOT NULL);
+CREATE TABLE IF NOT EXISTS lexico (palabra TEXT PRIMARY KEY);
 """
 
 
@@ -89,6 +90,15 @@ class EjemplosSQLite:
     def ids(self) -> set[str]:
         with self._lock:
             return {f[0] for f in self._con.execute("SELECT id FROM ejemplos").fetchall()}
+
+    def guardar_lexico(self, palabras: Iterable[str]) -> None:
+        with self._lock, self._con as con:
+            con.executemany("INSERT OR IGNORE INTO lexico (palabra) VALUES (?)",
+                            [(p,) for p in sorted(set(palabras)) if p])
+
+    def lexico(self) -> frozenset[str]:
+        with self._lock:
+            return frozenset(f[0] for f in self._con.execute("SELECT palabra FROM lexico").fetchall())
 
     def cantidad(self) -> int:
         with self._lock:

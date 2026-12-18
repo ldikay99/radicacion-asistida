@@ -166,6 +166,31 @@ def test_cache_de_la_ia_reutiliza_la_respuesta_con_los_ids_de_la_corrida(tmp_pat
     assert base.llamadas == 3
 
 
+class _IAConHerramientas:
+    modelo = "m1"
+
+    def __init__(self) -> None:
+        self.llamadas = 0
+
+    def generar_con_herramientas(self, sistema: str, usuario: str, herramientas) -> str:
+        self.llamadas += 1
+        return json.dumps({"tipo_gestion": "medicina_laboral", "datos": []})
+
+
+def test_cache_con_herramientas_no_reutiliza_si_cambian_sus_declaraciones(tmp_path, monkeypatch):
+    from radicacion.p2_analisis import herramientas as modulo
+    base = _IAConHerramientas()
+    ia = IAConCache(base, tmp_path)
+    caso = modulo.HerramientasCaso("sol", [])
+    ia.generar_con_herramientas("sis", "mapa", caso)
+    ia.generar_con_herramientas("sis", "mapa", caso)
+    assert base.llamadas == 1
+    otras = [{**modulo.DECLARACIONES[0], "description": "otra descripción"}, *modulo.DECLARACIONES[1:]]
+    monkeypatch.setattr(modulo, "DECLARACIONES", otras)
+    ia.generar_con_herramientas("sis", "mapa", caso)
+    assert base.llamadas == 2
+
+
 def _resultado(**cambios) -> ResultadoCaso:
     base = dict(caso="C1", categoria="afectado", verdad={}, decision="formulario", campos={}, datos_p1=[],
                 datos_ia=[], fragmentos=[], observaciones=[])

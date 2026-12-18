@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import threading
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -16,6 +16,7 @@ from radicacion.dominio.modelos import Fragmento
 from radicacion.puertos import EjemploClasificacion
 
 TABLA = tablas.EJEMPLOS_CLASIFICACION
+TABLA_LEXICO = tablas.EJEMPLOS_LEXICO
 _LOTE = 500
 
 
@@ -27,6 +28,7 @@ class EjemplosBigQuery:
         self._tablas = TablasBigQuery(proyecto, dataset)
         self._bq = EjecutorBigQuery(proyecto, job, cliente, max_bytes_facturados=max_bytes_facturados)
         self._memoria: EjemplosSQLite | None = None
+        self._lexico: frozenset[str] | None = None
         self._lock = threading.Lock()
 
     def ids(self) -> set[str]:
@@ -55,6 +57,23 @@ class EjemplosBigQuery:
             self._bq.insertar(self._tablas.ref(TABLA), lote, [f"{f['ejemplo_id']}:{momento}" for f in lote])
         with self._lock:
             self._memoria = None
+
+    def guardar_lexico(self, palabras: Iterable[str]) -> None:
+        momento = datetime.now(UTC).isoformat()
+        filas = [{"palabra": p, "cargado_en": momento} for p in sorted(set(palabras)) if p]
+        for inicio in range(0, len(filas), _LOTE):
+            lote = filas[inicio:inicio + _LOTE]
+            self._bq.insertar(self._tablas.ref(TABLA_LEXICO), lote, [f"lexico:{f['palabra']}" for f in lote])
+        with self._lock:
+            self._lexico = None
+
+    def lexico(self) -> frozenset[str]:
+        with self._lock:
+            if self._lexico is None:
+                sql = f"SELECT DISTINCT palabra FROM {self._tablas.sql(TABLA_LEXICO)}"  # nosec B608 - tabla validada
+                filas = self._bq.consultar(sql, [], "ejemplos_lexico")
+                self._lexico = frozenset(f["palabra"] for f in filas)
+            return self._lexico
 
     def _indice(self) -> EjemplosSQLite:
         with self._lock:

@@ -173,6 +173,8 @@ def registro(monkeypatch) -> Registro:
     ejemplos.guardar([EjemploIndexado("e1", "texto", "medicina_laboral", "controversia", "afectado", "2026-08-04")],
                      [[0.1, 0.2]], "modelo-v1")
     ejemplos.modelo_vectores()
+    ejemplos.guardar_lexico(["ana"])
+    ejemplos.lexico()
     return cliente
 
 
@@ -207,7 +209,7 @@ def test_filas_insertadas_con_todas_las_columnas_y_su_tipo(registro):
     insertadas = {t for t, _ in registro.filas}
     assert insertadas == {tablas.FRAGMENTOS, tablas.DATOS_EXTRAIDOS, tablas.LECTURAS_COMPLETAS, tablas.PAGINAS_LEIDAS,
                           tablas.REFERENCIAS_RECEPCION, tablas.VERIFICACIONES_EXTERNAS, tablas.EVENTOS_AUDITORIA,
-                          tablas.EJEMPLOS_CLASIFICACION}
+                          tablas.EJEMPLOS_CLASIFICACION, tablas.EJEMPLOS_LEXICO}
     for tabla, fila in registro.filas:
         assert set(fila) == set(ESQUEMA[tabla]), tabla
         for columna, valor in fila.items():

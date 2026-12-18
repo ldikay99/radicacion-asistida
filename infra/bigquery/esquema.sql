@@ -225,3 +225,11 @@ CREATE TABLE IF NOT EXISTS `${PROYECTO}.${DATASET}.ejemplos_clasificacion` (
   cargado_en        TIMESTAMP      NOT NULL
 )
 OPTIONS (description = 'Ejemplos seudonimizados para la clasificación. Solo agregar.');
+
+-- Palabras sueltas de nombres de personas registradas (sin vínculo con ninguna persona) con que la carga seudonimizó el
+-- índice: P2 seudonimiza igual el texto con que busca los parecidos. Las carga `cli cargar-ejemplos`. Solo agregar.
+CREATE TABLE IF NOT EXISTS `${PROYECTO}.${DATASET}.ejemplos_lexico` (
+  palabra     STRING     NOT NULL,
+  cargado_en  TIMESTAMP  NOT NULL
+)
+OPTIONS (description = 'Léxico de nombres del índice de ejemplos. Solo agregar.');

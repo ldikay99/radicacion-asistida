@@ -49,6 +49,7 @@ class HerramientasCaso:
     codigos: dict[str, str] = field(default_factory=dict)
     llamadas: int = 0
     alias: dict[str, str] = field(default_factory=dict)
+    vacias: int = 0
 
     def __post_init__(self) -> None:
         self.fragmentos = [f for f in self.fragmentos if f.solicitud_id == self.solicitud_id]
@@ -87,6 +88,7 @@ class HerramientasCaso:
                     if all(re.search(rf"(?<![a-z0-9]){re.escape(p)}", _clave(f.texto)) for p in palabras)]
         inicio = max(1, desde or 1)
         if inicio == 1:
+            self.vacias += not hallados
             avance.emitir("ia_busca", texto=str(consulta)[:80], hallados=len(hallados))
         pagina = hallados[inicio - 1:inicio - 1 + MAX_RESULTADOS_BUSQUEDA]
         cabecera = f"{len(hallados)} fragmento(s) contienen: {' '.join(palabras)}"

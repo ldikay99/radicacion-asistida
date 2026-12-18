@@ -60,6 +60,10 @@ class Seudonimizador:
         self._lexico = frozenset(p for p in (_clave(x) for x in lexico) if len(p) > 2) - self._dominio - _PARTICULAS \
             - PALABRAS_VACIAS
 
+    @property
+    def lexico(self) -> frozenset[str]:
+        return self._lexico
+
     def __call__(self, texto: str, nombres: Iterable[str] = ()) -> str:
         if not texto:
             return ""
@@ -123,6 +127,7 @@ class FuenteEjemplos(FuenteCandidatos, Protocol):
     """Almacén de ejemplos: candidatos por canal para el recuperador híbrido (en la colección `COLECCION`)."""
     def etiquetas(self, ids: Sequence[str]) -> dict[str, EjemploClasificacion]: ...
     def modelo_vectores(self) -> str | None: ...
+    def lexico(self) -> frozenset[str]: ...
 
 
 @dataclass
@@ -143,6 +148,13 @@ class IndiceEjemplos:
             if modelo is not None and not self._activo:
                 log.warning("ejemplos: el indice se calculo con otro modelo de vectores; queda apagado")
         return self._activo
+
+    def lexico(self) -> frozenset[str]:
+        try:
+            return self.fuente.lexico()
+        except Exception as error:  # noqa: BLE001 - sin léxico se seudonimiza solo con los nombres del caso
+            log.warning("ejemplos: lexico no disponible error=%s", type(error).__name__)
+            return frozenset()
 
     def parecidos(self, texto: str, k: int) -> list[EjemploClasificacion]:
         if k <= 0 or not texto.strip() or not self.activo:

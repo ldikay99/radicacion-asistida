@@ -26,6 +26,10 @@ _PARTICULAS = frozenset({"de", "del", "la", "las", "los", "y", "da", "van", "von
 _CODIFICADOS = frozenset({"tipo_documento", "genero", "tipo_remitente", "tipo_evento", "pais", "departamento",
                           "municipio"})
 _INTERNOS = re.compile(r"@positiva\.gov\.co$", re.IGNORECASE)
+# USD por millón de tokens, gemini-2.5-flash en Vertex AI (tarifa de lista); el razonamiento se cobra como salida.
+TARIFA_MILLON = {"entrada": 0.30, "cacheados": 0.03, "salida": 2.50}
+_CONSUMO = ("pedidos", "llamadas", "entrada", "cacheados", "salida", "razonamiento", "herramientas", "vacias",
+            "segundos_ia", "segundos_p2")
 
 
 def campos_evaluados() -> list[str]:
@@ -254,6 +258,7 @@ def evaluar(resultados: list[ResultadoCaso], conjunto: str = "", fuente=None) ->
         detalle.append({"caso": r.caso, "categoria": r.categoria, "decision": r.decision, "confianza": r.confianza,
                         "motivos": r.motivos, "observaciones": r.observaciones, "tipo_gestion": r.tipo_gestion,
                         "remitente_canal": r.remitente_canal, "error": r.error, "segundos": r.segundos,
+                        "consumo": {**r.consumo, "costo_usd": costo(r.consumo)} if r.consumo else {},
                         "campos": filas, "datos_ia": r.datos_ia, "datos_p1": r.datos_p1})
     totales = _vacio()
     for c, v in por_campo.items():
@@ -275,8 +280,28 @@ def evaluar(resultados: list[ResultadoCaso], conjunto: str = "", fuente=None) ->
         "motivos_formulario": dict(Counter(m for r in resultados if r.decision == "formulario"
                                            for m in r.motivos).most_common()),
         "por_categoria": _por_categoria(resultados, campos),
+        "consumo": consumo(resultados),
         "detalle": detalle,
     }
+
+
+def costo(c: dict) -> float:
+    entrada, cacheados = c.get("entrada", 0), c.get("cacheados", 0)
+    return round(((entrada - cacheados) * TARIFA_MILLON["entrada"] + cacheados * TARIFA_MILLON["cacheados"]
+                  + (c.get("salida", 0) + c.get("razonamiento", 0)) * TARIFA_MILLON["salida"]) / 1e6, 6)
+
+
+def consumo(resultados: list[ResultadoCaso]) -> dict:
+    casos = [{**r.consumo, "costo_usd": costo(r.consumo)} for r in resultados if r.consumo]
+    if not casos:
+        return {}
+    salida: dict[str, dict] = {}
+    for clave in (*_CONSUMO, "costo_usd"):
+        valores = sorted(float(c.get(clave, 0)) for c in casos)
+        salida[clave] = {"media": round(sum(valores) / len(valores), 4), "p50": valores[len(valores) // 2],
+                         "p90": valores[min(len(valores) - 1, int(0.9 * len(valores)))],
+                         "total": round(sum(valores), 4)}
+    return {"casos": len(casos), **salida}
 
 
 def perdidas_por_formato(resultados: list[ResultadoCaso]) -> dict[str, int]:
@@ -384,4 +409,9 @@ def texto(informe: dict) -> str:
     for categoria, v in informe["por_categoria"].items():
         lineas.append(f"  {categoria:22} {v.get('casos', 0):>3} {v.get('automaticas', 0):>3} {v.get('correcto', 0):>5} "
                       f"{v.get('faltante', 0):>5} {v.get('errado', 0):>4} {v.get('errado_automatico', 0):>4}")
+    c = informe.get("consumo") or {}
+    if c:
+        lineas += ["", f"Consumo de la IA por caso ({c['casos']} casos): media · p50 · p90 · total"]
+        lineas += [f"  {k:14} {v['media']:>10.4f} {v['p50']:>10.4f} {v['p90']:>10.4f} {v['total']:>12.4f}"
+                   for k, v in c.items() if isinstance(v, dict)]
     return "\n".join(lineas)

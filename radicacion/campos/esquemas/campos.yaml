@@ -298,7 +298,7 @@ campos:
     sgdea: numeroSiniestro
     grupo: solicitud
     validador: siniestro
-    fuentes: [formulario, documento]
+    fuentes: [formulario, documento, institucional]
     descripcion: Número de siniestro
     consulta: número de siniestro
     alias: [siniestro, num_siniestro]

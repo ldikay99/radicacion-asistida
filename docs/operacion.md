@@ -1,5 +1,33 @@
 # Operación
 
+## Cómo opera
+
+Dos Cloud Run Jobs programados ([`despliegue.md`](despliegue.md#cloud-run-jobs)); cada uno corre en exclusión, así que una ejecución encimada termina sin trabajar.
+
+| Job | Hace | Se retoma así |
+|---|---|---|
+| P1 | Reclama los mensajes del buzón, los valida y los lee, y deja cada solicitud en la cola de análisis ([`arquitectura.md`](arquitectura.md#cola-de-análisis)) | Un reclamo sin cierre vence y otra corrida lo retoma; si la solicitud ya estaba registrada, se reanuda sin crear otra (`reanudadas`). Lo que no se leyó por tiempo se relee en corridas posteriores, hasta `RAD_MAX_INTENTOS_LECTURA` intentos y `RAD_LOTE_RELECTURA` solicitudes por corrida, y solo si la corrida no se cortó por tiempo ni por fallas; lo que deja texto nuevo vuelve a la cola |
+| P2 | Analiza las solicitudes de la cola, decide la ruta, radica o envía al formulario, atiende los pendientes y concilia | Cada caso se reclama por versión. Radicaciones aplazadas o por verificar, adjuntos sin confirmar y formularios sin envío se retoman en la fase `pendientes`. Sin información nueva no se vuelve a llamar a la IA |
+
+**Ruta de cada caso.** Un caso se radica por API solo si no tiene ningún motivo de revisión ([lista](arquitectura.md#motivos-de-revisión)); entre ellos, que la confianza ajustada o la de la IA quede por debajo de `umbral_confianza`. Solo Medicina Laboral tiene ruta de radicación por API ([`integracion_sgdea.md`](integracion_sgdea.md#31-radicación)). El resto va al formulario de validación de SGDEA (estados `enviada_formulario` o `esperando_documento`), donde una persona radica; el sistema no espera respuesta y concilia después con el radicado final. Un caso enviado al formulario no se radica por API.
+
+**Parámetros que cambian la ruta sin desplegar** ([sección](#parámetros-de-negocio)): `umbral_confianza` y `asignacion_automatica_activa`. Con esta última en `false`, todo caso va al formulario con el motivo `asignacion_automatica_desactivada`.
+
+**Intervención de una persona.** En producción corrige en el formulario de validación de SGDEA; el sistema compara después lo sugerido con lo radicado (acierto por campo, [`arquitectura.md`](arquitectura.md#conciliación)). La edición de datos antes de radicar y los interruptores de [Herramienta de pantalla](#herramienta-de-pantalla) son de esa herramienta, no de los jobs.
+
+## Estados que requieren atención
+
+| Estado o situación | Qué hacer |
+|---|---|
+| Mensaje con `RAD:REVISION:<motivo>` en el buzón | Lo marcó el sistema: `reclamos_agotados` (`RAD_CORREO_MAX_RECLAMOS` reclamos sin cierre), `reintentos_agotados` (más de `RAD_CORREO_MAX_REINTENTOS` aplazamientos por fallas transitorias), `mime_demasiado_profundo` o el tipo de error del caso. El sistema no lo vuelve a tomar; revisar la causa y, para reprocesarlo, quitarle las categorías `RAD:` (queda pendiente y su solicitud, si ya se registró, se reanuda) |
+| Caso `aplazada` | Se retoma solo en `pendientes`. Si persiste con `RAD-SGDEA-CONFIGURACION`, corregir la configuración indicada |
+| Radicación por verificar | No se reenvía nunca: se busca el radicado por la referencia de la solicitud ([`arquitectura.md`](arquitectura.md#radicación-sin-duplicados)). Agotadas las verificaciones, el caso va al formulario con advertencia (`RAD-RADICACION-AMBIGUA`) y el radicador comprueba en SGDEA antes de radicar |
+| Caso `esperando_documento` | El radicador pide el documento a la persona; al llegar como complemento, P1 deja lectura nueva y P2 reevalúa |
+| Caso `error` | Error propio del caso (`RAD-P2-ERROR-CASO`): revisar `exception`; se reevalúa con lectura nueva |
+| Motivo `ia_no_disponible` | Ningún proveedor respondió; la causa está en el evento de auditoría `falla_ia`. `cli probar-ia` consulta a cada proveedor configurado |
+| Casos `sin_conciliar` | Buscar el radicado en SGDEA ([`RAD-SIN-CONCILIAR`](#catálogo-de-eventos-y-alertas)) |
+| Anexos en cuarentena o bloqueados | Ver [Cuarentena](seguridad.md#cuarentena-cómo-lo-ve-el-radicador) |
+
 ## Registros
 
 Cada job escribe una línea JSON por registro en la salida de errores; Cloud Logging la recibe como `jsonPayload`. Los controles de enmascarado están en [`seguridad.md`](seguridad.md#7-datos-personales).
@@ -95,7 +123,7 @@ Definido en `radicacion/transversal/observabilidad.py` (`CATALOGO`), salvo `RAD-
 | `RAD-FORMULARIO-NO-CONFIGURADO` | P2 | WARNING | No hay ruta del formulario de validación: los casos para el formulario quedan con el envío pendiente (una alerta por corrida) | Configurar `rutas.formulario_validacion` en `radicacion/campos/catalogos/sgdea.yaml`; los pendientes se envían solos |
 | `RAD-SGDEA-CONFIGURACION` | P2 | ERROR | SGDEA rechaza la configuración: credenciales del token, rutas o permisos de los adjuntos, la reserva o la carga de soportes (URL firmada rechazada, reserva distinta de lo pedido), o canal, usuario creador o códigos de la radicación | Corregir las credenciales (`RAD_SGDEA_*`), `RAD_SGDEA_USUARIO_CREADOR` o `radicacion/campos/catalogos/sgdea.yaml` (rutas, canal por trámite y códigos) |
 | `RAD-RADICACION-AMBIGUA` | P2 | WARNING | Radicación sin confirmar enviada al formulario con advertencia de posible duplicado | El radicador verifica en SGDEA antes de radicar |
-| `RAD-ADJUNTOS-INCOMPLETOS` | P2 | ERROR | Adjuntos de un radicado sin confirmar tras `RAD_SGDEA_MAX_INTENTOS_ADJUNTOS` intentos. Con severidad WARNING: anexos retenidos de un radicado asociado por claves naturales, en la conciliación o al llegar un complemento | Cargar en SGDEA los anexos faltantes; con anexos retenidos, confirmar primero la asociación del radicado |
+| `RAD-ADJUNTOS-INCOMPLETOS` | P2 | ERROR | Adjuntos de un radicado sin confirmar tras `RAD_SGDEA_MAX_INTENTOS_ADJUNTOS` intentos. Con severidad WARNING: anexos retenidos sin subir, porque el radicado se asoció por claves naturales (sin la marca de la solicitud; en la conciliación o al llegar un complemento) o porque un complemento trae el documento de otra persona (observación `complemento_de_otra_persona`) | Cargar en SGDEA los anexos faltantes; con anexos retenidos, confirmar primero la asociación del radicado o la identidad del complemento |
 | `RAD-CONCILIACION-CONSULTA` | P2 | WARNING | La consulta de radicados no respondió. Con severidad ERROR: el caso no se pudo atender en la conciliación | Ninguna inmediata: se reintenta con espera; si se repite, revisar las consultas de SGDEA |
 | `RAD-SIN-CONCILIAR` | P2 | ERROR | Venció el plazo de conciliación sin radicado final | Buscar el radicado en SGDEA; revisar `dias_maximos_conciliacion` |
 | `RAD-P2-DETENIDA` | P2 | ERROR | Fallas transitorias seguidas detuvieron una fase | Revisar la IA, SGDEA y BigQuery |
@@ -124,6 +152,21 @@ resource.type="cloud_run_job" AND jsonPayload.corrida_id="p2_0123456789abcdef"
 resource.type="cloud_run_job" AND jsonPayload.solicitud_id="sol_0123456789abcdef"
 ```
 
+## Auditoría de un caso
+
+El historial de decisiones está en `eventos_auditoria` ([`modelo_datos.md`](modelo_datos.md#eventos_auditoria)); la tabla exige filtro de partición.
+
+```sql
+SELECT momento, etapa, accion, actor, detalle
+FROM `PROYECTO.DATASET.eventos_auditoria`
+WHERE fecha_evento >= DATE_SUB(CURRENT_DATE(), INTERVAL 30 DAY) AND solicitud_id = 'sol_0123456789abcdef'
+ORDER BY momento;
+```
+
+Etapas en el orden en que ocurren: `p1.registro`, `p1.seguridad`, `p1.lectura`, `p2.recuperacion`, `p2.sugerencia` (`recibida`, `falla_ia`, `descartada_formato`…), `p2.validacion`, `p2.verificacion` (registros públicos), `p2.confianza` (la acción es la ruta, `automatica` o `radicador`, con el umbral y los motivos), `p2.asignacion`, `p2.radicacion` (`radicado_recibido`, `radicada`, `complemento_registrado`…), `p2.radicador` (`enviado_formulario`, `falla_envio_formulario`), `p2.analisis` (`reevaluacion_omitida`, `error_del_caso`, `caso_reclamado_por_otro`…) y `p2.conciliacion` (`conciliada`, `no_conciliada`, `sin_conciliar`).
+
+La integridad del historial se verifica con `python -m radicacion.app.cli auditoria`: sin opciones recorre los últimos 30 días (en el ambiente local, toda la cadena); `--solicitud ID` verifica una solicitud y `--desde` y `--hasta` (AAAA-MM-DD) un rango. Sale con código 1 si encuentra una alteración. Detección y recuperación en [`despliegue.md`](despliegue.md#protección-de-la-auditoría).
+
 ## Métricas basadas en logs
 
 | Métrica | Tipo | Filtro | Valor / etiquetas |
@@ -149,8 +192,6 @@ gcloud logging metrics create rad_alertas \
 Estas métricas y las alertas de la sección siguiente se crean en el proyecto desde la consola o con `gcloud`; solo la métrica y la alerta de auditoría modificada las crea Terraform (variable `alerta_auditoria`).
 
 La tasa de radicación automática de un periodo es `suma(rad_p2_radicados) / (suma(rad_p2_radicados) + suma(rad_p2_enviados_formulario))`.
-
-Las métricas basadas en logs y las políticas de alerta usan Cloud Logging y Cloud Monitoring del proyecto; su costo depende de la cuota gratuita vigente de Cloud Monitoring.
 
 ## Alertas sugeridas en Cloud Monitoring
 
@@ -191,14 +232,14 @@ Se ajustan sin desplegar; P2 los relee cada 5 minutos en GCP (cada 5 segundos en
 
 - **Local:** `.datos/parametros.json`, por ejemplo `{"umbral_confianza": 0.92}`.
 
-El efecto de un cambio de `umbral_confianza` se observa en `rad_p2_radicados` y `rad_p2_enviados_formulario`. Antes de bajarlo, correr la evaluación y revisar la curva de umbral.
+`asignacion_automatica_activa` es el interruptor de la radicación por API: en `false` (`JSON 'false'` en la tabla) todo caso nuevo va al formulario con el motivo `asignacion_automatica_desactivada`; los casos ya decididos siguen su curso. El efecto de un cambio se observa en `rad_p2_radicados` y `rad_p2_enviados_formulario`. Antes de bajar el umbral, correr la evaluación y revisar la curva de umbral.
 
 ## Índice de ejemplos de clasificación
 
 Radicados históricos de SGDEA, seudonimizados, que orientan la clasificación ([`arquitectura.md`](arquitectura.md#base-de-conocimiento)). Se carga con `cli cargar-ejemplos`, que lee la réplica de SGDEA en BigQuery solo con consultas `SELECT` (`RAD_REPLICA_SGDEA_PROYECTO`, `RAD_REPLICA_SGDEA_DATASET`), seudonimiza cada descripción en memoria, descarta las que traen instrucciones ocultas o un tipo de solicitud fuera del catálogo, calcula los vectores con el modelo configurado (`RAD_PROYECTO_GCP`) y guarda en el índice: con `RAD_AMBIENTE=local`, un archivo SQLite (`--destino`, o `RAD_RUTA_EJEMPLOS`); en otro ambiente, la tabla `ejemplos_clasificacion` del dataset (migración `004`). La cuenta que la ejecuta necesita lectura en la réplica e inserción en la tabla; los jobs solo leen.
 
 ```bash
-python -m radicacion.app.cli cargar-ejemplos --desde 2026-03-01 --hasta 2026-08-31 \
+python -m radicacion.app.cli cargar-ejemplos --desde AAAA-MM-DD --hasta AAAA-MM-DD \
     --excluir radicados_excluidos.txt --excluir-usuario ID_USUARIO_INTEGRACION
 ```
 
@@ -342,6 +383,7 @@ gcloud storage rm --recursive "gs://BUCKET/documentos/sol_0123456789abcdef/"
 
 - Una fila insertada hace menos de unos 90 minutos puede seguir en el búfer de streaming, y BigQuery no permite borrarla todavía: el `DELETE` falla y se repite más tarde.
 - Si la solicitud tenía un radicado o un envío al formulario, el expediente en SGDEA se gestiona en SGDEA.
+- `verificaciones_externas` (caché de registros públicos) no lleva `solicitud_id`: cada fila se identifica por un HMAC del documento y vence con la retención de la tabla ([`modelo_datos.md`](modelo_datos.md#retención)).
 - `eventos_auditoria` no tiene datos personales en claro (el detalle está enmascarado) y conserva el historial de decisiones: se mantiene salvo que la entidad decida lo contrario; en ese caso se borra con `DELETE … WHERE fecha_evento >= fecha AND solicitud_id = solicitud`.
 - Lo borrado se puede recuperar durante la ventana de time travel del dataset y el período a prueba de fallos; pasado ese tiempo desaparece. Las versiones anteriores de los objetos siguen en el bucket si tiene versionado.
 - En el ambiente local, los datos están en `.datos/` (base SQLite, documentos y auditoría).
@@ -433,8 +475,8 @@ El corpus de escaneos degradados (`radicacion/evaluacion/escaneos.py`, opción `
 Mide la lectura de documentos escaneados con Tesseract sobre páginas sintéticas con verdad de terreno a nivel de texto y de campo. Cada documento pasa por la misma lectura de P1 (validación del anexo, extracción del formato, normalización, cascada de OCR) con la configuración de producción: análisis en trabajadores aislados con su límite de memoria (`RAD_AISLAR_LECTURA`, `RAD_PROCESOS_LECTURA`, `RAD_MEMORIA_MAXIMA_LECTURA_MB`) y los hilos de OCR configurados (`RAD_HILOS_OCR`); el resultado se compara con lo que se imprimió. Requiere Linux con `tesseract-ocr`, `tesseract-ocr-spa` y las fuentes DejaVu (`fonts-dejavu-core`; otra carpeta con los mismos archivos se indica en `RAD_FUENTES_BANCO`). No usa IA ni servicios externos.
 
 ```bash
-python -m radicacion.app.cli evaluar-ocr                          # perfil rápido (10 páginas, menos de un minuto)
-python -m radicacion.app.cli evaluar-ocr --perfil completo        # todas las familias y niveles (unas 140 páginas)
+python -m radicacion.app.cli evaluar-ocr                          # perfil rápido
+python -m radicacion.app.cli evaluar-ocr --perfil completo        # todas las familias y niveles
 python -m radicacion.app.cli evaluar-ocr --perfil completo --documentos /tmp/banco   # deja documentos, verdad y lectura
 python -m radicacion.app.cli evaluar-ocr --perfil completo --actualizar-linea-base   # fija la nueva línea base
 ```
@@ -510,7 +552,7 @@ Los resultados se agrupan en total, por familia, por escenario y por plantilla, 
 Mide, de punta a punta, el valor con que queda cada campo que se radica en medicina laboral y si una persona lo ve antes: cuántos valores errados se radicarían por API sin revisión y por qué camino llegaron. Corre P1 y P2 con la configuración de producción (lectura aislada, cascada de OCR con Tesseract, umbral de confianza de 0,90, asignación automática activa) sobre solicitudes sintéticas con la verdad de cada campo. La IA, SGDEA y el formulario de validación son simulados y la fuente institucional es una fuente en memoria; nada sale de la máquina. Requiere lo mismo que el banco de OCR.
 
 ```bash
-python -m radicacion.app.cli evaluar-campos                         # perfil rápido (28 solicitudes, unos 2 minutos)
+python -m radicacion.app.cli evaluar-campos                         # perfil rápido (28 solicitudes)
 python -m radicacion.app.cli evaluar-campos --perfil completo --trabajadores 4
 python -m radicacion.app.cli evaluar-campos --ocr simulado          # lectura perfecta de los escaneos (referencia)
 python -m radicacion.app.cli evaluar-campos --ia lectora --fuente vecinos_mismo_apellido --trabajo /tmp/bc
@@ -659,11 +701,23 @@ El resumen de texto trae solo conteos: por campo (verdad, correctos, acierto, fa
 - `origenes` (opcional): identificadores de las solicitudes de las que proviene cada registro. Al evaluar un caso, la fuente no trae los registros cuyo único origen es ese mismo caso: no se toma de la fuente la respuesta que se está midiendo. Con `--incluir-propio` se traen todos.
 - El archivo se carga una vez en memoria y nunca se modifica. Si contiene datos reales de personas, debe quedar fuera del repositorio y con el mismo tratamiento que los casos.
 
+## Herramienta de pantalla
+
+Pantallas, buzones, interruptores (Proceso automático, Radicar, Mover correos) y puesta en marcha en [`demo/README.md`](../demo/README.md). Los interruptores no son parámetros de negocio ni afectan a los jobs.
+
+**Edición de datos antes de radicar.** La persona puede corregir los datos del formulario de un correo procesado: los campos del esquema que tienen código en el gestor documental, salvo el trámite y el tipo de solicitud.
+
+- Se valida al escribir con el mismo validador del campo (longitud, formato, dígito de verificación, fecha no futura, municipio del departamento, correo que sea de una persona): un valor inválido se rechaza con su motivo y uno utilizable con reparo se acepta con un aviso. Máximo 300 caracteres. Los datos de lista cerrada solo ofrecen sus opciones, y un tipo de documento que el gestor documental no acepta por este medio no se ofrece ni se acepta.
+- Un valor vacío deja el dato vacío; **Volver a lo sugerido** descarta la corrección (escribir el mismo valor sugerido hace lo mismo).
+- Las correcciones se guardan por correo en la carpeta de trabajo. Al radicar reemplazan lo sugerido (origen «persona», confianza 1,0) y, si hubo alguna, el área se asigna de nuevo con los datos corregidos.
+- Un correo ya enviado al gestor documental (enviando, por verificar o radicado) no se edita, ni los casos guardados del histórico.
+
 ## Prueba local de la imagen
 
 Los dos jobs corren con la imagen y `RAD_AMBIENTE=local` (SQLite, disco, IA y SGDEA simulados, OCR real). En la imagen, P1 lee las solicitudes de `/entrada` (`RAD_DIR_ENTRADA`) y los dos jobs comparten la base local en `/tmp/datos` (`RAD_DIR_DATOS`). Las dos carpetas son del usuario `10001` de la imagen, y un volumen nuevo montado en ellas queda con ese dueño. Las solicitudes de prueba son las sintéticas de `muestras/` (`python muestras/generar_muestras.py`) y se copian al volumen de entrada con la misma imagen. Desde la raíz del repositorio:
 
 ```bash
+python muestras/generar_muestras.py
 docker build -t radicacion:local .
 docker run --rm -v "$PWD/muestras:/muestras:ro" -v rad_entrada:/entrada radicacion:local \
   sh -c 'cp /muestras/*.json /muestras/*.eml /entrada/ && cp -r /muestras/anexos /entrada/'

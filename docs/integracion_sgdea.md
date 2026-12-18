@@ -48,7 +48,7 @@ flowchart LR
 - **Rutas:** son relativas y se configuran en `radicacion/campos/catalogos/sgdea.yaml`. Los parámetros de ruta (`{id}`, `{nit}`, …) se envían codificados para URL.
 - **Respuestas de lista:** el sistema acepta un arreglo, un objeto con la lista en `content`, `data`, `items`, `resultados` o `documentos`, o un objeto solo.
 - **Claves de respuesta:** se leen en el orden de preferencia de `sgdea.yaml` → `respuesta` y se toma la primera que tenga valor. Los valores pueden ser texto o número. Los textos vacíos, `"null"` y `"none"` cuentan como ausentes.
-- **Tiempo máximo por llamada:** `RAD_SGDEA_TIMEOUT_S` (15 s) para el token, las consultas y la trazabilidad; `RAD_SGDEA_TIMEOUT_RADICACION_S` (60 s) para la radicación, los adjuntos y el envío al formulario.
+- **Tiempo máximo por llamada:** `RAD_SGDEA_TIMEOUT_S` (15 s) para el token, las consultas, la trazabilidad, la reserva y la confirmación de soportes; `RAD_SGDEA_TIMEOUT_RADICACION_S` (60 s) para la radicación, la carga a la URL firmada, los adjuntos y el envío al formulario.
 
 **Manejo de errores, común a todos los servicios**
 
@@ -95,7 +95,7 @@ Obligatorio = el sistema no radica por API sin ese valor: el caso va al formular
 | `municipioRemitente` | Municipio | Entero: id interno de SGDEA | Sí | `sgdea_ubicacion.csv` (1.121 municipios). Se reconoce por código DIVIPOLA, por nombre oficial o por un nombre común sin ambigüedad (`divipola_alias.yaml`: Cúcuta, Bogotá D.C., Cartagena, Mompox, Tumaco...); un nombre que comparten dos municipios exige el departamento |
 | `direccionRemitente` | Dirección | Texto | Sí | — |
 | `emailRemitente` | Correo | Texto | Sí | — |
-| `telefonoRemitente` | Teléfono | Solo dígitos, número nacional de 10 como máximo | No: sin dato se envía vacío (`si_falta`), como queda en el 15 % de los radicados de SGDEA | — |
+| `telefonoRemitente` | Teléfono | Solo dígitos, número nacional de 10 como máximo | No: sin dato se envía vacío (`si_falta`) | — |
 | `tipoDocumentoAfectado` | Tipo de documento del afectado | Entero | Sí | `tipos_documento.yaml` |
 | `numeroDocumentoAfectado` | Documento del afectado | Igual que `numeroDocumentoRemitente` | Sí. El tipo 12 "Ninguno" no se radica por API: va al formulario (`afectado_sin_documento`, `codigo_no_radicable`). Sin documento, la conciliación no puede buscar por claves naturales (4.2): solo concilia por la marca de la solicitud | — |
 | `nombreAfectado` | Nombre completo | Texto, espacios simples | Sí | — |
@@ -167,7 +167,7 @@ Cada valor pasa su validador (`radicacion/campos/`). El resultado es válido, re
 
 | Respuesta | Tratamiento |
 |---|---|
-| 2xx con número | Radicado. Luego se crea la trazabilidad (3.2). Con `storageIds`, SGDEA vincula los soportes al radicar (si falla, responde 400); 3.3 y 3.4 solo se usan cuando los archivos viajan en `files` |
+| 2xx con número | Radicado. Luego se crea la trazabilidad (3.2). Con `storageIds`, SGDEA vincula los soportes al radicar (si falla, responde 400); 3.3 y 3.4 se usan para los archivos que viajan en `files`, para los anexos que llegan después (complemento) y tras una verificación por referencia (3.1.1) |
 | 2xx sin número o con un cuerpo ilegible | Por verificar (3.1.1) |
 | 400/422 | Toda falla de la radicación llega como 400, también las que dejan el radicado creado. El sistema lee el código (`code`) y la causa (`message`, sin el prefijo "Error al radicar entrada:") del cuerpo JSON; si el cuerpo no es JSON, busca un código con la forma `LETRAS-LETRAS-NNN` en los primeros 8.000 caracteres. Decide con `sgdea.yaml` → `errores`: |
 | · código de validación previa (`ML-VALIDATION-…`, `GLOBAL-MULTIPART-…`, `GLOBAL-HTTP-…`) | Nada quedó creado. Se buscan en el cuerpo los nombres de los campos del DTO. Aplica **una** corrección de formato y reenvía: teléfono solo con dígitos; con la parte `files`, nombres de archivo de 60 caracteres como máximo. El texto de los campos no se altera nunca (tildes, eñes, mayúsculas). Si no hay corrección o el error persiste, el caso va al formulario con los campos señalados |
@@ -177,14 +177,15 @@ Cada valor pasa su validador (`radicacion/campos/`). El resultado es válido, re
 | 408, 429 | Aplazado para la siguiente corrida |
 | 404, 405, otros 4xx | Error de configuración (ruta, permisos): aplazado ([tratamiento](#convenciones-comunes)) |
 | 5xx, timeout de lectura o conexión cortada tras enviar | Por verificar. **Nunca se reenvía** |
+| Antes de enviar: trámite sin ruta de radicación, dato obligatorio sin código, anexo sin original o soportes que superan los límites | Nada se envía: el caso va al formulario con el campo señalado. Sin oficina o sin canal en el catálogo: error de configuración. Una falla al preparar el envío: aplazado |
 
-**3.1.1 Por verificar.** Cada vez que la fase de pendientes retoma el caso, se consulta el radicado por la referencia (4.3). Un resultado único se asocia al caso como radicado. Si no lo hay, la consulta cuenta como un intento; al llegar a `RAD_SGDEA_MAX_VERIFICACIONES` (3) intentos, el caso va al formulario con la advertencia `posible_duplicado` (alerta `RAD-RADICACION-AMBIGUA`). Sin la ruta `consultar_por_referencia`, el caso va al formulario en la primera verificación.
+**3.1.1 Por verificar.** Antes de cada envío el caso se guarda como por verificar (`radicacion_en_curso`): si el proceso se corta durante el envío, queda así y no se reenvía. Con el circuito abierto el caso queda aplazado; una falla inesperada de la llamada, por verificar. Cada vez que la fase de pendientes retoma el caso, se consulta el radicado por la referencia (4.3). Un resultado único se asocia al caso como radicado. Si no lo hay, la consulta cuenta como un intento; al llegar a `RAD_SGDEA_MAX_VERIFICACIONES` (3) intentos, el caso va al formulario con la advertencia `posible_duplicado` (alerta `RAD-RADICACION-AMBIGUA`). Sin la ruta `consultar_por_referencia`, el caso va al formulario en la primera verificación.
 
-**3.1.2 Carga previa de soportes.** Los bytes no viajan en la radicación. Antes de radicar, por cada intento:
+**3.1.2 Carga previa de soportes.** Los bytes no viajan en la radicación. Antes de radicar, una vez por intento de radicación (la corrección de formato reutiliza los mismos `storageIds`):
 
-1. `POST` `/api/v1/documentos/presign` (`rutas.presign`), JSON: `modulo` `MEDICINA`, `origenTipo` `RADICACION_TEMP`, `origenId` 0, `tipoDocumento` `ENTRADA`, un `correlationId` nuevo (`TMP-<uuid>`) y por archivo `nombre`, `contentType` y `tamanoBytes`. Responde un elemento por archivo, en el mismo orden, con `storageId` y `putUrl` (URL firmada), o `rechazado: true` con el `motivo`.
+1. `POST` `/api/v1/documentos/presign` (`rutas.presign`), JSON: `modulo` `MEDICINA`, `origenTipo` `RADICACION_TEMP`, `origenId` 0, `tipoDocumento` `ENTRADA`, un `correlationId` nuevo (`TMP-<uuid>`) y por archivo `nombre`, `contentType` y `tamanoBytes`. Debe responder 200 con un elemento por archivo, en el mismo orden, con `storageId` y `putUrl` (URL firmada https; si trae `nombre`, debe coincidir), o `rechazado: true` con el `motivo`. Una respuesta incompleta o sin destino es un error de configuración.
 2. `PUT` a cada `putUrl` con el archivo como cuerpo y el mismo `Content-Type` declarado. Sin credenciales.
-3. `POST` `/api/v1/documentos/confirm` (`rutas.confirmar_documento`) con `{"modulo":"MEDICINA","storageId":…}` por archivo. Aquí SGDEA valida el contenido real (vacío, no corresponde a la extensión, ejecutable, PDF con JavaScript).
+3. `POST` `/api/v1/documentos/confirm` (`rutas.confirmar_documento`) con `{"modulo":"MEDICINA","storageId":…}` por archivo. Aquí SGDEA valida el contenido real (vacío, no corresponde a la extensión, ejecutable, PDF con JavaScript). Solo un 200 confirma.
 
 Límites (`sgdea.yaml` → `almacenamiento`): 50 MB por archivo, 50 MB y 30 archivos por radicación, y las extensiones admitidas. Un anexo de una extensión no admitida no se envía y queda como constancia en `descripcion`. Si los soportes superan los límites, si SGDEA rechaza uno al reservarlo o al confirmarlo, el caso va al formulario (`anexos_superan_limite`, `anexo_rechazado_por_sgdea`, `anexo_no_valido_para_sgdea`): nada quedó radicado. Un 5xx, 408, 429, una falla de red o un 400 de la confirmación que pide intentar de nuevo aplaza el caso a la siguiente corrida, con una reserva nueva; otro código (p. ej. un 403 de la URL firmada) es un error de configuración. El soporte `solicitud.txt` se declara `text/plain`.
 
@@ -234,7 +235,7 @@ Límites (`sgdea.yaml` → `almacenamiento`): 50 MB por archivo, 50 MB y 30 arch
 | | |
 |---|---|
 | Método y ruta | `POST` `/radicados/{id}/adjuntos` (`rutas.adjuntos`), `multipart/form-data` con la parte `files` repetida |
-| Cuándo | Solo para los archivos que 3.3 no reporta: tras radicar, o cuando llegan anexos nuevos a una solicitud ya radicada (complemento) |
+| Cuándo | Solo para los archivos que 3.3 no reporta: tras radicar con los archivos en `files`, tras verificar por referencia, o cuando llegan anexos nuevos a una solicitud ya radicada (complemento) |
 | Errores | Un 2xx se confirma con una nueva consulta (3.3). Si falla, se reintenta en las siguientes corridas hasta `RAD_SGDEA_MAX_INTENTOS_ADJUNTOS` (3). Al agotarlos: alerta `RAD-ADJUNTOS-INCOMPLETOS` |
 
 ### 3.5 Personas (fuente institucional)
@@ -242,7 +243,7 @@ Límites (`sgdea.yaml` → `almacenamiento`): 50 MB por archivo, 50 MB y 30 arch
 | | |
 |---|---|
 | Método y ruta | `GET` `/personas?tipoDocumento=<sigla>&numeroDocumento=<número>` (`rutas.personas`, URL de personas) |
-| Siglas | CC, TI, NUIP, CE, PA, PEP, PPT, CD, NIT. Si el tipo es dudoso, se prueban en orden las alternativas CC, TI, CE, PPT, PEP, PA |
+| Siglas | CC, TI, NUIP, CE, PA, PEP, PPT, CD, NIT. Si el tipo es dudoso, se prueban en orden las alternativas CC, TI, CE, PPT, PEP, PA que el número admite; con un tipo válido para el número solo se consulta ese |
 | Número | Se consulta sin separadores y en mayúsculas; si no hay resultado y el número tiene ceros a la izquierda, se consulta de nuevo sin ellos. Solo se toman los registros cuyo `numeroDocumento` coincide (con o sin ceros a la izquierda) |
 | Campos leídos | `numeroDocumento`, `tipoDocumento`, `nombreCompleto` (o `nombre1`, `nombre2`, `apellido1`, `apellido2`), `genero` / `generoId` / `sexo`, `fechaNacimiento`, `email` / `correoElectronico` / `correo`, `telefono` / `celular`, `direccion`, `pais` / `departamento` / `municipio` (objeto con `idPais` / `idDepartamento` / `idMunicipio` / `id` y `nombre` / `descripcion`, o valor simple), `siniestros[]` con `idSiniestro` / `numeroSiniestro`, `estado` y `tipoEvento` / `tipoSiniestro` |
 | Género | Mismos códigos que el DTO (`genero_por_fuente.sgdea_personas`): 2 mujer, 3 hombre, 4 trans, 5 no binario, 6 otro. El 1 (Ninguno) se toma como sin dato |
@@ -275,7 +276,7 @@ Las rutas las define SGDEA y se configuran en `sgdea.yaml` sin cambiar el códig
 
 **Contrato**
 
-- `PUT /formulario-validacion/{solicitud_id}` (`rutas.formulario_validacion` en `sgdea.yaml`; null por defecto): `multipart/form-data` con la parte `caso` (JSON, `application/json`) y la parte `files` repetida con el soporte de la solicitud y los anexos (mismo formato que 3.1).
+- `PUT /formulario-validacion/{solicitud_id}` (`rutas.formulario_validacion` en `sgdea.yaml`; null por defecto): `multipart/form-data` con la parte `caso` (JSON, `application/json`) y la parte `files` repetida con el soporte de la solicitud y los anexos, con los mismos nombres y límites de extensión que 3.1.2. Los bytes viajan aquí: no pasan por la carga previa.
 - Tiempo máximo: `RAD_SGDEA_TIMEOUT_RADICACION_S`.
 - Cuándo se envía: al decidir el envío, y de nuevo si llega lectura nueva (complemento o documento faltante), si SGDEA rechaza un dato o si una radicación no se pudo confirmar. Cada uno de estos reenvíos reinicia el conteo de intentos.
 - Los valores van en los códigos y formatos del DTO, con los mismos catálogos y conversiones que la radicación (3.1); `texto` lleva la forma legible (valor interno o nombre del tipo de documento, departamento o municipio). Un valor sin código va con `valor: null` y el motivo (`sin_codigo_sgdea`) en `advertencias`.
@@ -417,7 +418,7 @@ La ruta puede incluir parámetros de consulta. **Paginación:** si la ruta de b�
 | Configuración | Efecto |
 |---|---|
 | Sin ninguna de las dos consultas | Conciliación deshabilitada (aviso `RAD-CONCILIACION-DESHABILITADA` en cada corrida) |
-| Solo por número | Solo se concilian las radicaciones por API (con `RAD_CONCILIAR_AUTOMATICAS=true`). Los casos del formulario no se consultan |
+| Solo por número | Solo se concilian las radicaciones por API (con `RAD_CONCILIAR_AUTOMATICAS=true`). Un caso del formulario sin número de radicado no se consulta ni vence: queda pendiente (`busqueda_no_configurada`) y se revisa cada `RAD_CONCILIACION_ESPERA_MAXIMA_S` |
 | Sin trazabilidad del radicado | La referencia se busca solo en los textos del registro. Si no aparece, la correlación usa las claves naturales ([correlación](arquitectura.md#conciliación)) |
 
 ### 4.3 Verificación por referencia
@@ -439,7 +440,7 @@ La ruta puede incluir parámetros de consulta. **Paginación:** si la ruta de b�
 - **Sin cambios en el esquema de la base de SGDEA.** Lo único nuevo es el formulario de validación (4.1) y las consultas (4.2 y 4.3) sobre datos existentes.
 - **La referencia viaja en texto existente:** al inicio de `descripcion` (que viaja completa, sin recortes) y en el `comentario` de la trazabilidad. Formato configurable (`RAD_FORMATO_REFERENCIA`), por defecto `[RAD-IA:<solicitud_id>]`. El id tiene la forma `sol_` + 16 caracteres hexadecimales.
 - **Catálogos locales.** El sistema no consulta catálogos por API: usa equivalencias locales, con 33 departamentos y 1.121 municipios por código DIVIPOLA, y Colombia como único país. Un valor sin código lleva el caso al formulario. Las equivalencias coinciden con los catálogos públicos de SGDEA (canal, tipo de remitente, tipo de solicitud, evento, tipo de documento, medio de respuesta, género, departamentos y municipios).
-- **Sin envíos en ráfaga.** SGDEA no limita las peticiones, pero la radicación va una a una y nunca se reintenta a ciegas un envío que pudo llegar.
+- **Sin envíos en ráfaga.** La radicación va una a una y nunca se reintenta a ciegas un envío que pudo llegar.
 - **Volumen y frecuencia.** El job P2 corre cada 2 minutos, una ejecución a la vez y con llamadas secuenciales. Topes por corrida:
 
 | Paso | Tope por corrida | Llamadas por caso |

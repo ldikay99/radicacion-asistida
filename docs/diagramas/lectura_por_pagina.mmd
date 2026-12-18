@@ -10,23 +10,24 @@ flowchart TD
     Q2 -- "Menos del 10 %" --> NAT(["Texto nativo aceptado, sin OCR"])
     REGION -- "cada recorte" --> DX
 
-    DX -- "En blanco" --> VACIA(["Página en blanco: sin OCR<br/>y con aviso en el anexo"])
+    DX -- "En blanco" --> VACIA(["Página en blanco sin texto nativo: sin OCR<br/>y con aviso en el anexo"])
     DX --> OCR["OCR* con los filtros del diagnóstico<br/>(perspectiva, inclinación, iluminación,<br/>ruido, tamaño de letra)"]
 
-    OCR --> EV1{"¿Confianza ≥ 0,80<br/>y texto bien<br/>formado?"}
+    OCR --> EV1{"¿Confianza ≥ 0,80, pocas<br/>palabras dudosas y texto<br/>bien formado?"}
     EV1 -- Sí --> CAMPOS
-    EV1 -- "No: imagen borrosa o cortada, o texto<br/>mal formado con confianza ≥ 0,88<br/>(sin reintento)" --> BAJA
-    EV1 -- No --> RE["Reintentos dirigidos por el diagnóstico<br/>(ruido, iluminación, color, reglas, ampliación)<br/>máximo 2 y dentro del presupuesto<br/>se queda la lectura con más texto útil"]
+    EV1 -- "No: imagen borrosa o cortada (solo Document AI),<br/>página girada por el motor, o texto sin vocabulario<br/>con confianza ≥ 0,88 (sin reintento)" --> BAJA
+    EV1 -- No --> RE["Reintentos dirigidos por el diagnóstico<br/>(ruido, iluminación, color, reglas, ampliación)<br/>máximo 2 (1 con Document AI) y dentro del presupuesto<br/>se queda la lectura con más texto útil"]
 
-    RE --> EV3{"¿Confianza ≥ 0,80<br/>y texto bien<br/>formado?"}
+    RE --> EV3{"¿Confianza ≥ 0,80, pocas<br/>palabras dudosas y texto<br/>bien formado?"}
     EV3 -- Sí --> CAMPOS
-    EV3 -- "No por confianza, pero ≥ 0,55<br/>y texto bien formado" --> ACR(["Aceptada y marcada<br/>para revisión humana"])
-    EV3 -- No --> BAJA(["Baja calidad:<br/>marcada para revisión humana"])
+    EV3 -- "No por confianza o palabras dudosas,<br/>pero ≥ 0,55" --> ACR(["Aceptada y marcada<br/>para revisión humana"])
+    EV3 -- No --> BAJA(["Baja calidad: marcada para revisión humana<br/>(sus campos críticos y tarjetas también se releen)"])
     ACR --> CAMPOS
 
     CAMPOS["Campos críticos (cédula, NIT, siniestro,<br/>radicado, fechas) releídos en recortes<br/>con votación y validación, si la página<br/>es dudosa o el campo no es seguro"]
-    CAMPOS --> OK(["Página aceptada con su confianza"])
-    CAMPOS -- "Campo sin consenso<br/>o que no valida" --> REV(["Revisión humana del campo"])
+    CAMPOS --> TARJ["Cédula fotografiada o fotocopiada (hasta 4 por página, solo OCR local):<br/>cada tarjeta se lee en 4 variantes; si dos coinciden en el número,<br/>su texto se agrega a la página"]
+    TARJ --> OK(["Página aceptada con su confianza"])
+    CAMPOS -- "Campo sin consenso, que no valida<br/>o con lectura propuesta distinta<br/>(el NIT con consenso se corrige solo)" --> REV(["Revisión humana del campo"])
 
     REV -.-> VR
     ACR -. "líneas dudosas" .-> VR

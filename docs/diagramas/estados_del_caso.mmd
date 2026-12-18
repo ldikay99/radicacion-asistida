@@ -29,6 +29,11 @@ stateDiagram-v2
     EnviadaFormulario --> Radicada: conciliación<br/>(radicó el radicador)
     EsperandoDocumento --> Radicada: conciliación<br/>(radicó el radicador)
 
+    Asignada --> Error: error propio del caso
+    Aplazada --> Error: error propio del caso
+    EnviadaFormulario --> Error: error propio del caso<br/>(al reevaluar)
+    EsperandoDocumento --> Error: error propio del caso<br/>(al reevaluar)
+
     Error --> Asignada: lectura nueva<br/>(se reevalúa)
     Error --> EnviadaFormulario: lectura nueva<br/>(se reevalúa)
 

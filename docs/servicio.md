@@ -6,22 +6,22 @@ El mismo proceso de lectura y análisis, disponible para otros sistemas: reciben
 RAD_JOB=servicio python -m radicacion.app.ejecutar     # o python -m radicacion.servicio
 ```
 
-Escucha en el puerto de `PORT` (por defecto, 8080). Sin claves configuradas solo atiende al propio equipo; fuera de `RAD_AMBIENTE=local` no arranca sin ellas. Con `RAD_AMBIENTE=local`, la descripción interactiva de la API queda en `/docs`.
+Escucha en el puerto de `PORT` (por defecto, 8080). Sin claves configuradas solo atiende al propio equipo (`127.0.0.1`); fuera de `RAD_AMBIENTE=local` no arranca sin ellas. Con `RAD_AMBIENTE=local`, la descripción interactiva de la API queda en `/docs`. Configuración (claves, destinos, registro, retención) en [`configuracion.md`](configuracion.md).
 
 ## Operaciones
 
-Todas llevan `Authorization: Bearer <clave>`, y cada sistema solo ve sus propias solicitudes.
+Todas llevan `Authorization: Bearer <clave>` (la clave se compara por su sha256 con `RAD_SERVICIO_CLAVES`), y cada sistema solo ve sus propias solicitudes. Una solicitud o trabajo de otro sistema responde `404`.
 
-| Operación | Qué hace |
-|---|---|
-| `POST /v1/solicitudes` | Recibe una solicitud y la pone en turno |
-| `GET /v1/solicitudes/{id}` | Estado del último trabajo de la solicitud |
-| `GET /v1/solicitudes/{id}/resultado` | Última propuesta terminada, aunque haya un reproceso en curso |
-| `POST /v1/solicitudes/{id}/reprocesar` | Vuelve a leer y analizar |
-| `GET /v1/trabajos/{id}` | Estado de un trabajo |
-| `GET /v1/trabajos/{id}/eventos` | Avance en vivo |
-| `POST /v1/trabajos/{id}/cancelar` | Detiene un trabajo |
-| `GET /salud` | Disponibilidad, sin clave |
+| Operación | Para qué | Entrada | Salida |
+|---|---|---|---|
+| `POST /v1/solicitudes` | Recibir una solicitud y ponerla en turno | `multipart/form-data` ([Recibir](#recibir)) y `Idempotency-Key` opcional | `202` con el estado del trabajo y `nuevo` |
+| `GET /v1/solicitudes/{id}` | Estado del último trabajo de la solicitud | | Estado del trabajo |
+| `GET /v1/solicitudes/{id}/resultado` | Última propuesta terminada, aunque haya un reproceso en curso | | `trabajo`, `solicitud`, `estado`, `error` y `resultado` |
+| `POST /v1/solicitudes/{id}/reprocesar` | Volver a leer y analizar | JSON `{"despues_de": "<último trabajo conocido>"}` (obligatorio) | `202` o `200` con el estado y `nuevo` |
+| `GET /v1/trabajos/{id}` | Estado de un trabajo | | Estado del trabajo |
+| `GET /v1/trabajos/{id}/eventos` | Avance en vivo | `Last-Event-ID` opcional | Server-Sent Events |
+| `POST /v1/trabajos/{id}/cancelar` | Detener un trabajo | | `200` con el estado |
+| `GET /salud` | Disponibilidad (sin clave; consulta el registro de trabajos) | | `{"estado": "disponible"}` |
 
 ### Recibir
 
@@ -73,8 +73,9 @@ Las operaciones sobre un trabajo devuelven su estado:
 | `200` | Consultas, `cancelar`, y recibir o reprocesar algo que ya había cerrado |
 | `401` | Clave ausente o inválida |
 | `404` | No existe, es de otro sistema o, en `/resultado`, todavía no hay propuesta |
-| `413` | La petición supera `RAD_TAMANO_MAXIMO_TOTAL_MB` |
-| `422` | Entrada inválida: sin `mensaje` ni `datos`, con ambos, campos desconocidos, destino sin configurar o más de `RAD_MAX_ANEXOS` anexos |
+| `413` | La petición supera `RAD_TAMANO_MAXIMO_TOTAL_MB` (con el tamaño declarado o al leerla) |
+| `422` | Entrada inválida: sin `mensaje` ni `datos`, con ambos, anexos sueltos junto a `mensaje`, campos desconocidos, `prioridad` distinta de `persona` o `fondo`, `Idempotency-Key` de más de 255 caracteres, reproceso sin `despues_de`, destino sin configurar o más de `RAD_MAX_ANEXOS` anexos |
+| `500` | Falla inesperada: `{"detail": "error interno"}`, sin más datos |
 
 `/resultado` devuelve `trabajo`, `solicitud`, `estado`, `error` y `resultado`, con esta propuesta:
 
@@ -179,3 +180,34 @@ Los instantes son segundos desde 1970.
 | `servicio_solicitudes` | Huella de la solicitud | `id`, `cliente`, `huella`, `destino` y `recibida_en` |
 
 No hay índices compuestos.
+
+## Herramienta de pantalla (`demo/servidor.py`)
+
+Es la API local de la [interfaz web](../demo/README.md); no es el servicio y no va en la imagen. Solo biblioteca estándar, sin claves: atiende únicamente al propio equipo (el encabezado `Host` debe ser `localhost` o `127.0.0.1`, y las rutas `/api/` rechazan las peticiones que vienen de otro sitio web). Un caso es un correo de la bandeja y una corrida es un proceso de ese caso (lee, analiza y decide, sin radicar salvo `radicar`).
+
+| Método y ruta | Para qué | Entrada | Salida |
+|---|---|---|---|
+| `GET /`, `/favicon.ico`, `/static/...` | Pantallas y recursos | | Archivos |
+| `GET /api/estado` | Bandeja y estado general | Consulta: `buscar`, `cantidad` (50), `guardados` | IA activa, umbral, origen, buzón, interruptores, proceso automático, resumen y mensajes |
+| `GET /api/llaves` | Interruptores y por qué alguno no se puede encender | | Estado de `automatico`, `radicar` y `mover` |
+| `GET /api/corridas/{id}` | Resultado completo de la corrida | | Pasos, resultado, radicación, mensaje y ediciones |
+| `GET /api/corridas/{id}/eventos` | Avance en vivo | `Last-Event-ID` opcional | Server-Sent Events: lotes de eventos, `estado` y `fin` |
+| `GET /api/corridas/{id}/pagina` | Imagen de una página de un anexo | Consulta: `documento`, `numero` | Imagen |
+| `GET /api/corridas/{id}/imagen/{nombre}.png` | Imagen guardada de la corrida | | PNG |
+| `GET /api/corridas/{id}/opciones` | Opciones válidas de un dato | Consulta: `campo` | `{"opciones": [...]}` |
+| `GET /api/corridas/{id}/cita` | Ubica un dato dentro de su cita y su página | Consulta: `documento`, `pagina`, `cita`, `valor`, `mostrado` | Estado y ubicación |
+| `POST /api/procesar/{caso}` | Procesar un caso (o retomar el vigente) | Consulta: `despues_de` | `{"corrida": id}` |
+| `POST /api/corridas/{id}/campo` | Corregir un dato del caso | JSON `{"campo", "valor"}` (`null` vuelve a lo sugerido) | `{"ediciones": ...}` |
+| `POST /api/corridas/{id}/despues` | Simular que el radicador confirma el caso y concilia, y comparar lo sugerido con lo final | | Número, método de conciliación y acierto por campo (`{"aplica": false}` si no hay formulario) |
+| `POST /api/corridas/{id}/{radicar,mover,devolver,liberar}` | Radicar en el gestor documental, mover el correo, devolverlo o liberar uno por verificar | Solo con un buzón conectado; `radicar` y `mover` exigen su interruptor encendido | Estado de la radicación |
+| `POST /api/llaves/{llave}` | Encender o apagar un interruptor | Consulta: `activa=si` y, para `automatico`, `desde=hoy` | Estado de los interruptores |
+| `POST /api/buzon/{acción}` | Gestionar los buzones: `agregar`, `otra`, `cancelar`, `ver`, `reconectar`, `desconectar`, `quitar`, `carpeta`, `destino` | Consulta: `id` | Estado del buzón |
+
+| Código | Cuándo |
+|---|---|
+| `400` | Corrección de un dato con cuerpo inválido |
+| `403` | Petición de otro sitio web o con un `Host` que no es el equipo |
+| `404` | Corrida, caso, archivo o ruta inexistente |
+| `409` | Buzón no disponible, interruptor apagado o que no se puede encender, o caso que no se radica |
+| `422` | Valor corregido que no pasa su validador |
+| `500` | Falla inesperada: solo el nombre del error |

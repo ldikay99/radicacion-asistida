@@ -48,6 +48,7 @@ flowchart LR
     J2 -- "lee originales" --> GCS
     J2 -- "casos e historial" --> BQ
     J2 -- "sugerencia y vectores" --> VX
+    J1 -. "salida de red opcional" .-> VPC
     J2 -- "HTTPS" --> VPC
     VPC -- "HTTPS" --> SG
     VPC -- "HTTPS" --> KC

@@ -233,11 +233,19 @@ def mismo_contenido(a: Solicitud, documentos_a: frozenset[str], b: Solicitud, do
     return bool(corto) and len(corto & largo) >= _TEXTO_COMUN * len(corto)
 
 
-def huellas_traslado(original: Original, tolerancia: timedelta) -> list[str]:
+def huellas_traslado(original: Original, tolerancia: timedelta, antes: timedelta = timedelta(0)) -> list[str]:
     paso = max(tolerancia.total_seconds(), 60.0)
     tramo = int(original.fecha.timestamp() // paso)
+    previos = range(tramo - 2, int((original.fecha - antes).timestamp() // paso) - 1, -1)
     return [huella_referencia(CAPA_TRASLADO, "\x1f".join((original.remitente, original.asunto, str(t))))
-            for t in (tramo, tramo - 1, tramo + 1)]
+            for t in (tramo, tramo - 1, tramo + 1, *previos)]
+
+
+def original_reclasificado(solicitud: Solicitud) -> Original | None:
+    origen = solicitud.reclasificacion
+    if origen is None or not origen.correo_original or not origen.asunto_original or origen.fecha_pqrd is None:
+        return None
+    return Original(origen.correo_original.lower(), normalizar_asunto(origen.asunto_original), origen.fecha_pqrd)
 
 
 def texto_propio(cuerpo: str | None) -> str:

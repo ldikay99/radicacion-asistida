@@ -38,7 +38,7 @@ const SVG = {
 function icono(nombre, clase = "i") {
   return `<svg class="${clase}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SVG[nombre] || ""}</svg>`;
 }
-const ICONO_ESTADO = { leido: "comillas", formulario: "formulario", canal: "correo", clasificado: "chispa", institucional: "base",
+const ICONO_ESTADO = { leido: "comillas", formulario: "formulario", prellenado: "formulario", canal: "correo", clasificado: "chispa", institucional: "base",
   registro: "edificio", confirmado: "check", registro_publico: "edificio", deducido: "regla", revisar: "alerta", falta: "cruz" };
 function chipEstado(e) {
   if (!e || !e.codigo) return "";
@@ -262,7 +262,8 @@ async function refrescarBandeja(siempre = false) {
   try {
     const ruta = rutaEstado(), nuevo = await api(ruta);
     if (ruta !== rutaEstado()) return;
-    const firma = x => JSON.stringify([x.buzon, x.automatico, x.coinciden, x.resumen, x.bandeja.map(m => [m.id, !!m.escaneados, m.radicado, m.adjuntos.length, m.en_curso, m.vista])]);
+    const firma = x => JSON.stringify([x.buzon, x.automatico, x.coinciden, x.resumen, x.bandeja.map(m => [m.id, !!m.escaneados, m.radicado, m.adjuntos.length, m.en_curso, m.vista]),
+      x.reclasificaciones && [x.reclasificaciones.cargando, x.reclasificaciones.error, x.reclasificaciones.lista.map(m => [m.id, m.en_curso, m.vista, m.corrida])]]);
     const cambio = firma(nuevo) !== firma(estado.general);
     estado.general = nuevo;
     if (cambio && !elegirAbierto && location.hash.replace(/^#\/?/, "") === "") vistaBandeja();
@@ -291,10 +292,12 @@ function pintar() {
 }
 
 const PASOS = [["recepcion", "Lectura y análisis"], ["analisis", "Datos"], ["decision", "Radicar"], ["despues", "Comparación"]];
-function sinComparar(c) { return !!(c && c.mensaje && c.mensaje.origen === "buzon"); }
+const PASOS_PQRD = [["recepcion", "Lectura y análisis"], ["analisis", "Datos"], ["decision", "Propuesta"]];
+function sinComparar(c) { return !!(c && c.mensaje && ["buzon", "reclasificacion"].includes(c.mensaje.origen)); }
+function esReclasificacion(c) { return !!(c && c.mensaje && c.mensaje.origen === "reclasificacion"); }
 function pintarPasos(id, vista) {
   const c = estado.corridas[id];
-  const pasos = sinComparar(c) ? PASOS.slice(0, 3) : PASOS;
+  const pasos = esReclasificacion(c) ? PASOS_PQRD : sinComparar(c) ? PASOS.slice(0, 3) : PASOS;
   const listo = c && c.estado === "terminada";
   const actual = Math.max(0, pasos.findIndex(([clave]) => clave === vista));
   const r = c && c.resultado;
@@ -331,6 +334,7 @@ function horaCorreo(texto) {
 }
 function vistaBandeja() {
   const g = estado.general, b = g.buzon, real = !!(b && b.conectado && !buzon.guardados), guardados = !b || buzon.guardados;
+  const enPqrd = !!g.reclasificaciones && buzon.vista === "pqrd";
   const foco = document.activeElement && document.activeElement.id === "buzon-buscar" ? document.activeElement.selectionStart : null;
   const items = g.bandeja.map(m => {
     const de = m.de || {};
@@ -368,7 +372,8 @@ function vistaBandeja() {
     ${g.aviso ? `<div class="aviso aviso--aviso aviso--grande">${esc(g.aviso)}</div>` : ""}
     <div class="encabezado"><div><h1>Bandeja de entrada</h1>
       ${!real && !guardados ? "<p>Conecte un buzón para ver los correos que llegan.</p>" : b && guardados ? "<p>Casos guardados, ya radicados.</p>" : reales ? "" : "<p>Correos de ejemplo, con datos ficticios.</p>"}</div></div>
-    ${avisoAutomatico(g.automatico)}${b ? panelBuzones(b) : ""}${real ? barraBuzon(g) : ""}
+    ${avisoAutomatico(g.automatico)}${b ? panelBuzones(b) : ""}${selectorBandeja(g)}
+    ${enPqrd ? listaPqrd(g.reclasificaciones) : `${real ? barraBuzon(g) : ""}
     ${!real && !guardados ? "" : `<div class="cifras">
       ${cifra("bandeja", real ? "Correos en la carpeta" : "Correos recibidos", total)}
       ${cifra("clip", "Con anexos", conAnexos, total ? `${Math.round(100 * conAnexos / total)} % de los correos` : "")}
@@ -376,9 +381,114 @@ function vistaBandeja() {
       ${cifra("check", "Procesados", `${hechos} de ${total}`)}
     </div>
     <div class="tarjeta tarjeta--lista">${items ? `<ul class="correos">${items}</ul>` : `<p class="vacio" style="padding:1.25rem">${real && !b.activo.completa ? "Trayendo los correos del buzón…" : buzon.buscar ? "Ningún correo coincide con la búsqueda." : "No hay mensajes."}</p>`}</div>
-    ${g.coinciden > g.bandeja.length ? `<div class="buzon__mas"><button class="boton boton--secundario" onclick="masBuzon(this)">Ver más (${g.bandeja.length} de ${g.coinciden})</button></div>` : ""}`}`;
+    ${g.coinciden > g.bandeja.length ? `<div class="buzon__mas"><button class="boton boton--secundario" onclick="masBuzon(this)">Ver más (${g.bandeja.length} de ${g.coinciden})</button></div>` : ""}`}`}`;
   const campo = foco == null ? null : document.getElementById("buzon-buscar");
   if (campo) { campo.focus(); campo.setSelectionRange(foco, foco); }
+}
+
+function selectorBandeja(g) {
+  const r = g.reclasificaciones;
+  if (!r) return "";
+  const pqrd = buzon.vista === "pqrd", n = r.lista.length;
+  return `<div class="vista-bandeja" role="tablist" aria-label="Qué ver en la bandeja">
+    <button type="button" role="tab" class="vista-bandeja__op ${pqrd ? "" : "vista-bandeja__op--activa"}" aria-selected="${!pqrd}" onclick="verBandeja('')">${icono("correo")}Correos</button>
+    <button type="button" role="tab" class="vista-bandeja__op ${pqrd ? "vista-bandeja__op--activa" : ""}" aria-selected="${pqrd}" onclick="verBandeja('pqrd')">${icono("formulario")}Reclasificaciones de PQRD pendientes${n ? `<span class="vista-bandeja__cuenta">${n}</span>` : ""}</button></div>`;
+}
+function verBandeja(vista) { buzon.vista = vista; vistaBandeja(); }
+const PROPUESTA = { aprobar: ["ok", "check"], rechazar_no_ml: ["falta", "cruz"] };
+const yaRecibida = p => p.duplicados.length + p.correos.length > 0;
+function listaPqrd(r) {
+  const items = r.lista.map(itemPqrd).join("");
+  const vacio = r.error ? r.error : r.cargando || !r.al_dia ? `<span class="cargando">Consultando el gestor documental…</span>` : "No hay reclasificaciones pendientes.";
+  const hechas = r.lista.filter(m => m.resultado && m.resultado.propuesta), cuenta = d => hechas.filter(m => m.resultado.propuesta.decision === d).length;
+  return `${r.error && items ? `<div class="aviso aviso--alerta">${icono("alerta")}${esc(r.error)}</div>` : ""}
+    <p class="nota">PQRD pidió pasar estos radicados a Medicina Laboral. Se analizan como cualquier solicitud y se propone aprobar o rechazar; la decisión se toma en el gestor documental.</p>
+    <div class="cifras">${cifra("formulario", "Pendientes en el gestor documental", r.lista.length)}
+      ${cifra("check", "Proponer aprobar", cuenta("aprobar"), hechas.length ? `de ${hechas.length} analizadas` : "")}
+      ${cifra("alerta", "Con una solicitud ya recibida", hechas.filter(m => yaRecibida(m.resultado.propuesta)).length, "", hechas.some(m => yaRecibida(m.resultado.propuesta)) ? "aviso" : "")}
+      ${cifra("cruz", "No son de Medicina Laboral", cuenta("rechazar_no_ml"), "", cuenta("rechazar_no_ml") ? "falta" : "")}</div>
+    <div class="tarjeta tarjeta--lista">${items ? `<ul class="correos">${items}</ul>` : `<p class="vacio" style="padding:1.25rem">${vacio}</p>`}</div>`;
+}
+function itemPqrd(m) {
+  const p = m.pqrd || {}, r = m.resultado, de = m.de || {}, pr = r && r.propuesta;
+  const [nivel, ic] = pr ? PROPUESTA[pr.decision] : [];
+  return `<li class="correo-item ${r ? "correo-item--visto" : ""}">
+    <span class="avatar avatar--pqrd" aria-hidden="true">${icono("formulario")}</span>
+    <div class="correo-item__cuerpo">
+      <div class="correo-item__linea"><span class="correo-item__de">${esc(de.nombre || de.correo || "Remitente sin dato")}</span>
+        ${de.correo && de.correo !== de.nombre ? `<span class="correo-item__direccion">${esc(de.correo)}</span>` : ""}</div>
+      <div class="correo-item__asunto">${m.asunto ? esc(m.asunto) : '<span class="vacio">Sin asunto</span>'}</div>
+      ${m.extracto ? `<div class="correo-item__extracto">${esc(m.extracto)}</div>` : ""}
+      <div class="correo-item__marcas"><span class="etiqueta etiqueta--naranja">PQRD ${esc(p.numero_pqrd || "")}</span>
+        <span class="etiqueta etiqueta--neutra">${p.estado === "PENDIENTE" ? "Por aprobar en PQRD" : "Por decidir en Medicina Laboral"}</span>
+        ${p.documentos ? `<span class="etiqueta etiqueta--neutra">${icono("clip")}${plural(p.documentos, "documento")} en el gestor documental</span>` : ""}
+        ${p.correos ? `<span class="etiqueta etiqueta--info">${icono("correo")}También llegó por correo</span>` : ""}
+        ${m.en_curso ? `<span class="etiqueta etiqueta--info">Procesando…</span>` : pr ? `<span class="etiqueta etiqueta--${nivel}">${icono(ic)}${esc(pr.texto)}</span>
+          ${yaRecibida(pr) ? `<span class="etiqueta etiqueta--aviso">${icono("alerta")}Ya recibida</span>` : ""}
+          ${r.tramite ? `<span class="correo-item__tipo">${esc(r.tramite)}</span>` : ""}<span class="nota">${esc(cuandoProceso(m))}</span>` : m.fallo ? `<span class="etiqueta etiqueta--falta">El último intento no terminó</span>` : `<span class="etiqueta etiqueta--neutra">Sin procesar</span>`}
+      </div></div>
+    <div class="correo-item__lado"><div class="correo-fecha">${horaCorreo(p.fecha_pqrd || m.recibido)}</div>
+      <div class="correo-item__botones">${r && !m.en_curso && r.listos != null ? `<span class="correo-item__listos" title="Datos listos">${anillo(r.listos, "Datos listos", "anillo--chico")}</span>` : ""}${m.en_curso ? `<button class="boton boton--secundario boton--chico" onclick="procesar('${m.id}', this)">Ver avance</button>`
+        : r ? `<button class="boton boton--secundario boton--chico" onclick="procesar('${m.id}', this, '${m.vista || ""}')" title="Vuelve a leer y analizar la solicitud">${icono("reloj")}Reprocesar</button><button class="boton boton--primario boton--chico" onclick="ir('#/caso/${m.corrida}/decision')">Abrir</button>`
+        : `<button class="boton boton--primario boton--chico" onclick="procesar('${m.id}', this, '${m.vista || ""}')">${icono("chispa")}Procesar</button>`}</div></div>
+  </li>`;
+}
+function radicadoPqrd(x) {
+  const cuando = x.horas == null ? "" : x.horas < 1 ? "a la misma hora" : x.horas < 48 ? `a ${plural(x.horas, "hora")}` : `a ${plural(Math.round(x.horas / 24), "día")}`;
+  return `<li class="pqrd__radicado"><b>${esc(x.numero)}</b><span>${esc([x.tramite, x.fecha ? fecha(x.fecha) : "", cuando ? `${cuando} del PQRD` : ""].filter(Boolean).join(" · "))}</span>
+    ${x.mismo_correo ? `<span class="etiqueta etiqueta--aviso">Mismo remitente</span>` : ""}<button type="button" class="enlace-btn" onclick="navigator.clipboard.writeText('${esc(x.numero)}'); this.textContent = 'Copiado'">Copiar número</button></li>`;
+}
+function correoPqrd(casoId) {
+  const m = ((estado.general || {}).bandeja || []).find(x => x.id === casoId);
+  if (!m) return `<li class="pqrd__radicado"><b>Correo ya recibido</b><span>Está en el buzón de Medicina Laboral</span></li>`;
+  return `<li class="pqrd__radicado"><b>${esc(quien(m))}</b><span>${esc(m.asunto || "")} · ${fecha(m.recibido)}</span>
+    ${m.radicado ? `<span class="etiqueta etiqueta--ok">${icono("check")}Radicado ${esc(m.radicado)}</span>` : ""}
+    ${m.corrida ? `<button type="button" class="enlace-btn" onclick="ir('#/caso/${m.corrida}/recepcion')">Abrir el correo</button>` : ""}</li>`;
+}
+function tarjetaPqrd(o) {
+  const docs = o.documentos.length ? `<ul class="pqrd__docs">${o.documentos.map(d => `<li>${tipoAdjunto(d.formato === "PDF" ? "application/pdf" : "")}<span>${esc(d.nombre)}</span><span class="nota">${esc(d.formato)} · ${d.tamano_kb} KB</span></li>`).join("")}</ul>
+      <p class="nota">Estos documentos se abren en el gestor documental, en el radicado ${esc(o.numero_pqrd)}.</p>` : `<p class="vacio">El radicado de PQRD no tiene documentos.</p>`;
+  return `<section class="tarjeta pqrd"><div class="tarjeta__cabeza"><h2>${icono("formulario")}Radicado de PQRD ${esc(o.numero_pqrd)}</h2>
+      <span class="etiqueta etiqueta--neutra">${o.estado === "PENDIENTE" ? "Por aprobar en PQRD" : "Por decidir en Medicina Laboral"}</span></div>
+    <dl class="ficha">${o.fecha_pqrd ? `<dt>Radicado en PQRD</dt><dd>${fecha(o.fecha_pqrd)}</dd>` : ""}
+      ${o.motivo ? `<dt>Por qué lo envía PQRD</dt><dd>${esc(o.motivo)}</dd>` : ""}
+      ${o.descripcion ? `<dt>Descripción de PQRD</dt><dd>${esc(o.descripcion)}</dd>` : ""}
+      ${o.tramite_prellenado ? `<dt>Trámite que propone PQRD</dt><dd>${esc(o.tramite_prellenado)}</dd>` : ""}</dl>
+    <h3>Documentos del radicado</h3>${docs}</section>`;
+}
+function cambioPqrd(x, ic) {
+  return `<li class="cambio cambio--difiere"><span class="cambio__nombre">${esc(x.etiqueta)}</span>
+    <span class="cambio__valores"><span class="cambio__antes">${esc(x.prellenado)}</span><span class="cambio__flecha">${icono(ic)}</span><span class="cambio__despues">${esc(x.sugerido)}</span></span></li>`;
+}
+function vistaPropuesta(c) {
+  const o = c.resultado.reclasificacion, p = o.propuesta;
+  if (!p) { app.innerHTML = `<div class="tarjeta">Sin propuesta.</div>`; return; }
+  const [nivel, ic] = PROPUESTA[p.decision];
+  const pr = c.resultado.presentacion || {};
+  const datos = { ...(pr.datos || { total: 0, atencion: 0, revisar: [], categorias: [] }), faltan: faltantes(c) };
+  const pe = p.pertinencia;
+  const parecidas = pe && pe.parecidas ? ` De ${pe.parecidas} reclasificaciones parecidas, Medicina Laboral rechazó ${pe.parecidas_rechazadas}.` : "";
+  const motivo = pe && pe.motivo ? `${esc(pe.motivo)}${pe.confianza ? ` (${pct(pe.confianza)})` : ""}` : "";
+  const porque = p.decision === "rechazar_no_ml" ? `${motivo || "No corresponde a un trámite de Medicina Laboral."}${parecidas}`
+    : `Corresponde a Medicina Laboral${p.tramite ? `: ${esc(p.tramite)}` : ""}${p.confianza_tipo != null ? ` (${pct(p.confianza_tipo)})` : ""}.${motivo ? ` ${motivo}` : ""}${parecidas}`;
+  const recibida = yaRecibida(p) ? `<div class="aviso aviso--aviso">${icono("alerta")}<span>Ya hay un radicado de Medicina Laboral o un correo recibido con la misma solicitud. Revíselo antes de aprobar.</span></div>` : "";
+  const lista = (titulo, cosas, vacio = "") => cosas.length ? `<div class="pqrd__grupo"><span class="rotulo">${titulo}</span><p>${cosas.map(esc).join(", ")}</p></div>` : vacio;
+  const relacionados = o.relacionados.filter(x => !p.duplicados.some(d => d.numero === x.numero));
+  app.innerHTML = `${c.resultado.analisis ? resumenCaso(c, datos, botonPaso(c.id, "recepcion", "Ver el radicado de PQRD")) : ""}
+    <div class="aviso aviso--${nivel} aviso--grande">${icono(ic)}<span><b>Propuesta: ${esc(p.texto)}.</b><br>${porque}</span></div>
+    ${recibida}
+    <div class="rejilla rejilla--pqrd">
+      <section class="tarjeta pqrd"><div class="tarjeta__cabeza"><h2>${icono("alerta")}Ya recibido</h2></div>
+        ${p.duplicados.length || p.correos.length ? `<ul class="pqrd__lista">${p.duplicados.map(radicadoPqrd).join("")}${p.correos.map(correoPqrd).join("")}</ul>`
+          : `<p class="vacio">No hay un radicado de Medicina Laboral ni un correo con la misma solicitud.</p>`}
+        ${relacionados.length ? `<span class="rotulo">Otros radicados del mismo afectado</span><ul class="pqrd__lista">${relacionados.map(radicadoPqrd).join("")}</ul>` : ""}</section>
+      <section class="tarjeta pqrd"><div class="tarjeta__cabeza"><h2>${icono("formulario")}Frente al prellenado de PQRD</h2></div>
+        ${p.cambios.length ? `<span class="rotulo">Corregidos</span><ul class="pqrd__lista">${p.cambios.map(x => cambioPqrd(x, "flecha")).join("")}</ul>` : ""}
+        ${(p.diferencias || []).length ? `<span class="rotulo">Los documentos dicen otra cosa: elija en Datos</span><ul class="pqrd__lista">${p.diferencias.map(x => cambioPqrd(x, "comillas")).join("")}</ul>` : ""}
+        ${lista("Confirmados con los documentos", p.confirmados)}${lista("Completados", p.completados)}
+        ${lista("Faltan", p.faltantes, `<p class="nota">${icono("check")}No falta ningún dato.</p>`)}</section>
+    </div>
+    <div class="aviso aviso--info">${icono("info")}<span>La reclasificación se aprueba o se rechaza en el gestor documental, en el radicado ${esc(o.numero_pqrd)}. Esta pantalla no la cambia.</span></div>`;
 }
 
 async function procesar(casoId, boton, despuesDe = "") {
@@ -443,7 +553,7 @@ function vistaRecepcion(c) {
     return;
   }
   const docs = documentosLeidos(c);
-  app.innerHTML = `${avisoAsociados(c)}
+  app.innerHTML = `${avisoAsociados(c)}${r && r.reclasificacion ? tarjetaPqrd(r.reclasificacion) : ""}
     ${c.resultado ? `<section class="tarjeta tarjeta--indicadores">${indicadores(c)}
       <button class="boton boton--secundario" onclick="repasar('${c.id}')">${icono("lupa")}Ver cómo se analizó</button></section>` : ""}
     <div class="rejilla rejilla--recepcion">
@@ -561,7 +671,8 @@ function tarjetaEnLectura(m) {
 }
 
 function mensajeBandeja(casoId) {
-  return ((estado.general && estado.general.bandeja) || []).find(m => m.id === casoId)
+  const g = estado.general || {};
+  return [...(g.bandeja || []), ...((g.reclasificaciones || {}).lista || [])].find(m => m.id === casoId)
     || (Object.values(estado.corridas).find(c => c && c.caso === casoId) || {}).mensaje || null;
 }
 
@@ -622,7 +733,7 @@ const ANCHO_LADO = window.matchMedia("(min-width: 1200px)");
 function documentosDe(c) {
   const r = leido(c), D = r.documentos || {}, co = r.correo;
   const lista = [{ id: "cuerpo", nombre: co && co.formato === "formulario" ? "Solicitud recibida" : "Correo recibido", correo: true, paginas: [{ numero: 1 }] }];
-  if (D.campos) lista.push({ id: "campos", nombre: "Formulario web", paginas: D.campos.paginas });
+  if (D.campos) lista.push({ id: "campos", nombre: r.reclasificacion ? "Prellenado por PQRD" : "Formulario web", paginas: D.campos.paginas });
   const vistos = new Set(["cuerpo", "campos"]);
   ((co && co.adjuntos) || []).forEach(a => {
     vistos.add(a.id);
@@ -1029,7 +1140,7 @@ function origenDato(f) {
   if (!r) return [ICONO_ESTADO[e.codigo] || "info", e.codigo === "revisar" ? "Sin frase que lo respalde" : e.rotulo || ""];
   if (r.tipo === "registro") return ["base", REGISTROS[r.documento] || "Registro"];
   if (r.tipo === "deducido") return ["regla", "Deducido"];
-  if (r.tipo === "formulario" || r.documento === "campos") return ["formulario", "Formulario web"];
+  if (r.tipo === "formulario" || r.documento === "campos") return ["formulario", e.codigo === "prellenado" ? "Prellenado por PQRD" : "Formulario web"];
   if (r.documento === "cuerpo") return ["correo", "Correo"];
   return ["documento", `${r.nombre || "Anexo"}${r.pagina > 1 ? `, pág. ${r.pagina}` : ""}`];
 }
@@ -1039,7 +1150,7 @@ function etiquetaCorta(f) {
 }
 function juntarCeldas(lista) {
   const de = n => lista.find(([f]) => f.campo.startsWith(n + "_") && !/^(tipo_remitente)$/.test(f.campo));
-  const listo = x => x && x[0].valor && !["falta", "revisar"].includes((x[0].estado || {}).codigo);
+  const listo = x => x && x[0].valor && !["falta", "revisar", "prellenado"].includes((x[0].estado || {}).codigo);
   const lado = x => { const r = x[0].respaldo || {}; return r.tipo === "registro" ? r.documento : "solicitud"; };
   const fuera = new Set(), cambio = new Map();
   const tipo = de("tipo_documento"), num = de("documento");
@@ -1076,7 +1187,7 @@ function resumenCaso(c, datos, boton) {
     const [n, i] = campoPorNombre(a, `nombre_${rol}`), [calidad] = campoPorNombre(a, `tipo_${rol}`);
     return bloque(titulo, n && n.valor_mostrar, [documentoCompuesto(a, rol) || "Sin documento", calidad && calidad.valor ? calidad.valor_mostrar : ""].filter(Boolean).join(" · "), i);
   };
-  const pendientes = a.campos.map((f, i) => [f, i]).filter(([f]) => ["falta", "revisar"].includes((f.estado || {}).codigo));
+  const pendientes = a.campos.map((f, i) => [f, i]).filter(([f]) => ["falta", "revisar", "prellenado"].includes((f.estado || {}).codigo));
   const listos = Math.max(0, datos.total - datos.atencion);
   const tramite = (c.resultado.presentacion || {}).tramite || (t && [t.nombre, t.subtipo].filter(Boolean).join(" · "));
   return `<section class="tarjeta resumen" aria-label="Resumen del caso">
@@ -1129,7 +1240,7 @@ function vistaAnalisis(c) {
       <ul class="extra">${rz.descartes.map(x => `<li>${icono("cruz")}<span><b>${esc(x.etiqueta)}</b>: ${esc(x.motivo)}</span></li>`).join("")}
         ${rz.consultas.map(x => `<li class="extra--${x.nivel}">${icono(x.nivel === "ok" ? "check" : "alerta")}<span><b>${esc(x.texto)}</b>: ${esc(minuscula(x.resultado))}</span></li>`).join("")}</ul></details>` : "";
 
-  app.innerHTML = `${avisoAsociados(c)}${resumenCaso(c, datos, botonPaso(id, "decision", "Ir a Radicar"))}
+  app.innerHTML = `${avisoAsociados(c)}${resumenCaso(c, datos, botonPaso(id, "decision", esReclasificacion(c) ? "Ver la propuesta" : "Ir a Radicar"))}
     <div class="rejilla rejilla--razon">
       <aside class="evidencia"><div class="tarjeta docs" data-docs="${id}"></div></aside>
       <div class="pila pila--junta">${porque}<section class="tarjeta datos-tarjeta"><p class="nota">% = seguridad del dato</p>${tabla}</section>${extra}</div>
@@ -1470,6 +1581,7 @@ function pintarDatosVivo() {
 function minuscula(t) { t = limpio(t); return t ? t[0].toLowerCase() + t.slice(1) : t; }
 
 function vistaDecision(c) {
+  if (c.resultado && c.resultado.reclasificacion) { vistaPropuesta(c); return; }
   const d = c.resultado && c.resultado.decision;
   if (!d) { app.innerHTML = `<div class="tarjeta">Sin datos para radicar.</div>`; return; }
   const p = c.resultado.presentacion || {};
@@ -1576,10 +1688,10 @@ function faltantes(c) {
 }
 function campoEditable(c, f, i, activo) {
   const v = valorDe(c, f), e = f.estado || {}, lista = LISTAS.has(f.validador_ui);
-  const clase = !v.valor && f.obligatorio ? "campo__caja--falta" : v.corregido ? "campo__caja--corregido" : e.codigo === "revisar" ? "campo__caja--aviso" : "";
+  const clase = !v.valor && f.obligatorio ? "campo__caja--falta" : v.corregido ? "campo__caja--corregido" : ["revisar", "prellenado"].includes(e.codigo) ? "campo__caja--aviso" : "";
   const origen = !v.corregido && f.respaldo ? botonOrigen(c.id, f, i) : "";
   const nivel = v.corregido ? `<span class="estado estado--ok">${icono("persona")}Corregido</span>`
-    : !origen || ["revisar", "falta", "clasificado"].includes(e.codigo) ? chipEstado(e) : "";
+    : !origen || ["revisar", "prellenado", "falta", "clasificado"].includes(e.codigo) ? chipEstado(e) : "";
   const porc = !v.corregido && v.valor && f.confianza != null ? `<span class="campo__pct">${pct(f.confianza)}</span>` : "";
   const entrada = lista
     ? elegir({ clave: `campo:${f.campo}`, valor: v.valor || "", mostrar: v.mostrar || v.valor || "", deshabilitado: !activo, clase: "campo__entrada",

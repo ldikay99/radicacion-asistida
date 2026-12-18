@@ -255,6 +255,16 @@ Imprime cuántos radicados se cargaron, cuántos ya estaban (la carga es idempot
 
 El índice se activa con `RAD_EJEMPLOS_CLASIFICACION=true`. Cambiar el modelo de vectores exige vaciar el índice y cargarlo de nuevo: la carga rechaza mezclar modelos y P2 no usa un índice de otro modelo. P2 registra en la auditoría de cada caso `ejemplos_recuperados` (cantidad y tipos de solicitud, sin texto) o `ejemplos_no_disponibles`.
 
+### Reclasificaciones decididas
+
+Las reclasificaciones de PQRD que Medicina Laboral ya aprobó o rechazó orientan la propuesta de cada reclasificación pendiente ([`arquitectura.md`](arquitectura.md#reclasificaciones-de-pqrd)). La carga lee la réplica igual que la de ejemplos y usa el mismo léxico. Seudonimiza el asunto, el texto, el motivo de PQRD y la respuesta de Medicina Laboral, oculta los números de radicado y deja fuera los rechazos por trámite. Guarda en `RAD_RUTA_EJEMPLOS_RECLASIFICACION` (local) o en la tabla `ejemplos_reclasificacion`. Es idempotente y conviene repetirla cada semana con los días nuevos.
+
+```bash
+python -m radicacion.app.cli cargar-reclasificaciones --desde AAAA-MM-DD --hasta AAAA-MM-DD
+```
+
+Las fechas son días de respuesta. P2 registra en la auditoría de cada reclasificación el evento `pertinencia`, con la decisión de la IA, su confianza y cuántas parecidas encontró y cuántas fueron rechazadas.
+
 ## BigQuery
 
 Reemplazar `PROYECTO`, `DATASET` y `REGION` (en minúsculas para `region-…`). Las consultas se ejecutan con `bq query --use_legacy_sql=false --location=REGION`.

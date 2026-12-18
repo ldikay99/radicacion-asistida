@@ -49,6 +49,7 @@ from radicacion.p1_recepcion.registro import (
     mismo_contenido,
     mismo_original,
     original_de,
+    original_reclasificado,
     referencias_recepcion,
     registrar,
     sha256,
@@ -99,6 +100,10 @@ def _con_instrucciones(resultado: ResultadoSeguridad) -> bool:
 class _Partes:
     por_anexo: dict[str, list]
     retenidas: set[tuple[str, int | None]]
+
+
+# El PQRD se radica después de que el correo llega: se buscan los correos del día anterior.
+_ANTES_DEL_PQRD = timedelta(hours=24)
 
 
 class ProyectoRecepcion:
@@ -157,6 +162,9 @@ class ProyectoRecepcion:
     def ingresar(self, solicitud: Solicitud, contenidos: Mapping[str, bytes],
                  mensaje: MensajeEntrada | None = None) -> Ingreso:
         por_id = contenidos_por_id(solicitud, contenidos)
+        if solicitud.reclasificacion is not None:
+            solicitud.reclasificacion.correos = list(dict.fromkeys(
+                [*solicitud.reclasificacion.correos, *self._correos_reclasificados(solicitud)]))
         referencias = referencias_recepcion(solicitud, por_id, hilo=mensaje.hilo if mensaje else None)
         consulta = {c: referencias[c] for c in (CAPA_CONTENIDO, CAPA_HILO) if c in referencias}
         escrito = original_de(solicitud)
@@ -314,6 +322,27 @@ class ProyectoRecepcion:
             raiz = self.kb.obtener_solicitud(previa.duplicado_de) if previa.duplicado_de else None
             return raiz or previa
         return None
+
+    def _correos_reclasificados(self, solicitud: Solicitud) -> list[str]:
+        # Enlace y no duplicado: la reclasificación sigue su análisis y el radicador decide en SGDEA.
+        escrito = original_reclasificado(solicitud)
+        if escrito is None:
+            return []
+        huellas = huellas_traslado(escrito, self._tolerancia_traslado, _ANTES_DEL_PQRD)
+        previas = self.indice_duplicados.buscar_referencias({f"{CAPA_TRASLADO}{i}": h for i, h in enumerate(huellas)})
+        enlazadas: list[str] = []
+        for candidata_id in dict.fromkeys(s for i in range(len(huellas)) for s in previas.get(f"{CAPA_TRASLADO}{i}", [])):
+            previa = self.kb.obtener_solicitud(candidata_id)
+            otro = original_de(previa) if previa is not None else None
+            if otro is None or (otro.remitente, otro.asunto) != (escrito.remitente, escrito.asunto) \
+                    or not mismo_contenido(previa, documentos(previa), solicitud, frozenset()):
+                continue
+            raiz = previa.duplicado_de or previa.id
+            if raiz not in enlazadas:
+                enlazadas.append(raiz)
+        if enlazadas:
+            self._auditar(solicitud.id, "p1.registro", "reclasificacion_con_correo", {"correos": enlazadas})
+        return enlazadas
 
     def _ingresar_traslado(self, destino: Solicitud, solicitud: Solicitud, por_id: dict[str, bytes],
                            mensaje: MensajeEntrada | None, escrito: Original, huella: str) -> Ingreso:

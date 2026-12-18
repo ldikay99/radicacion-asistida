@@ -28,6 +28,7 @@ El esquema combina columnas, para filtrar y ordenar, con el modelo completo en u
 | | Parámetros de negocio: `parametros_negocio` | El negocio (inserción manual) | P2 |
 | | Caché de la verificación externa: `verificaciones_externas` | P2 | P2 |
 | | Ejemplos de clasificación: `ejemplos_clasificacion` y `ejemplos_lexico` (opcionales) | La carga (`cli cargar-ejemplos`) | P2 |
+| | Reclasificaciones decididas: `ejemplos_reclasificacion` (opcional; mismo esquema más `respuesta`, la de Medicina Laboral seudonimizada) | La carga (`cli cargar-reclasificaciones`) | P2 |
 | **BigQuery** (dataset de resguardo) | Instantáneas diarias de `eventos_auditoria` | La consulta programada del resguardo | Operación |
 | **SQLite o Firestore** (servicio, opcional) | Trabajos, avance, solicitudes y entregas ([`servicio.md`](servicio.md#datos-y-retención)) | El servicio | El servicio |
 | **Cloud Storage** (bucket `RAD_BUCKET_DOCUMENTOS`) | Documentos originales de cada anexo, sin modificar | P1 | P1 (lectura) y P2 (radicación, adjuntos y formulario) |
@@ -75,6 +76,7 @@ SQLite usa los mismos nombres de tabla y la misma semántica que BigQuery. Las d
 | `lecturas_completas`, `cola_analisis` | Sin `fecha_recepcion` |
 | `ejemplos_clasificacion` | Archivo aparte (`RAD_RUTA_EJEMPLOS`), con tablas `ejemplos`, `ejemplos_fts`, `vectores` y `meta` |
 | `ejemplos_lexico` | Tabla `lexico` del mismo archivo |
+| `ejemplos_reclasificacion` | Archivo aparte (`RAD_RUTA_EJEMPLOS_RECLASIFICACION`), con las mismas tablas |
 | `referencias_recepcion` | Sin `fecha_registro`; único por `huella, solicitud_id`; orden por `secuencia` |
 | `verificaciones_externas` | Sin `fecha_consulta`; `datos` como texto JSON; orden por `secuencia`. Sin `RAD_LLAVE_SEUDONIMO`, la huella usa una llave fija de desarrollo |
 | `paginas_leidas` | Sin `fecha_recepcion` ni `insertado_en`: una fila por `solicitud_id, documento_id, pagina`, que la lectura nueva reemplaza |

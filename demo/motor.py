@@ -143,6 +143,7 @@ class Motor:
             self.raiz_firma = raiz
             self.casos = bandeja.ficticia(self.dir)
         self.buzon = buzon
+        self.reclasificaciones = None
         self.llaves = llaves or Llaves()
         self.real = radicacion_real
         self.radicaciones = radicacion_real.registro if radicacion_real else Registro(self.dir / "radicaciones.json")
@@ -295,6 +296,13 @@ class Motor:
             self.casos[caso.id] = caso
             if escrito is not None:
                 self._escritos[caso.id] = escrito
+
+    def sumar(self, caso: bandeja.CasoBandeja) -> None:
+        self._sumar(caso)
+
+    def escritos(self) -> dict[str, _Escrito]:
+        with self._candado:
+            return dict(self._escritos)
 
     def primero(self, caso_id: str) -> str:
         grupo = self._mismo_original(caso_id)

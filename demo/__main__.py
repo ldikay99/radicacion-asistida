@@ -78,7 +78,9 @@ def main(argv: list[str] | None = None) -> int:
     from demo.llaves import Llaves
     from demo.motor import Motor, fuente_institucional
     from demo.radicacion_real import desde_configuracion
+    from demo.reclasificaciones import Reclasificaciones
     from demo.servidor import crear_servidor
+    from radicacion.app.contenedor import construir_reclasificaciones
 
     sys.stdout.write("Preparando la bandeja de la demostración...\n")
     externos = Path(a.casos).expanduser() if a.casos else None
@@ -101,6 +103,9 @@ def main(argv: list[str] | None = None) -> int:
     motor = Motor(trabajo, casos_externos=externos, buzon=correo_real, llaves=llaves, radicacion_real=real)
     if correo_real is not None:
         correo_real.iniciar()
+    if externos is not None and (replica := construir_reclasificaciones(cfg)) is not None:
+        motor.reclasificaciones = Reclasificaciones(motor, replica, motor.dir / "reclasificaciones")
+        motor.reclasificaciones.iniciar()
     if externos is not None and not motor.casos:
         aviso = "La carpeta de casos no tiene correos (mensaje.eml)."
     aviso = " ".join(filter(None, (entorno.aviso_ia(cfg, casos_externos=motor.externos), aviso))) or None

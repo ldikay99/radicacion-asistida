@@ -36,6 +36,7 @@ from radicacion.campos.esquema import (
     DOCUMENTO,
     FORMULARIO,
     INSTITUCIONAL,
+    PRELLENADO,
     REGISTRO_PUBLICO,
     Esquema,
 )
@@ -106,6 +107,7 @@ _CONTACTO = ("pais", "departamento", "municipio", "direccion", "correo", "telefo
 _CONTACTO_DEL_TEXTO = ("telefono", "correo")
 _CONTACTO_QUE_CAMBIA = frozenset({"municipio", "direccion", "correo", "telefono"})
 _AVISOS = frozenset({"evento_sin_siniestro_confirmado"})
+PRELLENADO_DISTINTO = "prellenado_distinto_del_documento"
 _DOCUMENTOS_COLOMBIANOS = frozenset({"CC", "TI", "RC", "CE", "PE", "PT"})
 _ROLES = ("afectado", "remitente")
 _RADICADOS_PARA_COSTUMBRE = 5
@@ -236,6 +238,7 @@ class Topes:
 @dataclass(frozen=True)
 class ConfianzaFuentes:
     formulario: float = 0.95
+    prellenado: float = 0.85
     canal: float = 0.95
     institucional: float = 0.95
     documento_coincide: float = 0.95
@@ -323,16 +326,18 @@ def evidencia_sistema(fragmento_id: str, valor: str) -> Evidencia:
     return Evidencia(fragmento_id=fragmento_id, documento_nombre=_NOMBRES_EVIDENCIA[fragmento_id], cita=valor)
 
 
-def opciones_formulario(fragmentos: Iterable[Fragmento], esquema: Esquema, confianza: float) -> dict[str, list[Opcion]]:
+def opciones_formulario(fragmentos: Iterable[Fragmento], esquema: Esquema, confianza: float,
+                        fuente: str = FORMULARIO) -> dict[str, list[Opcion]]:
     opciones: dict[str, list[Opcion]] = {}
     for f in fragmentos:
         if f.tipo != TipoFragmento.CAMPO or f.tipo_documento != TipoDocumento.CAMPOS_FORMULARIO:
             continue
         clave, separador, valor = f.texto.partition(": ")
-        campo = esquema.por_formulario(clave) if separador else None
+        campo = (clave if fuente == PRELLENADO and clave in esquema.campos else esquema.por_formulario(clave)
+                 ) if separador else None
         if campo and valor.strip():
             evidencia = Evidencia(fragmento_id=f.id, documento_nombre=f.documento_nombre, pagina=f.pagina, cita=f.texto)
-            opciones.setdefault(campo, []).append(Opcion(valor.strip(), FORMULARIO, FORMULARIO, evidencia, confianza,
+            opciones.setdefault(campo, []).append(Opcion(valor.strip(), fuente, fuente, evidencia, confianza,
                                                          dudosa=f.requiere_revision))
     return opciones
 
@@ -1471,6 +1476,7 @@ class Resolutor:
                 self._rechazar(campo, opcion, resultado)
         if not validas:
             return None
+        confirma_prellenado = self._con_el_prellenado(campo, validas)
         opcion, resultado = validas[0]
         if resultado.motivo == "fijo_sin_indicativo" and not self._de_la_fuente(opcion):
             completo = completar_indicativo(resultado.normalizado, self._departamento_de(campo.rpartition("_")[2]))
@@ -1482,7 +1488,7 @@ class Resolutor:
             or self._otra_ubicacion(d.validador, opcion))
         apariciones = self._repeticiones.de(d.validador, resultado.normalizado, opcion.valor)
         eleccion = _Eleccion(opcion, resultado, list(self._advertencias.get(campo, [])), coincide, apariciones)
-        if opcion.fuente == DOCUMENTO and len(eleccion.documentos) > 1:
+        if opcion.fuente == DOCUMENTO and len(eleccion.documentos) > 1 or confirma_prellenado:
             eleccion.coincide_documento = True
         if resultado.severidad == REVISION and resultado.motivo:
             if resultado.motivo in REVISIONES_DE_FORMA and self._de_la_fuente(opcion):
@@ -1512,6 +1518,24 @@ class Resolutor:
             eleccion.advertencias.append("evento_sin_siniestro_confirmado")
         self._elegidos[campo] = eleccion
         return eleccion
+
+    def _con_el_prellenado(self, campo: str, validas: list[tuple[Opcion, Resultado]]) -> bool:
+        # Un documento que dice lo mismo que el prellenado lo confirma con su evidencia; si dice otra cosa, se elige.
+        if validas[0][0].fuente != PRELLENADO:
+            return False
+        validador = self._esquema.campos[campo].validador
+        propio = _comparable(validador, validas[0][1])
+        leidas = [(o, r) for o, r in validas[1:] if o.fuente == DOCUMENTO]
+        igual = next(((o, r) for o, r in leidas if _comparable(validador, r) == propio), None)
+        if igual is not None:
+            validas.remove(igual)
+            validas.insert(0, igual)
+            return True
+        otras = list(dict.fromkeys(r.normalizado for _, r in leidas if r.normalizado))
+        if otras:
+            self._opciones_revision[campo] = [validas[0][1].normalizado or validas[0][0].valor, *otras]
+            self._advertencias.setdefault(campo, []).append(PRELLENADO_DISTINTO)
+        return False
 
     def _departamento_de(self, rol: str) -> str | None:
         for campo in (f"departamento_{rol}", f"municipio_{rol}"):
@@ -1559,7 +1583,7 @@ class Resolutor:
                     eleccion.advertencias.append("discrepancia_documento")
                 else:
                     eleccion.advertencias.append(f"discrepancia_{opcion.fuente}")
-            elif d.validador in _NOMBRES and {elegida.fuente, opcion.fuente} & {FORMULARIO, DOCUMENTO}:
+            elif d.validador in _NOMBRES and {elegida.fuente, opcion.fuente} & {FORMULARIO, DOCUMENTO, PRELLENADO}:
                 if contrastar_nombres(elegida.valor, opcion.valor) in (CERCANO, DISTINTO):
                     eleccion.advertencias.append(f"nombre_no_coincide_{opcion.fuente}")
 

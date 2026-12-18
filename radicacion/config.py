@@ -105,6 +105,7 @@ class Config(BaseSettings):
     ejemplos_clasificacion: bool = False
     ejemplos_clasificacion_k: int = 5
     ruta_ejemplos: Path | None = None
+    ruta_ejemplos_reclasificacion: Path | None = None
     replica_sgdea_proyecto: str | None = None
     replica_sgdea_dataset: str = "bronce_gcpprolinktic"
 

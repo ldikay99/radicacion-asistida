@@ -197,6 +197,35 @@ def _cargar_ejemplos(cfg, a) -> dict:
                   excluir_usuarios=a.excluir_usuario or (), canales=a.canal or (CANAL_MAIL,))
 
 
+def _cargar_reclasificaciones(cfg, a) -> dict:
+    from radicacion.adaptadores.fuente_reclasificaciones import FuenteReclasificacionesSGDEA
+    from radicacion.adaptadores.historico_sgdea import HistoricoSGDEA
+    from radicacion.app.carga_reclasificaciones import cargar
+    from radicacion.app.contenedor import ConfiguracionIncompleta, embeddings_consulta
+    from radicacion.base_conocimiento.tablas import EJEMPLOS_RECLASIFICACION
+    from radicacion.reglas.catalogo import cargar_catalogo
+
+    if not cfg.replica_sgdea_proyecto or not cfg.proyecto_gcp:
+        raise ConfiguracionIncompleta("faltan parámetros: RAD_REPLICA_SGDEA_PROYECTO y RAD_PROYECTO_GCP (vectores)")
+    if cfg.ambiente == "local":
+        from radicacion.adaptadores.ejemplos_sqlite import EjemplosSQLite
+        destino = EjemplosSQLite(Path(a.destino).expanduser() if a.destino else
+                                 cfg.ruta_ejemplos_reclasificacion or cfg.dir_datos / "reclasificaciones.db")
+    else:
+        from radicacion.adaptadores.ejemplos_bigquery import EjemplosBigQuery
+        if not cfg.dataset_bigquery:
+            raise ConfiguracionIncompleta("faltan parámetros: RAD_DATASET_BIGQUERY")
+        destino = EjemplosBigQuery(cfg.proyecto_gcp, cfg.dataset_bigquery, job="carga",
+                                   max_bytes_facturados=cfg.bigquery_max_bytes, tabla=EJEMPLOS_RECLASIFICACION)
+    fuente = FuenteReclasificacionesSGDEA(cfg.replica_sgdea_proyecto, cfg.replica_sgdea_dataset,
+                                          cargar_catalogo(cfg.dir_catalogos).esquema, cfg.proyecto_gcp,
+                                          max_bytes_facturados=cfg.bigquery_max_bytes)
+    historico = HistoricoSGDEA(cfg.replica_sgdea_proyecto, cfg.replica_sgdea_dataset,
+                               max_bytes_facturados=cfg.bigquery_max_bytes)
+    return cargar(fuente, destino, embeddings_consulta(cfg), lexico=historico.lexico_nombres(), desde=a.desde,
+                  hasta=a.hasta)
+
+
 def _auditoria(cfg, a) -> dict:
     """Local: la cadena completa del historial JSONL."""
     from radicacion.app.contenedor import construir_p2
@@ -332,6 +361,11 @@ def main(argv: list[str] | None = None) -> int:
     ce.add_argument("--canal", type=int, action="append", help="canal de radicación de SGDEA; por defecto 1 (Mail)")
     ce.add_argument("--destino", help="local: archivo SQLite del índice; por defecto RAD_RUTA_EJEMPLOS o "
                                       "RAD_DIR_DATOS/ejemplos.db")
+    cr = sub.add_parser("cargar-reclasificaciones")
+    cr.add_argument("--desde", type=date.fromisoformat, required=True, help="primer día de respuesta (AAAA-MM-DD)")
+    cr.add_argument("--hasta", type=date.fromisoformat, required=True, help="último día de respuesta (AAAA-MM-DD)")
+    cr.add_argument("--destino", help="local: archivo SQLite del índice; por defecto RAD_RUTA_EJEMPLOS_RECLASIFICACION "
+                                      "o RAD_DIR_DATOS/reclasificaciones.db")
     a = p.parse_args(argv)
 
     from radicacion.transversal.registro_logs import configurar_logging
@@ -368,6 +402,8 @@ def main(argv: list[str] | None = None) -> int:
         return _evaluar_reales(cfg, a)
     elif a.cmd == "cargar-ejemplos":
         _imprimir(_cargar_ejemplos(cfg, a))
+    elif a.cmd == "cargar-reclasificaciones":
+        _imprimir(_cargar_reclasificaciones(cfg, a))
     return 0
 
 

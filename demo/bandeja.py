@@ -9,6 +9,7 @@ from pathlib import Path
 from demo import casos, correo
 
 MENSAJE = "mensaje.eml"
+MENSAJE_JSON = "mensaje.json"
 VERDAD = "verdad.json"
 _NO_ID = re.compile(r"[^a-z0-9]+")
 
@@ -63,8 +64,8 @@ def ficticia(dir_trabajo: Path) -> dict[str, CasoBandeja]:
     return salida
 
 
-def uno(carpeta: Path, caso_id: str, origen: str) -> CasoBandeja:
-    return _con_resumen(CasoBandeja(caso_id, origen, carpeta, MENSAJE))
+def uno(carpeta: Path, caso_id: str, origen: str, *, archivo: str = MENSAJE, canal: str = "correo") -> CasoBandeja:
+    return _con_resumen(CasoBandeja(caso_id, origen, carpeta, archivo, canal))
 
 
 def externa(carpeta: Path, origen: str = "externo") -> dict[str, CasoBandeja]:

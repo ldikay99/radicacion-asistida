@@ -19,7 +19,9 @@ DOCUMENTO = "documento"
 CLASIFICACION = "clasificacion"
 DERIVADO = "derivado"
 REGISTRO_PUBLICO = "registro_publico"
+PRELLENADO = "prellenado"                # formulario de reclasificación que llenó PQRD: evidencia por confirmar
 FUENTES = (FORMULARIO, CANAL, INSTITUCIONAL, DOCUMENTO, CLASIFICACION, DERIVADO, REGISTRO_PUBLICO)
+_BAJO_PRELLENADO = frozenset({DOCUMENTO, CLASIFICACION, DERIVADO})
 GRUPOS = ("remitente", "afectado", "solicitud")
 TIPOS = ("texto", "codigo", "fecha", "booleano")
 
@@ -64,7 +66,10 @@ class DefCampo(_Base):
     def aplica_a(self, tipo: TipoGestion) -> bool:
         return self.aplica is None or tipo in self.aplica
 
-    def prioridad(self, fuente: str) -> int:
+    def prioridad(self, fuente: str) -> float:
+        if fuente == PRELLENADO:
+            # Lo digitó PQRD sobre los mismos documentos: medido, el radicado final lo conservó frente a la lectura.
+            return next((i for i, f in enumerate(self.fuentes) if f in _BAJO_PRELLENADO), len(self.fuentes)) - 0.5
         return self.fuentes.index(fuente) if fuente in self.fuentes else len(self.fuentes)
 
 

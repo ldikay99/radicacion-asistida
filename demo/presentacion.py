@@ -21,20 +21,22 @@ ESTADOS = {
     "registro": ("Confirmado", "ok"),
     "deducido": ("Deducido", "deducido"),
     "revisar": ("Por confirmar", "aviso"),
+    "prellenado": ("Prellenado por PQRD", "aviso"),
     "falta": ("Falta", "falta"),
 }
-ORDEN = ("falta", "revisar", "leido", "formulario", "canal", "clasificado", "confirmado", "registro", "institucional",
+ORDEN = ("falta", "revisar", "prellenado", "leido", "formulario", "canal", "clasificado", "confirmado", "registro", "institucional",
          "registro_publico", "deducido")
 CATEGORIAS = (("ok", "Confirmados en un registro", ("confirmado", "registro")),
               ("leido", "Escritos en la solicitud", ("leido", "formulario", "canal", "clasificado")),
               ("registro", "De radicados anteriores", ("institucional", "registro_publico")),
               ("deducido", "Deducidos", ("deducido",)),
-              ("aviso", "Por confirmar", ("revisar",)),
+              ("aviso", "Por confirmar", ("revisar", "prellenado")),
               ("falta", "Faltan", ("falta",)))
 _ORIGEN_A_FUENTE = {"Formulario": "formulario", "Canal de recepción": "canal", "Fuente institucional": "institucional",
                     "Documento": "documento", "Clasificación": "clasificacion", "Deducido de otros datos": "derivado",
-                    "Registro público": "registro_publico"}
+                    "Registro público": "registro_publico", "Prellenado por PQRD": "prellenado"}
 _LECTURAS_DISTINTAS = "Lecturas distintas: confírmelo"
+_NOTA_PRELLENADO = "Lo llenó PQRD al pedir la reclasificación: confírmelo con los documentos"
 _TEXTO_OBS = {
     "discrepancia_entre_documentos": "El correo y un anexo no coinciden",
     "ia_sin_mayoria": _LECTURAS_DISTINTAS,
@@ -146,6 +148,8 @@ def respaldo(f: dict, a: dict, documentos: dict | None = None, _vistos: frozense
         return {**mensaje, "tipo": "correo", "marca": "de", "nota": "Es la dirección desde la que llegó el correo."}
     if fuente == "formulario":
         return {**mensaje, "tipo": "formulario", "marca": "campos", "nota": "Lo escribió quien envió la solicitud."}
+    if fuente == "prellenado":
+        return {**mensaje, "tipo": "formulario", "marca": "campos", "nota": _NOTA_PRELLENADO}
     if fuente == "clasificacion":
         for ev in (a.get("tipo") or {}).get("evidencias") or []:
             donde = ev.get("ubicacion") or {}
@@ -272,6 +276,8 @@ def _origen(f: dict, a: dict, fuente: str | None, metodo: str | None) -> tuple[s
         return quien, "Leído de la solicitud", "leido"
     if fuente == "formulario":
         return "Formulario web", "Lo escribió quien envió la solicitud", "formulario"
+    if fuente == "prellenado":
+        return "Prellenado por PQRD", _NOTA_PRELLENADO, "prellenado"
     if fuente == "canal":
         return "Correo recibido", "Dirección desde la que llegó el correo", "canal"
     if fuente == "institucional":
@@ -310,7 +316,7 @@ def resumen_datos(a: dict) -> dict:
         conteo[estado["codigo"]] += 1
         if estado["codigo"] == "falta":
             faltan.append(f["etiqueta"])
-        elif estado["codigo"] == "revisar":
+        elif estado["codigo"] in ("revisar", "prellenado"):
             revisar.append({"etiqueta": f["etiqueta"], "motivo": estado["linea"]})
     categorias = [{"nivel": nivel, "rotulo": rotulo, "cantidad": sum(conteo[e] for e in estados)}
                   for nivel, rotulo, estados in CATEGORIAS]
@@ -567,7 +573,9 @@ def resumen_caso(resultado: dict | None) -> dict | None:
             "tramite": nombre_tramite(t.get("codigo"), t.get("nombre"), t.get("subtipo")),
             "faltan": len(datos["faltan"]), "revisar": len(datos["revisar"]), "frase": datos["frase"],
             "listos": _listos(datos),
-            "motivo": legible(principales[0]["texto"]) if principales else None}
+            "motivo": legible(principales[0]["texto"]) if principales else None,
+            "propuesta": {k: propuesta[k] for k in ("decision", "texto")} if (
+                propuesta := (resultado.get("reclasificacion") or {}).get("propuesta")) else None}
 
 
 def resumen_bandeja(items: list[dict]) -> dict:

@@ -4,7 +4,7 @@ Contrato con SGDEA: qué servicios llama el sistema de recepción y radicación,
 
 ## 1. Alcance y flujo
 
-- Solo el job P2 llama a SGDEA. P1 (recepción y lectura) no lo usa.
+- Solo el job P2 llama a SGDEA. P1 (recepción y lectura) no lo usa; solo lee la réplica de SGDEA en BigQuery para recibir las reclasificaciones de PQRD ([sección 6](#6-reclasificaciones-de-pqrd)).
 - Si el caso no tiene ningún motivo de revisión ([motivos](arquitectura.md#motivos-de-revisión); entre ellos, una confianza menor que `umbral_confianza`), el sistema radica por API y registra la trazabilidad y los adjuntos.
 - Si tiene alguno, si SGDEA rechaza un dato o si no se puede confirmar que una radicación por API quedó creada, envía el caso prellenado al **formulario de validación de SGDEA**. Allí el radicador confirma o corrige los datos, y SGDEA radica. Comportamiento sin formulario configurado en la [sección 4](#4-servicios-configurables).
 - La decisión del radicador no vuelve al sistema. Después, el sistema **concilia**: consulta en SGDEA la radicación final y la asocia al caso.
@@ -450,3 +450,18 @@ La ruta puede incluir parámetros de consulta. **Paginación:** si la ruta de b�
 | Conciliación | 100 casos (`RAD_LOTE_CONCILIACION`) | 1 consulta por número, o hasta 5 páginas de búsqueda. Si el candidato no trae la referencia: hasta 1 consulta de trazabilidad y 1 de documentos por candidato (20 candidatos como máximo). Cerca de 19 consultas por caso en los 15 días de plazo |
 
 - **Tiempos de espera y reintentos:** en [Convenciones comunes](#convenciones-comunes) y en cada servicio.
+
+## 6. Reclasificaciones de PQRD
+
+Solo lectura en la réplica de SGDEA en BigQuery, con `RAD_REPLICA_SGDEA_PROYECTO`. Nada se escribe en SGDEA: la reclasificación se aprueba o se rechaza en SGDEA, y el sistema solo entrega la propuesta ([`arquitectura.md`](arquitectura.md#reclasificaciones-de-pqrd)).
+
+| Tabla de la réplica | Uso |
+|---|---|
+| `public_solicitud_reclasificacion` | Solicitudes del trámite 8 al 12 en `PENDIENTE` o `EN_PROCESO`: id, estado, fecha y motivo |
+| `public_datos_reclasificacion` · `public_datos_reclasificacion_medicina_laboral` | Formulario prellenado por PQRD (`tipo_modulo = 'MEDICINA_LABORAL'`) |
+| `public_pqrd` · `public_pqrd_solicitud` | Número y fecha del radicado de PQRD y su texto (`observaciones`) |
+| `public_iapqrd_radicados_pqrd` | Asunto y correo originales, si PQRD lo recibió por correo |
+| `public_documento_pqrd` | Nombre, formato y tamaño de los documentos del radicado (`DISPONIBLE`, de radicación o anexo). El contenido no está en la réplica |
+| `public_medicina_laboral` · `public_medicina_laboral_afectado` · `public_medicina_laboral_solicitud` · `public_medicina_laboral_remitente` | Radicados de Medicina Laboral del mismo afectado, su trámite y si llegaron del mismo remitente |
+
+Cada consulta es un `SELECT` parametrizado con el tope de bytes de `RAD_BIGQUERY_MAX_BYTES` y se etiqueta con `job=p1`. Hay una por corrida para la lista de pendientes y tres por cada reclasificación nueva (detalle, documentos y radicados relacionados). Todas corren en el proyecto de P1. La carga del índice de reclasificaciones parecidas (`cli cargar-reclasificaciones --desde --hasta`) hace una consulta más, sobre las mismas tablas, de las reclasificaciones aprobadas o rechazadas con su respuesta (`fecha_respuesta`, `motivo_rechazo`).

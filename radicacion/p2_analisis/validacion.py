@@ -8,7 +8,7 @@ from datetime import date
 from radicacion.campos import clave_documento, clave_nit, separar_tipo, si_no, validar, valor_en_cita
 from radicacion.campos.documentos import NIT, etiqueta_contradice, exige_numero, numero_corregido_en
 from radicacion.campos.contacto import es_dominio_propio
-from radicacion.campos.esquema import DOCUMENTO
+from radicacion.campos.esquema import DOCUMENTO, PRELLENADO
 from radicacion.campos.personas import CAMPOS_NOMBRE, limpiar_nombre
 from radicacion.campos.reenvios import encabezados, remitente_original
 from radicacion.campos.validadores import casilla_de_sexo, genero_en_casilla
@@ -185,12 +185,18 @@ class Validador:
 
     def _opciones(self, sid: str, sugerencia: SugerenciaIA | None, ia: list[_Verificado],
                   p1: list[_Verificado]) -> dict[str, list[Opcion]]:
-        opciones = opciones_formulario(self._kb.fragmentos(sid), self._catalogo.esquema, self._cf.formulario)
+        solicitud = self._kb.obtener_solicitud(sid)
+        prellenado = solicitud is not None and solicitud.canal == Canal.RECLASIFICACION_PQRD
+        opciones = opciones_formulario(self._kb.fragmentos(sid), self._catalogo.esquema,
+                                       *((self._cf.prellenado, PRELLENADO) if prellenado else (self._cf.formulario,)))
         for verificados, metodo, confianza in ((ia, "ia", self._cf.documento_ia), (p1, "regla", self._cf.documento_regla)):
             for v in verificados:
                 corregido = numero_corregido_en(v.dato.evidencia.cita, v.dato.valor)
+                # Citar el prellenado no lo confirma: sigue siendo evidencia de PQRD, no de un documento.
+                del_prellenado = prellenado and v.fragmento.tipo_documento == TipoDocumento.CAMPOS_FORMULARIO
                 opciones.setdefault(v.dato.campo, []).append(Opcion(
-                    v.dato.valor, DOCUMENTO, metodo, v.dato.evidencia, confianza,
+                    v.dato.valor, PRELLENADO if del_prellenado else DOCUMENTO, metodo, v.dato.evidencia,
+                    self._cf.prellenado if del_prellenado else confianza,
                     dudosa=v.fragmento.requiere_revision or corregido, leida=leida(v.fragmento),
                     advertencia=v.advertencia))
         return opciones

@@ -12,7 +12,7 @@ from email.parser import BytesParser
 from pathlib import Path
 
 from radicacion.campos.reenvios import fecha_de_encabezado
-from radicacion.dominio.modelos import Canal, Solicitud, ahora
+from radicacion.dominio.modelos import Canal, OrigenReclasificacion, Solicitud, ahora
 from radicacion.p1_recepcion.correo import parsear_correo
 from radicacion.p1_recepcion.registro import crear_solicitud
 from radicacion.puertos import Cierre, MensajeEntrada, MensajeNoDisponible
@@ -145,11 +145,16 @@ class FuenteCarpeta:
         anexos = [(ruta.name, ruta.read_bytes(), mimetypes.guess_type(ruta.name)[0])
                   for ruta in (self._ruta_segura(r) for r in datos.get("anexos", [])) if ruta is not None]
         recibido = _utc(datetime.fromisoformat(datos["recibido_en"])) if datos.get("recibido_en") else _llegada(archivo)
-        return crear_solicitud(
-            datos.get("canal", "otro"), remitente=datos.get("remitente"), asunto=datos.get("asunto"),
-            cuerpo=datos.get("cuerpo", ""), campos=datos.get("campos") or {}, anexos=anexos,
-            id_externo=datos.get("id_externo") or f"archivo:{archivo.name}", recibido_en=recibido,
+        enviado = _utc(datetime.fromisoformat(datos["enviado_en"])) if datos.get("enviado_en") else None
+        solicitud, contenidos = crear_solicitud(
+            datos.get("canal", "otro"), remitente=datos.get("remitente"), remitente_nombre=datos.get("remitente_nombre"),
+            asunto=datos.get("asunto"), cuerpo=datos.get("cuerpo", ""), campos=datos.get("campos") or {},
+            anexos=anexos, id_externo=datos.get("id_externo") or f"archivo:{archivo.name}", recibido_en=recibido,
+            enviado_en=enviado,
         )
+        if datos.get("reclasificacion"):
+            solicitud.reclasificacion = OrigenReclasificacion.model_validate(datos["reclasificacion"])
+        return solicitud, contenidos
 
     def _leer_eml(self, archivo: Path) -> tuple[Solicitud, dict[str, bytes]]:
         correo = parsear_correo(archivo.read_bytes())
@@ -167,6 +172,17 @@ class FuenteCarpeta:
             log.warning("Anexo de ejemplo omitido (ruta inválida o inexistente)")
             return None
         return ruta
+
+
+def como_json(solicitud: Solicitud) -> dict:
+    datos = {"canal": solicitud.canal.value, "remitente": solicitud.remitente,
+             "remitente_nombre": solicitud.remitente_nombre, "asunto": solicitud.asunto, "cuerpo": solicitud.cuerpo,
+             "campos": dict(solicitud.campos), "id_externo": solicitud.id_externo,
+             "recibido_en": solicitud.recibido_en.isoformat(),
+             "enviado_en": solicitud.enviado_en.isoformat() if solicitud.enviado_en else None}
+    if solicitud.reclasificacion is not None:
+        datos["reclasificacion"] = solicitud.reclasificacion.model_dump(mode="json")
+    return datos
 
 
 def _llegada(archivo: Path) -> datetime:

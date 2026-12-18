@@ -29,7 +29,8 @@ CREATE TABLE IF NOT EXISTS ejemplos (
     tipo_gestion TEXT NOT NULL,
     subtipo TEXT,
     tipo_remitente TEXT,
-    fecha TEXT
+    fecha TEXT,
+    respuesta TEXT
 );
 CREATE VIRTUAL TABLE IF NOT EXISTS ejemplos_fts USING fts5(texto, tokenize = 'unicode61 remove_diacritics 2');
 CREATE TABLE IF NOT EXISTS vectores (id TEXT PRIMARY KEY, vector BLOB NOT NULL);
@@ -46,6 +47,7 @@ class EjemploIndexado:
     subtipo: str | None = None
     tipo_remitente: str | None = None
     fecha: str | None = None
+    respuesta: str | None = None
 
 
 class EjemplosSQLite:
@@ -59,6 +61,9 @@ class EjemplosSQLite:
         self._con = sqlite3.connect(ruta, check_same_thread=False, timeout=30)
         with self._lock, self._con:
             self._con.executescript(_ESQUEMA)
+            columnas = {f[1] for f in self._con.execute("PRAGMA table_info(ejemplos)")}
+            if "respuesta" not in columnas:
+                self._con.execute("ALTER TABLE ejemplos ADD COLUMN respuesta TEXT")
         self._matriz: tuple[list[str], np.ndarray] | None = None
 
     def cerrar(self) -> None:
@@ -75,11 +80,13 @@ class EjemplosSQLite:
             con.execute("INSERT OR REPLACE INTO meta (clave, valor) VALUES ('modelo', ?)", (modelo,))
             for e, v in zip(ejemplos, vectores, strict=True):
                 con.execute(
-                    "INSERT INTO ejemplos (id, texto, texto_compacto, tipo_gestion, subtipo, tipo_remitente, fecha) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET texto = excluded.texto, "
+                    "INSERT INTO ejemplos (id, texto, texto_compacto, tipo_gestion, subtipo, tipo_remitente, fecha, "
+                    "respuesta) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET texto = excluded.texto, "
                     "texto_compacto = excluded.texto_compacto, tipo_gestion = excluded.tipo_gestion, "
-                    "subtipo = excluded.subtipo, tipo_remitente = excluded.tipo_remitente, fecha = excluded.fecha",
-                    (e.id, e.texto, compactar(e.texto), e.tipo_gestion, e.subtipo, e.tipo_remitente, e.fecha))
+                    "subtipo = excluded.subtipo, tipo_remitente = excluded.tipo_remitente, fecha = excluded.fecha, "
+                    "respuesta = excluded.respuesta",
+                    (e.id, e.texto, compactar(e.texto), e.tipo_gestion, e.subtipo, e.tipo_remitente, e.fecha,
+                     e.respuesta))
                 secuencia = con.execute("SELECT secuencia FROM ejemplos WHERE id = ?", (e.id,)).fetchone()[0]
                 con.execute("DELETE FROM ejemplos_fts WHERE rowid = ?", (secuencia,))
                 con.execute("INSERT INTO ejemplos_fts (rowid, texto) VALUES (?, ?)", (secuencia, indexable(e.texto)))
@@ -110,9 +117,9 @@ class EjemplosSQLite:
         return fila[0] if fila else None
 
     def etiquetas(self, ids: Sequence[str]) -> dict[str, EjemploClasificacion]:
-        filas = self._por_ids("id, texto, tipo_gestion, subtipo, tipo_remitente", ids)
-        return {i: EjemploClasificacion(texto=t, tipo_gestion=g, subtipo=s, tipo_remitente=r)
-                for i, t, g, s, r in filas}
+        filas = self._por_ids("id, texto, tipo_gestion, subtipo, tipo_remitente, fecha, respuesta", ids)
+        return {i: EjemploClasificacion(texto=t, tipo_gestion=g, subtipo=s, tipo_remitente=r, fecha=f, respuesta=x)
+                for i, t, g, s, r, f, x in filas}
 
     def candidatos(self, solicitud_id: str, consulta: ConsultaPreparada, vector: list[float],
                    limite: int, similitud_minima: float) -> Candidatos:

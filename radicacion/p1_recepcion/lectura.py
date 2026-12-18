@@ -58,6 +58,7 @@ DOC_CUERPO = "cuerpo"
 DOC_CAMPOS = "campos"
 NOMBRE_CUERPO = "Cuerpo de la solicitud"
 NOMBRE_CAMPOS = "Campos del formulario"
+NOMBRE_PRELLENADO = "Prellenado por PQRD"
 MAX_SOLICITUDES_EN_CURSO = 10_000
 MAX_CLAVES_CANDIDATAS = 300
 MAX_REGIONES_VISION = 50
@@ -194,7 +195,7 @@ def decidir_lectura(solicitud: Solicitud, cfg: Config, bloqueados: set[str] | fr
                     ) -> list[PasoLectura]:
     pasos: list[PasoLectura] = []
     if solicitud.campos:
-        pasos.append(PasoLectura(Prioridad.CUERPO_Y_FORMULARIO, DOC_CAMPOS, NOMBRE_CAMPOS,
+        pasos.append(PasoLectura(Prioridad.CUERPO_Y_FORMULARIO, DOC_CAMPOS, nombre_campos(solicitud),
                                  TipoDocumento.CAMPOS_FORMULARIO))
     if solicitud.asunto or solicitud.cuerpo:
         pasos.append(PasoLectura(Prioridad.CUERPO_Y_FORMULARIO, DOC_CUERPO, NOMBRE_CUERPO, TipoDocumento.CUERPO))
@@ -793,8 +794,12 @@ def _minimo(a: int | None, b: int) -> int:
     return b if a is None else min(a, b)
 
 
+def nombre_campos(solicitud: Solicitud) -> str:
+    return NOMBRE_PRELLENADO if solicitud.canal == Canal.RECLASIFICACION_PQRD else NOMBRE_CAMPOS
+
+
 def textos_campos(solicitud: Solicitud) -> list[TextoLeido]:
-    return [TextoLeido(DOC_CAMPOS, NOMBRE_CAMPOS, TipoDocumento.CAMPOS_FORMULARIO, None, valor, campo=nombre)
+    return [TextoLeido(DOC_CAMPOS, nombre_campos(solicitud), TipoDocumento.CAMPOS_FORMULARIO, None, valor, campo=nombre)
             for nombre, valor in solicitud.campos.items() if valor.strip()]
 
 

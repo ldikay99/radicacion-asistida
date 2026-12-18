@@ -215,6 +215,8 @@ class EjemploClasificacion:
     subtipo: str | None = None
     tipo_remitente: str | None = None
     similitud: float = 0.0
+    fecha: str | None = None
+    respuesta: str | None = None
 
 
 @runtime_checkable

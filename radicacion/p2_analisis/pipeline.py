@@ -12,6 +12,7 @@ from radicacion.campos.documentos import NIT
 from radicacion.campos.personas import a_una_edicion
 from radicacion.config import Config
 from radicacion.dominio.modelos import (
+    Canal,
     Caso,
     DatoExtraido,
     Desenlace,
@@ -22,6 +23,7 @@ from radicacion.dominio.modelos import (
     Fragmento,
     MotivoRevision,
     OrigenDecision,
+    PertinenciaReclasificacion,
     Solicitud,
     SugerenciaIA,
     ahora,
@@ -41,6 +43,7 @@ from radicacion.p2_analisis.radicacion import (
     trabajo_pendiente,
     ya_radicado,
 )
+from radicacion.p2_analisis.reclasificacion import proponer, tramites
 from radicacion.p2_analisis.recuperacion import Contexto, armar_contexto
 from radicacion.p2_analisis.sugerencia import sugerir
 from radicacion.p2_analisis.validacion import EntradaValidacion, Topes, Validador
@@ -84,7 +87,8 @@ class ProyectoAnalisis:
                  motor: MotorReglas, catalogo: Catalogo | None = None, topes: Topes | None = None,
                  parametros: Parametros | None = None, *, leer_radicado_final: bool = False,
                  proceso: str | None = None, ejemplos: EjemplosClasificacion | None = None,
-                 verificacion: VerificacionExterna | None = None) -> None:
+                 verificacion: VerificacionExterna | None = None,
+                 reclasificaciones: EjemplosClasificacion | None = None) -> None:
         self._cfg = cfg
         self._parametros = parametros or Parametros(ParametrosFijos())
         self._kb = kb
@@ -99,6 +103,8 @@ class ProyectoAnalisis:
         self._leer_radicado_final = leer_radicado_final
         self._ejemplos = ejemplos
         self._seudonimizar = None
+        self._reclasificaciones = reclasificaciones
+        self._seudonimizar_reclasificaciones = None
         self.casos = RegistroCasos(kb, proceso or nuevo_id("p2"), RECLAMO_CASO)
 
     @property
@@ -158,6 +164,8 @@ class ProyectoAnalisis:
         caso = self._evaluar(solicitud, contexto, fragmentos, previo)
         caso.huella_entrada = huella
         try:
+            if solicitud.canal == Canal.RECLASIFICACION_PQRD:
+                return self._proponer(caso, solicitud)
             if caso.origen_decision == OrigenDecision.AUTOMATICA and not _en_formulario(previo):
                 return self._asignar_y_radicar(caso, solicitud)
             caso.origen_decision = OrigenDecision.RADICADOR
@@ -237,6 +245,45 @@ class ProyectoAnalisis:
         self._auditar(solicitud.id, "p2.sugerencia", "ejemplos_recuperados", cantidad=len(ejemplos),
                       subtipos=[e.subtipo for e in ejemplos])
         return ejemplos
+
+    def _pertinencia(self, solicitud: Solicitud) -> PertinenciaReclasificacion | None:
+        from radicacion.base_conocimiento.ejemplos import Seudonimizador
+        from radicacion.p2_analisis import pertinencia
+
+        ejemplos: list[EjemploClasificacion] = []
+        try:
+            if self._reclasificaciones is not None:
+                if self._seudonimizar_reclasificaciones is None:
+                    lexico = getattr(self._reclasificaciones, "lexico", None)
+                    self._seudonimizar_reclasificaciones = Seudonimizador(lexico() if callable(lexico) else ())
+                ejemplos = pertinencia.parecidas(self._reclasificaciones, solicitud,
+                                                 self._seudonimizar_reclasificaciones)
+        except Exception as error:  # noqa: BLE001 - sin casos parecidos decide solo con los criterios
+            log.warning("reclasificaciones parecidas no disponibles solicitud=%s error=%s", solicitud.id,
+                        type(error).__name__)
+        try:
+            resultado = pertinencia.evaluar(self._ia, solicitud, ejemplos, tramites(self._catalogo))
+        except Exception as error:  # noqa: BLE001 - sin IA la propuesta queda en aprobar, por confirmar
+            log.warning("pertinencia no disponible solicitud=%s error=%s", solicitud.id, type(error).__name__)
+            return None
+        self._auditar(solicitud.id, "p2.reclasificacion", "pertinencia", corresponde=resultado.corresponde,
+                      confianza=resultado.confianza, parecidas=resultado.parecidas,
+                      parecidas_rechazadas=resultado.parecidas_rechazadas)
+        return resultado
+
+    def _proponer(self, caso: Caso, solicitud: Solicitud) -> Caso:
+        # Nunca se radica ni se publica: el radicador aprueba o rechaza la reclasificación en SGDEA.
+        caso.propuesta = proponer(caso, solicitud, self._catalogo, self._pertinencia(solicitud))
+        caso.origen_decision = OrigenDecision.RADICADOR
+        if MotivoRevision.RECLASIFICACION_PQRD.value not in caso.motivos_revision:
+            caso.motivos_revision.append(MotivoRevision.RECLASIFICACION_PQRD.value)
+        transicion(caso, EstadoSolicitud.PROPUESTA)
+        self.casos.guardar(caso)
+        p = caso.propuesta
+        self._auditar(caso.solicitud_id, "p2.reclasificacion", "propuesta", decision=p.decision.value,
+                      numero_pqrd=p.numero_pqrd, duplicados=[r.numero for r in p.duplicados], correos=p.correos,
+                      cambios=[c.campo for c in p.cambios], completados=p.completados, faltantes=p.faltantes)
+        return caso
 
     def _enviar_a_radicador(self, caso: Caso, solicitud: Solicitud, lectura_completa: bool) -> Caso:
         causa = None

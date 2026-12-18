@@ -16,6 +16,7 @@ from radicacion.dominio.modelos import Fragmento
 from radicacion.puertos import EjemploClasificacion
 
 TABLA = tablas.EJEMPLOS_CLASIFICACION
+CON_RESPUESTA = frozenset({tablas.EJEMPLOS_RECLASIFICACION})
 TABLA_LEXICO = tablas.EJEMPLOS_LEXICO
 _LOTE = 500
 
@@ -24,7 +25,8 @@ class EjemplosBigQuery:
     """`FuenteEjemplos` sobre BigQuery. `cliente` permite inyectar un `bigquery.Client` (o uno falso)."""
 
     def __init__(self, proyecto: str, dataset: str, cliente: Any | None = None, *, job: str = "p2",
-                 max_bytes_facturados: int = TOPE_BYTES_CONSULTA) -> None:
+                 max_bytes_facturados: int = TOPE_BYTES_CONSULTA, tabla: str = TABLA) -> None:
+        self._tabla = tabla
         self._tablas = TablasBigQuery(proyecto, dataset)
         self._bq = EjecutorBigQuery(proyecto, job, cliente, max_bytes_facturados=max_bytes_facturados)
         self._memoria: EjemplosSQLite | None = None
@@ -32,13 +34,13 @@ class EjemplosBigQuery:
         self._lock = threading.Lock()
 
     def ids(self) -> set[str]:
-        filas = self._bq.consultar(f"SELECT DISTINCT ejemplo_id FROM {self._tablas.sql(TABLA)}",  # nosec B608 - tabla validada
+        filas = self._bq.consultar(f"SELECT DISTINCT ejemplo_id FROM {self._tablas.sql(self._tabla)}",  # nosec B608 - tabla validada
                                    [], "ejemplos_ids")
         return {f["ejemplo_id"] for f in filas}
 
     def modelo_guardado(self) -> str | None:
         filas = self._bq.consultar(
-            f"SELECT modelo_vector FROM {self._tablas.sql(TABLA)} "  # nosec B608 - tabla validada
+            f"SELECT modelo_vector FROM {self._tablas.sql(self._tabla)} "  # nosec B608 - tabla validada
             "ORDER BY cargado_en DESC LIMIT 1", [], "ejemplos_modelo")
         return filas[0]["modelo_vector"] if filas else None
 
@@ -52,9 +54,12 @@ class EjemplosBigQuery:
         filas = [{"ejemplo_id": e.id, "texto": e.texto, "tipo_gestion": e.tipo_gestion, "subtipo": e.subtipo,
                   "tipo_remitente": e.tipo_remitente, "fecha_radicacion": e.fecha, "vector": [float(x) for x in v],
                   "modelo_vector": modelo, "cargado_en": momento} for e, v in zip(ejemplos, vectores, strict=True)]
+        if self._tabla in CON_RESPUESTA:
+            for f, e in zip(filas, ejemplos, strict=True):
+                f["respuesta"] = e.respuesta
         for inicio in range(0, len(filas), _LOTE):
             lote = filas[inicio:inicio + _LOTE]
-            self._bq.insertar(self._tablas.ref(TABLA), lote, [f"{f['ejemplo_id']}:{momento}" for f in lote])
+            self._bq.insertar(self._tablas.ref(self._tabla), lote, [f"{f['ejemplo_id']}:{momento}" for f in lote])
         with self._lock:
             self._memoria = None
 
@@ -80,8 +85,9 @@ class EjemplosBigQuery:
             if self._memoria is None:
                 filas = self._bq.consultar(
                     "SELECT ejemplo_id, texto, tipo_gestion, subtipo, tipo_remitente, "
-                    "CAST(fecha_radicacion AS STRING) AS fecha, vector, modelo_vector "
-                    f"FROM {self._tablas.sql(TABLA)} "  # nosec B608 - tabla validada
+                    "CAST(fecha_radicacion AS STRING) AS fecha, vector, modelo_vector"
+                    + (", respuesta " if self._tabla in CON_RESPUESTA else " ") +
+                    f"FROM {self._tablas.sql(self._tabla)} "  # nosec B608 - tabla validada
                     "QUALIFY ROW_NUMBER() OVER (PARTITION BY ejemplo_id ORDER BY cargado_en DESC) = 1",
                     [], "ejemplos_indice")
                 memoria = EjemplosSQLite(":memory:")
@@ -89,7 +95,8 @@ class EjemplosBigQuery:
                     modelo = filas[0]["modelo_vector"]
                     vigentes = [f for f in filas if f["modelo_vector"] == modelo]
                     memoria.guardar([EjemploIndexado(f["ejemplo_id"], f["texto"], f["tipo_gestion"], f["subtipo"],
-                                                     f["tipo_remitente"], f["fecha"]) for f in vigentes],
+                                                     f["tipo_remitente"], f["fecha"], f.get("respuesta"))
+                                     for f in vigentes],
                                     [list(f["vector"]) for f in vigentes], modelo)
                 self._memoria = memoria
             return self._memoria

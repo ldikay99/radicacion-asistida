@@ -145,6 +145,7 @@ En BigQuery los permisos se conceden por tabla con roles personalizados; `roles/
 | `parametros_negocio` | — | Lectura |
 | `verificaciones_externas` | — | Escritura (la aplicación solo agrega, por streaming, y lee la caché) |
 | `ejemplos_clasificacion`, `ejemplos_lexico` | — | Lectura (con `RAD_EJEMPLOS_CLASIFICACION=true`). La carga usa la cuenta de quien la ejecuta |
+| `ejemplos_reclasificacion` | — | Lectura (con `RAD_REPLICA_SGDEA_PROYECTO`). La carga (`cli cargar-reclasificaciones`) usa la cuenta de quien la ejecuta |
 
 **Alcance de la escritura.** IAM de BigQuery no distingue la inserción de la modificación. `bigquery.tables.updateData` es el mismo permiso para la inserción por streaming, la Storage Write API, las cargas, las consultas con tabla de destino y el DML (`INSERT`, `UPDATE`, `DELETE`, `MERGE`, `TRUNCATE TABLE`); `bigquery.jobs.create` solo se concede por proyecto y los dos jobs lo necesitan para sus consultas. Con los dos, una cuenta puede modificar, borrar o reemplazar filas de cualquier tabla en la que escribe, incluida `eventos_auditoria`, aunque no tenga `bigquery.tables.getData`. "Solo agregar" y "solo inserción" describen lo que hace la aplicación, no una restricción de IAM. La auditoría lleva controles adicionales ([Protección de la auditoría](#protección-de-la-auditoría)).
 
@@ -155,7 +156,7 @@ En BigQuery los permisos se conceden por tabla con roles personalizados; `roles/
 | Vertex AI: rol personalizado con `aiplatform.endpoints.predict` (o `roles/aiplatform.user`) | Vectores de los fragmentos y, si está activa, visión sobre regiones dudosas | IA y vectores de las consultas |
 | Document AI (`roles/documentai.apiUser`) | Solo con `RAD_PROVEEDOR_OCR=documentai` | — |
 | Secret Manager (`roles/secretmanager.secretAccessor` por secreto) | Solo sus secretos | Solo sus secretos |
-| Réplica de SGDEA (solo con `RAD_REPLICA_SGDEA_PROYECTO`) | — | Rol de tabla de lectura (`bigquery.tables.get`, `bigquery.tables.getData`) sobre `public_medicina_laboral`, `public_medicina_laboral_remitente`, `public_departamento` y `public_municipio` del dataset de la réplica. Las consultas corren en el proyecto de P2, con su `roles/bigquery.jobUser`. El servicio, si atiende con la fuente de SGDEA, necesita lo mismo en su cuenta |
+| Réplica de SGDEA (solo con `RAD_REPLICA_SGDEA_PROYECTO`) | Rol de tabla de lectura (`bigquery.tables.get`, `bigquery.tables.getData`) sobre `public_solicitud_reclasificacion`, `public_datos_reclasificacion`, `public_datos_reclasificacion_medicina_laboral`, `public_pqrd`, `public_pqrd_solicitud`, `public_iapqrd_radicados_pqrd`, `public_documento_pqrd`, `public_medicina_laboral`, `public_medicina_laboral_afectado`, `public_medicina_laboral_solicitud` y `public_medicina_laboral_remitente`, para las reclasificaciones de PQRD. Las consultas corren en el proyecto de P1, con su `roles/bigquery.jobUser` | Rol de tabla de lectura (`bigquery.tables.get`, `bigquery.tables.getData`) sobre `public_medicina_laboral`, `public_medicina_laboral_remitente`, `public_departamento` y `public_municipio` del dataset de la réplica. Las consultas corren en el proyecto de P2, con su `roles/bigquery.jobUser`. El servicio, si atiende con la fuente de SGDEA, necesita lo mismo en su cuenta |
 
 Otras identidades:
 

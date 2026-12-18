@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from demo import edicion, entorno, presentacion, vista
+from demo import edicion, entorno, presentacion, reclasificaciones, vista
 from demo.buzon import ORIGEN
 from demo.llaves import AUTOMATICO, LlaveApagada, LlaveNoDisponible
 from demo.motor import Motor
@@ -46,7 +46,17 @@ def bandeja(motor: Motor, del_buzon: bool) -> list[dict]:
     en_curso = _en_curso(motor)
     if del_buzon:
         return [_del_buzon(motor, m, en_curso) for m in motor.buzon.lista()]
-    return [_item(motor, caso, en_curso) for caso in list(motor.casos.values()) if caso.origen != "buzon"]
+    return [_item(motor, caso, en_curso) for caso in list(motor.casos.values())
+            if caso.origen not in ("buzon", reclasificaciones.ORIGEN)]
+
+
+def pendientes_pqrd(motor: Motor) -> dict | None:
+    r = motor.reclasificaciones
+    if r is None:
+        return None
+    en_curso = _en_curso(motor)
+    return {**r.estado(), "lista": [{**_item(motor, motor.casos[c], en_curso),
+                                     "pqrd": reclasificaciones.resumen(motor.casos[c])} for c in r.lista()]}
 
 
 def radicacion(motor: Motor, caso_id: str) -> dict | None:
@@ -196,7 +206,7 @@ def crear_manejador(motor: Motor, umbral: float, ia_real: bool, aviso: str | Non
                                 "umbral": umbral, "origen": "externo" if motor.externos else "ficticio",
                                 "aviso": aviso, "bandeja": visibles, "coinciden": coinciden,
                                 "buzon": motor.buzon.estado() if motor.buzon else None, "llaves": motor.llaves.estado(),
-                                "automatico": motor.automatico.estado(),
+                                "automatico": motor.automatico.estado(), "reclasificaciones": pendientes_pqrd(motor),
                                 "resumen": presentacion.resumen_bandeja(items)})
                 elif partes == ["api", "llaves"]:
                     self._json(motor.llaves.estado())

@@ -244,6 +244,9 @@ def main() -> int:
                     return 0
                 presupuesto = PresupuestoExclusivo(base, contenedor.kb, "p1", corrida_id, cfg.candado_corrida_s)
                 resumen = ejecutar(contenedor, contenedor.fuente, cfg.lote_recepcion, presupuesto)
+                if contenedor.reclasificaciones is not None:
+                    otro = ejecutar(contenedor, contenedor.reclasificaciones, cfg.lote_recepcion, presupuesto)
+                    resumen = {k: resumen.get(k, 0) + otro.get(k, 0) for k in {*resumen, *otro}}
         except Exception as error:
             log.critical("corrida P1 interrumpida error=%s", type(error).__name__, exc_info=True,
                          extra={"alerta": ALERTA_P1_CORRIDA})

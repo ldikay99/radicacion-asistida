@@ -233,3 +233,20 @@ CREATE TABLE IF NOT EXISTS `${PROYECTO}.${DATASET}.ejemplos_lexico` (
   cargado_en  TIMESTAMP  NOT NULL
 )
 OPTIONS (description = 'Léxico de nombres del índice de ejemplos. Solo agregar.');
+
+-- Reclasificaciones de PQRD a Medicina Laboral ya decididas, seudonimizadas, con lo que respondió Medicina Laboral. Las
+-- carga `cli cargar-reclasificaciones`; P2 busca las parecidas a cada reclasificación pendiente para proponer aprobarla
+-- o rechazarla. Mismo esquema y lectura que `ejemplos_clasificacion`; seudonimiza con `ejemplos_lexico`.
+CREATE TABLE IF NOT EXISTS `${PROYECTO}.${DATASET}.ejemplos_reclasificacion` (
+  ejemplo_id        STRING         NOT NULL,   -- seudónimo estable de la reclasificación (sha256), no su número
+  texto             STRING         NOT NULL,   -- asunto, texto y motivo de la reclasificación, seudonimizados
+  tipo_gestion      STRING         NOT NULL,   -- medicina_laboral (aceptada) o no_medicina_laboral (rechazada)
+  subtipo           STRING,
+  tipo_remitente    STRING,
+  fecha_radicacion  DATE,                      -- día de la respuesta de Medicina Laboral
+  respuesta         STRING,                    -- motivo del rechazo, seudonimizado
+  vector            ARRAY<FLOAT64>,
+  modelo_vector     STRING         NOT NULL,
+  cargado_en        TIMESTAMP      NOT NULL
+)
+OPTIONS (description = 'Reclasificaciones de PQRD decididas, seudonimizadas. Solo agregar.');

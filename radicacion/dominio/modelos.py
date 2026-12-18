@@ -32,6 +32,7 @@ class Canal(str, Enum):
     CORREO = "correo"
     FORMULARIO_WEB = "formulario_web"
     VENTANILLA = "ventanilla"
+    RECLASIFICACION_PQRD = "reclasificacion_pqrd"
     OTRO = "otro"
 
 
@@ -66,6 +67,7 @@ class EstadoSolicitud(str, Enum):
     ASIGNADA = "asignada"
     RADICADA = "radicada"
     APLAZADA = "aplazada"          # radicación pendiente de una nueva corrida (falla nuestra o del sistema externo)
+    PROPUESTA = "propuesta"        # reclasificación de PQRD: la aprueba o la rechaza el radicador en SGDEA; no se radica
     ERROR = "error"
 
 
@@ -120,6 +122,7 @@ class MotivoRevision(str, Enum):
     REGISTRO_NOMBRE_NO_COINCIDE = "registro_publico_nombre_no_coincide"
     REGISTRO_NO_REGISTRADO = "registro_publico_no_registrado"
     REGISTRO_CANCELADA_POR_MUERTE = "registro_publico_cancelada_por_muerte"
+    RECLASIFICACION_PQRD = "reclasificacion_pqrd"
 
 
 MOTIVOS_DOCUMENTO = frozenset({MotivoRevision.DOCUMENTO_PROTEGIDO, MotivoRevision.DOCUMENTO_DANADO,
@@ -158,6 +161,37 @@ class Anexo(Modelo):
     avisos: list[str] = Field(default_factory=list)   # códigos que informó la lectura del anexo y de lo que trae dentro
 
 
+class RadicadoRelacionado(Modelo):
+    numero: str
+    fecha: str | None = None
+    tipo_solicitud: int | None = None
+    horas: int | None = None               # distancia a la radicación del PQRD
+    mismo_correo: bool = False             # su remitente es quien escribió al PQRD
+
+
+class DocumentoOrigen(Modelo):
+    nombre: str
+    formato: str | None = None
+    tamano_bytes: int | None = None
+
+
+class OrigenReclasificacion(Modelo):
+    id: int
+    estado: str
+    numero_pqrd: str
+    fecha_pqrd: datetime | None = None
+    fecha_solicitud: datetime | None = None
+    motivo: str | None = None
+    descripcion_prellenada: str | None = None
+    tipo_solicitud_prellenado: int | None = None
+    tipo_tramite_prellenado: str | None = None
+    correo_original: str | None = None
+    asunto_original: str | None = None
+    documentos: list[DocumentoOrigen] = Field(default_factory=list)
+    radicados_ml: list[RadicadoRelacionado] = Field(default_factory=list)
+    correos: list[str] = Field(default_factory=list)     # solicitudes de correo ya recibidas con el mismo original
+
+
 class Solicitud(Modelo):
     id: str = Field(default_factory=lambda: nuevo_id("sol"))
     canal: Canal
@@ -175,6 +209,7 @@ class Solicitud(Modelo):
     duplicado_de: str | None = None        # solicitud original si es duplicado (el radicador confirma la asociación)
     instruccion_oculta: bool = False       # la validación halló órdenes para la IA: nunca se obedecen; revisión humana
     estado: EstadoSolicitud = EstadoSolicitud.RECIBIDA
+    reclasificacion: OrigenReclasificacion | None = None
 
 
 class HallazgoSeguridad(Modelo):
@@ -354,6 +389,41 @@ class Conciliacion(Modelo):
     conciliada_en: datetime | None = None
 
 
+class PertinenciaReclasificacion(Modelo):
+    corresponde: bool | None = None
+    confianza: float = 0.0
+    motivo: str | None = None
+    parecidas: int = 0
+    parecidas_rechazadas: int = 0
+
+
+class DecisionReclasificacion(str, Enum):
+    APROBAR = "aprobar"
+    RECHAZAR_NO_ML = "rechazar_no_ml"
+
+
+class CambioPrellenado(Modelo):
+    campo: str
+    prellenado: str | None = None
+    sugerido: str | None = None
+
+
+class PropuestaReclasificacion(Modelo):
+    decision: DecisionReclasificacion
+    numero_pqrd: str
+    duplicados: list[RadicadoRelacionado] = Field(default_factory=list)
+    correos: list[str] = Field(default_factory=list)
+    tipo_gestion: TipoGestion | None = None
+    confianza_tipo: float | None = None
+    pertinencia: PertinenciaReclasificacion | None = None
+    tipo_solicitud: int | None = None
+    cambios: list[CambioPrellenado] = Field(default_factory=list)
+    diferencias: list[CambioPrellenado] = Field(default_factory=list)   # el documento dice otra cosa: se elige
+    completados: list[str] = Field(default_factory=list)
+    confirmados: list[str] = Field(default_factory=list)
+    faltantes: list[str] = Field(default_factory=list)
+
+
 class Caso(Modelo):
     """Estado completo de una solicitud a lo largo de P2. Solo P2 lo escribe."""
     solicitud_id: str
@@ -375,6 +445,7 @@ class Caso(Modelo):
     proximo_envio_formulario: datetime | None = None   # próximo envío pendiente; None: enviado o intentos agotados
     anexos_formulario: list[str] | None = None     # anexos de la solicitud en el último envío al formulario
     conciliacion: Conciliacion | None = None
+    propuesta: PropuestaReclasificacion | None = None
 
 
 class EventoAuditoria(Modelo):

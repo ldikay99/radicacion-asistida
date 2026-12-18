@@ -19,6 +19,7 @@ class ContenedorP1:
     almacen: object
     auditoria: object
     p1: object
+    reclasificaciones: object = None
 
 
 @dataclass
@@ -206,7 +207,17 @@ def _ensamblar_p1(cfg: Config, fuente, kb, almacen, auditoria) -> ContenedorP1:
     if cfg.proveedor_ocr == "simulado":
         _solo_local(cfg, "RAD_PROVEEDOR_OCR=simulado", "tesseract o documentai")
     p1 = ProyectoRecepcion(cfg, kb, almacen, construir_ocr(cfg), auditoria, vision=construir_vision(cfg))
-    return ContenedorP1(cfg, fuente, kb, almacen, auditoria, p1)
+    return ContenedorP1(cfg, fuente, kb, almacen, auditoria, p1, construir_reclasificaciones(cfg))
+
+
+def construir_reclasificaciones(cfg: Config):
+    if not cfg.replica_sgdea_proyecto:
+        return None
+    from radicacion.adaptadores.fuente_reclasificaciones import FuenteReclasificacionesSGDEA
+    from radicacion.reglas.catalogo import cargar_catalogo
+    return FuenteReclasificacionesSGDEA(cfg.replica_sgdea_proyecto, cfg.replica_sgdea_dataset,
+                                        cargar_catalogo(cfg.dir_catalogos).esquema, cfg.proyecto_gcp,
+                                        max_bytes_facturados=cfg.bigquery_max_bytes)
 
 
 def _ensamblar_p2(cfg: Config, kb, almacen, auditoria, *, formulario, sgdea, fuente_institucional, conciliacion,
@@ -221,7 +232,8 @@ def _ensamblar_p2(cfg: Config, kb, almacen, auditoria, *, formulario, sgdea, fue
                           fuente_institucional, auditoria, MotorReglas(cfg.dir_catalogos), parametros=parametros,
                           leer_radicado_final=cfg.conciliar_automaticas and conciliacion.habilitada,
                           ejemplos=construir_ejemplos(cfg),
-                          verificacion=construir_verificacion(cfg, kb))
+                          verificacion=construir_verificacion(cfg, kb),
+                          reclasificaciones=construir_ejemplos_reclasificacion(cfg))
     conciliador = Conciliador(kb, conciliacion, p2.casos, auditoria, parametros, cfg)
     return ContenedorP2(cfg, kb, almacen, auditoria, ia, formulario, sgdea, conciliacion, parametros, p2,
                         conciliador)
@@ -252,6 +264,24 @@ def construir_ejemplos(cfg: Config):
         from radicacion.adaptadores.ejemplos_bigquery import EjemplosBigQuery
         fuente = EjemplosBigQuery(cfg.proyecto_gcp, cfg.dataset_bigquery, job="p2",
                                   max_bytes_facturados=cfg.bigquery_max_bytes)
+    return IndiceEjemplos(fuente, embeddings_consulta(cfg))
+
+
+def construir_ejemplos_reclasificacion(cfg: Config):
+    if not cfg.replica_sgdea_proyecto:
+        return None
+    from radicacion.base_conocimiento.ejemplos import IndiceEjemplos
+
+    if cfg.ambiente == "local":
+        if cfg.ruta_ejemplos_reclasificacion is None or not cfg.ruta_ejemplos_reclasificacion.is_file():
+            return None
+        from radicacion.adaptadores.ejemplos_sqlite import EjemplosSQLite
+        fuente = EjemplosSQLite(cfg.ruta_ejemplos_reclasificacion)
+    else:
+        from radicacion.adaptadores.ejemplos_bigquery import EjemplosBigQuery
+        from radicacion.base_conocimiento.tablas import EJEMPLOS_RECLASIFICACION
+        fuente = EjemplosBigQuery(cfg.proyecto_gcp, cfg.dataset_bigquery, job="p2",
+                                  max_bytes_facturados=cfg.bigquery_max_bytes, tabla=EJEMPLOS_RECLASIFICACION)
     return IndiceEjemplos(fuente, embeddings_consulta(cfg))
 
 

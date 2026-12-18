@@ -12,7 +12,7 @@ from radicacion.dominio.modelos import TipoDocumento
 from radicacion.p1_recepcion.lectura import MAX_CLAVES_CANDIDATAS, claves_candidatas
 
 CANALES = {"correo": "Correo electrónico", "formulario_web": "Formulario web", "ventanilla": "Ventanilla",
-           "otro": "Otro canal"}
+           "reclasificacion_pqrd": "Reclasificación de PQRD", "otro": "Otro canal"}
 
 ETIQUETAS = {
     "tipo_remitente": "Actúa como", "tipo_documento_remitente": "Tipo de documento de quien envía",
@@ -34,7 +34,7 @@ GRUPOS = {"remitente": "Quien envía", "afectado": "Afectado", "tramite": "Trám
 ORIGENES = {
     "formulario": "Formulario", "canal": "Canal de recepción", "institucional": "Fuente institucional",
     "documento": "Documento", "clasificacion": "Clasificación", "derivado": "Deducido de otros datos",
-    "registro_publico": "Registro público",
+    "registro_publico": "Registro público", "prellenado": "Prellenado por PQRD",
 }
 METODOS = {"ia": "IA", "regla": "Reglas de lectura", "formulario": "Campo del formulario",
            "canal": "Dirección del remitente", "institucional": "Registro institucional",
@@ -50,6 +50,7 @@ MOTIVOS = {
     "asignacion_automatica_desactivada": "Radicación automática apagada",
     "hallazgo_seguridad": "La solicitud tiene un riesgo de seguridad",
     "duplicado": "Es igual a una solicitud ya recibida",
+    "reclasificacion_pqrd": "Reclasificación de PQRD: la aprueba o la rechaza una persona en el gestor documental",
     "ia_no_disponible": "La IA no respondió: reprocese más tarde",
     "sin_sugerencia": "La IA no dio una propuesta",
     "tipo_no_determinado": "Trámite sin definir: elíjalo",
@@ -85,7 +86,9 @@ HALLAZGOS = {
     "enlace_externo": "Trae un enlace: no se abre",
     "documentos_solo_por_enlace": "Los documentos vienen solo por enlace: pídalos",
     "anexo_sin_lectura_completa": "No se leyó completo",
+    "reclasificacion_pqrd": "Reclasificación de PQRD: se aprueba o se rechaza en el gestor documental",
 }
+DECISIONES = {"aprobar": "Aprobar la reclasificación", "rechazar_no_ml": "Rechazar: no corresponde a Medicina Laboral"}
 _SIN_MOSTRAR = {"extension_corregida"}
 _INFORMATIVOS_VISIBLES = {"enlace_externo", "texto_oculto_correo"}
 AVISOS = {
@@ -128,6 +131,9 @@ ADVERTENCIAS = {
     "evento_sin_siniestro_confirmado": "Sin siniestro que lo confirme",
     "discrepancia_documento": "La solicitud trae varios valores",
     "discrepancia_formulario": "Distinto al formulario web",
+    "discrepancia_prellenado": "Distinto al prellenado de PQRD",
+    "nombre_no_coincide_prellenado": "Distinto al prellenado de PQRD",
+    "prellenado_distinto_del_documento": "Los documentos dicen otra cosa: elija",
     "discrepancia_canal": "Distinto al remitente del correo",
     "discrepancia_institucional": "Distinto a radicados anteriores",
     "nombre_no_coincide_documento": "Distinto al de la solicitud",
@@ -252,9 +258,45 @@ def armar(e, solicitud_id: str | None, eventos: list[dict], caso: dict,
         "documentos": documentos,
         "analisis": _analisis(e, caso, por_id, documentos, eventos) if caso else None,
         "decision": _decision(e, caso, solicitud) if caso else None,
+        "reclasificacion": _reclasificacion(e, caso, solicitud) if solicitud.reclasificacion else None,
         "linea_de_tiempo": linea_de_tiempo(eventos, verificacion=verificacion, tiempos=tiempos,
                                            nombres={a.id: a.nombre for a in solicitud.anexos}),
     }
+
+
+def _cambio(c, catalogo) -> dict:
+    return {"campo": c.campo, "etiqueta": etiqueta(c.campo),
+            "prellenado": valor_legible(c.campo, c.prellenado or "", catalogo),
+            "sugerido": valor_legible(c.campo, c.sugerido or "", catalogo)}
+
+
+def _reclasificacion(e, caso, solicitud) -> dict:
+    from radicacion.dominio.modelos import TipoGestion
+
+    o = solicitud.reclasificacion
+    definicion = e.catalogo.tipo(TipoGestion.MEDICINA_LABORAL)
+    tramites = {s.codigo_sgdea: s.nombre for s in definicion.subtipos.values()} if definicion else {}
+    radicado = lambda r: {"numero": r.numero, "fecha": r.fecha, "tramite": tramites.get(r.tipo_solicitud),  # noqa: E731
+                          "horas": r.horas, "mismo_correo": r.mismo_correo}
+    salida = {"numero_pqrd": o.numero_pqrd, "fecha_pqrd": o.fecha_pqrd.isoformat() if o.fecha_pqrd else None,
+              "estado": o.estado, "motivo": o.motivo, "descripcion": o.descripcion_prellenada,
+              "tramite_prellenado": tramites.get(o.tipo_solicitud_prellenado),
+              "documentos": [{"nombre": d.nombre, "formato": (d.formato or "").upper(),
+                              "tamano_kb": max(1, round((d.tamano_bytes or 0) / 1024))} for d in o.documentos],
+              "relacionados": [radicado(r) for r in o.radicados_ml], "correos": list(o.correos), "propuesta": None}
+    p = caso.propuesta if caso else None
+    if p is not None:
+        salida["propuesta"] = {
+            "decision": p.decision.value, "texto": DECISIONES[p.decision.value],
+            "duplicados": [radicado(r) for r in p.duplicados], "correos": list(p.correos),
+            "tramite": tramites.get(p.tipo_solicitud), "confianza_tipo": p.confianza_tipo,
+            "pertinencia": p.pertinencia.model_dump() if p.pertinencia else None,
+            "tipo": e.catalogo.tipos[p.tipo_gestion].nombre if p.tipo_gestion in e.catalogo.tipos else None,
+            "cambios": [_cambio(c, e.catalogo) for c in p.cambios],
+            "diferencias": [_cambio(c, e.catalogo) for c in p.diferencias],
+            "confirmados": [etiqueta(c) for c in p.confirmados], "completados": [etiqueta(c) for c in p.completados],
+            "faltantes": [etiqueta(c) for c in p.faltantes]}
+    return salida
 
 
 def _correo(correo: dict | None, solicitud, documentos: dict) -> dict:

@@ -63,6 +63,7 @@ locals {
       verificaciones_externas = "escritura"
       ejemplos_clasificacion  = "lectura"
       ejemplos_lexico         = "lectura"
+      ejemplos_reclasificacion = "lectura"
     }
   }
 

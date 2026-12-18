@@ -119,7 +119,7 @@ Arriba, en todas las pantallas. Los tres arrancan apagados cada vez que se inici
 
 ## IA
 
-Por defecto usa la IA simulada del producto, y la pantalla lo indica («IA apagada (prueba)»). La IA real se activa con `RAD_PROVEEDOR_IA` (uno o varios de `vertex`, `gemini`, `openai` y `anthropic`), sus claves y su biblioteca instalada (extras `gcp` o `ia`), descritas en [`docs/configuracion.md`](../docs/configuracion.md#cadena-de-proveedores); la pantalla indica entonces «IA activa». Con un proveedor desconocido, sin clave o sin biblioteca, la demostración no arranca y dice qué falta. Si la IA falla al analizar una solicitud, el paso de la IA muestra la causa.
+Por defecto usa la IA simulada del producto, y la pantalla lo indica («IA apagada (prueba)»). La IA real es Gemini en Vertex AI con la identidad de la máquina (las credenciales por defecto de la aplicación, sin claves de API): se activa con `RAD_PROVEEDOR_IA=gemini`, `RAD_PROYECTO_GCP` y `RAD_REGION_GCP`, con el extra `gcp` instalado ([`docs/configuracion.md`](../docs/configuracion.md#ia-en-vertex-ai)); la pantalla indica entonces «IA activa». Con un proveedor desconocido, sin proyecto o sin biblioteca, la demostración no arranca y dice qué falta. Si la IA falla al analizar una solicitud, el paso de la IA muestra la causa.
 
 ## Casos de una carpeta externa
 

@@ -156,8 +156,8 @@ def test_con_datos_reales_la_ia_real_exige_permiso(monkeypatch):
 def test_con_datos_reales_y_la_ia_apagada_se_avisa(monkeypatch, caplog):
     monkeypatch.setenv("RAD_AMBIENTE", "local")
     monkeypatch.delenv(entorno.VARIABLE_DATOS_REALES, raising=False)
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "clave")
-    for proveedor, falta in (("simulado", "RAD_PROVEEDOR_IA"), ("anthropic", entorno.VARIABLE_DATOS_REALES)):
+    monkeypatch.setenv("RAD_PROYECTO_GCP", "proyecto-de-prueba")
+    for proveedor, falta in (("simulado", "RAD_PROVEEDOR_IA"), ("gemini", entorno.VARIABLE_DATOS_REALES)):
         monkeypatch.setenv("RAD_PROVEEDOR_IA", proveedor)
         caplog.clear()
         assert entorno.aviso_ia(entorno.exigir_local(), casos_externos=True) == "IA apagada: los resultados son de prueba."
@@ -165,14 +165,15 @@ def test_con_datos_reales_y_la_ia_apagada_se_avisa(monkeypatch, caplog):
         assert entorno.aviso_ia(entorno.exigir_local(), casos_externos=False) is None
     monkeypatch.setenv(entorno.VARIABLE_DATOS_REALES, "si")
     assert entorno.aviso_ia(entorno.exigir_local(), casos_externos=True) is None
-    assert entorno.configuracion(Path("x"), None, casos_externos=True).proveedor_ia == "anthropic"
+    assert entorno.configuracion(Path("x"), None, casos_externos=True).proveedor_ia == "gemini"
 
 
-@pytest.mark.parametrize("proveedor,falta", [("claude", "openai, anthropic"), ("anthropic", "ANTHROPIC_API_KEY")])
+@pytest.mark.parametrize("proveedor,falta", [("otro", "gemini (Vertex AI)"), ("gemini,otro", "gemini (Vertex AI)"),
+                                             ("gemini", "RAD_PROYECTO_GCP")])
 def test_una_ia_mal_configurada_no_arranca(monkeypatch, capsys, proveedor, falta):
     from demo.__main__ import main
     monkeypatch.setenv("RAD_AMBIENTE", "local")
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("RAD_PROYECTO_GCP", raising=False)
     monkeypatch.setenv("RAD_PROVEEDOR_IA", proveedor)
     assert main(["--sin-navegador"]) == 2
     assert falta in capsys.readouterr().err

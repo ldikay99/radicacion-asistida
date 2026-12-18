@@ -12,7 +12,7 @@ El sistema se configura en tres niveles:
 
 Fuente: `radicacion/config.py` (clase `Config`), `radicacion/app/ejecutar.py` (`RAD_JOB` y `RAD_AMBIENTE` en la imagen) y `radicacion/servicio/__main__.py` (`PORT`). Ejemplo para una máquina: [`.env.ejemplo`](../.env.ejemplo).
 
-- Todo lo propio del sistema lleva el prefijo `RAD_`. Las credenciales de terceros usan el nombre estándar del proveedor (`GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `TWOCAPTCHA_API_KEY`, `DATOS_GOV_CO_APP_TOKEN`) y `PORT` es la de Cloud Run.
+- Todo lo propio del sistema lleva el prefijo `RAD_`. El token de datos.gov.co usa el nombre estándar del proveedor (`DATOS_GOV_CO_APP_TOKEN`) y `PORT` es la de Cloud Run. La IA no usa claves de API: entra a Vertex AI con la identidad de la máquina ([IA](#ia-en-vertex-ai)).
 - Se leen del entorno y, si existe, de un archivo `.env` en el directorio de trabajo. `.env` no se versiona ni entra en la imagen.
 - Booleanos: `true` o `false`. Listas y diccionarios: JSON, por ejemplo `RAD_VERIFICACION_FUENTES_PERSONAS=["adres","registraduria"]`.
 - **Secreto**: llega desde Secret Manager como variable de entorno; nunca va en el repositorio, en la imagen ni en `variables_p1` o `variables_p2` de Terraform.
@@ -31,7 +31,7 @@ Validación al arrancar, fuera de `local`:
 | `RAD_AMBIENTE` | Todos, en la imagen | `local` | `local` (SQLite, disco y servicios simulados) o `dev`, `uat`, `prd` (Google Cloud) | `prd` |
 | `RAD_DIR_DATOS` | No | `/tmp/datos` en la imagen | Directorio de trabajo; con `RAD_SERVICIO_REGISTRO=sqlite`, también el registro del servicio | `/tmp/datos` |
 | `PORT` | No | `8080` | Puerto del servicio (Cloud Run lo fija) | `8080` |
-| `RAD_PROYECTO_GCP` | P1, P2; servicio con `firestore`, con `documentai` o con IA de Google sin `GEMINI_API_KEY` | — | Proyecto de Google Cloud | `proyecto-prd` |
+| `RAD_PROYECTO_GCP` | P1, P2; servicio con `firestore`, con `documentai` o con la IA real | — | Proyecto de Google Cloud | `proyecto-prd` |
 | `RAD_REGION_GCP` | No | `us-east1` | Región de Vertex AI: IA, vectores y visión | `us-east1` |
 | `RAD_DATASET_BIGQUERY` | P1, P2 | — | Dataset de la base de conocimiento | `radicacion_prd` |
 | `RAD_BUCKET_DOCUMENTOS` | P1, P2 | — | Bucket de los documentos originales | `proyecto-prd-radicacion-documentos` |
@@ -83,15 +83,9 @@ Validación al arrancar, fuera de `local`:
 | `RAD_DOCUMENTAI_PROCESADOR` | Con `documentai` | — | Id del procesador Enterprise Document OCR | `0123456789abcdef` |
 | `RAD_DOCUMENTAI_REGION` | No | `us` | `us` o `eu` | `us` |
 | `RAD_VISION_REGIONES` | No | `false` | Visión de IA sobre recortes de baja confianza, siempre para revisión humana | `false` |
-| `RAD_PROVEEDOR_IA` | P2, Servicio | `simulado` (solo local) | Uno o varios de `vertex`, `gemini`, `openai`, `anthropic`, en orden de respaldo ([cadena](#cadena-de-proveedores)) | `gemini` |
-| `RAD_MODELO_IA` | No | `gemini-2.5-flash` | Modelo de Gemini (Vertex AI o API); también la visión | `gemini-2.5-flash` |
+| `RAD_PROVEEDOR_IA` | P2, Servicio | `simulado` (solo local) | `gemini`: Gemini en Vertex AI con la identidad de la máquina ([IA](#ia-en-vertex-ai)); `vertex` es el mismo proveedor | `gemini` |
+| `RAD_MODELO_IA` | No | `gemini-2.5-flash` | Modelo de Gemini en Vertex AI; también la visión | `gemini-2.5-flash` |
 | `RAD_TIMEOUT_IA_S` | No | `30` | Tiempo máximo por llamada a Gemini | `30` |
-| `GEMINI_API_KEY` | No | — | **Secreto.** Con ella, IA, visión y vectores usan la API de Gemini en vez de Vertex AI (también `RAD_GEMINI_API_KEY`) | Secret Manager |
-| `OPENAI_API_KEY` | Con `openai` en la cadena | — | **Secreto.** Clave de OpenAI (también `RAD_OPENAI_API_KEY`) | Secret Manager |
-| `RAD_MODELO_OPENAI` | No | `gpt-6.1-terra` | Modelo de OpenAI | `gpt-6.1-terra` |
-| `ANTHROPIC_API_KEY` | Con `anthropic` en la cadena | — | **Secreto.** Clave de Anthropic (también `RAD_ANTHROPIC_API_KEY`) | Secret Manager |
-| `RAD_MODELO_ANTHROPIC` | No | `claude-opus-5-5` | Modelo de Anthropic | `claude-opus-5-5` |
-| `RAD_TIMEOUT_IA_RESPALDO_S` | No | `180` | Tiempo máximo por llamada a OpenAI y Anthropic | `180` |
 | `RAD_EJEMPLOS_CLASIFICACION` | No | `false` | Agrega a la clasificación los radicados históricos parecidos ([`arquitectura.md`](arquitectura.md#base-de-conocimiento)) | `false` |
 | `RAD_EJEMPLOS_CLASIFICACION_K` | No | `5` | Casos históricos por solicitud | `5` |
 | `RAD_LOTE_ANALISIS` | No | `50` | Solicitudes como máximo por corrida de P2 | `50` |
@@ -129,7 +123,6 @@ Validación al arrancar, fuera de `local`:
 | `RAD_VERIFICACION_VIGENCIA_DIAS` | No | `30` | Vigencia de una respuesta en caché; mínimo 1 | `30` |
 | `RAD_VERIFICACION_IP_SALIDA` | No | Se obtiene de `api.ipify.org` | IP pública fija de salida, que pide `registraduria` | `203.0.113.10` |
 | `DATOS_GOV_CO_APP_TOKEN` | No | — | **Secreto.** Token de aplicación de datos.gov.co; sin él, el servicio limita por IP | Secret Manager |
-| `TWOCAPTCHA_API_KEY` | Si una fuente configurada exige captcha (ninguna de las disponibles) | — | **Secreto.** Clave del servicio de captcha | Secret Manager |
 | `RAD_SERVICIO_CLAVES` | Servicio | `{}` | JSON: sistema que llama → sha256 de su clave (64 hexadecimales en minúscula) | `{"gestor":"<sha256>"}` |
 | `RAD_SERVICIO_DESTINOS` | No | `{}` | JSON: destino → URL `https` sin credenciales que recibe los resultados | `{"gestor":"https://gestor.example.com/resultados"}` |
 | `RAD_SERVICIO_LLAVE_FIRMA` | Con destinos | — | **Secreto.** Llave de 32 bytes o más con que se firman los envíos | Secret Manager |
@@ -139,9 +132,9 @@ Validación al arrancar, fuera de `local`:
 | `RAD_SERVICIO_TRABAJOS_A_LA_VEZ` | No | `3` | Solicitudes de personas a la vez, de 1 a 32; las de fondo usan un turno aparte | `3` |
 | `RAD_SERVICIO_RETENCION_DIAS` | No | `7` | Días que se conservan la solicitud, su avance y su resultado; mínimo 1 | `7` |
 
-### Cadena de proveedores
+### IA en Vertex AI
 
-Con `RAD_PROVEEDOR_IA=vertex,gemini,openai,anthropic`, cada consulta se le hace al primero; si falla después de sus reintentos, la rechaza o no devuelve un JSON utilizable, la responde el siguiente. El contenido solo se envía a los proveedores de la lista. `gemini` usa la API de Gemini si hay `GEMINI_API_KEY` y, si no, Vertex AI; `vertex` siempre usa Vertex AI. La visión y los vectores usan Gemini o Vertex AI, sin cadena. La imagen trae las bibliotecas de todos. `python -m radicacion.app.cli probar-ia` le hace a cada proveedor de la lista una consulta ficticia y muestra si funciona o la causa de la falla.
+La IA es Gemini en Vertex AI (`RAD_PROVEEDOR_IA=gemini`). Entra con la identidad de la máquina: la cuenta de servicio del job o del servicio en Google Cloud y, en una estación, las credenciales por defecto de la aplicación. No hay claves de API. Usa el proyecto `RAD_PROYECTO_GCP` y la región `RAD_REGION_GCP`; la visión y los vectores van por la misma vía. `python -m radicacion.app.cli probar-ia` le hace una consulta ficticia y muestra si funciona o la causa de la falla.
 
 ### Solo desarrollo, evaluación y pruebas
 

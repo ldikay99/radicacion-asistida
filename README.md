@@ -86,7 +86,7 @@ RAD_JOB=servicio python -m radicacion.app.ejecutar  # servicio HTTP en el puerto
 
 Los demás comandos de `python -m radicacion.app.cli` (`auditoria`, `evaluar`, `evaluar-ocr`, `evaluar-campos`, `evaluar-reales`, `cargar-ejemplos`, `probar-ia`, `recalcular-huellas`) se describen en [`docs/operacion.md`](docs/operacion.md#evaluación-de-calidad) y [`docs/configuracion.md`](docs/configuracion.md). Las versiones exactas de las dependencias, verificadas por hash, están en `requirements/imagen.txt` (imagen) y `requirements/ci.txt` (pipeline).
 
-La IA real se configura por variables de entorno (o un archivo `.env`, que no se sube al repositorio): `RAD_PROVEEDOR_IA`, `RAD_MODELO_IA` y la clave de cada proveedor. Detalle en [`docs/configuracion.md`](docs/configuracion.md#cadena-de-proveedores); `cli probar-ia` comprueba cada clave con una consulta ficticia.
+La IA real es Gemini en Vertex AI, con la identidad de la máquina y sin claves de API. Se configura por variables de entorno (o un archivo `.env`, que no se sube al repositorio): `RAD_PROVEEDOR_IA=gemini`, `RAD_PROYECTO_GCP`, `RAD_REGION_GCP` y `RAD_MODELO_IA`. Detalle en [`docs/configuracion.md`](docs/configuracion.md#ia-en-vertex-ai); `cli probar-ia` la comprueba con una consulta ficticia.
 
 ### Pruebas
 

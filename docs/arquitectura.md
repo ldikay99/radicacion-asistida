@@ -318,20 +318,20 @@ Cuando la identidad está confirmada por el siniestro propio y el nombre de la s
 | Persona: número no registrado | Revisión (`registro_publico_no_registrado`), con la advertencia `no_registrado_registro_publico` en el documento |
 | Empresa: razón social distinta o NIT ausente del registro mercantil | Solo observación (`verificacion:razon_social_distinta:<rol>`, `verificacion:empresa_no_registrada:<rol>`): el registro mercantil no tiene juntas de calificación, entidades públicas ni entidades sin ánimo de lucro, y su razón social legal rara vez es el nombre con que se escribe la entidad |
 | Documento que existe, sin nombres (registro de vigencia de la cédula) | Confirma el documento, no la identidad (`verificacion:sin_contraste:<rol>`): el caso sigue como sin verificación. Cédula cancelada por muerte: revisión (`registro_publico_cancelada_por_muerte`); otra cancelación: observación `verificacion:documento_no_vigente:<rol>` |
-| Sin respuesta (registro caído, en mantenimiento, captcha sin resolver, tiempo de la solicitud agotado) | El caso sigue como sin verificación (`verificacion:no_disponible`); nunca se bloquea |
+| Sin respuesta (registro caído, en mantenimiento, tiempo de la solicitud agotado) | El caso sigue como sin verificación (`verificacion:no_disponible`); nunca se bloquea |
 | Empresa con estado distinto de activa | Observación `verificacion:empresa_no_activa:<rol>` |
 
 El registro confirma o señala; el nombre se radica como lo escribe la solicitud, que es como lo radica SGDEA: solo se reordenan sus palabras, con su escritura (tildes, eñes), si el registro tiene las mismas en otro orden (fuente `registro_publico`). Nunca se toma la razón social legal ni se agregan o quitan palabras (por ejemplo, un "de" que el registro tiene y la solicitud no). Un tipo de documento inferido se reemplaza por el del registro (`verificacion:tipo_del_registro:<rol>`); uno escrito distinto queda en discrepancia. Si el número no está registrado con el tipo pedido, se prueba con los tipos alternativos (CC, TI, CE, PT, PE, PA) que admite la forma del número, en paralelo, y el primero registrado en ese orden confirma el tipo; si alguno queda sin respuesta y ninguna otra alternativa está registrada, el resultado es sin respuesta, no "no registrado".
 
-| Registro | Clase | Qué responde | Captcha |
-|---|---|---|---|
-| `adres`: Base de Datos Única de Afiliados de la ADRES | Personas (13 tipos de documento) | Tipo de documento, nombres y apellidos, solo si la página trae el mismo número consultado | No: la consulta no lo exige |
-| `registraduria`: vigencia de la cédula de la Registraduría | Personas (solo cédula de ciudadanía) | Si la cédula existe y su vigencia; sin nombres | No |
-| `datos_abiertos`: Registro Único Empresarial y Social en datos.gov.co | Empresas | Razón social y estado de la matrícula (la activa, si hay varias); actualización mensual | No |
+| Registro | Clase | Qué responde |
+|---|---|---|
+| `adres`: Base de Datos Única de Afiliados de la ADRES | Personas (13 tipos de documento) | Tipo de documento, nombres y apellidos, solo si la página trae el mismo número consultado |
+| `registraduria`: vigencia de la cédula de la Registraduría | Personas (solo cédula de ciudadanía) | Si la cédula existe y su vigencia; sin nombres |
+| `datos_abiertos`: Registro Único Empresarial y Social en datos.gov.co | Empresas | Razón social y estado de la matrícula (la activa, si hay varias); actualización mensual |
 
 La respuesta de la ADRES se interpreta por su formato: la tabla de datos básicos (encontrada) o el panel de no afiliado (no encontrada). Una página que no encaja, o con otro número, es `no_disponible`, nunca una identidad.
 
-Las consultas de un caso van en paralelo, al ritmo de la concurrencia del proceso, que limita cuántas van a la vez y no cuántas se hacen: todos los documentos que lo necesitan se consultan, sin tope de consultas por caso ni por corrida. Cada solicitud HTTP y cada resolución de captcha tienen su tiempo máximo, y cada registro tiene su corte de circuito y, si uno no responde, se pasa al siguiente de la cadena (`RAD_VERIFICACION_FUENTES_PERSONAS`, `RAD_VERIFICACION_FUENTES_EMPRESAS`). Las respuestas definitivas (registrada con nombre o razón social, o no registrada) se guardan en caché por huella HMAC del tipo y el número (tabla `verificaciones_externas`), vigentes `RAD_VERIFICACION_VIGENCIA_DIAS`. Nada detiene un caso: sin respuesta, el caso sigue como sin verificación.
+Las consultas de un caso van en paralelo, al ritmo de la concurrencia del proceso, que limita cuántas van a la vez y no cuántas se hacen: todos los documentos que lo necesitan se consultan, sin tope de consultas por caso ni por corrida. Cada solicitud HTTP tiene su tiempo máximo, y cada registro tiene su corte de circuito y, si uno no responde, se pasa al siguiente de la cadena (`RAD_VERIFICACION_FUENTES_PERSONAS`, `RAD_VERIFICACION_FUENTES_EMPRESAS`). Las respuestas definitivas (registrada con nombre o razón social, o no registrada) se guardan en caché por huella HMAC del tipo y el número (tabla `verificaciones_externas`), vigentes `RAD_VERIFICACION_VIGENCIA_DIAS`. Nada detiene un caso: sin respuesta, el caso sigue como sin verificación.
 
 **Empresa remitente.** El NIT de quien envía se contrasta con la razón social de la fuente (sin formas societarias), con el catálogo de juntas regionales (`radicacion/p1_recepcion/juntas_regionales.yaml`) y con el dominio del correo del canal.
 
@@ -536,10 +536,9 @@ El valor no tiene tope al leer la respuesta: lo decide el validador del campo.
 | `RegistroReferencias` · `RelecturasPendientes` · `CandadoCorridas` · `BaseConocimientoConciliacion` | SQLite | BigQuery (los implementa la base de conocimiento) |
 | `OCR` | Tesseract (por defecto), Document AI o simulado | Tesseract; Document AI opcional |
 | `LectorRegiones` | Gemini sobre recortes de baja confianza, solo con `RAD_VISION_REGIONES=true` | Igual |
-| `ProveedorIA` | Simulado, o los proveedores de `RAD_PROVEEDOR_IA` (Vertex AI, Gemini, OpenAI y Anthropic), en cadena de respaldo ([`configuracion.md`](configuracion.md#cadena-de-proveedores)) | Gemini en Vertex AI |
+| `ProveedorIA` | Simulado, o Gemini en Vertex AI con la identidad de la máquina ([`configuracion.md`](configuracion.md#ia-en-vertex-ai)) | Gemini en Vertex AI, con la cuenta de servicio y sin claves de API |
 | `FuenteInstitucional` (en `p2_analisis/fuentes.py`) | `FuenteInstitucionalLocal` (datos sintéticos de desarrollo) | Consultas de personas y empresas de SGDEA (`FuenteInstitucionalSGDEA`). No entrega `entidad_del_correo` ni `uso_correos`: las reglas de remitente y correo habitual que los usan operan hoy solo con la fuente local |
 | `VerificadorPersonas` · `VerificadorEmpresas` | Registros simulados (datos sintéticos; solo en local) | Cadena de registros públicos por HTTP (`radicacion/adaptadores/registros/`), en el orden configurado |
-| `ResolutorCaptcha` | `Captcha2Captcha`, solo para los registros que exigen un captcha (ninguno de los configurables) | Igual |
 | `CacheVerificaciones` | SQLite | BigQuery (los implementa la base de conocimiento) |
 | `FormularioValidacion` | Bandeja local (`.datos/bandeja/`) | Formulario de validación de SGDEA (`FormularioSGDEA`) |
 | `SistemaRadicacion` | Simulado | API de SGDEA |

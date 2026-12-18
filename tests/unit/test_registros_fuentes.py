@@ -112,7 +112,7 @@ class ADRESFalsa:
 
 
 def fuente_adres(servidor) -> adres.RegistroADRES:
-    return adres.RegistroADRES(ConfigRegistro(), None, None, httpx.MockTransport(servidor))
+    return adres.RegistroADRES(ConfigRegistro(), None, transporte=httpx.MockTransport(servidor))
 
 
 def test_adres_flujo_completo_sin_captcha_y_con_detalle(caplog):
@@ -170,7 +170,7 @@ def test_adres_sin_respuesta_utilizable_es_no_disponible(servidor):
 def test_adres_tipos_y_concurrencia():
     f = fuente_adres(ADRESFalsa())
     assert f.admite("CC") and f.admite("PT") and f.admite("RC") and not f.admite("NIT") and not f.admite("NG")
-    assert not f.usa_captcha and f.concurrencia == 2
+    assert f.concurrencia == 2
 
 
 @pytest.mark.parametrize("pagina, estado", [
@@ -212,7 +212,7 @@ class RegistraduriaFalsa:
 
 
 def fuente_registraduria(servidor, **cfg) -> registraduria.VigenciaRegistraduria:
-    return registraduria.VigenciaRegistraduria(ConfigRegistro(**cfg), None, None, httpx.MockTransport(servidor))
+    return registraduria.VigenciaRegistraduria(ConfigRegistro(**cfg), None, transporte=httpx.MockTransport(servidor))
 
 
 def test_registraduria_existe_sin_nombres_y_pide_la_ip_una_vez():
@@ -268,7 +268,7 @@ class DatosAbiertosFalso:
 
 
 def fuente_datos(servidor, **cfg) -> datos_abiertos.EmpresasDatosAbiertos:
-    return datos_abiertos.EmpresasDatosAbiertos(ConfigRegistro(**cfg), None, None, httpx.MockTransport(servidor))
+    return datos_abiertos.EmpresasDatosAbiertos(ConfigRegistro(**cfg), None, transporte=httpx.MockTransport(servidor))
 
 
 def test_datos_abiertos_prefiere_la_matricula_activa_y_envia_el_token():

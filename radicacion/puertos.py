@@ -207,10 +207,6 @@ class ProveedorIA(Protocol):
     def generar(self, instrucciones_sistema: str, contenido_usuario: str) -> str: ...
 
 
-class RespuestaIAInutil(RuntimeError):
-    """El proveedor contestó, pero sin una respuesta que se pueda usar (vacía, cortada, rechazada o sin JSON)."""
-
-
 @dataclass(frozen=True)
 class EjemploClasificacion:
     """Radicado histórico parecido a la solicitud."""
@@ -301,7 +297,7 @@ class ResultadoVerificacion(str, Enum):
     """Respuesta de un registro público. El valor es el código estable para auditoría y caché."""
     REGISTRADA = "registrada"
     NO_REGISTRADA = "no_registrada"
-    NO_DISPONIBLE = "no_disponible"          # caída, mantenimiento, captcha sin resolver, tiempo agotado
+    NO_DISPONIBLE = "no_disponible"          # caída, mantenimiento, tiempo agotado
 
 
 VIGENTE = "vigente"
@@ -346,12 +342,6 @@ class VerificadorPersonas(Protocol):
 class VerificadorEmpresas(Protocol):
     """Registro público de empresas por NIT (sin dígito de verificación). Nunca lanza: una falla es `NO_DISPONIBLE`."""
     def consultar(self, nit: str) -> EmpresaVerificada: ...
-
-
-@runtime_checkable
-class ResolutorCaptcha(Protocol):
-    """Token de un reto (turnstile, recaptcha_v2, recaptcha_v3_enterprise, hcaptcha) de la página `url`."""
-    def resolver(self, tipo_reto: str, sitekey: str, url: str, accion: str | None = None) -> str | None: ...
 
 
 @runtime_checkable

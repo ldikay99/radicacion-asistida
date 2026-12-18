@@ -231,10 +231,9 @@ Si falta una, el proceso termina al arrancar con un mensaje que la nombra; tambi
 | `RAD_LLAVE_AUDITORIA` | P1 y P2 | Llave del sello de la auditoría |
 | `RAD_LLAVE_SEUDONIMO` | P2 | Llave de la huella del documento del afectado y de la caché de la verificación externa |
 | `RAD_SERVICIO_LLAVE_FIRMA` | Servicio, con destinos | Llave de la firma de los envíos. Terraform no la crea |
-| `GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` | Los que usan esa IA | Solo si `RAD_PROVEEDOR_IA` usa la API de ese proveedor; con Vertex AI no hacen falta. Terraform no los crea |
 | `DATOS_GOV_CO_APP_TOKEN` | P2 | Opcional: token de aplicación de datos.gov.co. Terraform no lo crea |
 
-Cada secreto llega por referencia a Secret Manager (`secret_key_ref`, versión `latest`), nunca por valor. Una llave de menos de 32 bytes impide arrancar el job. Detalle de cada variable y del resto de la configuración, que no es secreta: [`configuracion.md`](configuracion.md).
+La IA no tiene secreto: entra a Vertex AI con la cuenta de servicio de cada proceso. Cada secreto llega por referencia a Secret Manager (`secret_key_ref`, versión `latest`), nunca por valor. Una llave de menos de 32 bytes impide arrancar el job. Detalle de cada variable y del resto de la configuración, que no es secreta: [`configuracion.md`](configuracion.md).
 
 ## Red
 
@@ -290,7 +289,7 @@ Otras variables (`infra/terraform/variables.tf`):
 | `region_secretos` | Región de réplica de los secretos | La región del ambiente |
 | `region_vertex` | Región de Vertex AI (valor de `RAD_REGION_GCP`) | La región del ambiente |
 | `ocr_documentai` | Concede `roles/documentai.apiUser` a P1 (`RAD_PROVEEDOR_OCR=documentai`) | `false` |
-| `verificacion_externa` | Fija `RAD_VERIFICACION_EXTERNA=true` en P2. Las fuentes (`RAD_VERIFICACION_FUENTES_*`) van en `variables_p2`; ninguna de las disponibles necesita la clave de captcha | `false` |
+| `verificacion_externa` | Fija `RAD_VERIFICACION_EXTERNA=true` en P2. Las fuentes (`RAD_VERIFICACION_FUENTES_*`) van en `variables_p2` | `false` |
 | `nombre_job_p1`, `nombre_job_p2` | Nombres de los jobs | `<prefijo>-<ambiente>-p1` y `-p2` |
 | `tiempo_maximo_s` | Tiempo máximo de la tarea; también fija `RAD_TIMEOUT_CORRIDA_S` en los jobs que crea el módulo | `3600` |
 | `proteccion_borrado_jobs` | Protección contra borrado de los jobs que crea el módulo | `true` |

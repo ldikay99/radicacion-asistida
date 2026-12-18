@@ -202,7 +202,6 @@ def _auditoria(cfg, a) -> dict:
 
 
 def _probar_ia(cfg) -> list[dict]:
-    """Un caso ficticio por cada proveedor configurado: la misma forma de consulta que usa el análisis."""
     from radicacion.adaptadores.ia_fabrica import proveedor
     from radicacion.dominio.modelos import Fragmento, TipoDocumento
     from radicacion.p2_analisis.herramientas import HerramientasCaso
@@ -216,20 +215,17 @@ def _probar_ia(cfg) -> list[dict]:
                      '"no_determinado", "subtipo": null, "confianza": 0, "justificacion": "", "evidencias_clasificacion": '
                      '[], "datos": [{"campo": "genero_afectado", "valor": "HOMBRE o MUJER", "fragmento_id": "F1", "cita": '
                      '"texto literal"}], "discrepancias": []}')
-    resultados = []
-    for nombre in cfg.cadena_ia:
-        ia, herramientas = proveedor(cfg, nombre), HerramientasCaso("prueba", [fragmento])
-        resultado = {"proveedor": nombre, "modelo": getattr(ia, "modelo", None), "funciona": False}
-        try:
-            respuesta = parsear(ia.generar_con_herramientas(instrucciones, "¿Qué sexo indica la cédula?", herramientas),
-                                [fragmento], reales=herramientas.real)
-            resultado["funciona"] = bool(respuesta and any(d.valor == "MUJER" for d in respuesta.datos))
-            if not resultado["funciona"]:
-                resultado["causa"] = "respuesta_inutil"
-        except Exception as error:
-            resultado |= {"causa": causa_de_falla(error), "detalle": f"{type(error).__name__}: {error}"[:400]}
-        resultados.append(resultado)
-    return resultados
+    ia, herramientas = proveedor(cfg), HerramientasCaso("prueba", [fragmento])
+    resultado = {"proveedor": cfg.proveedor_ia, "modelo": getattr(ia, "modelo", None), "funciona": False}
+    try:
+        respuesta = parsear(ia.generar_con_herramientas(instrucciones, "¿Qué sexo indica la cédula?", herramientas),
+                            [fragmento], reales=herramientas.real)
+        resultado["funciona"] = bool(respuesta and any(d.valor == "MUJER" for d in respuesta.datos))
+        if not resultado["funciona"]:
+            resultado["causa"] = "respuesta_inutil"
+    except Exception as error:
+        resultado |= {"causa": causa_de_falla(error), "detalle": f"{type(error).__name__}: {error}"[:400]}
+    return [resultado]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -247,7 +243,7 @@ def main(argv: list[str] | None = None) -> int:
                     help="BigQuery: primer día del rango a verificar (AAAA-MM-DD); por defecto, hace 30 días")
     au.add_argument("--hasta", type=date.fromisoformat, help="BigQuery: último día del rango; por defecto, hoy")
     sub.add_parser("recalcular-huellas")
-    sub.add_parser("probar-ia", help="una consulta ficticia a cada proveedor de RAD_PROVEEDOR_IA (costo mínimo)")
+    sub.add_parser("probar-ia", help="una consulta ficticia a la IA de RAD_PROVEEDOR_IA (costo mínimo)")
     ev = sub.add_parser("evaluar")
     ev.add_argument("corpus", nargs="?", help="carpeta con solicitudes/ y etiquetas.json; sin valor, el sintético")
     ev.add_argument("--escaneos", action="store_true",

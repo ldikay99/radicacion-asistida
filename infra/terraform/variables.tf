@@ -213,7 +213,7 @@ variable "sgdea_grant" {
 }
 
 variable "verificacion_externa" {
-  description = "Activa en P2 la verificación externa de identidad (RAD_VERIFICACION_EXTERNA=true). Las fuentes van en variables_p2; ninguna de las disponibles necesita la clave de captcha."
+  description = "Activa en P2 la verificación externa de identidad (RAD_VERIFICACION_EXTERNA=true). Las fuentes van en variables_p2."
   type        = bool
   default     = false
 }
@@ -282,7 +282,7 @@ variable "variables_p1" {
   default     = {}
 
   validation {
-    condition     = alltrue([for k in keys(var.variables_p1) : startswith(k, "RAD_") && !contains(["RAD_GRAPH_CLIENT_SECRET", "RAD_LLAVE_AUDITORIA", "RAD_LLAVE_SEUDONIMO", "RAD_SGDEA_CLIENT_SECRET", "RAD_SGDEA_CONTRASENA", "RAD_GEMINI_API_KEY", "RAD_OPENAI_API_KEY", "RAD_ANTHROPIC_API_KEY", "RAD_SERVICIO_LLAVE_FIRMA"], k)])
+    condition     = alltrue([for k in keys(var.variables_p1) : startswith(k, "RAD_") && !contains(["RAD_GRAPH_CLIENT_SECRET", "RAD_LLAVE_AUDITORIA", "RAD_LLAVE_SEUDONIMO", "RAD_SGDEA_CLIENT_SECRET", "RAD_SGDEA_CONTRASENA", "RAD_SERVICIO_LLAVE_FIRMA"], k)])
     error_message = "variables_p1: solo variables RAD_* y ningún secreto."
   }
 }
@@ -293,7 +293,7 @@ variable "variables_p2" {
   default     = {}
 
   validation {
-    condition     = alltrue([for k in keys(var.variables_p2) : startswith(k, "RAD_") && !contains(["RAD_GRAPH_CLIENT_SECRET", "RAD_LLAVE_AUDITORIA", "RAD_LLAVE_SEUDONIMO", "RAD_SGDEA_CLIENT_SECRET", "RAD_SGDEA_CONTRASENA", "RAD_GEMINI_API_KEY", "RAD_OPENAI_API_KEY", "RAD_ANTHROPIC_API_KEY", "RAD_SERVICIO_LLAVE_FIRMA", "RAD_VERIFICACION_EXTERNA"], k)])
+    condition     = alltrue([for k in keys(var.variables_p2) : startswith(k, "RAD_") && !contains(["RAD_GRAPH_CLIENT_SECRET", "RAD_LLAVE_AUDITORIA", "RAD_LLAVE_SEUDONIMO", "RAD_SGDEA_CLIENT_SECRET", "RAD_SGDEA_CONTRASENA", "RAD_SERVICIO_LLAVE_FIRMA", "RAD_VERIFICACION_EXTERNA"], k)])
     error_message = "variables_p2: solo variables RAD_* y ningún secreto (RAD_VERIFICACION_EXTERNA va en verificacion_externa)."
   }
 }

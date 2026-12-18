@@ -45,8 +45,8 @@ def diferencias(archivo: Path, extras: tuple[str, ...]) -> list[str]:
 
 
 def main() -> int:
-    problemas = (diferencias(RAIZ / "requirements" / "imagen.txt", ("gcp", "ia"))
-                 + diferencias(RAIZ / "requirements" / "ci.txt", ("gcp", "ia", "dev")))
+    problemas = (diferencias(RAIZ / "requirements" / "imagen.txt", ("gcp",))
+                 + diferencias(RAIZ / "requirements" / "ci.txt", ("gcp", "dev")))
     for problema in problemas:
         print(problema)
     if problemas:

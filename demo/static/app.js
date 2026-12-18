@@ -1250,7 +1250,6 @@ const APLICAR = {
     anotarVivo(m, e, "lupa", `${m.enCurso}: ${e.hallados ? plural(e.hallados, "coincidencia") : "sin coincidencias"}`);
   },
   ia_reintento(m, e) { anotarVivo(m, e, "reloj", "La IA tardó: se reintenta", "aviso"); },
-  ia_respaldo(m, e) { anotarVivo(m, e, "reloj", "La IA tardó: se reintenta", "aviso"); },
   ia_respuesta(m, e) {
     m.ia.recibidas++;
     if (!e.valida) { m.ia.sinRespuesta++; return; }

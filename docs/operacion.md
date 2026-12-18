@@ -24,7 +24,7 @@ Dos Cloud Run Jobs programados ([`despliegue.md`](despliegue.md#cloud-run-jobs))
 | Radicación por verificar | No se reenvía nunca: se busca el radicado por la referencia de la solicitud ([`arquitectura.md`](arquitectura.md#radicación-sin-duplicados)). Agotadas las verificaciones, el caso va al formulario con advertencia (`RAD-RADICACION-AMBIGUA`) y el radicador comprueba en SGDEA antes de radicar |
 | Caso `esperando_documento` | El radicador pide el documento a la persona; al llegar como complemento, P1 deja lectura nueva y P2 reevalúa |
 | Caso `error` | Error propio del caso (`RAD-P2-ERROR-CASO`): revisar `exception`; se reevalúa con lectura nueva |
-| Motivo `ia_no_disponible` | Ningún proveedor respondió; la causa está en el evento de auditoría `falla_ia`. `cli probar-ia` consulta a cada proveedor configurado |
+| Motivo `ia_no_disponible` | La IA no respondió; la causa está en el evento de auditoría `falla_ia`. `cli probar-ia` hace una consulta de prueba a la IA configurada |
 | Casos `sin_conciliar` | Buscar el radicado en SGDEA ([`RAD-SIN-CONCILIAR`](#catálogo-de-eventos-y-alertas)) |
 | Anexos en cuarentena o bloqueados | Ver [Cuarentena](seguridad.md#cuarentena-cómo-lo-ve-el-radicador) |
 
@@ -408,7 +408,7 @@ python -m radicacion.app.cli evaluar --escaneos --ocr tesseract   # escaneos deg
 |---|---|---|
 | `--umbral` | Umbral de la corrida | `umbral_confianza` vigente (local) |
 | `--tolerancia` | Tasa máxima de radicación automática equivocada aceptada para recomendar el umbral | `0` |
-| `--ia` | `simulado`, `vertex`, `gemini`, `openai` o `anthropic` (IA real, con costo; exige su credencial) | `simulado` |
+| `--ia` | `simulado` o `gemini` (Gemini en Vertex AI, con costo; exige `RAD_PROYECTO_GCP`) | `simulado` |
 | `--ocr` | `simulado` (textos del corpus) o `tesseract` (OCR local) | `simulado` |
 | `--escaneos` | Sin corpus: genera el corpus sintético de escaneos degradados en lugar del general | — |
 | `--limite` | Casos conciliados como máximo (`--conciliacion`) | `1000` |

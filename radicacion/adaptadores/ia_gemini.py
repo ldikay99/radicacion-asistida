@@ -21,10 +21,9 @@ class IAGemini:
 
     def __init__(self, modelo: str, proyecto: str, region: str, timeout_s: float = 30.0,
                  max_tokens_salida: int = 8192, tokens_razonamiento: int = 1024, semilla: int = 7,
-                 clave_api: str | None = None, intentos: int = 4) -> None:
+                 intentos: int = 4) -> None:
         self.modelo = modelo
         self._intentos = intentos
-        self._clave_api = clave_api
         self._semilla = semilla
         self._proyecto = proyecto
         self._region = region
@@ -117,8 +116,7 @@ class IAGemini:
     def con_semilla(self, indice: int) -> IAGemini:
         """El mismo proveedor con otra semilla (para votar); comparte el cliente."""
         otra = IAGemini(self.modelo, self._proyecto, self._region, self._timeout_ms / 1000, self._max_tokens,
-                        self._tokens_razonamiento, semilla=self._semilla + 1000 * indice, clave_api=self._clave_api,
-                        intentos=self._intentos)
+                        self._tokens_razonamiento, semilla=self._semilla + 1000 * indice, intentos=self._intentos)
         otra._cliente = self._cliente
         return otra
 
@@ -137,7 +135,7 @@ class IAGemini:
     def _obtener_cliente(self, genai: Any, types: Any) -> Any:
         if self._cliente is None:
             from radicacion.adaptadores.cliente_genai import crear_cliente
-            self._cliente = crear_cliente(genai, clave_api=self._clave_api, proyecto=self._proyecto, region=self._region,
+            self._cliente = crear_cliente(genai, proyecto=self._proyecto, region=self._region,
                                           http_options=types.HttpOptions(timeout=self._timeout_ms))
         return self._cliente
 

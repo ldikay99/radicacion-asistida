@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from pydantic import SecretStr
 
-from radicacion.config import Config, cargar
+from radicacion.config import IA_SIMULADA, IA_VERTEX, Config, cargar
 
 log = logging.getLogger(__name__)
 
@@ -119,10 +119,10 @@ def exigir_servicio(cfg: Config) -> None:
         _solo_local(cfg, "RAD_PROVEEDOR_OCR=simulado", "tesseract o documentai")
     if cfg.proveedor_ocr == "documentai":
         _exigir(cfg, ("proyecto_gcp", "documentai_procesador"))
-    if cfg.vision_regiones and not cfg.genai_configurado:
-        raise ConfiguracionIncompleta("RAD_VISION_REGIONES requiere GEMINI_API_KEY o RAD_PROYECTO_GCP")
-    if cfg.cadena_ia == ("simulado",):
-        _solo_local(cfg, "RAD_PROVEEDOR_IA=simulado", "gemini")
+    if cfg.vision_regiones and not cfg.proyecto_gcp:
+        raise ConfiguracionIncompleta("RAD_VISION_REGIONES requiere RAD_PROYECTO_GCP")
+    if cfg.proveedor_ia == IA_SIMULADA:
+        _solo_local(cfg, "RAD_PROVEEDOR_IA=simulado", IA_VERTEX)
     try:
         cfg.exigir_ia()
     except ValueError as error:
@@ -143,8 +143,8 @@ def _circuito(cfg: Config, nombre: str):
 
 def _ia(cfg: Config):
     from radicacion.adaptadores.ia_fabrica import construir_ia
-    if cfg.cadena_ia == ("simulado",):
-        _solo_local(cfg, "RAD_PROVEEDOR_IA=simulado", "gemini")
+    if cfg.proveedor_ia == IA_SIMULADA:
+        _solo_local(cfg, "RAD_PROVEEDOR_IA=simulado", IA_VERTEX)
     return construir_ia(cfg)
 
 
@@ -228,11 +228,10 @@ def _ensamblar_p2(cfg: Config, kb, almacen, auditoria, *, formulario, sgdea, fue
 
 
 def embeddings_consulta(cfg: Config):
-    if cfg.genai_configurado:
+    if cfg.proyecto_gcp:
         from radicacion.adaptadores.embeddings_vertex import EmbeddingsVertex
         from radicacion.adaptadores.protegidos import EmbeddingsProtegidos
-        return EmbeddingsProtegidos(EmbeddingsVertex(proyecto=cfg.proyecto_gcp, ubicacion=cfg.region_gcp,
-                                                     clave_api=cfg.clave_gemini))
+        return EmbeddingsProtegidos(EmbeddingsVertex(proyecto=cfg.proyecto_gcp, ubicacion=cfg.region_gcp))
     from radicacion.adaptadores.embeddings_local import EmbeddingsLocal
     return EmbeddingsLocal()
 
@@ -271,9 +270,8 @@ def construir_verificacion(cfg: Config, cache):
                                       "RAD_VERIFICACION_FUENTES_EMPRESAS")
     if not local:
         _exigir(cfg, ("llave_seudonimo",))
-    captcha = _captcha(cfg)
-    personas = CadenaPersonas([_registro(cfg, n, REGISTROS_PERSONAS, "personas", captcha) for n in nombres_personas])
-    empresas = CadenaEmpresas([_registro(cfg, n, REGISTROS_EMPRESAS, "empresas", captcha) for n in nombres_empresas])
+    personas = CadenaPersonas([_registro(cfg, n, REGISTROS_PERSONAS, "personas") for n in nombres_personas])
+    empresas = CadenaEmpresas([_registro(cfg, n, REGISTROS_EMPRESAS, "empresas") for n in nombres_empresas])
     llave = _secreto(cfg.llave_seudonimo).encode("utf-8") or _LLAVE_LOCAL
     return VerificacionExterna(
         personas, empresas, cache, llave, cuando=cfg.verificacion_cuando,
@@ -281,16 +279,7 @@ def construir_verificacion(cfg: Config, cache):
         vigencia_dias=cfg.verificacion_vigencia_dias)
 
 
-def _captcha(cfg: Config):
-    from radicacion.adaptadores.captcha_2captcha import Captcha2Captcha, FallaCaptcha
-    from radicacion.transversal.resiliencia import CortaCircuitos
-
-    circuito = CortaCircuitos(cfg.fallas_para_abrir_circuito, cfg.segundos_reapertura_circuito,
-                              excepciones=(FallaCaptcha,), nombre="captcha")
-    return Captcha2Captcha(_secreto(cfg.clave_captcha) or None, circuito=circuito, timeout_s=cfg.verificacion_timeout_s)
-
-
-def _registro(cfg: Config, nombre: str, registros: dict[str, tuple[str, str]], clase: str, captcha):
+def _registro(cfg: Config, nombre: str, registros: dict[str, tuple[str, str]], clase: str):
     """Adaptador de una fuente de la cadena por su nombre."""
     if nombre == SIMULADO:
         from radicacion.adaptadores.registros import simulado
@@ -307,13 +296,11 @@ def _registro(cfg: Config, nombre: str, registros: dict[str, tuple[str, str]], c
 
     modulo, nombre_clase = registros[nombre]
     adaptador = getattr(import_module(modulo), nombre_clase)
-    if adaptador.usa_captcha and not _secreto(cfg.clave_captcha) and cfg.ambiente != "local":
-        raise ConfiguracionIncompleta(f"la fuente {nombre} necesita la clave de captcha en TWOCAPTCHA_API_KEY")
     circuito = CortaCircuitos(cfg.fallas_para_abrir_circuito, cfg.segundos_reapertura_circuito,
                               excepciones=(RegistroNoDisponible,), nombre=f"registro_{nombre}")
     return adaptador(ConfigRegistro(timeout_s=cfg.verificacion_timeout_s, ip_salida=cfg.verificacion_ip_salida,
                                     token_aplicacion=_secreto(cfg.token_datos_abiertos) or None),
-                     circuito, captcha)
+                     circuito)
 
 
 def config_sgdea(cfg: Config):

@@ -21,9 +21,8 @@ from radicacion.transversal.resiliencia import CortaCircuitos
 HOST = "registro.ejemplo.test"
 URL = f"https://{HOST}/consulta"
 NUMERO = "1012345678"
-SITEKEY = "0x4AAAAAAA-sintetico"
-FORMULARIO = f"""<html><body><form method="post">
-<input type="hidden" name="csrf" value="tok-123"><div class="cf-turnstile" data-sitekey="{SITEKEY}"></div>
+FORMULARIO = """<html><body><form method="post">
+<input type="hidden" name="csrf" value="tok-123">
 </form></body></html>"""
 RESULTADO = """<html><body><table id="resultado"><tr><td class="tipo">CC</td>
 <td class="nombres">LAURA</td><td class="apellidos">SINTÉTICA UNO</td></tr></table></body></html>"""
@@ -33,18 +32,15 @@ REG, NO_REG, NO_DISP = (ResultadoVerificacion.REGISTRADA, ResultadoVerificacion.
 
 
 class FuentePrueba(FuentePersonasHTTP):
-    """Fuente de ejemplo: formulario con token y turnstile, y tabla de resultado."""
+    """Fuente de ejemplo: formulario con token y tabla de resultado."""
     nombre = "prueba"
     hosts = frozenset({HOST})
     tipos = frozenset({"CC", "TI"})
-    usa_captcha = True
 
     def _consultar(self, sesion: SesionRegistro, tipo: str, numero: str):
         formulario = sesion.obtener(URL).html()
-        sitekey = formulario.xpath("string(//div[@class='cf-turnstile']/@data-sitekey)")
         csrf = formulario.xpath("string(//input[@name='csrf']/@value)")
-        token = self._token("turnstile", sitekey, URL)
-        pagina = sesion.enviar(URL, {"tipo": tipo, "numero": numero, "csrf": csrf, "cf-turnstile-response": token})
+        pagina = sesion.enviar(URL, {"tipo": tipo, "numero": numero, "csrf": csrf})
         raiz = pagina.html()
         if raiz.xpath("//*[@id='sin-resultados']"):
             return self._no_registrada()
@@ -67,16 +63,6 @@ class EmpresasPrueba(FuenteEmpresasHTTP):
         return self._registrada(datos.get("razonSocial"), datos.get("estado"))
 
 
-class Captcha:
-    def __init__(self, token: str | None = "token-sintetico") -> None:
-        self.token = token
-        self.pedidos: list[tuple[str, str, str]] = []
-
-    def resolver(self, tipo_reto, sitekey, url, accion=None):
-        self.pedidos.append((tipo_reto, sitekey, url))
-        return self.token
-
-
 class Servidor:
     def __init__(self, resultado: str = RESULTADO, estado: int = 200, tipo: str = "text/html; charset=utf-8") -> None:
         self.resultado, self.estado, self.tipo = resultado, estado, tipo
@@ -88,22 +74,20 @@ class Servidor:
             return httpx.Response(200, text=FORMULARIO, headers={"set-cookie": "sesion=abc; Path=/; Secure",
                                                                   "content-type": "text/html"})
         campos = dict(x.split("=", 1) for x in request.content.decode().split("&"))
-        if "sesion=abc" not in request.headers.get("cookie", "") or campos.get("csrf") != "tok-123" \
-                or campos.get("cf-turnstile-response") != "token-sintetico":
+        if "sesion=abc" not in request.headers.get("cookie", "") or campos.get("csrf") != "tok-123":
             return httpx.Response(403, text="<html><body>Acceso denegado</body></html>",
                                   headers={"content-type": "text/html"})
         return httpx.Response(self.estado, text=self.resultado, headers={"content-type": self.tipo})
 
 
-def fuente(servidor, captcha=None, circuito=None, **cfg) -> FuentePrueba:
-    return FuentePrueba(ConfigRegistro(**cfg), circuito, captcha or Captcha(), httpx.MockTransport(servidor))
+def fuente(servidor, circuito=None, **cfg) -> FuentePrueba:
+    return FuentePrueba(ConfigRegistro(**cfg), circuito, transporte=httpx.MockTransport(servidor))
 
 
-def test_encontrado_con_sesion_token_y_captcha(caplog):
-    servidor, captcha = Servidor(), Captcha()
-    r = fuente(servidor, captcha).consultar("CC", NUMERO)
+def test_encontrado_con_sesion_y_token(caplog):
+    servidor = Servidor()
+    r = fuente(servidor).consultar("CC", NUMERO)
     assert (r.resultado, r.tipo, r.nombres, r.apellidos, r.fuente) == (REG, "CC", "LAURA", "SINTÉTICA UNO", "prueba")
-    assert captcha.pedidos == [("turnstile", SITEKEY, URL)]
     assert [s.method for s in servidor.solicitudes] == ["GET", "POST"]
     assert servidor.solicitudes[0].headers["user-agent"].startswith("Mozilla/5.0")
     assert NUMERO not in caplog.text and "LAURA" not in caplog.text
@@ -129,16 +113,6 @@ def test_mantenimiento_o_pagina_inesperada_es_no_disponible(respuesta, estado, c
     r = fuente(Servidor(respuesta, estado)).consultar("CC", NUMERO)
     assert r.resultado == NO_DISP and r.nombres is None
     assert "mantenimiento" not in respuesta or "codigo=mantenimiento" in caplog.text
-
-
-def test_captcha_fallido_no_consulta_ni_abre_el_circuito():
-    servidor = Servidor()
-    circuito = CortaCircuitos(2, 60, excepciones=(RegistroNoDisponible,), nombre="prueba")
-    f = fuente(servidor, Captcha(None), circuito)
-    for _ in range(4):
-        assert f.consultar("CC", NUMERO).resultado == NO_DISP
-    assert circuito.estado == CortaCircuitos.CERRADO
-    assert all(s.method == "GET" for s in servidor.solicitudes)
 
 
 def test_tiempo_agotado_y_red_caida_son_no_disponible(caplog):
@@ -193,7 +167,7 @@ def test_redireccion_dentro_de_la_fuente_conserva_la_sesion():
             sesion.obtener(f"https://{HOST}/inicio")
             return super()._consultar(sesion, tipo, numero)
 
-    f = ConInicio(ConfigRegistro(), None, Captcha(), httpx.MockTransport(redirige))
+    f = ConInicio(ConfigRegistro(), None, transporte=httpx.MockTransport(redirige))
     assert f.consultar("CC", NUMERO).resultado == REG
     assert "previa=1" in servidor.solicitudes[-1].headers.get("cookie", "")
 
@@ -258,14 +232,9 @@ def test_empresa_registrada_no_registrada_y_json_invalido():
             return httpx.Response(200, text="{no es json", headers={"content-type": "application/json"})
         return httpx.Response(404, text=json.dumps({"error": "no encontrado"}))
 
-    f = EmpresasPrueba(ConfigRegistro(), None, None, httpx.MockTransport(api))
+    f = EmpresasPrueba(ConfigRegistro(), None, transporte=httpx.MockTransport(api))
     r = f.consultar("860069804")
     assert (r.resultado, r.razon_social, r.estado, r.fuente) == (REG, "EMPRESA SINTÉTICA A S.A.S.", "activa",
                                                                  "empresas_prueba")
     assert f.consultar("899999999").resultado == NO_REG
     assert f.consultar("800215546").resultado == NO_DISP
-
-
-def test_sin_captcha_configurado_la_fuente_que_lo_usa_no_esta_disponible():
-    f = FuentePrueba(ConfigRegistro(), None, None, httpx.MockTransport(Servidor()))
-    assert f.consultar("CC", NUMERO).resultado == NO_DISP

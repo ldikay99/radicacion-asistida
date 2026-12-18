@@ -88,7 +88,7 @@ def test_ambiente_desconocido_no_carga(ambiente):
 
 
 def test_variable_rad_desconocida_detiene_fuera_de_local(monkeypatch):
-    assert variables_desconocidas({"RAD_JOB": "p1", "RAD_BUZON": "b", "RAD_GEMINI_API_KEY": "x", "RAD_FUENTES_BANCO": "f",
+    assert variables_desconocidas({"RAD_JOB": "p1", "RAD_BUZON": "b", "RAD_PROYECTO_GCP": "x", "RAD_FUENTES_BANCO": "f",
                                    "PORT": "8080"}) == []
     monkeypatch.setenv("RAD_AMBIENTE", "dev")
     monkeypatch.setenv("RAD_VOTOS_IA", "3")

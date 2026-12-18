@@ -13,23 +13,6 @@ _CLAVES_CITA = ("fragmento_id", "cita")
 _VACIOS = frozenset({"", "null", "none", "n/a"})
 
 
-def _objeto(propiedades: dict) -> dict:
-    return {"type": "object", "properties": propiedades, "required": list(propiedades), "additionalProperties": False}
-
-
-_TEXTO = {"type": "string"}
-_OPCIONAL = {"type": ["string", "null"]}
-ESQUEMA = _objeto({
-    "tipo_gestion": {"type": "string", "enum": [t.value for t in TipoGestion]},
-    "subtipo": _OPCIONAL,
-    "confianza": {"type": "number"},
-    "justificacion": _TEXTO,
-    "evidencias_clasificacion": {"type": "array", "items": _objeto({c: _TEXTO for c in _CLAVES_CITA})},
-    "datos": {"type": "array", "items": _objeto({"campo": _TEXTO, **{c: _OPCIONAL for c in _CLAVES_DATO[1:]}})},
-    "discrepancias": {"type": "array", "items": _TEXTO},
-})
-
-
 def normalizar(objeto: dict) -> dict:
     """La misma respuesta en el formato esperado. Lo que no se entiende baja la confianza; nunca borra los datos."""
     tipo = _clave(objeto.get("tipo_gestion"))

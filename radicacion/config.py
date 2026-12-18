@@ -7,7 +7,7 @@ from importlib.util import find_spec
 from pathlib import Path
 from typing import Literal
 
-from pydantic import AliasChoices, Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 RAIZ = Path(__file__).resolve().parent.parent
@@ -33,7 +33,10 @@ def _instalada(modulo: str) -> bool:
 PREFIJO = "RAD_"
 VARIABLES_FUERA_DE_CONFIG = frozenset({"RAD_JOB", "RAD_FUENTES_BANCO"})
 AMBIENTES = ("local", "dev", "uat", "prd")
-PROVEEDORES_IA = ("simulado", "gemini", "vertex", "openai", "anthropic")
+IA_SIMULADA = "simulado"
+IA_VERTEX = "gemini"
+# `vertex` es el nombre anterior del mismo proveedor: Gemini en Vertex AI.
+PROVEEDORES_IA = (IA_SIMULADA, IA_VERTEX, "vertex")
 VERIFICAR_CUANDO = ("no_encontrada", "no_identificada", "fuente_no_disponible", "tipo_inferido")
 
 
@@ -41,47 +44,19 @@ class Config(BaseSettings):
     model_config = SettingsConfigDict(env_prefix=PREFIJO, env_file=".env", extra="ignore")
 
     @property
-    def clave_gemini(self) -> str | None:
-        return self.gemini_api_key.get_secret_value().strip() or None if self.gemini_api_key else None
-
-    @property
-    def clave_openai(self) -> str | None:
-        return self.openai_api_key.get_secret_value().strip() or None if self.openai_api_key else None
-
-    @property
-    def clave_anthropic(self) -> str | None:
-        return self.anthropic_api_key.get_secret_value().strip() or None if self.anthropic_api_key else None
-
-    @property
-    def genai_configurado(self) -> bool:
-        """Hay clave de la API de Gemini o proyecto de GCP (visión y vectores)."""
-        return bool(self.clave_gemini or self.proyecto_gcp)
-
-    @property
-    def cadena_ia(self) -> tuple[str, ...]:
-        """Los proveedores de `RAD_PROVEEDOR_IA`, en el orden en que se intentan."""
-        return tuple(self.proveedor_ia.split(","))
-
-    @property
     def ia_configurada(self) -> bool:
-        """La IA es real y cada proveedor de la cadena tiene su credencial."""
-        return self.cadena_ia != ("simulado",) and not self.credenciales_ia_faltantes
+        return self.proveedor_ia != IA_SIMULADA and not self.credenciales_ia_faltantes
 
     @property
     def credenciales_ia_faltantes(self) -> list[str]:
-        exigidas = {"gemini": (self.genai_configurado, "GEMINI_API_KEY o RAD_PROYECTO_GCP"),
-                    "vertex": (self.proyecto_gcp, "RAD_PROYECTO_GCP"),
-                    "openai": (self.clave_openai, "OPENAI_API_KEY"),
-                    "anthropic": (self.clave_anthropic, "ANTHROPIC_API_KEY")}
-        return [f"RAD_PROVEEDOR_IA={nombre} exige {exigidas[nombre][1]}" for nombre in self.cadena_ia
-                if nombre in exigidas and not exigidas[nombre][0]]
+        if self.proveedor_ia != IA_SIMULADA and not self.proyecto_gcp:
+            return [f"RAD_PROVEEDOR_IA={self.proveedor_ia} exige RAD_PROYECTO_GCP"]
+        return []
 
     def exigir_ia(self) -> None:
-        bibliotecas = {"gemini": ("google.genai", "gcp"), "vertex": ("google.genai", "gcp"), "openai": ("openai", "ia"),
-                       "anthropic": ("anthropic", "ia")}
-        faltan = self.credenciales_ia_faltantes + [
-            f'RAD_PROVEEDOR_IA={nombre} exige instalar el extra {bibliotecas[nombre][1]}: pip install -e ".[{bibliotecas[nombre][1]}]"'
-            for nombre in self.cadena_ia if nombre in bibliotecas and not _instalada(bibliotecas[nombre][0])]
+        faltan = list(self.credenciales_ia_faltantes)
+        if self.proveedor_ia != IA_SIMULADA and not _instalada("google.genai"):
+            faltan.append(f'RAD_PROVEEDOR_IA={self.proveedor_ia} exige instalar el extra gcp: pip install -e ".[gcp]"')
         if faltan:
             raise ValueError("; ".join(faltan))
 
@@ -126,14 +101,7 @@ class Config(BaseSettings):
     modelo_ia: str = "gemini-2.5-flash"
     proyecto_gcp: str | None = None
     region_gcp: str = "us-east1"
-    gemini_api_key: SecretStr | None = Field(default=None, validation_alias=AliasChoices("RAD_GEMINI_API_KEY", "GEMINI_API_KEY"))
-    openai_api_key: SecretStr | None = Field(default=None, validation_alias=AliasChoices("RAD_OPENAI_API_KEY", "OPENAI_API_KEY"))
-    modelo_openai: str = "gpt-6.1-terra"
-    anthropic_api_key: SecretStr | None = Field(
-        default=None, validation_alias=AliasChoices("RAD_ANTHROPIC_API_KEY", "ANTHROPIC_API_KEY"))
-    modelo_anthropic: str = "claude-opus-5-5"
     timeout_ia_s: float = 30.0
-    timeout_ia_respaldo_s: float = 180.0
     ejemplos_clasificacion: bool = False
     ejemplos_clasificacion_k: int = 5
     ruta_ejemplos: Path | None = None
@@ -180,7 +148,6 @@ class Config(BaseSettings):
     verificacion_timeout_s: float = 15.0
     verificacion_vigencia_dias: int = 30
     verificacion_ip_salida: str | None = None
-    clave_captcha: SecretStr | None = Field(default=None, validation_alias="TWOCAPTCHA_API_KEY")
     token_datos_abiertos: SecretStr | None = Field(default=None, validation_alias="DATOS_GOV_CO_APP_TOKEN")
 
     bucket_documentos: str | None = None
@@ -256,14 +223,11 @@ class Config(BaseSettings):
 
     @field_validator("proveedor_ia")
     @classmethod
-    def _proveedores_conocidos(cls, valor: str) -> str:
-        nombres = list(dict.fromkeys(n.strip().casefold() for n in valor.split(",") if n.strip()))
-        ajenos = [n for n in nombres if n not in PROVEEDORES_IA]
-        if ajenos or not nombres:
-            raise ValueError(f"RAD_PROVEEDOR_IA={valor!r} no es válido: use uno o varios de {', '.join(PROVEEDORES_IA)}")
-        if "simulado" in nombres and len(nombres) > 1:
-            raise ValueError("RAD_PROVEEDOR_IA: simulado no se combina con otros proveedores")
-        return ",".join(nombres)
+    def _proveedor_conocido(cls, valor: str) -> str:
+        nombre = valor.strip().casefold()
+        if nombre not in PROVEEDORES_IA:
+            raise ValueError(f"RAD_PROVEEDOR_IA={valor!r} no es válido: use {IA_VERTEX} (Vertex AI) o {IA_SIMULADA}")
+        return IA_SIMULADA if nombre == IA_SIMULADA else IA_VERTEX
 
     @field_validator("verificacion_concurrencia", "verificacion_vigencia_dias")
     @classmethod

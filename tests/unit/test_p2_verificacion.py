@@ -287,7 +287,7 @@ def test_auditoria_y_registros_sin_documentos_ni_nombres(tmp_path, caplog):
     assert "1098765432" not in volcado and "Sofía" not in volcado and "Sintética Nueve" not in volcado
 
 
-def test_contenedor_local_usa_simulados_y_fuera_de_local_los_rechaza(tmp_path, monkeypatch):
+def test_contenedor_local_usa_simulados_y_fuera_de_local_los_rechaza(tmp_path):
     local = construir_verificacion(Config(dir_datos=tmp_path, verificacion_externa=True), CacheMemoria())
     assert isinstance(local, VerificacionExterna)
     nube = {"ambiente": "dev", "dir_datos": tmp_path, "verificacion_externa": True, "llave_seudonimo": "x" * 32}
@@ -299,14 +299,9 @@ def test_contenedor_local_usa_simulados_y_fuera_de_local_los_rechaza(tmp_path, m
     with pytest.raises(ConfiguracionIncompleta, match="desconocida"):
         construir_verificacion(Config(**nube, verificacion_fuentes_personas=("otra",),
                                       verificacion_fuentes_empresas=("otra",)), CacheMemoria())
-    monkeypatch.delenv("TWOCAPTCHA_API_KEY", raising=False)
     reales = Config(**nube, verificacion_fuentes_personas=("adres", "registraduria"),
                     verificacion_fuentes_empresas=("datos_abiertos",))
     assert isinstance(construir_verificacion(reales, CacheMemoria()), VerificacionExterna)
-    from radicacion.adaptadores.registros.adres import RegistroADRES
-    monkeypatch.setattr(RegistroADRES, "usa_captcha", True)
-    with pytest.raises(ConfiguracionIncompleta, match="TWOCAPTCHA_API_KEY"):
-        construir_verificacion(reales, CacheMemoria())
     with pytest.raises(ValueError):
         Config(dir_datos=tmp_path, verificacion_cuando=("siempre",))
 
@@ -315,7 +310,6 @@ def test_contenedor_arma_las_fuentes_reales_en_orden(tmp_path, monkeypatch):
     from radicacion.adaptadores.registros.adres import RegistroADRES
     from radicacion.adaptadores.registros.datos_abiertos import EmpresasDatosAbiertos
     from radicacion.adaptadores.registros.registraduria import VigenciaRegistraduria
-    monkeypatch.setenv("TWOCAPTCHA_API_KEY", "clave-sintetica")
     monkeypatch.setenv("DATOS_GOV_CO_APP_TOKEN", "token-sintetico")
     v = construir_verificacion(Config(ambiente="dev", dir_datos=tmp_path, verificacion_externa=True,
                                       llave_seudonimo="x" * 32, verificacion_ip_salida="198.51.100.4",
@@ -325,4 +319,4 @@ def test_contenedor_arma_las_fuentes_reales_en_orden(tmp_path, monkeypatch):
     assert [type(f) for f in personas] == [RegistroADRES, VigenciaRegistraduria]
     assert [type(f) for f in empresas] == [EmpresasDatosAbiertos]
     assert personas[1]._cfg.ip_salida == "198.51.100.4" and empresas[0]._cfg.token_aplicacion == "token-sintetico"
-    assert "clave-sintetica" not in repr(v.__dict__) and "token-sintetico" not in repr(personas[0].__dict__)
+    assert "token-sintetico" not in repr(personas[0].__dict__)

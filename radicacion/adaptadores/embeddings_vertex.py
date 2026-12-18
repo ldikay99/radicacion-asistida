@@ -20,9 +20,8 @@ class EmbeddingsVertex:
 
     def __init__(self, modelo: str = "text-multilingual-embedding-002", *, proyecto: str | None = None,
                  ubicacion: str = "us-central1", dimension: int = 768, tarea: str = "RETRIEVAL_DOCUMENT",
-                 cliente: Any | None = None, clave_api: str | None = None) -> None:
-        self.modelo = "gemini-embedding-001" if clave_api and modelo == "text-multilingual-embedding-002" else modelo
-        self._clave_api = clave_api
+                 cliente: Any | None = None) -> None:
+        self.modelo = modelo
         self.proyecto = proyecto
         self.ubicacion = ubicacion
         self.dimension = dimension
@@ -64,7 +63,7 @@ class EmbeddingsVertex:
             log.info("google-genai no disponible; se usa el SDK vertexai")
             return self._con_vertexai()
         from radicacion.adaptadores.cliente_genai import crear_cliente  # noqa: PLC0415
-        self._cliente = crear_cliente(genai, clave_api=self._clave_api, proyecto=self.proyecto, region=self.ubicacion)
+        self._cliente = crear_cliente(genai, proyecto=self.proyecto, region=self.ubicacion)
         return self._con_genai()
 
     def _con_genai(self) -> Callable[[list[str]], list[list[float]]]:

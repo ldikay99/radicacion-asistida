@@ -14,12 +14,7 @@ import httpx
 from lxml import etree
 from lxml import html as lxml_html
 
-from radicacion.puertos import (
-    EmpresaVerificada,
-    PersonaVerificada,
-    ResolutorCaptcha,
-    ResultadoVerificacion,
-)
+from radicacion.puertos import EmpresaVerificada, PersonaVerificada, ResultadoVerificacion
 from radicacion.texto import colapsar_espacios
 from radicacion.transversal.resiliencia import CircuitoAbierto, CortaCircuitos
 
@@ -39,10 +34,6 @@ _RAZON_SOCIAL = re.compile(r"[0-9A-Za-zÁÉÍÓÚÜÑáéíóúüñ][0-9A-Za-zÁ
 
 class RegistroNoDisponible(RuntimeError):
     """La fuente no dio una respuesta utilizable. El mensaje es un código estable, sin datos de la consulta."""
-
-
-class CaptchaNoResuelto(RuntimeError):
-    ...
 
 
 @dataclass(frozen=True)
@@ -177,18 +168,15 @@ class SesionRegistro:
 
 
 class _FuenteHTTP(ABC):
-    """Lo común a las fuentes: sesión por consulta, corta-circuitos y captcha."""
     nombre: str
     hosts: frozenset[str]
-    usa_captcha: bool = False
     concurrencia: int | None = None
 
     def __init__(self, cfg: ConfigRegistro | None = None, circuito: CortaCircuitos | None = None,
-                 captcha: ResolutorCaptcha | None = None, transporte: httpx.BaseTransport | None = None) -> None:
+                 transporte: httpx.BaseTransport | None = None) -> None:
         self._cfg = cfg or ConfigRegistro()
         self._circuito = circuito or CortaCircuitos(nombre=f"registro_{self.nombre}",
                                                     excepciones=(RegistroNoDisponible,))
-        self._captcha = captcha
         self._transporte = transporte
         self._turnos = threading.BoundedSemaphore(self.concurrencia) if self.concurrencia else None
 
@@ -201,12 +189,6 @@ class _FuenteHTTP(ABC):
         texto = texto_de(pagina.html()) if "html" in pagina.tipo else pagina.texto()
         return RegistroNoDisponible("mantenimiento" if en_mantenimiento(texto) else "respuesta_no_reconocida")
 
-    def _token(self, tipo_reto: str, sitekey: str, url: str, accion: str | None = None) -> str:
-        token = self._captcha.resolver(tipo_reto, sitekey, url, accion) if self._captcha else None
-        if not token:
-            raise CaptchaNoResuelto(tipo_reto)
-        return token
-
     def _protegido(self, funcion, *argumentos: str) -> Any:
         """Resultado de la consulta, o None si la fuente no está disponible (con el código en el registro)."""
         try:
@@ -218,8 +200,6 @@ class _FuenteHTTP(ABC):
             codigo = "circuito_abierto"
         except RegistroNoDisponible as error:
             codigo = str(error)
-        except CaptchaNoResuelto:
-            codigo = "captcha_no_resuelto"
         log.warning("verificacion fuente=%s no_disponible codigo=%s", self.nombre, codigo)
         return None
 

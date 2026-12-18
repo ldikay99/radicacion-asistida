@@ -147,8 +147,6 @@ _CAUSAS_HTTP = {400: "pedido_rechazado", 401: "clave_rechazada", 402: "sin_saldo
 
 
 def causa_de_falla(error: BaseException) -> str:
-    if type(error).__name__ == "RespuestaIAInutil":
-        return "respuesta_inutil"
     if isinstance(error, CircuitoAbierto):
         return "en_pausa"
     if isinstance(error, ImportError):

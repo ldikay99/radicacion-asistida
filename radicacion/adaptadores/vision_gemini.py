@@ -21,9 +21,8 @@ class VisionGemini:
     motor = "gemini"
 
     def __init__(self, modelo: str, proyecto: str, region: str, timeout_s: float = 30.0, cliente: Any = None,
-                 tipos: Any = None, clave_api: str | None = None) -> None:
+                 tipos: Any = None) -> None:
         self.version = modelo
-        self._clave_api = clave_api
         self._proyecto = proyecto
         self._region = region
         self._timeout_ms = int(timeout_s * 1000)
@@ -55,7 +54,7 @@ class VisionGemini:
 
             from radicacion.adaptadores.cliente_genai import crear_cliente
 
-            self._cliente = crear_cliente(genai, clave_api=self._clave_api, proyecto=self._proyecto, region=self._region,
+            self._cliente = crear_cliente(genai, proyecto=self._proyecto, region=self._region,
                                           http_options=self._sdk_tipos().HttpOptions(timeout=self._timeout_ms))
         return self._cliente
 

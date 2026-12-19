@@ -1,61 +1,44 @@
 from __future__ import annotations
 
-import logging
 import threading
-import time
 from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
 
+from demo.consulta_periodica import ConsultaPeriodica
 from radicacion.adaptadores.fuente_formulario_web import VENTANA_DUPLICADO, RadicadoWeb
 
-log = logging.getLogger(__name__)
 CADA_S = 300
 DIAS = 3
 
 
-class FormularioWeb:
+class FormularioWeb(ConsultaPeriodica):
+
+    nombre = "formulario-web"
 
     def __init__(self, motor, fuente, *, dias: int = DIAS, usuario_web: int | None = None, cada_s: float = CADA_S,
                  reloj=lambda: datetime.now(timezone.utc)) -> None:
+        super().__init__(cada_s)
         self._motor, self._fuente = motor, fuente
-        self._dias, self._usuario, self._cada, self._reloj = dias, usuario_web, cada_s, reloj
+        self._dias, self._usuario, self._reloj = dias, usuario_web, reloj
         self._candado = threading.Lock()
         self._radicados: list[RadicadoWeb] = []
-        self.error: str | None = None
-        self.cargando = False
-        self.al_dia_en: float | None = None
+        self._lista: tuple[tuple, list[dict]] | None = None
 
-    def iniciar(self) -> threading.Thread:
-        hilo = threading.Thread(target=self._vigilar, name="formulario-web", daemon=True)
-        hilo.start()
-        return hilo
+    def _consultar(self, avanzo) -> list[RadicadoWeb]:
+        hasta = self._reloj()
+        return self._fuente.recientes(hasta - timedelta(days=self._dias), hasta, self._usuario)
 
-    def _vigilar(self) -> None:
-        while True:
-            self.refrescar()
-            time.sleep(self._cada)
+    def _aplicar(self, radicados: list[RadicadoWeb]) -> None:
+        with self._candado:
+            self._radicados = radicados
 
-    def refrescar(self) -> None:
-        self.cargando = True
-        try:
-            hasta = self._reloj()
-            radicados = self._fuente.recientes(hasta - timedelta(days=self._dias), hasta, self._usuario)
-            with self._candado:
-                self._radicados = radicados
-            self.error, self.al_dia_en = None, time.time()
-        except Exception as error:  # noqa: BLE001 - la pestaña sigue con lo último que trajo
-            log.warning("formulario web no disponible error=%s", type(error).__name__)
-            self.error = "No se pudo consultar el gestor documental. Se reintenta en unos minutos."
-        finally:
-            self.cargando = False
-
-    def _correos(self, r: RadicadoWeb) -> list[dict]:
+    def _correos(self, r: RadicadoWeb, escritos: dict) -> list[dict]:
         # Los correos del buzón aún no tienen documento del afectado: se cruzan por la dirección de quien escribe.
         direcciones = {c for c in (r.correo_remitente, r.correo_afectado) if c}
         if not direcciones or r.fecha is None:
             return []
         salida = []
-        for caso_id, escrito in list(self._motor.escritos().items()):
+        for caso_id, escrito in escritos.items():
             o = escrito.original
             if (o.remitente or "").lower() in direcciones and abs(escrito.llegada - r.fecha) <= VENTANA_DUPLICADO:
                 salida.append({"caso": caso_id, "asunto": o.asunto, "fecha": escrito.llegada.isoformat(),
@@ -64,17 +47,22 @@ class FormularioWeb:
 
     def lista(self) -> list[dict]:
         with self._candado:
-            radicados = list(self._radicados)
+            radicados = self._radicados
+        escritos = self._motor.escritos()
+        clave = (id(radicados), tuple(escritos))
+        hecha = self._lista
+        if hecha is not None and hecha[0] == clave:
+            return hecha[1]
         salida = []
         for r in radicados:
             datos = asdict(r)
             datos["fecha"] = r.fecha.isoformat() if r.fecha else None
             datos["fecha_dictamen"] = r.fecha_dictamen.isoformat() if r.fecha_dictamen else None
-            datos["correos"] = self._correos(r)
+            datos["correos"] = self._correos(r, escritos)
             salida.append(datos)
+        self._lista = (clave, salida)
         return salida
 
     def estado(self) -> dict:
         lista = self.lista()
-        return {"activa": True, "cargando": self.cargando, "error": self.error, "al_dia": self.al_dia_en is not None,
-                "dias": self._dias, "total": len(lista), "lista": lista}
+        return {**self._estado(), "dias": self._dias, "total": len(lista), "lista": lista}

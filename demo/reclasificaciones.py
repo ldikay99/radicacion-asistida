@@ -1,66 +1,50 @@
 from __future__ import annotations
 
 import json
-import logging
 import threading
-import time
 from datetime import timedelta
 from pathlib import Path
 
 from demo import bandeja
+from demo.consulta_periodica import ConsultaPeriodica
 from radicacion.adaptadores.fuente_carpeta import como_json
 from radicacion.adaptadores.fuente_reclasificaciones import de_id_externo
 from radicacion.dominio.modelos import OrigenReclasificacion
 from radicacion.p1_recepcion.registro import mismo_contenido, normalizar_asunto
 from radicacion.puertos import MensajeNoDisponible
 
-log = logging.getLogger(__name__)
 ORIGEN = "reclasificacion"
 CANAL = "reclasificacion_pqrd"
 CADA_S = 300
 _ANTES_DEL_PQRD = timedelta(hours=24)
 
 
-class Reclasificaciones:
+class Reclasificaciones(ConsultaPeriodica):
+
+    nombre = "reclasificaciones"
 
     def __init__(self, motor, fuente, carpeta: Path, *, cada_s: float = CADA_S) -> None:
+        super().__init__(cada_s)
         self._motor, self._fuente, self._dir = motor, fuente, Path(carpeta)
-        self._cada = cada_s
         self._candado = threading.Lock()
         self._vigentes: list[str] = []
-        self.error: str | None = None
-        self.cargando = False
-        self.al_dia_en: float | None = None
+        self._resumenes: dict[str, dict] = {}
         for sub in sorted(self._dir.glob("*/mensaje.json")) if self._dir.is_dir() else ():
             self._sumar(sub.parent.name)
 
-    def iniciar(self) -> threading.Thread:
-        hilo = threading.Thread(target=self._vigilar, name="reclasificaciones", daemon=True)
-        hilo.start()
-        return hilo
+    def _consultar(self, avanzo) -> list[str]:
+        vigentes = []
+        for mensaje in self._fuente.pendientes(100):
+            avanzo()
+            caso_id = f"reclasificacion-{de_id_externo(mensaje.id_externo)}"
+            if caso_id not in self._motor.casos and not self._traer(caso_id, mensaje):
+                continue
+            vigentes.append(caso_id)
+        return vigentes
 
-    def _vigilar(self) -> None:
-        while True:
-            self.refrescar()
-            time.sleep(self._cada)
-
-    def refrescar(self) -> None:
-        self.cargando = True
-        try:
-            vigentes = []
-            for mensaje in self._fuente.pendientes(100):
-                caso_id = f"reclasificacion-{de_id_externo(mensaje.id_externo)}"
-                if caso_id not in self._motor.casos and not self._traer(caso_id, mensaje):
-                    continue
-                vigentes.append(caso_id)
-            with self._candado:
-                self._vigentes = vigentes
-            self.error, self.al_dia_en = None, time.time()
-        except Exception as error:  # noqa: BLE001 - la bandeja sigue con lo último que trajo
-            log.warning("reclasificaciones no disponibles error=%s", type(error).__name__)
-            self.error = "No se pudo consultar el gestor documental. Se reintenta en unos minutos."
-        finally:
-            self.cargando = False
+    def _aplicar(self, vigentes: list[str]) -> None:
+        with self._candado:
+            self._vigentes = vigentes
 
     def _traer(self, caso_id: str, mensaje) -> bool:
         try:
@@ -71,7 +55,9 @@ class Reclasificaciones:
         carpeta.mkdir(parents=True, exist_ok=True)
         datos = como_json(solicitud)
         datos["reclasificacion"]["correos"] = self._correos(solicitud)
-        (carpeta / bandeja.MENSAJE_JSON).write_text(json.dumps(datos, ensure_ascii=False), encoding="utf-8")
+        temporal = carpeta / f".{bandeja.MENSAJE_JSON}.{threading.get_ident()}"
+        temporal.write_text(json.dumps(datos, ensure_ascii=False), encoding="utf-8")
+        temporal.replace(carpeta / bandeja.MENSAJE_JSON)
         self._sumar(caso_id)
         return True
 
@@ -94,6 +80,7 @@ class Reclasificaciones:
         carpeta = self._dir / caso_id
         caso = bandeja.uno(carpeta, caso_id, ORIGEN, archivo=bandeja.MENSAJE_JSON, canal=CANAL)
         with self._candado:
+            self._resumenes.pop(caso_id, None)
             if caso_id not in self._vigentes:
                 self._vigentes.append(caso_id)
         self._motor.sumar(caso)
@@ -109,9 +96,17 @@ class Reclasificaciones:
         with self._candado:
             return [c for c in self._vigentes if c in self._motor.casos]
 
+    def resumen(self, caso: bandeja.CasoBandeja) -> dict:
+        with self._candado:
+            hecho = self._resumenes.get(caso.id)
+        if hecho is None:
+            hecho = resumen(caso)
+            with self._candado:
+                self._resumenes[caso.id] = hecho
+        return hecho
+
     def estado(self) -> dict:
-        return {"activa": True, "cargando": self.cargando, "error": self.error, "al_dia": self.al_dia_en is not None,
-                "total": len(self.lista())}
+        return {**self._estado(), "total": len(self.lista())}
 
 
 def resumen(caso: bandeja.CasoBandeja) -> dict:

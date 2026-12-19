@@ -57,12 +57,16 @@ def pendientes_pqrd(motor: Motor) -> dict | None:
         return None
     en_curso = _en_curso(motor)
     return {**r.estado(), "lista": [{**_item(motor, motor.casos[c], en_curso),
-                                     "pqrd": reclasificaciones.resumen(motor.casos[c])} for c in r.lista()]}
+                                     "pqrd": r.resumen(motor.casos[c])} for c in r.lista()]}
 
 
 def formulario_web(motor: Motor) -> dict | None:
     f = getattr(motor, "formulario_web", None)
     return f.estado() if f is not None else None
+
+
+def _consulta(motor: Motor, cual: str):
+    return {"reclasificaciones": motor.reclasificaciones, "formulario_web": getattr(motor, "formulario_web", None)}.get(cual)
 
 
 def radicacion(motor: Motor, caso_id: str) -> dict | None:
@@ -269,6 +273,9 @@ def crear_manejador(motor: Motor, umbral: float, ia_real: bool, aviso: str | Non
                 if len(partes) == 3 and partes[:2] == ["api", "buzon"] and motor.buzon and partes[2] in ACCIONES_BUZON:
                     ACCIONES_BUZON[partes[2]](motor.buzon, parse_qs(url.query).get("id", [""])[0])
                     self._json(motor.buzon.estado())
+                elif len(partes) == 3 and partes[:2] == ["api", "reintentar"] and _consulta(motor, partes[2]):
+                    _consulta(motor, partes[2]).reintentar()
+                    self._json(pendientes_pqrd(motor) if partes[2] == "reclasificaciones" else formulario_web(motor))
                 elif len(partes) == 3 and partes[:2] == ["api", "llaves"]:
                     consulta = parse_qs(url.query)
                     encender = consulta.get("activa", [""])[0] == "si"

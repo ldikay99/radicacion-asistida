@@ -622,7 +622,8 @@ def resumen_caso(resultado: dict | None) -> dict | None:
             "faltan": len(datos["faltan"]), "revisar": len(datos["revisar"]), "frase": datos["frase"],
             "listos": _listos(datos),
             "motivo": legible(principales[0]["texto"]) if principales else None,
-            "propuesta": {k: propuesta[k] for k in ("decision", "texto")} if (
+            "propuesta": {"decision": propuesta.get("decision"), "texto": propuesta.get("texto"),
+                          "ya_recibida": bool(propuesta.get("duplicados") or propuesta.get("correos"))} if (
                 propuesta := (resultado.get("reclasificacion") or {}).get("propuesta")) else None}
 
 

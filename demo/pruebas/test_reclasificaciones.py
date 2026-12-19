@@ -102,7 +102,9 @@ def test_la_reclasificacion_se_ve_aparte_se_analiza_y_solo_propone(demo):
     assert "campos" in hecha["resultado"]["documentos"]
     fuentes = {c["campo"]: c.get("fuente") for c in hecha["resultado"]["analisis"]["campos"] if c.get("valor")}
     assert fuentes.get("documento_afectado") in ("prellenado", "documento")
-    assert pedir("/api/estado")["reclasificaciones"]["lista"][0]["resultado"]["propuesta"]["decision"] == "aprobar"
+    en_bandeja = pedir("/api/estado")["reclasificaciones"]["lista"][0]["resultado"]["propuesta"]
+    assert en_bandeja["decision"] == "aprobar" and en_bandeja["ya_recibida"] is False
+    assert pedir("/api/reintentar/reclasificaciones", "POST")["lista"][0]["id"] == caso
     assert motor.radicaciones.de(caso) is None
     with pytest.raises(urllib.error.HTTPError) as error:
         pedir(f"/api/corridas/{hecha['id']}/radicar", "POST")
@@ -116,6 +118,8 @@ def test_un_radicado_del_mismo_remitente_queda_como_aviso_con_enlace(demo):
     caso = pedir("/api/estado")["reclasificaciones"]["lista"][0]["id"]
     p = _procesar(motor, pedir, caso)["resultado"]["reclasificacion"]["propuesta"]
     assert p["decision"] == "aprobar" and p["duplicados"][0]["numero"] == "ENT-ML-9"
+    en_bandeja = pedir("/api/estado")["reclasificaciones"]["lista"][0]["resultado"]["propuesta"]
+    assert en_bandeja["ya_recibida"] and en_bandeja["decision"] == "aprobar"
     descargas = replica.descargas
     motor.reclasificaciones.refrescar()
     assert replica.descargas == descargas + 1

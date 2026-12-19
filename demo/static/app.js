@@ -138,7 +138,12 @@ function ir(ruta) { location.hash = ruta; }
 window.addEventListener("hashchange", pintar);
 
 async function iniciar() {
-  estado.general = await api(rutaEstado());
+  app.innerHTML = `<div class="tarjeta"><span class="cargando">Cargando la bandeja…</span></div>`;
+  try { estado.general = await api(rutaEstado()); }
+  catch (e) {
+    app.innerHTML = `<div class="tarjeta estado-lista"><span>No se pudo cargar la bandeja.</span><button class="boton boton--secundario boton--chico" onclick="iniciar()">Reintentar</button></div>`;
+    return;
+  }
   document.getElementById("modo-ia").textContent = estado.general.ia.rotulo;
   pintarLlaves(estado.general.llaves);
   pintar();
@@ -257,19 +262,27 @@ function irSinTerminar() {
   if (fila) fila.scrollIntoView({ block: "center" });
 }
 
+const refresco = { enCurso: false, otra: false };
 async function refrescarBandeja(siempre = false) {
   const g = estado.general;
   if (!g || !siempre && location.hash.replace(/^#\/?/, "") !== "") return;
+  // Una sola consulta a la vez: si el servidor tarda, los tics no se apilan ni se pisan.
+  if (refresco.enCurso) { refresco.otra = refresco.otra || siempre; return; }
+  refresco.enCurso = true;
   try {
     const ruta = rutaEstado(), nuevo = await api(ruta);
     if (ruta !== rutaEstado()) return;
     const firma = x => JSON.stringify([x.buzon, x.automatico, x.coinciden, x.resumen, x.bandeja.map(m => [m.id, !!m.escaneados, m.radicado, m.cerrado, m.adjuntos.length, m.en_curso, m.vista]),
-      x.reclasificaciones && [x.reclasificaciones.cargando, x.reclasificaciones.error, x.reclasificaciones.lista.map(m => [m.id, m.en_curso, m.vista, m.corrida])],
-      x.formulario_web && [x.formulario_web.cargando, x.formulario_web.error, x.formulario_web.lista.map(m => [m.numero, m.correos.length])]]);
+      x.reclasificaciones && [x.reclasificaciones.cargando, x.reclasificaciones.al_dia, x.reclasificaciones.error, x.reclasificaciones.lista.map(m => [m.id, m.en_curso, m.vista, m.corrida])],
+      x.formulario_web && [x.formulario_web.cargando, x.formulario_web.al_dia, x.formulario_web.error, x.formulario_web.lista.map(m => [m.numero, cuantos(m.correos)])]]);
     const cambio = firma(nuevo) !== firma(estado.general);
     estado.general = nuevo;
     if (cambio && !elegirAbierto && location.hash.replace(/^#\/?/, "") === "") vistaBandeja();
   } catch (e) { /* se reintenta en el siguiente ciclo */ }
+  finally {
+    refresco.enCurso = false;
+    if (refresco.otra) { refresco.otra = false; refrescarBandeja(true); }
+  }
 }
 
 function pintar() {
@@ -339,6 +352,23 @@ function vistaBandeja() {
   const enPqrd = !!g.reclasificaciones && buzon.vista === "pqrd";
   const enWeb = !!g.formulario_web && buzon.vista === "web";
   const foco = document.activeElement && document.activeElement.id === "buzon-buscar" ? document.activeElement.selectionStart : null;
+  const enPestana = !!(document.activeElement && document.activeElement.closest && document.activeElement.closest(".vista-bandeja"));
+  let lista;
+  try { lista = enWeb ? listaWeb(g.formulario_web) : enPqrd ? listaPqrd(g.reclasificaciones) : listaCorreos(g, real, guardados); }
+  catch (e) { console.error(e); lista = listaFallida(); }
+  const reales = g.origen === "externo";
+  app.innerHTML = `
+    ${g.aviso ? `<div class="aviso aviso--aviso aviso--grande">${esc(g.aviso)}</div>` : ""}
+    <div class="encabezado"><div><h1>Bandeja de entrada</h1>
+      ${!real && !guardados ? "<p>Conecte un buzón para ver los correos que llegan.</p>" : b && guardados ? "<p>Casos guardados, ya radicados.</p>" : reales ? "" : "<p>Correos de ejemplo, con datos ficticios.</p>"}</div></div>
+    ${avisoAutomatico(g.automatico)}${b ? panelBuzones(b) : ""}${selectorBandeja(g)}
+    ${lista}`;
+  const campo = foco == null ? null : document.getElementById("buzon-buscar");
+  if (campo) { campo.focus(); campo.setSelectionRange(foco, foco); }
+  else if (enPestana) { const activa = document.querySelector(".vista-bandeja__op--activa"); if (activa) activa.focus(); }
+}
+function listaCorreos(g, real, guardados) {
+  const b = g.buzon;
   const items = g.bandeja.map(m => {
     const de = m.de || {};
     const tipos = [...new Set(m.adjuntos.map(a => (a.tipo || "").includes("pdf") ? "PDF" : (a.tipo || "").startsWith("image/") ? "imagen" : "documento"))];
@@ -370,13 +400,7 @@ function vistaBandeja() {
     </li>`;
   }).join("");
   const { total, con_anexos: conAnexos, escaneados, procesados: hechos } = g.resumen;
-  const reales = g.origen === "externo";
-  app.innerHTML = `
-    ${g.aviso ? `<div class="aviso aviso--aviso aviso--grande">${esc(g.aviso)}</div>` : ""}
-    <div class="encabezado"><div><h1>Bandeja de entrada</h1>
-      ${!real && !guardados ? "<p>Conecte un buzón para ver los correos que llegan.</p>" : b && guardados ? "<p>Casos guardados, ya radicados.</p>" : reales ? "" : "<p>Correos de ejemplo, con datos ficticios.</p>"}</div></div>
-    ${avisoAutomatico(g.automatico)}${b ? panelBuzones(b) : ""}${selectorBandeja(g)}
-    ${enWeb ? listaWeb(g.formulario_web) : enPqrd ? listaPqrd(g.reclasificaciones) : `${real ? barraBuzon(g) : ""}
+  return `${real ? barraBuzon(g) : ""}
     ${!real && !guardados ? "" : `<div class="cifras">
       ${cifra("bandeja", real ? "Correos en la carpeta" : "Correos recibidos", total)}
       ${cifra("clip", "Con anexos", conAnexos, total ? `${Math.round(100 * conAnexos / total)} % de los correos` : "")}
@@ -384,45 +408,65 @@ function vistaBandeja() {
       ${cifra("check", "Procesados", `${hechos} de ${total}`)}
     </div>
     <div class="tarjeta tarjeta--lista">${items ? `<ul class="correos">${items}</ul>` : `<p class="vacio" style="padding:1.25rem">${real && !b.activo.completa ? "Trayendo los correos del buzón…" : buzon.buscar ? "Ningún correo coincide con la búsqueda." : "No hay mensajes."}</p>`}</div>
-    ${g.coinciden > g.bandeja.length ? `<div class="buzon__mas"><button class="boton boton--secundario" onclick="masBuzon(this)">Ver más (${g.bandeja.length} de ${g.coinciden})</button></div>` : ""}`}`}`;
-  const campo = foco == null ? null : document.getElementById("buzon-buscar");
-  if (campo) { campo.focus(); campo.setSelectionRange(foco, foco); }
+    ${g.coinciden > g.bandeja.length ? `<div class="buzon__mas"><button class="boton boton--secundario" onclick="masBuzon(this)">Ver más (${g.bandeja.length} de ${g.coinciden})</button></div>` : ""}`}`;
+}
+function listaFallida() {
+  return `<div class="tarjeta tarjeta--lista"><div class="estado-lista"><span>No se pudo mostrar esta lista.</span>
+    <button type="button" class="boton boton--secundario boton--chico" onclick="refrescarBandeja(true); vistaBandeja()">Reintentar</button></div></div>`;
 }
 
 function selectorBandeja(g) {
   const r = g.reclasificaciones, w = g.formulario_web;
   if (!r && !w) return "";
-  const pqrd = !!r && buzon.vista === "pqrd", web = !!w && buzon.vista === "web", n = r ? r.lista.length : 0;
+  const pqrd = !!r && buzon.vista === "pqrd", web = !!w && buzon.vista === "web", n = r ? cuantos(r.lista) : 0;
   return `<div class="vista-bandeja" role="tablist" aria-label="Qué ver en la bandeja">
     <button type="button" role="tab" class="vista-bandeja__op ${pqrd || web ? "" : "vista-bandeja__op--activa"}" aria-selected="${!pqrd && !web}" onclick="verBandeja('')">${icono("correo")}Correos</button>
     ${r ? `<button type="button" role="tab" class="vista-bandeja__op ${pqrd ? "vista-bandeja__op--activa" : ""}" aria-selected="${pqrd}" onclick="verBandeja('pqrd')">${icono("formulario")}Reclasificaciones de PQRD pendientes${n ? `<span class="vista-bandeja__cuenta">${n}</span>` : ""}</button>` : ""}
     ${pestanaWeb(w, web)}</div>`;
 }
 function verBandeja(vista) { buzon.vista = vista; vistaBandeja(); }
+const cuantos = x => Array.isArray(x) ? x.length : 0;
+const varios = x => Array.isArray(x) ? x : [];
+function sinLista(x, cual, vacio) {
+  if (x.error) return `<div class="estado-lista"><span>${esc(x.error)}</span>${botonReintentar(cual)}</div>`;
+  if (x.cargando || !x.al_dia) return `<div class="estado-lista"><span class="cargando">Consultando el gestor documental…</span></div>`;
+  return `<p class="vacio" style="padding:1.25rem">${vacio}</p>`;
+}
+function avisoConsulta(x, cual) {
+  return x.error ? `<div class="aviso aviso--alerta">${icono("alerta")}<span>${esc(x.error)}</span>${botonReintentar(cual)}</div>` : "";
+}
+function botonReintentar(cual) {
+  return `<button type="button" class="boton boton--secundario boton--chico" onclick="reintentarConsulta('${cual}', this)">Reintentar</button>`;
+}
+async function reintentarConsulta(cual, boton) {
+  if (boton) boton.disabled = true;
+  try { estado.general[cual] = await api(`/api/reintentar/${cual}`, { method: "POST" }); }
+  catch (e) { /* el siguiente refresco muestra cómo quedó */ }
+  if (location.hash.replace(/^#\/?/, "") === "") vistaBandeja();
+}
 function pestanaWeb(w, activa) {
   if (!w) return "";
-  const n = w.lista.filter(m => m.faltantes.length + m.incoherencias.length + m.duplicados.length + m.correos.length).length;
+  const n = varios(w.lista).filter(m => cuantos(m.faltantes) + cuantos(m.incoherencias) + cuantos(m.duplicados) + cuantos(m.correos)).length;
   return `<button type="button" role="tab" class="vista-bandeja__op ${activa ? "vista-bandeja__op--activa" : ""}" aria-selected="${activa}" onclick="verBandeja('web')">${icono("formulario")}Formulario web${n ? `<span class="vista-bandeja__cuenta">${n}</span>` : ""}</button>`;
 }
 function listaWeb(w) {
-  const items = w.lista.map(itemWeb).join("");
-  const vacio = w.error ? w.error : w.cargando || !w.al_dia ? `<span class="cargando">Consultando el gestor documental…</span>` : `No hay radicados del formulario web en los últimos ${plural(w.dias, "día")}.`;
-  const cuenta = f => w.lista.filter(f).length, faltan = cuenta(m => m.faltantes.length), dudas = cuenta(m => m.incoherencias.length);
-  const repetidos = cuenta(m => m.duplicados.length + m.correos.length);
-  return `${w.error && items ? `<div class="aviso aviso--alerta">${icono("alerta")}${esc(w.error)}</div>` : ""}
+  const lista = varios(w.lista), items = lista.map(itemWeb).join("");
+  const cuenta = f => lista.filter(f).length, faltan = cuenta(m => cuantos(m.faltantes)), dudas = cuenta(m => cuantos(m.incoherencias));
+  const repetidos = cuenta(m => cuantos(m.duplicados) + cuantos(m.correos));
+  return `${items ? avisoConsulta(w, "formulario_web") : ""}
     <div class="aviso aviso--info">${icono("info")}<span>Estas solicitudes ya quedaron radicadas en el gestor documental cuando la persona envió el formulario web. Aquí solo se revisan: no se radica ni se cambia nada.</span></div>
-    <div class="cifras">${cifra("formulario", `Radicados en los últimos ${plural(w.dias, "día")}`, w.lista.length)}
+    <div class="cifras">${cifra("formulario", `Radicados en los últimos ${plural(w.dias, "día")}`, lista.length)}
       ${cifra("alerta", "Les falta un dato obligatorio", faltan, "", faltan ? "falta" : "")}
       ${cifra("info", "Con un dato que no cuadra", dudas, "", dudas ? "aviso" : "")}
       ${cifra("correo", "Posible solicitud repetida", repetidos, "", repetidos ? "aviso" : "")}</div>
-    <div class="tarjeta tarjeta--lista">${items ? `<ul class="correos">${items}</ul>` : `<p class="vacio" style="padding:1.25rem">${vacio}</p>`}</div>`;
+    <div class="tarjeta tarjeta--lista">${items ? `<ul class="correos">${items}</ul>` : sinLista(w, "formulario_web", `No hay radicados del formulario web en los últimos ${plural(w.dias, "día")}.`)}</div>`;
 }
 function itemWeb(m) {
   const dato = (nombre, valor) => valor ? `<span class="etiqueta etiqueta--neutra">${esc(nombre)}: ${esc(valor)}</span>` : "";
-  const avisos = [...m.faltantes.map(f => `<span class="etiqueta etiqueta--falta">${icono("alerta")}Falta: ${esc(f)}</span>`),
-    ...m.incoherencias.map(i => `<span class="etiqueta etiqueta--aviso">${icono("info")}${esc(i)}</span>`),
-    ...m.duplicados.map(d => `<span class="etiqueta etiqueta--aviso" title="Mismo afectado, ${esc(String(d.horas))} horas de diferencia">${icono("correo")}Mismo afectado en el radicado ${esc(d.numero)} (${esc(d.canal)})</span>`),
-    ...m.correos.map(c => `<span class="etiqueta etiqueta--aviso" title="${esc(c.asunto || "")}">${icono("correo")}También escribió al buzón: «${esc(c.asunto || "Sin asunto")}»</span>`)];
+  const avisos = [...varios(m.faltantes).map(f => `<span class="etiqueta etiqueta--falta">${icono("alerta")}Falta: ${esc(f)}</span>`),
+    ...varios(m.incoherencias).map(i => `<span class="etiqueta etiqueta--aviso">${icono("info")}${esc(i)}</span>`),
+    ...varios(m.duplicados).map(d => `<span class="etiqueta etiqueta--aviso" title="Mismo afectado, ${esc(String(d.horas))} horas de diferencia">${icono("correo")}Mismo afectado en el radicado ${esc(d.numero)} (${esc(d.canal)})</span>`),
+    ...varios(m.correos).map(c => `<span class="etiqueta etiqueta--aviso" title="${esc(c.asunto || "")}">${icono("correo")}También escribió al buzón: «${esc(c.asunto || "Sin asunto")}»</span>`)];
   const limpio = !avisos.length;
   return `<li class="correo-item correo-item--visto">
     <span class="avatar avatar--pqrd" aria-hidden="true">${icono("formulario")}</span>
@@ -441,22 +485,21 @@ function itemWeb(m) {
   </li>`;
 }
 const PROPUESTA = { aprobar: ["ok", "check"], rechazar_no_ml: ["falta", "cruz"] };
-const yaRecibida = p => p.duplicados.length + p.correos.length > 0;
+const yaRecibida = p => !!p && !!(p.ya_recibida || cuantos(p.duplicados) + cuantos(p.correos));
 function listaPqrd(r) {
-  const items = r.lista.map(itemPqrd).join("");
-  const vacio = r.error ? r.error : r.cargando || !r.al_dia ? `<span class="cargando">Consultando el gestor documental…</span>` : "No hay reclasificaciones pendientes.";
-  const hechas = r.lista.filter(m => m.resultado && m.resultado.propuesta), cuenta = d => hechas.filter(m => m.resultado.propuesta.decision === d).length;
-  return `${r.error && items ? `<div class="aviso aviso--alerta">${icono("alerta")}${esc(r.error)}</div>` : ""}
+  const lista = varios(r.lista), items = lista.map(itemPqrd).join("");
+  const hechas = lista.filter(m => m.resultado && m.resultado.propuesta), cuenta = d => hechas.filter(m => m.resultado.propuesta.decision === d).length;
+  return `${items ? avisoConsulta(r, "reclasificaciones") : ""}
     <p class="nota">PQRD pidió pasar estos radicados a Medicina Laboral. Se analizan como cualquier solicitud y se propone aprobar o rechazar; la decisión se toma en el gestor documental.</p>
-    <div class="cifras">${cifra("formulario", "Pendientes en el gestor documental", r.lista.length)}
+    <div class="cifras">${cifra("formulario", "Pendientes en el gestor documental", lista.length)}
       ${cifra("check", "Proponer aprobar", cuenta("aprobar"), hechas.length ? `de ${hechas.length} analizadas` : "")}
       ${cifra("alerta", "Con una solicitud ya recibida", hechas.filter(m => yaRecibida(m.resultado.propuesta)).length, "", hechas.some(m => yaRecibida(m.resultado.propuesta)) ? "aviso" : "")}
       ${cifra("cruz", "No son de Medicina Laboral", cuenta("rechazar_no_ml"), "", cuenta("rechazar_no_ml") ? "falta" : "")}</div>
-    <div class="tarjeta tarjeta--lista">${items ? `<ul class="correos">${items}</ul>` : `<p class="vacio" style="padding:1.25rem">${vacio}</p>`}</div>`;
+    <div class="tarjeta tarjeta--lista">${items ? `<ul class="correos">${items}</ul>` : sinLista(r, "reclasificaciones", "No hay reclasificaciones pendientes.")}</div>`;
 }
 function itemPqrd(m) {
   const p = m.pqrd || {}, r = m.resultado, de = m.de || {}, pr = r && r.propuesta;
-  const [nivel, ic] = pr ? PROPUESTA[pr.decision] : [];
+  const [nivel, ic] = pr ? PROPUESTA[pr.decision] || ["neutra", "info"] : [];
   return `<li class="correo-item ${r ? "correo-item--visto" : ""}">
     <span class="avatar avatar--pqrd" aria-hidden="true">${icono("formulario")}</span>
     <div class="correo-item__cuerpo">

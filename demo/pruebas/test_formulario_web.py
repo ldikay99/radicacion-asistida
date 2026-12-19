@@ -1,3 +1,5 @@
+import threading
+import time
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
@@ -51,3 +53,39 @@ def test_falla_de_consulta_deja_aviso_sencillo():
     web.refrescar()
     estado = web.estado()
     assert estado["lista"] == [] and "gestor documental" in estado["error"] and not estado["cargando"]
+
+
+class _Colgada(_Replica):
+    def __init__(self):
+        super().__init__()
+        self.suelta = threading.Event()
+
+    def recientes(self, desde, hasta, usuario_web=None):
+        if not self.pedidos:
+            self.pedidos.append(None)
+            self.suelta.wait(10)
+            return []
+        return super().recientes(desde, hasta, usuario_web)
+
+
+def test_consulta_que_no_responde_termina_en_aviso_y_el_reintento_trae_la_lista():
+    replica = _Colgada()
+    web = FormularioWeb(_Motor({}), replica, reloj=lambda: AHORA, cada_s=60)
+    web._limite = 0.2
+    web.iniciar()
+    _hasta(lambda: web.estado()["error"] is not None)
+    estado = web.estado()
+    assert "tardando" in estado["error"] and not estado["cargando"] and estado["lista"] == []
+    web.reintentar()
+    _hasta(lambda: web.estado()["total"] == 1)
+    replica.suelta.set()
+    time.sleep(0.1)
+    estado = web.estado()
+    assert estado["error"] is None and estado["al_dia"] and [m["numero"] for m in estado["lista"]] == ["ENT-ML-1"]
+
+
+def _hasta(condicion, limite: float = 5) -> None:
+    fin = time.monotonic() + limite
+    while not condicion():
+        assert time.monotonic() < fin
+        time.sleep(0.01)

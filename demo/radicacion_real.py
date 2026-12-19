@@ -20,10 +20,12 @@ from radicacion.adaptadores.sgdea_radicacion import (
     motivos_bloqueo_desde_auditoria,
 )
 from radicacion.campos.sgdea import cargar_catalogo_sgdea
-from radicacion.dominio.modelos import Desenlace, ResultadoRadicacion
+from radicacion.dominio.modelos import Desenlace, EstadoSolicitud, ResultadoRadicacion
 from radicacion.p2_analisis.radicador import clasificacion_final, datos_finales
 
 ENVIANDO, RADICADO, POR_VERIFICAR, SIN_RADICAR = "enviando", "radicado", "por_verificar", "sin_radicar"
+CERRADO = "cerrado"
+EN_EL_GESTOR = (ENVIANDO, RADICADO, POR_VERIFICAR)
 _PASADAS_ADJUNTOS = 3
 
 
@@ -90,12 +92,9 @@ class Registro:
         """Falla si ya se envía o puede estar radicado, también por otra copia del mismo correo (`huella`)."""
         with self._candado:
             previo = self._datos.get(caso_id)
-            copia = next((r for c, r in self._datos.items() if huella and c != caso_id and r.get("huella") == huella
-                          and r["estado"] != SIN_RADICAR), None)
-            if copia:
-                raise NoSeRadica(f"Este mismo correo ya se radicó con el número {copia['numero']}, desde otra copia."
-                                 if copia["estado"] == RADICADO else
-                                 "Otra copia de este mismo correo se está radicando o está por verificar.")
+            self._sin_copia_decidida(caso_id, huella)
+            if previo and previo["estado"] == CERRADO:
+                raise NoSeRadica("Este correo se cerró sin radicar: no corresponde a Medicina Laboral.")
             if previo and previo["estado"] == ENVIANDO:
                 raise NoSeRadica("Este correo ya se está radicando.")
             if previo and previo["estado"] == POR_VERIFICAR:
@@ -105,6 +104,33 @@ class Registro:
                 raise NoSeRadica(f"Este correo ya se radicó con el número {previo['numero']}.")
             self._guardar(caso_id, {**(previo or {}), "estado": ENVIANDO, "momento": _ahora(), "huella": huella})
             return previo
+
+    def cerrar(self, caso_id: str, huella: str | None, cierre: dict[str, Any]) -> dict[str, Any] | None:
+        with self._candado:
+            previo = self._datos.get(caso_id)
+            if previo and previo["estado"] == CERRADO:
+                raise NoSeRadica("Este correo ya se cerró sin radicar.")
+            if previo and previo["estado"] in EN_EL_GESTOR:
+                raise NoSeRadica("Este correo ya se envió al gestor documental: no se cierra sin radicar.")
+            self._sin_copia_decidida(caso_id, huella)
+            self._guardar(caso_id, {"estado": CERRADO, "resultado": {}, "numero": None, "momento": _ahora(),
+                                    "huella": huella, "cierre": cierre})
+            return previo
+
+    def revertir(self, caso_id: str, previo: dict[str, Any] | None) -> None:
+        with self._candado:
+            self._guardar(caso_id, previo)
+
+    def _sin_copia_decidida(self, caso_id: str, huella: str | None) -> None:
+        copia = next((r for c, r in self._datos.items() if huella and c != caso_id and r.get("huella") == huella
+                      and r["estado"] != SIN_RADICAR), None)
+        if copia is None:
+            return
+        if copia["estado"] == RADICADO:
+            raise NoSeRadica(f"Este mismo correo ya se radicó con el número {copia['numero']}, desde otra copia.")
+        if copia["estado"] == CERRADO:
+            raise NoSeRadica("Otra copia de este mismo correo se cerró sin radicar.")
+        raise NoSeRadica("Otra copia de este mismo correo se está radicando o está por verificar.")
 
     def liberar(self, caso_id: str) -> None:
         """La persona buscó el caso en el gestor documental y no está: se puede volver a enviar."""
@@ -119,8 +145,8 @@ class Registro:
             self._guardar(caso_id, {"momento": _ahora(), "huella": huella, **datos})
             return self._datos[caso_id]
 
-    def _guardar(self, caso_id: str, datos: dict[str, Any]) -> None:
-        nuevos = {**self._datos, caso_id: datos}
+    def _guardar(self, caso_id: str, datos: dict[str, Any] | None) -> None:
+        nuevos = {k: v for k, v in {**self._datos, caso_id: datos}.items() if v is not None}
         temporal = self._archivo.with_suffix(".tmp")
         self._archivo.parent.mkdir(parents=True, exist_ok=True)
         with temporal.open("w", encoding="utf-8") as f:
@@ -165,6 +191,8 @@ class RadicacionReal:
         caso, solicitud = e.kb.obtener_caso(solicitud_id), e.kb.obtener_solicitud(solicitud_id)
         if caso is None or solicitud is None:
             raise NoSeRadica("El análisis de este correo no está disponible: reprocéselo.")
+        if caso.estado == EstadoSolicitud.CERRADA_SIN_RADICAR:
+            raise NoSeRadica("Este correo se cerró sin radicar: no corresponde a Medicina Laboral.")
         caso = caso.model_copy(deep=True)
         corregidos = aplicar(caso, ediciones or {})
         if caso.asignacion is None or corregidos:

@@ -24,6 +24,10 @@ def ya_radicado(caso: Caso | None) -> bool:
     return bool(caso and caso.radicacion and caso.radicacion.exitoso and caso.radicacion.numero_radicado)
 
 
+def cerrado_sin_radicar(caso: Caso | None) -> bool:
+    return bool(caso and caso.estado == EstadoSolicitud.CERRADA_SIN_RADICAR)
+
+
 def en_manos_del_radicador(caso: Caso | None) -> bool:
     """La radicación quedó en el formulario de SGDEA: no se reintenta por API."""
     return bool(caso and caso.radicacion and caso.radicacion.desenlace in DESENLACES_RADICADOR)
@@ -44,7 +48,7 @@ def en_curso() -> ResultadoRadicacion:
 
 
 def trabajo_pendiente(caso: Caso) -> bool:
-    if en_manos_del_radicador(caso):
+    if en_manos_del_radicador(caso) or cerrado_sin_radicar(caso):
         return False
     if ya_radicado(caso):
         return bool(caso.radicacion.adjuntos_pendientes)

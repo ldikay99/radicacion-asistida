@@ -34,6 +34,7 @@ const SVG = {
   bandeja: '<path d="M3 13.5h5l2 3h4l2-3h5"/><path d="M5.5 5h13l2.5 8.5V19H3v-5.5z"/>',
   firma: '<path d="M3 16.5c3-1 4-8 6-8s0 8 3 8 3-4 5-4 2 2 4 2"/><path d="M3 20.5h18"/>',
   enviar: '<path d="M21 3 10 14M21 3l-7 18-4-7-7-4z"/>',
+  archivar: '<rect x="3" y="4" width="18" height="4.5" rx="1"/><path d="M5 8.5V19a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8.5M10 12.5h4"/>',
 };
 function icono(nombre, clase = "i") {
   return `<svg class="${clase}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SVG[nombre] || ""}</svg>`;
@@ -262,7 +263,7 @@ async function refrescarBandeja(siempre = false) {
   try {
     const ruta = rutaEstado(), nuevo = await api(ruta);
     if (ruta !== rutaEstado()) return;
-    const firma = x => JSON.stringify([x.buzon, x.automatico, x.coinciden, x.resumen, x.bandeja.map(m => [m.id, !!m.escaneados, m.radicado, m.adjuntos.length, m.en_curso, m.vista]),
+    const firma = x => JSON.stringify([x.buzon, x.automatico, x.coinciden, x.resumen, x.bandeja.map(m => [m.id, !!m.escaneados, m.radicado, m.cerrado, m.adjuntos.length, m.en_curso, m.vista]),
       x.reclasificaciones && [x.reclasificaciones.cargando, x.reclasificaciones.error, x.reclasificaciones.lista.map(m => [m.id, m.en_curso, m.vista, m.corrida])],
       x.formulario_web && [x.formulario_web.cargando, x.formulario_web.error, x.formulario_web.lista.map(m => [m.numero, m.correos.length])]]);
     const cambio = firma(nuevo) !== firma(estado.general);
@@ -354,7 +355,7 @@ function vistaBandeja() {
           ${m.canal_codigo !== "correo" ? `<span class="etiqueta etiqueta--neutra">${esc(m.canal)}</span>` : ""}
           ${!m.adjuntos.length && m.con_adjuntos ? `<span class="etiqueta etiqueta--neutra">${icono("clip")}Con adjuntos</span>` : ""}
           ${m.adjuntos.length ? `<span class="etiqueta etiqueta--neutra" title="${esc(m.adjuntos.map(a => a.nombre).join(", "))}">${icono("clip")}${plural(m.adjuntos.length, "adjunto")} · ${tipos.join(", ")}</span>` : ""}
-          ${m.en_curso ? `<span class="etiqueta etiqueta--info">Procesando…</span>` : visto ? `${r.no_corresponde ? etiquetaArea(r.no_corresponde) : `<span class="etiqueta etiqueta--${r.faltan || r.revisar ? "aviso" : "ok"}">${icono(r.faltan || r.revisar ? "alerta" : "check")}${r.ruta === "automatica" ? "Lista para radicar" : r.faltan || r.revisar ? [r.faltan ? `Falta${r.faltan > 1 ? "n" : ""} ${r.faltan}` : "", r.revisar ? `${r.revisar} por confirmar` : ""].filter(Boolean).join(" · ") : "Confirme y radique"}</span>`}
+          ${m.en_curso ? `<span class="etiqueta etiqueta--info">Procesando…</span>` : visto ? `${m.cerrado ? etiquetaCierre(m.cerrado) : r.no_corresponde ? etiquetaArea(r.no_corresponde) : `<span class="etiqueta etiqueta--${r.faltan || r.revisar ? "aviso" : "ok"}">${icono(r.faltan || r.revisar ? "alerta" : "check")}${r.ruta === "automatica" ? "Lista para radicar" : r.faltan || r.revisar ? [r.faltan ? `Falta${r.faltan > 1 ? "n" : ""} ${r.faltan}` : "", r.revisar ? `${r.revisar} por confirmar` : ""].filter(Boolean).join(" · ") : "Confirme y radique"}</span>`}
             ${r.tipo_solicitud ? `<span class="correo-item__tipo">${esc(r.tipo_solicitud)}</span>` : ""}<span class="nota">${esc(cuandoProceso(m))}</span>` : m.fallo ? "" : `<span class="etiqueta etiqueta--neutra">Sin procesar</span>`}
           ${m.radicado ? `<span class="etiqueta etiqueta--ok">${icono("check")}Radicado ${esc(m.radicado)}</span>` : ""}
           ${m.asociado_a ? `<span class="etiqueta etiqueta--info" title="${esc(m.asociado_a.asunto || "")}">Mismo correo que el de ${esc(quien(m.asociado_a))}: se trabaja allí</span>` : ""}
@@ -1236,7 +1237,8 @@ function resumenCaso(c, datos, boton) {
   const pr = c.resultado.presentacion || {};
   const frase = t && t.evidencias.length ? a.campos.findIndex(f => f.campo === "tipo_tramite" && f.respaldo) : -1;
   const otraArea = pr.no_corresponde && pr.tramite !== "Medicina Laboral";
-  return `${pr.no_corresponde ? avisoArea(pr.no_corresponde, t) : ""}<section class="tarjeta resumen" aria-label="Resumen del caso">
+  const cierre = c.radicacion && c.radicacion.estado === "cerrado" ? avisoCierre(c.radicacion, t) : "";
+  return `${cierre || (pr.no_corresponde ? avisoArea(pr.no_corresponde, t) : "")}<section class="tarjeta resumen" aria-label="Resumen del caso">
     <div class="resumen__clasificacion">${bloque("Trámite", pr.tramite || (t && t.nombre), otraArea ? pr.no_corresponde.replace(/^.*? — /, "") : "", frase)}
       ${otraArea ? "" : bloque("Tipo de solicitud", pr.tipo_solicitud || (t && t.subtipo), "", -1)}</div>
     ${persona("Quien envía", "remitente")}
@@ -1634,6 +1636,14 @@ function avisoArea(texto, t) {
   return `<div class="aviso aviso--falta aviso--grande aviso-area" role="status">${icono("alerta")}<span><b>${esc(texto)}</b>${porque}
     <span class="aviso-area__nota">No se radica en Medicina Laboral sin revisión. Los datos y porcentajes quedan abajo como referencia.</span></span></div>`;
 }
+function avisoCierre(r, t) {
+  const porque = t && t.justificacion ? `<span class="aviso-area__porque">${esc(t.justificacion)}</span>` : "";
+  return `<div class="aviso aviso--neutra aviso--grande aviso-area" role="status">${icono("archivar")}<span><b>Cerrado sin radicar. ${esc(r.cierre || "No corresponde a Medicina Laboral")}.</b>${porque}
+    <span class="aviso-area__nota">Lo confirmó el radicador. No se envió nada al gestor documental. Los datos y porcentajes quedan abajo como referencia.</span></span></div>`;
+}
+function etiquetaCierre(texto) {
+  return `<span class="etiqueta etiqueta--neutra etiqueta--area" title="${esc(texto)}">${icono("archivar")}Cerrado sin radicar:${esc(minuscula(texto))}</span>`;
+}
 function propuestaIA(p) {
   return p.no_corresponde && p.tramite !== "Medicina Laboral" ? p.no_corresponde : [p.tramite, p.tipo_solicitud].filter(Boolean).join(" · ");
 }
@@ -1650,10 +1660,11 @@ function vistaDecision(c) {
   const otras = auto ? [] : [...raz.principales, ...raz.resto].filter(x => !x.area && !/^Faltan? \d+ dato|^\d+ datos? por confirmar$/.test(x.texto)).slice(0, 3);
   const pendiente = [datos.faltan.length ? `falta${datos.faltan.length > 1 ? "n" : ""} ${plural(datos.faltan.length, "dato")}` : "",
     (datos.revisar || []).length ? `${datos.revisar.length} por confirmar` : ""].filter(Boolean).join(" y ");
+  const cerrado = !!c.radicacion && c.radicacion.estado === "cerrado";
   const estadoCaso = auto ? ["ok", "check", "Lista para radicar."] : p.no_corresponde ? ["falta", "alerta", `${p.no_corresponde}. No se radica sin revisión.`]
     : ["aviso", "alerta", `Revise antes de radicar${pendiente ? `: ${pendiente}` : ""}.`];
   app.innerHTML = `${avisoAsociados(c)}${c.resultado.analisis ? resumenCaso(c, datos, sinComparar(c) ? "" : botonPaso(c.id, "despues", "Comparar con lo radicado")) : ""}
-    <div class="aviso aviso--${estadoCaso[0]} aviso--grande">${icono(estadoCaso[1])}<span><b>${estadoCaso[2]}</b>${otras.map(x => `<br>${esc(limpio(x.texto))}`).join("")}</span></div>
+    ${cerrado ? "" : `<div class="aviso aviso--${estadoCaso[0]} aviso--grande">${icono(estadoCaso[1])}<span><b>${estadoCaso[2]}</b>${otras.map(x => `<br>${esc(limpio(x.texto))}`).join("")}</span></div>`}
     ${panelRadicacion(c, auto, datos)}${panelFormulario(d, c)}${auto ? panelEnvio(d, c) : ""}`;
 }
 
@@ -1689,8 +1700,11 @@ function panelRadicacion(c, auto, datos) {
   if (!r) return "";
   const cuando = r.momento ? ` ${fecha(r.momento)}.` : "", encendida = estado.llaves.radicar.activa, m = r.correo;
   const boton = (texto, accion, clase = "primario") => `<button class="boton boton--${clase} boton--chico" onclick="${accion}">${texto}</button>`;
+  const p = c.resultado.presentacion || {}, otraArea = !!p.no_corresponde && p.tramite !== "Medicina Laboral";
   let aviso, botones = "";
-  if (r.estado === "radicado") {
+  if (r.estado === "cerrado") {
+    aviso = ["neutra", "archivar", "Cerrado sin radicar.", ` ${esc(r.cierre || "No corresponde a Medicina Laboral")}. No se envió nada al gestor documental.`];
+  } else if (r.estado === "radicado") {
     aviso = ["ok", "check", `Radicado con el número ${esc(r.numero)}.`, `${cuando}${r.anexos_pendientes ? ` Falta confirmar ${plural(r.anexos_pendientes, "anexo")}.` : ""}${r.sin_mover ? ` El correo no se movió: ${esc(r.sin_mover)}` : ""}`];
     if (r.anexos_pendientes && encendida) botones = boton("Completar anexos", `enviarCaso('radicar', '${c.id}')`);
   } else if (r.estado === "enviando") aviso = ["info", "reloj", "Radicando…", ""];
@@ -1700,9 +1714,11 @@ function panelRadicacion(c, auto, datos) {
   } else {
     const faltan = !auto && datos.faltan.length;
     aviso = r.estado ? ["falta", "alerta", "No se radicó.", ` ${r.motivos.map(esc).join(". ")}`]
+      : otraArea ? ["falta", "alerta", "No corresponde a Medicina Laboral.", " Si lo confirma, ciérrelo sin radicar: no se envía nada al gestor documental."]
       : faltan ? ["neutra", "pausa", `${datos.faltan.length > 1 ? "Faltan" : "Falta"} ${plural(datos.faltan.length, "dato")} para radicar.`, ""]
       : encendida ? ["aviso", "enviar", "Listo para radicar.", ""] : ["neutra", "pausa", "Radicar está apagado.", ""];
-    if (!faltan) botones = encendida ? boton(`${icono("check")}Radicar`, `confirmarRadicar('${c.id}')`) : boton("Encender", "tocarLlave('radicar')", "secundario");
+    if (!faltan && (encendida || !otraArea)) botones = encendida ? boton(`${icono("check")}Radicar`, `confirmarRadicar('${c.id}')`, otraArea ? "secundario" : "primario") : boton("Encender", "tocarLlave('radicar')", "secundario");
+    if (!auto) botones = boton(`${icono("archivar")}Cerrar sin radicar`, `confirmarCierre('${c.id}')`, otraArea ? "primario" : "secundario") + botones;
   }
   if (r.estado === "enviando") botones = "";
   else if (m && m.se_puede && m.movido_a) {
@@ -1715,11 +1731,27 @@ function confirmarRadicar(id) {
   const mueve = estado.llaves.mover.activa && ((estado.corridas[id].radicacion || {}).correo || {}).se_puede;
   preguntar("¿Radicar este correo de verdad?", `Se crea un radicado real${mueve ? ", el correo cambia de carpeta" : ""} y no se puede deshacer. ¿Nadie lo ha radicado ya?`, "Sí, radicar", () => enviarCaso("radicar", id));
 }
-async function enviarCaso(accion, id) {
+function confirmarCierre(id) {
+  const c = estado.corridas[id], ci = ((c.resultado || {}).presentacion || {}).cierre || { opciones: [], sugerida: null };
+  const modal = document.getElementById("modal");
+  let elegida = ci.sugerida || "";
+  modal.innerHTML = `<div class="aviso-modal__caja" role="dialog" aria-modal="true" aria-label="Cerrar sin radicar"><h2>¿Cerrar sin radicar?</h2>
+    <p>Confirma que este correo no corresponde a Medicina Laboral. No se envía nada al gestor documental. El caso queda cerrado y ya no se radica.</p>
+    <div class="buzon__campo cierre__categoria"><span>Qué es${ci.sugerida ? " (lo que propone la IA)" : ""}</span>${elegir({ clave: "cierre:categoria", valor: elegida,
+      mostrar: (ci.opciones.find(([k]) => k === elegida) || [])[1] || "", vacio: "Elija qué es (opcional)", opciones: ci.opciones, alElegir: v => { elegida = v; } })}</div>
+    <div class="aviso-modal__botones"><button class="boton boton--secundario" onclick="cerrarModal()">Cancelar</button>
+    <button class="boton boton--primario" id="modal-si">${icono("archivar")}Sí, cerrar sin radicar</button></div></div>`;
+  modal.hidden = false;
+  modal.onclick = e => { if (e.target === modal) cerrarModal(); };
+  const si = document.getElementById("modal-si");
+  si.focus();
+  si.onclick = () => { cerrarModal(); enviarCaso("cerrar", id, elegida ? `?categoria=${encodeURIComponent(elegida)}` : ""); };
+}
+async function enviarCaso(accion, id, consulta = "") {
   const c = estado.corridas[id], antes = c.radicacion;
   if (accion === "radicar") { c.radicacion = { ...antes, estado: "enviando" }; pintar(); }
   document.querySelectorAll(".radicacion button").forEach(b => { b.disabled = true; });
-  try { c.radicacion = await api(`/api/corridas/${id}/${accion}`, { method: "POST" }); } catch (e) {
+  try { c.radicacion = await api(`/api/corridas/${id}/${accion}${consulta}`, { method: "POST" }); } catch (e) {
     try { c.radicacion = (await api(`/api/corridas/${id}`)).radicacion; } catch (x) { c.radicacion = antes; }
     avisar("No se completó", e.message.startsWith("respuesta") ? "Hubo un error. Revise el estado del caso antes de repetirlo." : e.message);
   }
@@ -1736,7 +1768,7 @@ function panelEnvio(d, c) {
 
 function editable(c) {
   const r = c.radicacion;
-  return !!r && !["radicado", "enviando", "por_verificar"].includes(r.estado);
+  return !!r && !["radicado", "enviando", "por_verificar", "cerrado"].includes(r.estado);
 }
 function valorDe(c, f) {
   const e = c.ediciones || {};
@@ -1790,7 +1822,7 @@ function panelFormulario(d, c) {
   const opcionales = visibles.filter(f => !f.obligatorio && !valorDe(c, f).valor && (f.estado || {}).codigo !== "revisar");
   const anexos = (d.formulario || {}).anexos || [];
   return `<div class="formulario aparece">
-    <div class="formulario__cabeza"><div><h2>Datos para radicar</h2></div>${activo ? "" : `<small>${c.radicacion ? "Ya se envió: los datos no se cambian aquí." : "Solo consulta."}</small>`}</div>
+    <div class="formulario__cabeza"><div><h2>Datos para radicar</h2></div>${activo ? "" : `<small>${!c.radicacion ? "Solo consulta." : c.radicacion.estado === "cerrado" ? "Se cerró sin radicar: los datos no se cambian." : "Ya se envió: los datos no se cambian aquí."}</small>`}</div>
     <div class="formulario__cuerpo">
       ${["remitente", "afectado", "tramite"].map(g => seccion(g, principales(g))).join("")}
       ${opcionales.length && activo ? `<details class="formulario__seccion"><summary>Otros datos (opcionales): ${opcionales.length}</summary><div class="campos">${opcionales.map(f => campoEditable(c, f, indice.get(f.campo), activo)).join("")}</div></details>` : ""}

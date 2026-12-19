@@ -60,6 +60,18 @@ def _conciliar(cfg) -> dict:
                                   for k, v in sorted(acierto.items())}}
 
 
+def _cerrar_sin_radicar(cfg, a) -> dict:
+    from radicacion.app.contenedor import construir_p2
+    from radicacion.p2_analisis.pipeline import CierreNoPermitido
+
+    try:
+        caso = construir_p2(cfg).p2.cerrar_sin_radicar(a.solicitud_id, a.por, a.categoria)
+    except CierreNoPermitido as error:
+        return {"error": str(error)}
+    return {"solicitud_id": caso.solicitud_id, "estado": caso.estado.value,
+            "cierre": caso.cierre.model_dump(mode="json") if caso.cierre else None}
+
+
 def _recalcular_huellas(cfg) -> dict:
     """La base local no guarda la huella del documento: solo aplica en GCP."""
     if cfg.ambiente == "local":
@@ -275,6 +287,10 @@ def main(argv: list[str] | None = None) -> int:
     es.add_argument("solicitud_id")
     sub.add_parser("bandeja")
     sub.add_parser("conciliar")
+    cs = sub.add_parser("cerrar-sin-radicar", help="el radicador confirmó que no corresponde a Medicina Laboral")
+    cs.add_argument("solicitud_id")
+    cs.add_argument("--por", required=True, help="usuario radicador que lo confirma (queda en la auditoría)")
+    cs.add_argument("--categoria", help="qué es, del catálogo no_corresponde; sin valor, la que propuso la IA")
     au = sub.add_parser("auditoria")
     au.add_argument("--solicitud", help="verifica solo los eventos de esa solicitud")
     au.add_argument("--desde", type=date.fromisoformat,
@@ -382,6 +398,10 @@ def main(argv: list[str] | None = None) -> int:
         _imprimir(sorted(p.stem for p in (cfg.dir_datos / "bandeja").glob("*.json")))
     elif a.cmd == "conciliar":
         _imprimir(_conciliar(cfg))
+    elif a.cmd == "cerrar-sin-radicar":
+        resultado = _cerrar_sin_radicar(cfg, a)
+        _imprimir(resultado)
+        return 1 if "error" in resultado else 0
     elif a.cmd == "auditoria":
         informe = _auditoria(cfg, a)
         _imprimir(informe)

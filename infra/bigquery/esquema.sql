@@ -113,7 +113,7 @@ OPTIONS (require_partition_filter = TRUE,
 CREATE TABLE IF NOT EXISTS `${PROYECTO}.${DATASET}.casos` (
   solicitud_id          STRING    NOT NULL,
   fecha_recepcion       DATE      NOT NULL,
-  estado                STRING    NOT NULL,
+  estado                STRING    NOT NULL,   -- EstadoSolicitud: cerrada_sin_radicar es final (sale de todas las colas)
   datos                 JSON      NOT NULL,   -- modelo Caso completo (reclamo, versión y conciliación incluidos)
   lectura_evaluada      INT64,                -- versión de lectura de P1 ya atendida
   conciliacion          STRING,               -- pendiente | conciliada | sin_conciliar

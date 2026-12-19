@@ -31,7 +31,8 @@ ALERTA_AMBIGUA = "RAD-RADICACION-AMBIGUA"
 ALERTA_ADJUNTOS = "RAD-ADJUNTOS-INCOMPLETOS"
 
 CLAVES_ANALISIS = ("atendidas", "radicadas", "al_formulario", "aplazadas", "error_caso", "omitidas",
-                   "errores", "sin_tiempo", "detenida_por_fallas", "formulario_no_configurado", "propuestas")
+                   "errores", "sin_tiempo", "detenida_por_fallas", "formulario_no_configurado", "propuestas",
+                   "cerradas")
 CLAVES_PENDIENTES = ("aplazadas", "por_verificar", "adjuntos", "formularios", "radicadas", "siguen_aplazadas",
                      "al_formulario", "adjuntos_completos", "adjuntos_pendientes", "adjuntos_incompletos",
                      "formularios_enviados", "formulario_no_configurado", "omitidas", "errores", "sin_tiempo")
@@ -102,6 +103,8 @@ class CorridaP2:
             return "error_caso"
         if caso.estado == EstadoSolicitud.PROPUESTA:
             return "propuestas"
+        if caso.estado == EstadoSolicitud.CERRADA_SIN_RADICAR:
+            return "cerradas"
         return "aplazadas"
 
     def pendientes(self) -> dict[str, int]:

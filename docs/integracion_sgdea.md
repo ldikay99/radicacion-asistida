@@ -279,6 +279,7 @@ Las rutas las define SGDEA y se configuran en `sgdea.yaml` sin cambiar el códig
 - `PUT /formulario-validacion/{solicitud_id}` (`rutas.formulario_validacion` en `sgdea.yaml`; null por defecto): `multipart/form-data` con la parte `caso` (JSON, `application/json`) y la parte `files` repetida con el soporte de la solicitud y los anexos, con los mismos nombres y límites de extensión que 3.1.2. Los bytes viajan aquí: no pasan por la carga previa.
 - Tiempo máximo: `RAD_SGDEA_TIMEOUT_RADICACION_S`.
 - Cuándo se envía: al decidir el envío, y de nuevo si llega lectura nueva (complemento o documento faltante), si SGDEA rechaza un dato o si una radicación no se pudo confirmar. Cada uno de estos reenvíos reinicia el conteo de intentos.
+- Un caso con `tipoGestion` `no_corresponde` lleva `tipoTramite: null` (no tiene código en SGDEA). Si el radicador confirma que no corresponde, el caso se cierra sin radicar ([`arquitectura.md`](arquitectura.md#estados-del-caso)): desde ese momento no se reenvía, no se radica ni se concilia, y no se llama a SGDEA.
 - Los valores van en los códigos y formatos del DTO, con los mismos catálogos y conversiones que la radicación (3.1); `texto` lleva la forma legible (valor interno o nombre del tipo de documento, departamento o municipio). Un valor sin código va con `valor: null` y el motivo (`sin_codigo_sgdea`) en `advertencias`.
 
 ```json

@@ -44,6 +44,8 @@ En **Radicar**, cada dato del formulario se puede corregir. Los de lista cerrada
 - No se edita un correo ya radicado, en envío o por verificar, ni un caso del histórico.
 - En la ruta de revisión, mientras falte un dato obligatorio el botón **Radicar** no aparece.
 
+**Cerrar sin radicar.** En la ruta de revisión, la persona puede confirmar que el correo no corresponde a Medicina Laboral. Es el botón principal cuando la IA propone que no corresponde. Elige qué es (viene marcada la categoría de la IA) y confirma. El caso queda cerrado: no se envía nada al gestor documental, no se puede radicar ni editar, y la bandeja lo muestra como «Cerrado sin radicar» con la categoría. Los datos, los porcentajes y el análisis siguen a la vista. No depende de ningún interruptor: no se enciende **Radicar** y el correo no se mueve solo; con **Mover correos** encendido, sigue el botón para moverlo a mano.
+
 Reglas de validación y de guardado en [`docs/operacion.md`](../docs/operacion.md#herramienta-de-pantalla).
 
 ## Procesar y reprocesar

@@ -23,6 +23,7 @@ Dos Cloud Run Jobs programados ([`despliegue.md`](despliegue.md#cloud-run-jobs))
 | Caso `aplazada` | Se retoma solo en `pendientes`. Si persiste con `RAD-SGDEA-CONFIGURACION`, corregir la configuración indicada |
 | Radicación por verificar | No se reenvía nunca: se busca el radicado por la referencia de la solicitud ([`arquitectura.md`](arquitectura.md#radicación-sin-duplicados)). Agotadas las verificaciones, el caso va al formulario con advertencia (`RAD-RADICACION-AMBIGUA`) y el radicador comprueba en SGDEA antes de radicar |
 | Caso `esperando_documento` | El radicador pide el documento a la persona; al llegar como complemento, P1 deja lectura nueva y P2 reevalúa |
+| Caso que no corresponde a Medicina Laboral | Si el radicador lo confirma: `gcloud run jobs execute JOB_P2 --region="$REGION" --wait --args="python,-m,radicacion.app.cli,cerrar-sin-radicar,SOLICITUD,--por,USUARIO"` (opcional `--categoria`, del catálogo `no_corresponde`). Queda `cerrada_sin_radicar`: no se envía nada a SGDEA ni se concilia. Un correo nuevo del mismo hilo entra como solicitud nueva con el motivo `hilo_cerrado_sin_radicar` |
 | Caso `error` | Error propio del caso (`RAD-P2-ERROR-CASO`): revisar `exception`; se reevalúa con lectura nueva |
 | Motivo `ia_no_disponible` | La IA no respondió; la causa está en el evento de auditoría `falla_ia`. `cli probar-ia` hace una consulta de prueba a la IA configurada |
 | Casos `sin_conciliar` | Buscar el radicado en SGDEA ([`RAD-SIN-CONCILIAR`](#catálogo-de-eventos-y-alertas)) |
@@ -82,7 +83,7 @@ Al terminar, cada corrida que trabaja escribe un registro `INFO` con `evento` y 
 | `fases_interrumpidas` | Fases que no pudieron listar o recorrer sus casos |
 | `llamadas_ia` | Llamadas hechas al proveedor de IA, incluidos los reintentos |
 | `duracion_s` | Duración de la corrida |
-| `fases` | Contadores detallados de `analisis`, `pendientes` y `conciliacion` |
+| `fases` | Contadores detallados de `analisis`, `pendientes` y `conciliacion`; en `analisis`, `cerradas` cuenta los casos cerrados sin radicar que recibieron lectura nueva y no se reevaluaron |
 
 Una fase interrumpida (por ejemplo, BigQuery no responde al listar) no impide las demás fases de la corrida.
 
@@ -727,6 +728,8 @@ Pantallas, buzones, interruptores (Proceso automático, Radicar, Mover correos) 
 - Un valor vacío deja el dato vacío; **Volver a lo sugerido** descarta la corrección (escribir el mismo valor sugerido hace lo mismo).
 - Las correcciones se guardan por correo en la carpeta de trabajo. Al radicar reemplazan lo sugerido (origen «persona», confianza 1,0) y, si hubo alguna, el área se asigna de nuevo con los datos corregidos.
 - Un correo ya enviado al gestor documental (enviando, por verificar o radicado) no se edita, ni los casos guardados del histórico.
+
+**Cerrar sin radicar.** En un correo que va a una persona, el botón **Cerrar sin radicar** confirma que no corresponde a Medicina Laboral; es el principal cuando la IA propone que no corresponde. Pide qué es (las categorías del catálogo `no_corresponde`, con la que propuso la IA ya elegida) y cierra el caso con la misma operación del producto. No depende de ningún interruptor: no llama al gestor documental y no mueve el correo (con «Mover correos» encendido queda el botón para moverlo a mano). Un correo cerrado no se radica ni se edita; en la bandeja dice «Cerrado sin radicar» con la categoría, y el caso conserva los datos, los porcentajes y el análisis. Un correo que va solo (sin motivos) no se cierra desde aquí.
 
 ## Prueba local de la imagen
 

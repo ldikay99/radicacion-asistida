@@ -147,12 +147,14 @@ no_corresponde:
       nombre: Reporte de accidente o enfermedad laboral
       descripcion: >-
         Reporte de un accidente de trabajo o de una enfermedad laboral (FURAT, FUREL, aviso de un evento nuevo), su
-        investigación o su seguimiento, cuando no se envía para una calificación en curso ni la pide.
+        corrección o ampliación (descripción, fecha o datos del evento), su investigación o su seguimiento, cuando no
+        se envía para una calificación en curso ni la pide.
     prestacion_economica:
       nombre: Incapacidades y pagos al trabajador
       descripcion: >-
         Pago o reconocimiento de incapacidades temporales, indemnizaciones (también la de una incapacidad permanente
-        parcial ya calificada), pensiones, auxilios o devoluciones de dinero.
+        parcial ya calificada), pensiones, auxilios o devoluciones de dinero; también el envío de certificados de
+        incapacidad, con o sin historia clínica, sin pedir ni mencionar una calificación.
     prestacion_asistencial:
       nombre: Atención en salud
       descripcion: >-
@@ -177,8 +179,9 @@ no_corresponde:
     rehabilitacion:
       nombre: Rehabilitación, reintegro o recomendaciones laborales
       descripcion: >-
-        Recomendaciones o restricciones médico-laborales, reintegro, readaptación, análisis o visita del puesto de
-        trabajo que se piden como servicio, sin una calificación en curso.
+        Recomendaciones o restricciones médico-laborales (emitirlas o cambiarlas), reintegro, reubicación,
+        readaptación, análisis o visita del puesto de trabajo que se piden como servicio, sin una calificación en
+        curso.
     informativo:
       nombre: Aviso o comunicación sin solicitud
       descripcion: >-

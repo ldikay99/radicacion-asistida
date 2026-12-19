@@ -10,11 +10,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from demo import edicion, entorno, presentacion, reclasificaciones, vista
+from demo import cierre, edicion, entorno, presentacion, reclasificaciones, vista
 from demo.buzon import ORIGEN
 from demo.llaves import AUTOMATICO, LlaveApagada, LlaveNoDisponible
 from demo.motor import Motor
-from demo.radicacion_real import NoSeRadica
+from demo.radicacion_real import CERRADO, NoSeRadica
 from radicacion.adaptadores.buzon_lectura import BuzonNoDisponible
 from radicacion.texto import plegar
 
@@ -32,9 +32,10 @@ ACCIONES_BUZON = {"agregar": lambda b, _: b.agregar(), "otra": lambda b, _: b.ot
                   "quitar": lambda b, i: b.quitar(i), "carpeta": lambda b, i: b.elegir(i),
                   "destino": lambda b, i: b.destino(i)}
 _MAX_CUERPO = 4096
-ACCIONES_CASO = {"radicar": lambda m, c: m.radicar(c.id), "mover": lambda m, c: m.buzon.mover(c.caso_id),
-                 "devolver": lambda m, c: m.buzon.devolver(c.caso_id),
-                 "liberar": lambda m, c: m.radicaciones.liberar(c.caso_id)}
+ACCIONES_CASO = {"radicar": lambda m, c, _: m.radicar(c.id), "cerrar": lambda m, c, q: cierre.cerrar(m, c.id, q or None),
+                 "mover": lambda m, c, _: m.buzon.mover(c.caso_id),
+                 "devolver": lambda m, c, _: m.buzon.devolver(c.caso_id),
+                 "liberar": lambda m, c, _: m.radicaciones.liberar(c.caso_id)}
 
 
 def _ve_buzon(motor: Motor, consulta: dict) -> bool:
@@ -74,6 +75,7 @@ def radicacion(motor: Motor, caso_id: str) -> dict | None:
     if not motivos and r.get("estado") == "sin_radicar":
         motivos = [r.get("motivo") or presentacion.legible(resultado.get("motivo") or "") or "No se envió."]
     return {"estado": r.get("estado"), "numero": r.get("numero"), "momento": r.get("momento"), "motivos": motivos,
+            "cierre": (r.get("cierre") or {}).get("texto") if r.get("estado") == CERRADO else None,
             "anexos_pendientes": len(resultado.get("adjuntos_pendientes") or []), "sin_mover": r.get("sin_mover"),
             "corregidos": r.get("corregidos") or [],
             "correo": motor.buzon.movimiento(caso_id) if motor.buzon else None}
@@ -130,7 +132,8 @@ def _item(motor: Motor, caso, en_curso: set[str]) -> dict:
             "con_adjuntos": bool(r.get("adjuntos")), "escaneados": escaneados,
             "con_verdad": caso.verdad is not None, "en_curso": primero in en_curso,
             "corrida": ultima.id if ultima is not None else None, "vista": motor.vigente(primero),
-            "fallo": motor.fallo(primero), "radicado": (motor.radicaciones.de(primero) or {}).get("numero"),
+            "fallo": motor.fallo(primero), "radicado": (decidido := motor.radicaciones.de(primero) or {}).get("numero"),
+            "cerrado": (decidido.get("cierre") or {}).get("texto") if decidido.get("estado") == CERRADO else None,
             "procesado_en": ultima.terminada_en if ultima is not None else None,
             "duracion_s": ultima.duracion_s if ultima is not None else None,
             "asociado_a": _otro(motor, primero) if primero != caso.id else None,
@@ -278,7 +281,8 @@ def crear_manejador(motor: Motor, umbral: float, ia_real: bool, aviso: str | Non
                     self._json(motor.llaves.estado())
                 elif len(partes) == 4 and partes[:2] == ["api", "corridas"] and partes[3] in ACCIONES_CASO and motor.buzon \
                         and (corrida := self._corrida(partes[2])):
-                    ACCIONES_CASO[partes[3]](motor, corrida)
+                    categoria = parse_qs(url.query).get("categoria", [""])[0][:60]
+                    ACCIONES_CASO[partes[3]](motor, corrida, categoria)
                     self._json(radicacion(motor, corrida.caso_id))
                 elif len(partes) == 4 and partes[:2] == ["api", "corridas"] and partes[3] == "campo" \
                         and (corrida := self._corrida(partes[2])):
@@ -286,6 +290,8 @@ def crear_manejador(motor: Motor, umbral: float, ia_real: bool, aviso: str | Non
                     valor = pedido.get("valor")
                     if not isinstance(pedido.get("campo"), str) or not (valor is None or isinstance(valor, str)):
                         self._json({"error": "pedido no válido"}, 400)
+                    elif cierre.cerrado(motor, corrida.caso_id):
+                        raise NoSeRadica("Este correo se cerró sin radicar: sus datos no se cambian.")
                     else:
                         motor.editar(corrida.id, pedido["campo"], valor)
                         self._json({"ediciones": ediciones(motor, corrida.caso_id)})

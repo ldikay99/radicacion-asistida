@@ -9,6 +9,7 @@ stateDiagram-v2
     state "Enviada al formulario" as EnviadaFormulario
     state "Esperando documento" as EsperandoDocumento
     state "Error" as Error
+    state "Cerrada sin radicar" as CerradaSinRadicar
 
     [*] --> EnAnalisis: P2 reclama una solicitud lista
 
@@ -38,6 +39,16 @@ stateDiagram-v2
     Error --> EnviadaFormulario: lectura nueva<br/>(se reevalúa)
 
     Radicada --> Radicada: complemento subido<br/>como adjunto del radicado
+
+    EnviadaFormulario --> CerradaSinRadicar: el radicador confirma<br/>que no corresponde
+    EsperandoDocumento --> CerradaSinRadicar: el radicador confirma<br/>que no corresponde
+    CerradaSinRadicar --> [*]
+
+    note right of CerradaSinRadicar
+        Nada va a SGDEA, no se concilia
+        ni se reevalúa. Un correo nuevo del
+        hilo entra como solicitud nueva.
+    end note
 
     note right of Aplazada
         Un envío sin respuesta no se repite:

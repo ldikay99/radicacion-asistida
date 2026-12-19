@@ -19,7 +19,7 @@ from radicacion.dominio.modelos import (
     Solicitud,
     TipoDocumento,
 )
-from radicacion.p1_recepcion import relectura
+from radicacion.p1_recepcion import hilos, relectura
 from radicacion.p1_recepcion.extraccion import extraer_datos
 from radicacion.p1_recepcion.formatos.base import CONTENIDO_NEUTRALIZADO
 from radicacion.p1_recepcion.formatos.despacho import es_paginado
@@ -171,8 +171,9 @@ class ProyectoRecepcion:
         huellas = huellas_traslado(escrito, self._tolerancia_traslado) if escrito else []
         consulta.update({f"{CAPA_TRASLADO}{i}": h for i, h in enumerate(huellas)})
         previas = self.indice_duplicados.buscar_referencias(consulta)
+        cerrada = None
         if not previas.get(CAPA_CONTENIDO):
-            destino = self._solicitud_del_hilo(previas.get(CAPA_HILO, []))
+            destino, cerrada = hilos.del_hilo(self.kb, previas.get(CAPA_HILO, []))
             if destino is not None:
                 return self._ingresar_en_hilo(destino, solicitud, por_id, mensaje, referencias)
             candidatas = [s for i in range(len(huellas)) for s in previas.get(f"{CAPA_TRASLADO}{i}", [])]
@@ -180,6 +181,9 @@ class ProyectoRecepcion:
             if destino is not None:
                 return self._ingresar_traslado(destino, solicitud, por_id, mensaje, escrito, huellas[0])
         self.recibir(solicitud, por_id, mensaje, traslado=huellas[0] if huellas else None)
+        if cerrada:
+            hilos.enlazar(self.kb, solicitud.id, cerrada)
+            self._auditar(solicitud.id, "p1.registro", "hilo_de_caso_cerrado", {"caso_cerrado": cerrada})
         original = self.duplicado_de(solicitud.id)
         if original is None:
             return Ingreso(TipoIngreso.NUEVA, solicitud.id)
@@ -277,13 +281,6 @@ class ProyectoRecepcion:
         caso = self.kb.obtener_caso(solicitud_id)
         r = caso.radicacion if caso else None
         return r.numero_radicado if r and r.exitoso and r.numero_radicado else None
-
-    def _solicitud_del_hilo(self, candidatas: list[str]) -> Solicitud | None:
-        for solicitud_id in candidatas:
-            solicitud = self.kb.obtener_solicitud(solicitud_id)
-            if solicitud is not None:
-                return solicitud
-        return None
 
     def _ingresar_en_hilo(self, destino: Solicitud, solicitud: Solicitud, por_id: dict[str, bytes],
                           mensaje: MensajeEntrada | None, referencias: dict[str, str]) -> Ingreso:
@@ -406,6 +403,8 @@ class ProyectoRecepcion:
             motivo = "lectura_sin_terminar"
         elif self.numero_radicado(solicitud_id):
             motivo = "radicada"
+        elif hilos.cerrada_sin_radicar(self.kb, solicitud_id):
+            motivo = "cerrada_sin_radicar"
         elif not pasos:
             motivo = "sin_partes_pendientes"
         if motivo is not None:

@@ -171,6 +171,7 @@ Estructura de `datos` (`Solicitud`):
 | `id_externo` | Id del mensaje en el canal |
 | `clave_deduplicacion` | Huella del contenido (sha256) |
 | `duplicado_de` | Solicitud original si es un duplicado |
+| `hilo_cerrado` | Caso del mismo hilo de correo cerrado sin radicar: esta solicitud no lo reabre, entra como nueva y va al radicador con el motivo `hilo_cerrado_sin_radicar` |
 
 El HTML original del cuerpo (`cuerpo_html`) solo sirve a la validación de seguridad de P1 y no se guarda: después de validar se descarta. Ningún paso posterior lo usa (la lectura, P2, la radicación y el formulario trabajan con `cuerpo`), y una solicitud retomada no se vuelve a validar.
 
@@ -323,13 +324,13 @@ Todo lo de esta tabla lo extraen las reglas de P1 con la cita comprobada contra 
 
 **Propósito.** Estado completo del trabajo de P2 sobre una solicitud: sugerencia, validación, decisión, asignación, radicación, envío al formulario y conciliación. Las columnas de cola se materializan en cada escritura para que los listados no lean el JSON.
 
-**Escribe:** P2. **Lee:** P2; P1 (número de radicado de una solicitud para decidir duplicados y complementos de un hilo); la evaluación de calidad con `--conciliacion` (casos radicados).
+**Escribe:** P2. **Lee:** P2; P1 (número de radicado de una solicitud y si está cerrada sin radicar, para decidir duplicados y complementos de un hilo); la evaluación de calidad con `--conciliacion` (casos radicados).
 
 | Columna | Tipo | Obligatoria | Descripción |
 |---|---|---|---|
 | `solicitud_id` | STRING | Sí | Solicitud |
 | `fecha_recepcion` | DATE | Sí | Partición |
-| `estado` | STRING | Sí | `en_analisis`, `asignada`, `aplazada`, `radicada`, `enviada_formulario`, `esperando_documento` o `error` |
+| `estado` | STRING | Sí | `en_analisis`, `asignada`, `aplazada`, `radicada`, `enviada_formulario`, `esperando_documento`, `propuesta`, `cerrada_sin_radicar` o `error` |
 | `datos` | JSON | Sí | Modelo `Caso` completo |
 | `lectura_evaluada` | INT64 | No | Versión de lectura de P1 ya atendida |
 | `conciliacion` | STRING | No | `pendiente`, `conciliada` o `sin_conciliar` |
@@ -356,6 +357,7 @@ Estructura de `datos` (`Caso`):
 | `radicacion` | `exitoso`, `numero_radicado`, `desenlace`, `motivo`, `error`, `rechazos[]`, `id_sgdea`, `adjuntos_pendientes[]`, `intentos_adjuntos`, `intentos_verificacion`, `observaciones[]`, `anexos_incluidos[]` |
 | `formulario_enviado_en`, `intentos_formulario`, `proximo_envio_formulario`, `anexos_formulario[]` | Envío al formulario de SGDEA |
 | `conciliacion` | `estado`, `desde`, `proxima_consulta`, `intentos`, `motivo`, `metodo`, `origen`, `numero_radicado`, `expediente`, `estado_final`, `usuario`, `radicado_en`, `valores_finales`, `comparacion`, `conciliada_en` |
+| `cierre` | Solo en `cerrada_sin_radicar`: `causa` (código de `MotivoRevision`; hoy, `no_corresponde_al_area`), `tipo_gestion` y `subtipo` (qué es, si se sabe), `actor` (el radicador que lo confirmó), `cerrado_en` y `estado_previo`. Al cerrar, `conciliacion` y `proximo_envio_formulario` quedan vacíos: el caso sale de los pendientes y de la conciliación |
 
 **Llave lógica:** `solicitud_id` (con `fecha_recepcion`). Relación 1 a 0..1 con `solicitudes`.
 

@@ -54,6 +54,14 @@ CRITERIO = """COMO DECIDIR
 - Sí son de medicina laboral: los honorarios que cobra una junta de calificación (controversia); el FURAT, la
   investigación del accidente, el análisis del puesto de trabajo u otros documentos que se envían para una calificación
   en curso o que se pide (aporte de pruebas); un derecho de petición cuyo objeto es una calificación.
+- Un FURAT, una investigación de accidente, una incapacidad, una historia clínica o unas recomendaciones
+  médico-laborales no hacen por sí solos que sea de medicina laboral: lo decide para qué se envían. Es aporte de
+  pruebas cuando el mensaje, el asunto, la cadena o un anexo dicen que es para una calificación (de origen o de
+  pérdida de capacidad laboral, en la aseguradora o en una junta) o responden a un pedido de documentos de esa
+  calificación. Si nada de eso aparece: corregir o completar un reporte de accidente o de enfermedad (su
+  descripción, su fecha o sus datos) es reporte_accidente; enviar incapacidades, con o sin historia clínica, es
+  prestacion_economica; pedir o cambiar recomendaciones, restricciones, reintegro o reubicación es rehabilitacion. No
+  supongas una calificación que la solicitud no menciona.
 - El subtipo otro de medicina laboral es solo para lo que sí pide o comunica algo de la calificación de una persona y
   no encaja en ningún subtipo; si no es de calificación, es no_corresponde.
 - Lo que opina quien reenvía sobre el área o el trámite, aunque sea un área de la propia aseguradora ("no es un

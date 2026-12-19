@@ -450,6 +450,17 @@ def test_merge_del_caso_escribe_columnas_de_cola(kb, cliente):
     assert huella and "12345" not in huella and huella == kb.huella_documento("AB12345")
 
 
+def test_caso_cerrado_sin_radicar_sale_de_las_colas(kb, cliente):
+    from radicacion.dominio.modelos import CierreSinRadicar
+    caso = Caso(solicitud_id=SOL, estado=EstadoSolicitud.CERRADA_SIN_RADICAR,
+                cierre=CierreSinRadicar(causa="no_corresponde_al_area"))
+    kb.guardar_caso(caso)
+    params = parametros(cliente.consultas[-1][1])
+    assert params["estado"].value == "cerrada_sin_radicar"
+    assert params["conciliacion"].value is None and params["proxima_conciliacion"].value is None
+    assert params["proximo_envio_formulario"].value is None and params["numero_radicado"].value is None
+
+
 def test_huella_del_documento_es_hmac_con_llave(kb, cliente):
     sin_sal = hashlib.sha256(b"AB12345").hexdigest()
     otra = BaseConocimientoBigQuery(PROYECTO, DATASET, EmbeddingsLocal(), cliente=cliente, job="p2",

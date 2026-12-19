@@ -33,6 +33,7 @@ class Canal(str, Enum):
     FORMULARIO_WEB = "formulario_web"
     VENTANILLA = "ventanilla"
     RECLASIFICACION_PQRD = "reclasificacion_pqrd"
+    HILO_CERRADO_SIN_RADICAR = "hilo_cerrado_sin_radicar"   # llega en el hilo de un caso cerrado sin radicar
     OTRO = "otro"
 
 
@@ -69,6 +70,7 @@ class EstadoSolicitud(str, Enum):
     RADICADA = "radicada"
     APLAZADA = "aplazada"          # radicación pendiente de una nueva corrida (falla nuestra o del sistema externo)
     PROPUESTA = "propuesta"        # reclasificación de PQRD: la aprueba o la rechaza el radicador en SGDEA; no se radica
+    CERRADA_SIN_RADICAR = "cerrada_sin_radicar"    # el radicador confirmó que no es de ML: final, nada va al gestor
     ERROR = "error"
 
 
@@ -125,6 +127,7 @@ class MotivoRevision(str, Enum):
     REGISTRO_NO_REGISTRADO = "registro_publico_no_registrado"
     REGISTRO_CANCELADA_POR_MUERTE = "registro_publico_cancelada_por_muerte"
     RECLASIFICACION_PQRD = "reclasificacion_pqrd"
+    HILO_CERRADO_SIN_RADICAR = "hilo_cerrado_sin_radicar"   # llega en el hilo de un caso cerrado sin radicar
 
 
 MOTIVOS_DOCUMENTO = frozenset({MotivoRevision.DOCUMENTO_PROTEGIDO, MotivoRevision.DOCUMENTO_DANADO,
@@ -212,6 +215,7 @@ class Solicitud(Modelo):
     instruccion_oculta: bool = False       # la validación halló órdenes para la IA: nunca se obedecen; revisión humana
     estado: EstadoSolicitud = EstadoSolicitud.RECIBIDA
     reclasificacion: OrigenReclasificacion | None = None
+    hilo_cerrado: str | None = None        # caso del mismo hilo cerrado sin radicar: no se reabre, el radicador lo ve
 
 
 class HallazgoSeguridad(Modelo):
@@ -426,6 +430,15 @@ class PropuestaReclasificacion(Modelo):
     faltantes: list[str] = Field(default_factory=list)
 
 
+class CierreSinRadicar(Modelo):
+    causa: str                             # código de MotivoRevision (hoy, no_corresponde_al_area)
+    tipo_gestion: TipoGestion | None = None    # lo que es, si se sabe (no_corresponde, pqrd...)
+    subtipo: str | None = None
+    actor: str = "radicador"
+    cerrado_en: datetime = Field(default_factory=ahora)
+    estado_previo: EstadoSolicitud | None = None
+
+
 class Caso(Modelo):
     """Estado completo de una solicitud a lo largo de P2. Solo P2 lo escribe."""
     solicitud_id: str
@@ -448,6 +461,7 @@ class Caso(Modelo):
     anexos_formulario: list[str] | None = None     # anexos de la solicitud en el último envío al formulario
     conciliacion: Conciliacion | None = None
     propuesta: PropuestaReclasificacion | None = None
+    cierre: CierreSinRadicar | None = None
 
 
 class EventoAuditoria(Modelo):

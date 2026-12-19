@@ -78,6 +78,7 @@ MOTIVOS = {
     "registro_publico_no_registrado": "El documento no está en el registro público",
     "registro_publico_cancelada_por_muerte": "El registro público reporta la cédula cancelada por fallecimiento",
     "anexo_sin_lectura_completa": "Un anexo no se leyó completo",
+    "hilo_cerrado_sin_radicar": "Llega en la conversación de un caso cerrado sin radicar: revíselo",
 }
 HALLAZGOS = {
     "pdf_texto_oculto": "Texto oculto en el PDF",
@@ -970,4 +971,10 @@ def _paso(ev: dict, nombres: dict[str, str] | None = None) -> dict | None:
                 "nivel": "demo"}
     if etapa == "p2.radicador" and accion == "enviado_formulario":
         return {"clave": "formulario", "fase": "P2", "titulo": "Formulario listo", "detalle": "", "nivel": "ok"}
+    if etapa == "p2.radicador" and accion == "cerrada_sin_radicar":
+        return {"clave": "cierre", "fase": "P2", "titulo": "Cerrado sin radicar",
+                "detalle": "no corresponde a Medicina Laboral; nada se envió al gestor documental", "nivel": "ok"}
+    if etapa == "p1.registro" and accion == "hilo_de_caso_cerrado":
+        return {"clave": "hilo_cerrado", "fase": "P1", "titulo": "Conversación de un caso cerrado sin radicar",
+                "detalle": "no se reabre: lo revisa una persona", "nivel": "aviso"}
     return None

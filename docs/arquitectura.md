@@ -85,7 +85,7 @@ stateDiagram-v2
   1. el mensaje ya tiene desenlace: no se lista;
   2. mismo id externo: se reanuda la solicitud registrada, sin crear otra;
   3. mismo contenido (`clave_deduplicacion`): duplicado asociado a la original;
-  4. mismo hilo: complemento si la solicitud está abierta; si está radicada, complemento de radicado con anexos nuevos o duplicado sin ellos;
+  4. mismo hilo: complemento si la solicitud está abierta; si está radicada, complemento de radicado con anexos nuevos o duplicado sin ellos; si está cerrada sin radicar, no se reabre: el correo entra como solicitud nueva, enlazada al caso cerrado (`hilo_cerrado`), y va al radicador con el motivo `hilo_cerrado_sin_radicar`. Un correo posterior del mismo hilo se suma a esa solicitud nueva mientras siga abierta;
   5. mismo original por otra vía: el reenvío de un buzón propio (automático de la IA de PQRD o manual de otra área) y el correo que llegó directo se asocian en cualquier orden, dentro de `RAD_TRASLADO_VENTANA_HORAS`. Exigen el mismo remitente original, el mismo asunto normalizado, la hora citada a `RAD_TRASLADO_TOLERANCIA_MIN` y el mismo contenido (un anexo idéntico o el texto del más corto contenido en el otro), para no unir lotes distintos del mismo remitente. El segundo queda como duplicado del primero y no se radica; los anexos que solo traía uno se suman al otro (al radicado, si ya existía).
 
   Un duplicado se registra, se marca y va al formulario de validación sin consultar la IA (motivo `duplicado`).
@@ -235,8 +235,10 @@ Cada operación de P2 sobre un caso lo reclama antes: escribe `reclamado_por` (l
 | `esperando_documento` | En el formulario, con un campo obligatorio faltante porque un anexo está protegido, dañado o ilegible, o la solicitud no trae un anexo legible. El formulario muestra el motivo y los anexos afectados. No aplica si el caso tiene `hallazgo_seguridad` o `duplicado`, y exige la lectura completa |
 | `error` | Error propio del caso (no de infraestructura), con alerta `RAD-P2-ERROR-CASO`; se reevalúa con lectura nueva. Una falla transitoria no deja el caso en `error`: queda para la siguiente corrida |
 | `propuesta` | Reclasificación de PQRD analizada, con su propuesta de aprobar o rechazar. No se radica: la decisión se toma en SGDEA ([Reclasificaciones de PQRD](#reclasificaciones-de-pqrd)) |
+| `cerrada_sin_radicar` | Estado final. El radicador confirmó que no corresponde a Medicina Laboral. No se envía nada a SGDEA, no se concilia, no se reintenta y una lectura nueva no lo reevalúa. La causa queda en `casos.cierre` y en el evento de auditoría `cerrada_sin_radicar` |
 
 - **Formulario de validación:** el caso se envía prellenado y no se espera respuesta: SGDEA radica. Un caso enviado al formulario no se radica por API; si P1 deja lectura nueva, P2 lo reevalúa y el reenvío reemplaza el anterior. Contrato, reintentos y comportamiento sin ruta configurada en [`integracion_sgdea.md`](integracion_sgdea.md#41-envío-al-formulario-de-validación-pre-radicación).
+- **Cierre sin radicar:** si el radicador confirma que el caso no corresponde a Medicina Laboral (el tipo «no corresponde» no tiene código en SGDEA), se registra con `cli cerrar-sin-radicar SOLICITUD --por USUARIO [--categoria CATEGORIA]` o desde la herramienta de pantalla. Solo se cierra un caso en manos del radicador (`enviada_formulario` o `esperando_documento`, sin radicado); repetirlo no cambia nada. Sin `--categoria`, queda la que propuso la IA si no era de Medicina Laboral. No sale nada hacia SGDEA y la conciliación pendiente se cancela.
 - **Complemento de radicado:** los anexos que llegan a una solicitud ya radicada (por API o conciliada) se suben como adjuntos del radicado, con el mismo límite de intentos (`RAD_SGDEA_MAX_INTENTOS_ADJUNTOS`). Los bloqueados por seguridad quedan en cuarentena con constancia.
 - **Conciliación:** se registra aparte del estado (`casos.conciliacion`): `pendiente`, `conciliada` o `sin_conciliar`.
 
@@ -246,6 +248,8 @@ Cada caso guarda sus motivos con un código estable (`MotivoRevision`); el formu
 
 | Código | Significado |
 |---|---|
+| `no_corresponde_al_area` | La clasificación propone otro tipo de gestión, «no corresponde» o el subtipo «otro»: va primero y el caso nunca se radica solo. Si el radicador lo confirma, el caso se cierra sin radicar (estado `cerrada_sin_radicar`) |
+| `hilo_cerrado_sin_radicar` | El correo llega en el hilo de un caso cerrado sin radicar: no lo reabre y lo revisa el radicador |
 | `asignacion_automatica_desactivada` | El parámetro `asignacion_automatica_activa` está en `false` |
 | `hallazgo_seguridad` | Anexo bloqueado, instrucción oculta o firma digital alterada, con algoritmo débil, con certificado revocado, anómala o con cobertura parcial ([`seguridad.md`](seguridad.md#firmas-digitales)) |
 | `duplicado` | Mismo contenido que otra solicitud (`duplicado_de`) |

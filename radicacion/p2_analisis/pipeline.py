@@ -14,6 +14,7 @@ from radicacion.config import Config
 from radicacion.dominio.modelos import (
     Canal,
     Caso,
+    CierreSinRadicar,
     DatoExtraido,
     Desenlace,
     EstadoConciliacion,
@@ -26,6 +27,7 @@ from radicacion.dominio.modelos import (
     PertinenciaReclasificacion,
     Solicitud,
     SugerenciaIA,
+    TipoGestion,
     ahora,
     nuevo_id,
     referencia_solicitud,
@@ -33,9 +35,10 @@ from radicacion.dominio.modelos import (
 from radicacion.p2_analisis import conciliacion
 from radicacion.p2_analisis import radicador as formulario_radicador
 from radicacion.p2_analisis.casos import ConflictoVersion, RegistroCasos, transicion
-from radicacion.p2_analisis.confianza import SIN_ESPERA, causa_documento, motivos_radicador
+from radicacion.p2_analisis.confianza import SIN_ESPERA, causa_documento, motivos_radicador, no_corresponde_al_area
 from radicacion.p2_analisis.fuentes import FuenteInstitucional
 from radicacion.p2_analisis.radicacion import (
+    cerrado_sin_radicar,
     en_curso,
     envio_pendiente,
     por_verificar,
@@ -75,8 +78,13 @@ OBSERVACION_OTRA_PERSONA = "complemento_de_otra_persona"
 _CAMPOS_DE_IDENTIDAD = frozenset({"documento_afectado", "documento_remitente"})
 _CLAVES_SIN_ENMASCARAR = {"numero_radicado", "regla_aplicada", "codigo_oficina"}
 EN_FORMULARIO = frozenset({EstadoSolicitud.ENVIADA_FORMULARIO, EstadoSolicitud.ESPERANDO_DOCUMENTO})
+CAUSA_CIERRE = MotivoRevision.NO_CORRESPONDE_AL_AREA.value
 _MOTIVO_POR_DESENLACE = {Desenlace.RECHAZO_DATO: MotivoRevision.RECHAZO_DATO_SGDEA,
                          Desenlace.RADICACION_AMBIGUA: MotivoRevision.RADICACION_AMBIGUA}
+
+
+class CierreNoPermitido(RuntimeError):
+    """El caso no está en manos del radicador (radicado, en envío, propuesta o en proceso): no se cierra."""
 
 
 class ProyectoAnalisis:
@@ -148,6 +156,9 @@ class ProyectoAnalisis:
 
     def _analizar(self, previo: Caso) -> Caso:
         solicitud_id = previo.solicitud_id
+        if cerrado_sin_radicar(previo):
+            self._auditar(solicitud_id, "p2.analisis", "omitido_cerrado_sin_radicar")
+            return previo
         if _decidido(previo):
             return self._continuar(previo)
         fragmentos = self._kb.fragmentos(solicitud_id)
@@ -196,6 +207,8 @@ class ProyectoAnalisis:
             motivos.append(MotivoRevision.DOCUMENTOS_SOLO_POR_ENLACE.value)
         if anexos_sin_lectura_completa(solicitud):
             motivos.append(MotivoRevision.ANEXO_SIN_LECTURA_COMPLETA.value)
+        if solicitud.hilo_cerrado:
+            motivos.append(MotivoRevision.HILO_CERRADO_SIN_RADICAR.value)
         origen = OrigenDecision.RADICADOR if motivos else OrigenDecision.AUTOMATICA
         self._auditar(solicitud_id, "p2.confianza", origen.value, umbral=self._parametros.umbral_confianza,
                       confianza_ajustada=validacion.confianza_ajustada, motivos=motivos)
@@ -297,7 +310,7 @@ class ProyectoAnalisis:
         return self._publicar_formulario(caso, solicitud)
 
     def _publicar_formulario(self, caso: Caso, solicitud: Solicitud) -> Caso:
-        if not self._formulario.configurado:
+        if not self._formulario.configurado or cerrado_sin_radicar(caso):
             return caso
         referencia = referencia_solicitud(caso.solicitud_id)
         try:
@@ -420,6 +433,8 @@ class ProyectoAnalisis:
     def _continuar(self, caso: Caso) -> Caso:
         """Caso ya decidido o en el formulario: no se reevalúa. Se retoma lo pendiente con SGDEA."""
         try:
+            if cerrado_sin_radicar(caso):
+                return caso
             if ya_radicado(caso):
                 caso = self._registrar_complemento(caso)
                 if not caso.radicacion.adjuntos_pendientes:
@@ -442,6 +457,44 @@ class ProyectoAnalisis:
             return self._asignar_y_radicar(caso, self._solicitud(caso.solicitud_id))
         except ConflictoVersion:
             return self._tras_conflicto(caso.solicitud_id, caso)
+
+    def cerrar_sin_radicar(self, solicitud_id: str, actor: str = "radicador", categoria: str | None = None) -> Caso:
+        """El radicador confirma que no corresponde a ML: estado final, la causa en la auditoría y nada al gestor."""
+        previo = self._kb.obtener_caso(solicitud_id)
+        if previo is None:
+            raise CierreNoPermitido("caso_inexistente")
+        if cerrado_sin_radicar(previo):
+            return previo
+        tipo, subtipo = self._categoria_cierre(previo, categoria)
+        caso = self.casos.reclamar(solicitud_id)
+        if caso is None:
+            raise CierreNoPermitido("caso_en_proceso")
+        try:
+            if caso.estado not in EN_FORMULARIO or ya_radicado(caso) or _conciliada(caso):
+                raise CierreNoPermitido(f"estado_{caso.estado.value}")
+            anterior = caso.estado
+            conciliacion_pendiente = caso.conciliacion is not None
+            caso.cierre = CierreSinRadicar(causa=CAUSA_CIERRE, tipo_gestion=tipo, subtipo=subtipo, actor=actor,
+                                           estado_previo=anterior)
+            transicion(caso, EstadoSolicitud.CERRADA_SIN_RADICAR)
+            caso.proximo_envio_formulario = None
+            caso.conciliacion = None
+            self.casos.guardar(caso)
+        finally:
+            caso = self.casos.liberar(solicitud_id) or caso
+        self._auditar(solicitud_id, "p2.radicador", "cerrada_sin_radicar", actor=actor, causa=CAUSA_CIERRE,
+                      tipo_gestion=tipo.value if tipo else None, subtipo=subtipo, estado_previo=anterior.value,
+                      conciliacion_cancelada=conciliacion_pendiente)
+        return caso
+
+    def _categoria_cierre(self, caso: Caso, categoria: str | None) -> tuple[TipoGestion | None, str | None]:
+        if categoria is not None:
+            opciones = self._catalogo.no_corresponde.subtipos if self._catalogo.no_corresponde else {}
+            if categoria not in opciones:
+                raise CierreNoPermitido("categoria_desconocida")
+            return TipoGestion.NO_CORRESPONDE, categoria
+        s = caso.sugerencia
+        return (s.tipo_gestion, s.subtipo) if no_corresponde_al_area(s) else (None, None)
 
     def _registrar_complemento(self, caso: Caso) -> Caso:
         r = caso.radicacion
@@ -509,7 +562,7 @@ class ProyectoAnalisis:
                   exc_info=True, extra={"alerta": ALERTA_ERROR_CASO, "solicitud_id": solicitud_id})
         self._auditar(solicitud_id, "p2.analisis", "error_del_caso", error=type(error).__name__)
         caso = self._kb.obtener_caso(solicitud_id)
-        if caso is None or por_verificar(caso) or ya_radicado(caso):
+        if caso is None or por_verificar(caso) or ya_radicado(caso) or cerrado_sin_radicar(caso):
             return
         transicion(caso, EstadoSolicitud.ERROR)
         caso.motivos_revision = [MotivoRevision.ERROR_ANALISIS.value]

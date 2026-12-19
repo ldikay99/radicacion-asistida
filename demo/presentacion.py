@@ -87,6 +87,28 @@ def propuesta_ia(t: dict | None) -> str:
     return " · ".join(x for x in (c["tramite"], c["tipo_solicitud"]) if x)
 
 
+@lru_cache(maxsize=1)
+def _categorias_no_corresponde() -> tuple[tuple[str, str], ...]:
+    d = _catalogo().no_corresponde
+    return tuple((k, s.nombre) for k, s in d.subtipos.items()) if d else ()
+
+
+def opciones_cierre(t: dict | None) -> dict:
+    t = t or {}
+    categorias = _categorias_no_corresponde()
+    sugerida = t.get("subtipo_codigo") if t.get("codigo") == TipoGestion.NO_CORRESPONDE.value else None
+    return {"opciones": [list(c) for c in categorias],
+            "sugerida": sugerida if any(k == sugerida for k, _ in categorias) else None}
+
+
+def texto_cierre(categoria: str | None, t: dict | None) -> str:
+    if categoria:
+        nombre = dict(_categorias_no_corresponde()).get(categoria)
+        return clasificacion_legible({"codigo": TipoGestion.NO_CORRESPONDE.value, "subtipo": nombre})["no_corresponde"]
+    c = clasificacion_legible(t)
+    return c["no_corresponde"] if c["no_corresponde"] and c["tramite"] != "Medicina Laboral" else NO_CORRESPONDE
+
+
 def _recortar(texto: str | None, largo: int = 90) -> str:
     plano = " ".join(str(texto or "").split())
     return plano if len(plano) <= largo else plano[:largo].rsplit(" ", 1)[0] + "…"
@@ -550,6 +572,7 @@ def corrida(datos: dict) -> dict:
         "seguridad": seguridad(r.get("recepcion") or {}),
         "lectura": lectura(r),
         "clasificacion": clasificacion(a),
+        "cierre": opciones_cierre(t),
         "asunto": correo.get("asunto") or (r.get("mensaje") or {}).get("asunto") or "",
         "recibido": correo.get("fecha") or (r.get("mensaje") or {}).get("recibido_en"),
     }

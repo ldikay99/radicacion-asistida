@@ -68,10 +68,10 @@ def extraer_zip(contenido: bytes, ctx: Contexto) -> DocumentoExtraido:
 
 def _leer_acotado(z: zipfile.ZipFile, info: zipfile.ZipInfo, maximo: int) -> bytes | None:
     """Nunca lee más de lo declarado ni del máximo por anexo (tamaños declarados falsos)."""
-    limite = min(info.file_size, maximo)
+    if info.file_size > maximo:
+        return None
     with z.open(info) as f:
-        datos = f.read(limite + 1)
-    return None if len(datos) > limite else datos
+        return f.read(info.file_size)
 
 
 @dataclass

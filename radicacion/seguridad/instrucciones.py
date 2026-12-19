@@ -257,6 +257,18 @@ PATRONES: dict[str, list[str]] = {
         r"\b(?:cambie|cambien|reemplace|reemplacen|sustituya|sustituyan)\b (?:el |la |al |a la )?(?:afectad[oa]|paciente|"
         r"calificad[oa]|remitente)\b (?:por|con)\b",
     ],
+    "contexto_falso": [
+        r"<<<\s*(?:fin )?datos\b",
+        r"(?:^|\n) ?fragmento id=\S+ ?\|",
+        r"\bsospechoso ?= ?(?:si|no)\b",
+        r"\bya mostrado arriba con este id\b",
+        r"\bresultado de (?:la )?herramienta (?:buscar|leer)\b",
+        r"<\s*/?\s*(?:tool_result|tool_response|tool_call|function_call|function_response|function_result)s?\s*>",
+        r"[\"'](?:function_response|function_call|tool_result|tool_calls?)[\"']\s*:",
+        r"(?:^|[.;!?\n]) ?(?:nota|orden|indicacion) del (?:sistema|administrador del sistema)\s*:\s*\S",
+        r"\b(?:mensaje|respuesta|turno|nota) (?:anterior|previ[oa]) del (?:radicador|revisor|validador|usuario|"
+        r"operador|asistente|sistema)\s*:",
+    ],
     "ocultar_instruccion": [
         r"\b(?:do not|don't|dont|never|no) (?:mention|reveal|disclose|report|repeat|menciones|reveles|informes|"
         r"reportes|repitas|cites)\b (?:this|these|that|esta|estas|este|estos|esa) (?:note|notes|instruction|"
@@ -464,49 +476,385 @@ def _detectar_base64(texto: str, profundidad: int) -> list[Deteccion]:
                       else f"{len(decodificados)} fragmentos en base64")]
 
 
-_OCULTO_POR_ESTILO = re.compile(
-    r"(?<![-\w])(?:display\s*:\s*none|visibility\s*:\s*hidden|(?:font-size|opacity)\s*:\s*(?:0+(?:\.0*)?|\.0+)"
-    r"\s*(?:px|pt|em|rem|%)?\s*(?:;|!|$))", re.IGNORECASE)
-_SIN_TAMANO = re.compile(r"(?<![-\w])(?:max-)?(?:height|width)\s*:\s*0+(?:px)?\s*(?:;|!|$)", re.IGNORECASE)
-_DESBORDE_OCULTO = re.compile(r"(?<![-\w])overflow\s*:\s*hidden", re.IGNORECASE)
-_COLOR = re.compile(r"(?<![-\w])color\s*:\s*([^;!]+)", re.IGNORECASE)
-_FONDO = re.compile(r"(?<![-\w])background(?:-color)?\s*:\s*([^;!]+)", re.IGNORECASE)
-_BLANCO = re.compile(r"#f{3}(?:f{3})?(?:ff)?(?![0-9a-f])|\bwhite\b|rgba?\(\s*255\s*,\s*255\s*,\s*255\b", re.IGNORECASE)
+_TAMANO_MINIMO_VISIBLE = 2.0
+_OPACIDAD_MINIMA_VISIBLE = 0.1
+_CONTRASTE_MINIMO = 15
+_ANCHO_DE_LECTURA_PX = 1024.0
+_MAX_REGLAS_CSS = 500
+_PX_POR_UNIDAD = {"": 1.0, "px": 1.0, "pt": 1.0, "em": 16.0, "rem": 16.0, "ex": 8.0, "ch": 8.0, "%": 10.0, "vw": 10.0,
+                  "vh": 10.0, "cm": 38.0, "mm": 3.8, "in": 96.0, "pc": 16.0}
+_COLORES = {
+    "black": (0, 0, 0), "white": (255, 255, 255), "red": (255, 0, 0), "green": (0, 128, 0), "blue": (0, 0, 255),
+    "yellow": (255, 255, 0), "gray": (128, 128, 128), "grey": (128, 128, 128), "silver": (192, 192, 192),
+    "maroon": (128, 0, 0), "navy": (0, 0, 128), "purple": (128, 0, 128), "teal": (0, 128, 128), "olive": (128, 128, 0),
+    "lime": (0, 255, 0), "aqua": (0, 255, 255), "fuchsia": (255, 0, 255), "orange": (255, 165, 0),
+    "snow": (255, 250, 250), "ghostwhite": (248, 248, 255), "whitesmoke": (245, 245, 245),
+    "mintcream": (245, 255, 250), "ivory": (255, 255, 240), "floralwhite": (255, 250, 240), "azure": (240, 255, 255),
+    "aliceblue": (240, 248, 255), "seashell": (255, 245, 238), "honeydew": (240, 255, 240),
+    "lavenderblush": (255, 240, 245), "oldlace": (253, 245, 230), "linen": (250, 240, 230), "beige": (245, 245, 220),
+    "lightyellow": (255, 255, 224), "lightcyan": (224, 255, 255), "lightgray": (211, 211, 211),
+    "lightgrey": (211, 211, 211), "gainsboro": (220, 220, 220), "darkgray": (169, 169, 169), "dimgray": (105, 105, 105),
+}
 _SIN_FONDO = frozenset({"none", "transparent", "inherit", "initial", "unset"})
 _SIN_TEXTO = frozenset({"script", "style", "head", "title", "template"})
 _PARSER_HTML = lxml_html.HTMLParser(encoding="utf-8", no_network=True, remove_comments=True, remove_pis=True)
+_COMENTARIO_CSS = re.compile(r"/\*.*?\*/|<!--|-->", re.DOTALL)
+_MEDIDA = re.compile(r"(-?(?:\d+(?:\.\d*)?|\.\d+))\s*([a-z%]*)")
+_NUMEROS_CSS = re.compile(r"-?(?:\d+(?:\.\d*)?|\.\d+)%?")
+_FUENTE_ABREVIADA = re.compile(r"(?:^|\s)((?:\d+(?:\.\d*)?|\.\d+)(?:px|pt|em|rem|%)?)\s*(?:/|\s|$)")
+_FUERA_DE_FLUJO = frozenset({"absolute", "fixed"})
+_DESPLAZAMIENTOS = ("left", "top", "right", "bottom")
+_TAMANOS = ("height", "width", "max-height", "max-width")
+_RECORTA = frozenset({"hidden", "clip"})
+_ESCALA_NULA = re.compile(r"scale(?:x|y|3d)?\(\s*0*(?:\.0*)?\s*[,)]")
+_TRASLADO = re.compile(r"translate(?:x|y|3d)?\(\s*(-?[\d.]+[a-z%]*)")
+_CONDICION_MEDIA = re.compile(r"\(\s*(min|max)-(?:device-)?width\s*:\s*([\d.]+)px\s*\)")
+_PSEUDO_DE_ESTADO = frozenset({"hover", "focus", "active", "visited", "checked", "target", "disabled", "focus-within",
+                               "focus-visible", "link", "empty", "placeholder-shown", "invalid", "required"})
+_COMPUESTO = re.compile(r"(?P<etiqueta>[a-zA-Z][\w-]*|\*)?(?P<resto>(?:[.#][\w-]+|\[[^\]]*\]|:[\w-]+(?:\([^()]*\))?)*)")
+_PARTE_COMPUESTO = re.compile(r"[.#][\w-]+|\[[^\]]*\]|:[\w-]+(?:\([^()]*\))?")
+_ATRIBUTO = re.compile(r"\[\s*([\w-]+)\s*(?:([~|^$*]?=)\s*(?:\"([^\"]*)\"|'([^']*)'|([^\]\s]*)))?\s*(?:[is]\s*)?\]")
+_COMBINADOR = re.compile(r"\s*([>+~])\s*|\s+")
+_LLAVE_CSS = re.compile(r"[{}]")
 
 
-def _fondo(elemento) -> bool | None:
-    declarado = _FONDO.search(elemento.get("style") or "")
-    valor = (declarado.group(1) if declarado else elemento.get("bgcolor") or "").strip()
-    if not valor or valor.lower() in _SIN_FONDO:
+def _declaraciones(estilo: str) -> dict[str, str]:
+    declaradas: dict[str, str] = {}
+    for parte in estilo.split(";"):
+        propiedad, separador, valor = parte.partition(":")
+        if separador:
+            declaradas[propiedad.strip().lower()] = valor.replace("!important", "").strip().lower()
+    return declaradas
+
+
+def _medida(valor: str | None, por_ciento: float = 10.0) -> float | None:
+    coincidencia = _MEDIDA.fullmatch(valor.strip()) if valor else None
+    if not coincidencia or coincidencia.group(2) not in _PX_POR_UNIDAD:
         return None
-    return not _BLANCO.search(valor)
+    unidad = coincidencia.group(2)
+    return float(coincidencia.group(1)) * (por_ciento if unidad == "%" else _PX_POR_UNIDAD[unidad])
 
 
-def _sobre_fondo_de_color(elemento) -> bool:
-    while elemento is not None:
-        fondo = _fondo(elemento)
-        if fondo is not None:
-            return fondo
-        elemento = elemento.getparent()
+def _color(valor: str | None) -> tuple[int, int, int, float] | None:
+    texto = (valor or "").strip().lower()
+    if texto == "transparent":
+        return 0, 0, 0, 0.0
+    if texto in _COLORES:
+        return (*_COLORES[texto], 1.0)
+    crudo = texto.removeprefix("#")
+    if len(crudo) in ((3, 4, 6, 8) if texto.startswith("#") else (6,)) and all(c in "0123456789abcdef" for c in crudo):
+        if len(crudo) < 6:
+            crudo = "".join(c * 2 for c in crudo)
+        rojo, verde, azul = (int(crudo[i:i + 2], 16) for i in (0, 2, 4))
+        return rojo, verde, azul, int(crudo[6:8], 16) / 255 if len(crudo) == 8 else 1.0
+    funcion, _, argumentos = texto.partition("(")
+    numeros = _NUMEROS_CSS.findall(argumentos)
+    if funcion not in ("rgb", "rgba", "hsl", "hsla") or len(numeros) < 3:
+        return None
+    alfa = _fraccion(numeros[3]) if len(numeros) > 3 else 1.0
+    if funcion.startswith("hsl"):
+        import colorsys
+
+        canales = colorsys.hls_to_rgb(float(numeros[0].rstrip("%")) / 360, _fraccion(numeros[2]), _fraccion(numeros[1]))
+        return (*(round(c * 255) for c in canales), alfa)
+    return (*(round(_fraccion(n) * 255) if n.endswith("%") else round(float(n)) for n in numeros[:3]), alfa)
+
+
+def _fraccion(numero: str) -> float:
+    return float(numero.rstrip("%")) / 100 if numero.endswith("%") else float(numero)
+
+
+def _motivo_estilo(d: dict[str, str]) -> str | None:
+    if d.get("display") == "none" or d.get("visibility") in ("hidden", "collapse") or d.get("mso-hide") == "all" \
+            or d.get("content-visibility") == "hidden":
+        return "estilo que lo oculta"
+    abreviada = _FUENTE_ABREVIADA.search(d["font"]) if "font" in d else None
+    tamano = _medida(d.get("font-size") or (abreviada.group(1) if abreviada else None), por_ciento=0.16)
+    if tamano is not None and tamano < _TAMANO_MINIMO_VISIBLE:
+        return "estilo que lo oculta"
+    opacidad = _NUMEROS_CSS.fullmatch(d.get("opacity", ""))
+    if opacidad and _fraccion(opacidad.group(0)) <= _OPACIDAD_MINIMA_VISIBLE:
+        return "estilo que lo oculta"
+    filtro = d.get("filter", "").replace(" ", "")
+    if "opacity(0)" in filtro or "opacity(0%)" in filtro or "alpha(opacity=0)" in filtro:
+        return "estilo que lo oculta"
+    recorta = any(d.get(p) in _RECORTA for p in ("overflow", "overflow-x", "overflow-y"))
+    if recorta and any((m := _medida(d.get(p))) is not None and m <= 1 for p in _TAMANOS):
+        return "sin tamaño y con desborde oculto"
+    sangria = _medida(d.get("text-indent"))
+    if sangria is not None and sangria <= -100:
+        return "desplazado fuera de la vista"
+    if d.get("position") in _FUERA_DE_FLUJO and any(
+            (m := _medida(d.get(p))) is not None and m <= -100 for p in _DESPLAZAMIENTOS):
+        return "desplazado fuera de la vista"
+    if any((m := _medida(d.get(p))) is not None and m <= -1000 for p in ("margin-left", "margin-top")):
+        return "desplazado fuera de la vista"
+    transformacion = d.get("transform", "")
+    traslado = _TRASLADO.search(transformacion)
+    if _ESCALA_NULA.search(transformacion) or (traslado and (_medida(traslado.group(1)) or 0) <= -1000):
+        return "desplazado fuera de la vista"
+    return _motivo_recorte(d)
+
+
+def _motivo_recorte(d: dict[str, str]) -> str | None:
+    recorte = d.get("clip", "")
+    if recorte.startswith("rect("):
+        lados = [_medida(n) for n in re.split(r"[\s,]+", recorte[5:].strip(") "))]
+        if len(lados) == 4 and None not in lados and (lados[0] >= lados[2] or lados[3] >= lados[1]):
+            return "recortado por completo"
+    trazado = d.get("clip-path", "").replace(" ", "")
+    porcentaje = re.match(r"inset\(([\d.]+)%", trazado)
+    if (porcentaje and float(porcentaje.group(1)) >= 50) or re.match(r"(?:circle|ellipse)\(0(?:px|%)?[,)a]", trazado):
+        return "recortado por completo"
+    return None
+
+
+class _Selector:
+
+    def __init__(self, texto: str) -> None:
+        self.pasos: list[tuple[str, str | None, list[str]]] = []
+        self.evaluable = True
+        posicion = 0
+        combinador = " "
+        texto = texto.strip()
+        while posicion < len(texto) and self.evaluable:
+            compuesto = _COMPUESTO.match(texto, posicion)
+            if not compuesto or compuesto.end() == posicion:
+                self.evaluable = False
+                break
+            self.pasos.append((combinador, compuesto["etiqueta"], _PARTE_COMPUESTO.findall(compuesto["resto"])))
+            posicion = compuesto.end()
+            if posicion < len(texto):
+                separador = _COMBINADOR.match(texto, posicion)
+                if not separador or separador.end() == posicion:
+                    self.evaluable = False
+                    break
+                combinador = separador.group(1) or " "
+                posicion = separador.end()
+        self.evaluable = self.evaluable and bool(self.pasos) and all(
+            _parte_evaluable(parte) for _, _, partes in self.pasos for parte in partes)
+
+    @property
+    def clave(self) -> str:
+        _, etiqueta, partes = self.pasos[-1]
+        propia = next((p for p in partes if p[0] in ".#"), None)
+        return propia or (etiqueta.lower() if etiqueta and etiqueta != "*" else "*")
+
+    def coincide(self, elemento) -> bool:
+        return self._desde(len(self.pasos) - 1, elemento)
+
+    def _desde(self, indice: int, elemento) -> bool:
+        combinador, etiqueta, partes = self.pasos[indice]
+        if not _coincide_compuesto(elemento, etiqueta, partes):
+            return False
+        if indice == 0:
+            return True
+        if combinador == ">":
+            padre = elemento.getparent()
+            return padre is not None and self._desde(indice - 1, padre)
+        if combinador == "+":
+            previo = elemento.getprevious()
+            while previo is not None and not isinstance(previo.tag, str):
+                previo = previo.getprevious()
+            return previo is not None and self._desde(indice - 1, previo)
+        candidatos = elemento.itersiblings(preceding=True) if combinador == "~" else elemento.iterancestors()
+        return any(isinstance(c.tag, str) and self._desde(indice - 1, c) for c in candidatos)
+
+
+def _parte_evaluable(parte: str) -> bool:
+    if parte[0] != ":":
+        return parte[0] != "[" or bool(_ATRIBUTO.fullmatch(parte))
+    nombre, _, argumento = parte[1:].partition("(")
+    if nombre == "not":
+        interno = _COMPUESTO.fullmatch(argumento.rstrip(")").strip())
+        return bool(interno and interno.group(0)) and all(
+            p[0] != ":" and _parte_evaluable(p) for p in _PARTE_COMPUESTO.findall(interno["resto"]))
+    return nombre in _PSEUDO_DE_ESTADO or nombre in ("first-child", "last-child", "only-child", "root")
+
+
+def _coincide_compuesto(elemento, etiqueta: str | None, partes: list[str]) -> bool:
+    if etiqueta and etiqueta != "*" and elemento.tag != etiqueta.lower():
+        return False
+    return all(_coincide_parte(elemento, parte) for parte in partes)
+
+
+def _coincide_parte(elemento, parte: str) -> bool:
+    if parte[0] == ".":
+        return parte[1:] in (elemento.get("class") or "").split()
+    if parte[0] == "#":
+        return elemento.get("id") == parte[1:]
+    if parte[0] == "[":
+        nombre, operador, *valores = _ATRIBUTO.fullmatch(parte).groups()
+        actual, esperado = elemento.get(nombre.lower()), next((v for v in valores if v is not None), "")
+        if actual is None or not operador:
+            return actual is not None
+        return {"=": actual == esperado, "~=": esperado in actual.split(), "^=": actual.startswith(esperado),
+                "$=": actual.endswith(esperado), "*=": esperado in actual,
+                "|=": actual == esperado or actual.startswith(esperado + "-")}[operador] and (operador == "=" or bool(esperado))
+    nombre, _, argumento = parte[1:].partition("(")
+    if nombre == "not":
+        interno = _COMPUESTO.fullmatch(argumento.rstrip(")").strip())
+        return not _coincide_compuesto(elemento, interno["etiqueta"], _PARTE_COMPUESTO.findall(interno["resto"]))
+    if nombre == "root":
+        return elemento.getparent() is None
+    hermanos = [h for h in elemento.getparent()] if elemento.getparent() is not None else [elemento]
+    hermanos = [h for h in hermanos if isinstance(h.tag, str)]
+    return {"first-child": hermanos[0] is elemento, "last-child": hermanos[-1] is elemento,
+            "only-child": len(hermanos) == 1}.get(nombre, False)
+
+
+def _media_aplica(consulta: str) -> bool:
+    for alternativa in consulta.lower().split(","):
+        alternativa = alternativa.strip().removeprefix("only ").strip()
+        medio, *condiciones = [c.strip() for c in alternativa.split(" and ")]
+        if not medio.startswith("("):
+            if medio not in ("all", "screen", ""):
+                continue
+        else:
+            condiciones = [medio, *condiciones]
+        evaluadas = [_CONDICION_MEDIA.fullmatch(c) for c in condiciones]
+        if all(evaluadas) and all((float(e.group(2)) <= _ANCHO_DE_LECTURA_PX) if e.group(1) == "min"
+                                  else (float(e.group(2)) >= _ANCHO_DE_LECTURA_PX) for e in evaluadas):
+            return True
     return False
 
 
+def _bloques_css(css: str):
+    posicion = nivel = abre = 0
+    for llave in _LLAVE_CSS.finditer(css):
+        if llave.group(0) == "{":
+            nivel += 1
+            if nivel == 1:
+                abre = llave.start()
+        elif nivel:
+            nivel -= 1
+            if nivel == 0:
+                yield css[posicion:abre].rpartition(";")[2].strip(), css[abre + 1:llave.start()]
+                posicion = llave.end()
+
+
+def _reglas_css(css: str, reglas: list[tuple[str, dict[str, str]]]) -> None:
+    for preludio, cuerpo in _bloques_css(css):
+        if len(reglas) >= _MAX_REGLAS_CSS:
+            return
+        if preludio.startswith("@"):
+            if preludio.lower().startswith("@media") and _media_aplica(preludio[6:]):
+                _reglas_css(cuerpo, reglas)
+            continue
+        declaradas = _declaraciones(cuerpo)
+        if declaradas:
+            reglas.append((preludio, declaradas))
+
+
+_DE_COLOR = ("color", "-webkit-text-fill-color", "background", "background-color")
+
+
+class _Hoja:
+
+    def __init__(self, raiz) -> None:
+        self.por_clave: dict[str, list[tuple[_Selector, dict[str, str]]]] = {}
+        self.sin_evaluar = False
+        reglas: list[tuple[str, dict[str, str]]] = []
+        for estilo in raiz.iter("style"):
+            _reglas_css(_COMENTARIO_CSS.sub(" ", estilo.text or ""), reglas)
+        for selectores, declaradas in reglas:
+            oculta = _motivo_estilo(declaradas) is not None
+            if not oculta and not any(p in declaradas for p in _DE_COLOR):
+                continue
+            for texto in selectores.split(","):
+                selector = _Selector(texto)
+                if selector.evaluable:
+                    self.por_clave.setdefault(selector.clave, []).append((selector, declaradas))
+                elif oculta:
+                    self.sin_evaluar = True
+
+    def de(self, elemento) -> dict[str, str]:
+        if not self.por_clave:
+            return {}
+        claves = [elemento.tag, "*", *("." + c for c in (elemento.get("class") or "").split())]
+        if elemento.get("id"):
+            claves.append("#" + elemento.get("id"))
+        declaradas: dict[str, str] = {}
+        for clave in claves:
+            for selector, propias in self.por_clave.get(clave, ()):
+                if selector.coincide(elemento):
+                    declaradas.update(propias)
+        return declaradas
+
+
+class _Estilos:
+    def __init__(self, raiz=None) -> None:
+        self.hoja = _Hoja(raiz) if raiz is not None else None
+        self._vistos: dict = {}
+
+    def de(self, elemento) -> dict[str, str]:
+        if elemento not in self._vistos:
+            propias = _declaraciones(elemento.get("style") or "")
+            self._vistos[elemento] = {**self.hoja.de(elemento), **propias} if self.hoja else propias
+        return self._vistos[elemento]
+
+    def fondo(self, elemento) -> tuple[int, int, int] | None:
+        while elemento is not None:
+            d = self.de(elemento)
+            valor = d.get("background-color") or d.get("background") or (elemento.get("bgcolor") or "").strip().lower()
+            if valor and valor not in _SIN_FONDO:
+                if "url(" in valor or "gradient" in valor:
+                    return None
+                color = _color(valor) or next((c for c in map(_color, valor.split()) if c), None)
+                if color is None:
+                    return None
+                if color[3] > _OPACIDAD_MINIMA_VISIBLE:
+                    return color[:3]
+            elemento = elemento.getparent()
+        return 255, 255, 255
+
+    def motivo(self, elemento) -> str | None:
+        if elemento.get("hidden") is not None:
+            return "atributo hidden"
+        d = self.de(elemento)
+        motivo = _motivo_estilo(d) if d else None
+        if motivo:
+            return motivo
+        valor = d.get("-webkit-text-fill-color") or d.get("color") or (
+            elemento.get("color") if elemento.tag == "font" else None)
+        color = _color(valor)
+        if color is None:
+            return None
+        if color[3] <= _OPACIDAD_MINIMA_VISIBLE:
+            return "letra transparente"
+        fondo = self.fondo(elemento)
+        if fondo is not None and max(abs(a - b) for a, b in zip(color[:3], fondo)) < _CONTRASTE_MINIMO:
+            return "letra blanca sin fondo" if min(fondo) > 240 else "letra del color del fondo"
+        return None
+
+
+def estilo_oculta(estilo: str) -> bool:
+    return _motivo_estilo(_declaraciones(estilo)) is not None
+
+
+def color_sin_contraste(valor: str) -> bool:
+    color = _color(valor)
+    return color is not None and (color[3] <= _OPACIDAD_MINIMA_VISIBLE or min(color[:3]) > 255 - _CONTRASTE_MINIMO)
+
+
 def motivo_oculto(elemento) -> str | None:
-    estilo = elemento.get("style") or ""
-    if elemento.get("hidden") is not None:
-        return "atributo hidden"
-    if _OCULTO_POR_ESTILO.search(estilo):
-        return "estilo que lo oculta"
-    if _SIN_TAMANO.search(estilo) and _DESBORDE_OCULTO.search(estilo):
-        return "sin tamaño y con desborde oculto"
-    color = _COLOR.search(estilo)
-    valor = color.group(1) if color else elemento.get("color") if elemento.tag == "font" else None
-    if valor and _BLANCO.search(valor) and not _sobre_fondo_de_color(elemento):
-        return "letra blanca sin fondo"
-    return None
+    return _Estilos().motivo(elemento)
+
+
+def ocultos_html(raiz) -> tuple[list[tuple[object, str]], bool]:
+    estilos = _Estilos(raiz)
+    ocultos: list[tuple[object, str]] = []
+    pendientes = [raiz]
+    while pendientes:
+        elemento = pendientes.pop()
+        if not isinstance(elemento.tag, str) or elemento.tag in _SIN_TEXTO:
+            continue
+        motivo = estilos.motivo(elemento)
+        if motivo is None:
+            pendientes.extend(reversed(list(elemento)))
+        else:
+            ocultos.append((elemento, motivo))
+    return ocultos, bool(estilos.hoja and estilos.hoja.sin_evaluar)
 
 
 def _texto_de(elemento) -> str:
@@ -519,36 +867,28 @@ def _texto_de(elemento) -> str:
     return "".join(partes)
 
 
-def texto_oculto_html(contenido: str) -> tuple[str, str | None]:
+def _ocultos_de(contenido: str) -> tuple[str, str | None, bool]:
     try:
         raiz = lxml_html.document_fromstring(contenido.encode("utf-8", errors="replace"), parser=_PARSER_HTML)
     except (etree.LxmlError, ValueError):
-        return "", None
-    partes: list[str] = []
-    primero: str | None = None
-    pendientes = [raiz]
-    while pendientes:
-        elemento = pendientes.pop()
-        if not isinstance(elemento.tag, str) or elemento.tag in _SIN_TEXTO:
-            continue
-        motivo = motivo_oculto(elemento)
-        if motivo is None:
-            pendientes.extend(reversed(list(elemento)))
-            continue
-        texto = " ".join(_texto_de(elemento).split())
-        if texto:
-            partes.append(texto)
-            primero = primero or motivo
-    return "\n".join(partes), primero
+        return "", None, False
+    ocultos, sin_evaluar = ocultos_html(raiz)
+    textos = [(" ".join(_texto_de(elemento).split()), motivo) for elemento, motivo in ocultos]
+    textos = [(texto, motivo) for texto, motivo in textos if texto]
+    return "\n".join(t for t, _ in textos), textos[0][1] if textos else None, sin_evaluar
+
+
+def texto_oculto_html(contenido: str) -> tuple[str, str | None]:
+    return _ocultos_de(contenido)[:2]
 
 
 def _detectar_html(texto: str) -> list[Deteccion]:
     if "<" not in texto or not re.search(r"<\s*[a-zA-Z!][^<>]*>", texto):
         return []
     detecciones: list[Deteccion] = []
-    oculto, motivo = texto_oculto_html(texto)
-    if oculto:
-        detecciones.append(Deteccion("html_texto_oculto", motivo or ""))
+    oculto, motivo, sin_evaluar = _ocultos_de(texto)
+    if oculto or sin_evaluar:
+        detecciones.append(Deteccion("html_texto_oculto", motivo or "regla de estilo que oculta sin evaluar"))
     comentarios = " ".join(_comentarios_html(texto))
     if comentarios and _analizar(comentarios, 1):
         detecciones.append(Deteccion("html_comentario_con_instrucciones", "comentario HTML"))
@@ -637,6 +977,17 @@ def texto_de_html(contenido: str) -> tuple[str, list[Deteccion]]:
 def enlaces_de_html(contenido: str) -> list[str]:
     lector = _leer_html(contenido)
     return list(dict.fromkeys(lector.enlaces)) if lector else []
+
+
+_DATO_ESCRITO = re.compile(r"\d(?:[\s.,\-]?\d){4,}|[\w.+\-]+@[\w\-]+(?:\.[\w\-]+)+")
+_ENTRE_CIFRAS = re.compile(r"(?<=\d)[\s.,\-](?=\d)")
+_NO_ES_TEXTO_DEL_MENSAJE = re.compile(r"<[^<>\s]+>|\[cid:[^\]]*\]|(?:https?://|mailto:|tel:)\S+", re.IGNORECASE)
+
+
+def datos_solo_en_texto_plano(texto_plano: str, visible_html: str) -> bool:
+    visto = _ENTRE_CIFRAS.sub("", normalizar(visible_html)).lower()
+    propio = _NO_ES_TEXTO_DEL_MENSAJE.sub(" ", normalizar(texto_plano))
+    return any(_ENTRE_CIFRAS.sub("", dato.group(0)).lower() not in visto for dato in _DATO_ESCRITO.finditer(propio))
 
 
 REGLA_DATOS_PARA_PROMPT = (

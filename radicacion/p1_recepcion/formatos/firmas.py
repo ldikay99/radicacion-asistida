@@ -5,6 +5,7 @@ import hmac
 import io
 import os
 import re
+import socket
 import threading
 import time
 from collections import OrderedDict
@@ -14,7 +15,7 @@ from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
 from typing import TypeVar
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urlunsplit
 
 import pikepdf
 from asn1crypto import core
@@ -51,6 +52,7 @@ MAX_CERTIFICADOS = 500
 MAX_OBJETOS_PDF = 1_000_000
 MAX_REVISIONES_PDF = 1000
 MAX_DESCARGA = 10 * 1024 * 1024
+_PUERTOS = {"http": 80, "https": 443}
 TOLERANCIA_RELOJ = timedelta(minutes=5)
 _CACHE_VIGENCIA_S = 3600.0
 _CACHE_FALLA_S = 300.0
@@ -651,16 +653,44 @@ def _consultar(clave: tuple, url: str, politica: _Politica,
     return datos, nonce
 
 
-def _descargar(url: str, tiempo_s: float, cuerpo: bytes | None = None) -> bytes | None:
-    """GET (CRL) o POST (OCSP) con tiempo máximo, sin redirecciones y con tamaño máximo. None si falla."""
-    import httpx
+def _destino_publico(url: str) -> tuple[str, str, str] | None:
+    from radicacion.seguridad.urls import ip_publica
 
-    if urlsplit(url).scheme not in ("http", "https") or tiempo_s <= 0:
+    try:
+        partes = urlsplit(url)
+        puerto = partes.port
+    except ValueError:
+        return None
+    nombre = partes.hostname
+    if partes.scheme not in _PUERTOS or not nombre or "@" in partes.netloc:
         return None
     try:
-        with httpx.Client(timeout=tiempo_s, follow_redirects=False) as cliente:
-            peticion = (cliente.build_request("GET", url) if cuerpo is None else cliente.build_request(
-                "POST", url, content=cuerpo, headers={"Content-Type": "application/ocsp-request"}))
+        resueltas = sorted({r[4][0] for r in socket.getaddrinfo(nombre, puerto or _PUERTOS[partes.scheme],
+                                                                 type=socket.SOCK_STREAM)}, key=lambda ip: ":" in ip)
+    except (OSError, UnicodeError):
+        return None
+    # Todas las direcciones del nombre deben ser públicas; se conecta a una de las ya validadas.
+    if not resueltas or not all(ip_publica(ip) for ip in resueltas):
+        return None
+    sufijo = f":{puerto}" if puerto else ""
+    ip, anfitrion = (f"[{h}]" if ":" in h else h for h in (resueltas[0], nombre))
+    return urlunsplit((partes.scheme, ip + sufijo, partes.path or "/", partes.query, "")), anfitrion + sufijo, nombre
+
+
+def _descargar(url: str, tiempo_s: float, cuerpo: bytes | None = None) -> bytes | None:
+    import httpx
+
+    destino = _destino_publico(url) if tiempo_s > 0 else None
+    if destino is None:
+        return None
+    direccion, anfitrion, nombre = destino
+    cabeceras = {"Host": anfitrion} if cuerpo is None else {"Host": anfitrion,
+                                                             "Content-Type": "application/ocsp-request"}
+    limite = time.monotonic() + tiempo_s
+    try:
+        with httpx.Client(timeout=tiempo_s, follow_redirects=False, trust_env=False) as cliente:
+            peticion = cliente.build_request("GET" if cuerpo is None else "POST", direccion, content=cuerpo,
+                                             headers=cabeceras, extensions={"sni_hostname": nombre})
             respuesta = cliente.send(peticion, stream=True)
             try:
                 if respuesta.status_code != 200:
@@ -668,7 +698,7 @@ def _descargar(url: str, tiempo_s: float, cuerpo: bytes | None = None) -> bytes 
                 datos = bytearray()
                 for parte in respuesta.iter_bytes():
                     datos += parte
-                    if len(datos) > MAX_DESCARGA:
+                    if len(datos) > MAX_DESCARGA or time.monotonic() > limite:
                         return None
                 return bytes(datos)
             finally:

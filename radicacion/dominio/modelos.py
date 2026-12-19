@@ -48,6 +48,13 @@ class TipoGestion(str, Enum):
     NO_DETERMINADO = "no_determinado"
 
 
+class AutenticacionRemitente(str, Enum):
+    PASA = "pasa"
+    INTERNA = "interna"            # lo envió un buzón de la propia organización
+    FALLA = "falla"
+    DUDOSA = "dudosa"              # con resultados, pero ninguno prueba el dominio del remitente
+
+
 class TipoDocumento(str, Enum):
     CUERPO = "cuerpo"
     CAMPOS_FORMULARIO = "campos_formulario"
@@ -129,6 +136,9 @@ class MotivoRevision(str, Enum):
     REGISTRO_CANCELADA_POR_MUERTE = "registro_publico_cancelada_por_muerte"
     RECLASIFICACION_PQRD = "reclasificacion_pqrd"
     HILO_CERRADO_SIN_RADICAR = "hilo_cerrado_sin_radicar"   # llega en el hilo de un caso cerrado sin radicar
+    HILO_DE_OTRO_REMITENTE = "hilo_de_otro_remitente"       # responde al hilo de un caso quien no lo envió: no lo cambia
+    REMITENTE_NO_AUTENTICADO = "remitente_no_autenticado"   # el servidor de correo no pudo probar quién lo envió
+    IDENTIDAD_CAMBIADA = "identidad_cambiada"   # una evaluación posterior del caso trae otro documento
 
 
 MOTIVOS_DOCUMENTO = frozenset({MotivoRevision.DOCUMENTO_PROTEGIDO, MotivoRevision.DOCUMENTO_DANADO,
@@ -205,6 +215,7 @@ class Solicitud(Modelo):
     enviado_en: datetime | None = None      # encabezado Date del correo
     remitente: str | None = None
     remitente_nombre: str | None = None    # nombre visible del remitente en el canal (p. ej. "Nombre" <correo>)
+    autenticacion_remitente: AutenticacionRemitente | None = None   # None: el canal no la informa
     asunto: str | None = None
     cuerpo: str = ""
     cuerpo_html: str | None = None         # original HTML del canal: solo para la validación de seguridad; no se guarda
@@ -218,6 +229,7 @@ class Solicitud(Modelo):
     reclasificacion: OrigenReclasificacion | None = None
     reclasificaciones: list[str] = Field(default_factory=list)   # de PQRD, del mismo original: al radicar se avisa
     hilo_cerrado: str | None = None        # caso del mismo hilo cerrado sin radicar: no se reabre, el radicador lo ve
+    hilo_ajeno: str | None = None          # caso del mismo hilo que envió otro remitente: no se toca, el radicador lo ve
 
 
 class HallazgoSeguridad(Modelo):

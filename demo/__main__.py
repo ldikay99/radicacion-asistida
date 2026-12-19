@@ -74,13 +74,18 @@ def main(argv: list[str] | None = None) -> int:
     except (entorno.AmbienteNoPermitido, ValueError) as error:
         sys.stderr.write(f"No se inicia la demostración: {_motivo(error)}\n")
         return 2
+    from demo.servidor import SoloEsteEquipo, crear_servidor, solo_este_equipo
+    try:
+        solo_este_equipo(a.host)
+    except SoloEsteEquipo as error:
+        sys.stderr.write(f"No se inicia la demostración: {error}\n")
+        return 2
     from demo.buzon import desde_entorno
     from demo.llaves import Llaves
     from demo.motor import Motor, fuente_institucional
     from demo.radicacion_real import desde_configuracion
     from demo.formulario_web import FormularioWeb
     from demo.reclasificaciones import Reclasificaciones
-    from demo.servidor import crear_servidor
     from radicacion.app.contenedor import construir_formulario_web, construir_reclasificaciones
 
     sys.stdout.write("Preparando la bandeja de la demostración...\n")

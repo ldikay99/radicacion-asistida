@@ -43,12 +43,16 @@ const ICONO_ESTADO = { leido: "comillas", formulario: "formulario", prellenado: 
   registro: "edificio", confirmado: "check", registro_publico: "edificio", deducido: "regla", revisar: "alerta", falta: "cruz" };
 function chipEstado(e) {
   if (!e || !e.codigo) return "";
-  return `<span class="estado estado--${e.nivel}">${icono(ICONO_ESTADO[e.codigo] || "info")}${esc(e.rotulo)}</span>`;
+  return `<span class="estado estado--${esc(e.nivel)}">${icono(ICONO_ESTADO[e.codigo] || "info")}${esc(e.rotulo)}</span>`;
 }
 
 function esc(v) {
   return String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
+const ESTE = { $: "este" }, VALOR = { $: "valor" }, EVENTO = { $: "evento" };
+function al(evento, accion, ...datos) { return `data-al-${evento}="${esc(JSON.stringify([accion, ...datos]))}"`; }
+function copiar(texto, boton) { navigator.clipboard.writeText(texto); boton.textContent = "Copiado"; }
+function soltarConEnter(e, campo) { if (e.key === "Enter") campo.blur(); }
 function pct(v) { return v == null ? "—" : `${Math.round(v * 100)} %`; }
 function anillo(v, texto, clase = "") {
   const largo = 2 * Math.PI * 42, parte = Math.max(0, Math.min(1, v || 0));
@@ -69,8 +73,13 @@ function indicadores(c) {
 function iaDePrueba(c) { return !!(c && c.resultado && c.resultado.ia && c.resultado.ia.real === false); }
 function pags(n) { return plural(n, "pág.", "págs."); }
 function plural(n, uno, varios) { return `${n} ${n === 1 ? uno : (varios || uno + "s")}`; }
-async function api(ruta, opciones) {
-  const r = await fetch(ruta, opciones);
+const SESION = document.querySelector('meta[name="sesion"]').content;
+async function api(ruta, opciones = {}) {
+  const r = await fetch(ruta, { ...opciones, headers: { ...opciones.headers, "X-Sesion": SESION } });
+  if (r.status === 403 && opciones.method === "POST" && Date.now() - Number(sessionStorage.getItem("recarga") || 0) > 10000) {
+    sessionStorage.setItem("recarga", Date.now());   // el servidor se reinició: la página trae la sesión nueva
+    location.reload();
+  }
   if (!r.ok) throw new Error([409, 422].includes(r.status) ? (await r.json()).error : `respuesta ${r.status}`);
   return r.json();
 }
@@ -96,7 +105,7 @@ function tipoAdjunto(tipo) {
 }
 function adjuntoAbre(c, nombre, tipo, peso) {
   const d = documentosDe(c).find(x => x.anexo && x.nombre === nombre);
-  return d ? `<button type="button" class="adjunto-abre" title="Abrir ${esc(nombre)}" onclick="abrirVisor('${c.id}','${d.id}',1)">${adjunto(nombre, tipo, peso)}</button>` : adjunto(nombre, tipo, peso);
+  return d ? `<button type="button" class="adjunto-abre" title="Abrir ${esc(nombre)}" ${al("click", "abrirVisor", c.id, d.id, 1)}>${adjunto(nombre, tipo, peso)}</button>` : adjunto(nombre, tipo, peso);
 }
 function adjunto(nombre, tipo, peso) {
   return `<span class="adjunto">${tipoAdjunto(tipo)}<span class="adjunto__nombre">${esc(nombre)}</span><span class="adjunto__peso">${esc(peso)}</span></span>`;
@@ -107,13 +116,13 @@ function cifra(icon, nombre, valor, pie = "", nivel = "", texto = false) {
     ${pie ? `<span class="cifra__pie">${pie}</span>` : ""}</div></div>`;
 }
 function botonPaso(id, vista, texto) {
-  return `<button class="boton boton--primario boton--chico" onclick="ir('#/caso/${id}/${vista}')">${texto} ${icono("flecha")}</button>`;
+  return `<button class="boton boton--primario boton--chico" ${al("click", "ir", `#/caso/${id}/${vista}`)}>${texto} ${icono("flecha")}</button>`;
 }
 function barraCategorias(categorias, conLeyenda = true) {
   const total = categorias.reduce((n, c) => n + c.cantidad, 0) || 1;
   return `<div class="segmentos" role="img" aria-label="${esc(categorias.map(c => `${c.cantidad} ${c.rotulo.toLowerCase()}`).join(", "))}">
-      ${categorias.map((c, i) => `<span class="seg--${c.nivel}" title="${c.cantidad} ${esc(c.rotulo.toLowerCase())}" style="width:${(100 * c.cantidad / total).toFixed(2)}%;animation-delay:${i * 0.08}s"></span>`).join("")}</div>
-    <div class="leyenda" ${conLeyenda ? "" : "hidden"}>${categorias.map(c => `<span><i class="seg--${c.nivel}"></i><b>${c.cantidad}</b> ${esc(c.rotulo.toLowerCase())}</span>`).join("")}</div>`;
+      ${categorias.map((c, i) => `<span class="seg--${esc(c.nivel)}" title="${esc(c.cantidad)} ${esc(c.rotulo.toLowerCase())}" style="width:${(100 * c.cantidad / total).toFixed(2)}%;animation-delay:${i * 0.08}s"></span>`).join("")}</div>
+    <div class="leyenda" ${conLeyenda ? "" : "hidden"}>${categorias.map(c => `<span><i class="seg--${esc(c.nivel)}"></i><b>${esc(c.cantidad)}</b> ${esc(c.rotulo.toLowerCase())}</span>`).join("")}</div>`;
 }
 
 function marcarPosiciones(texto, info) {
@@ -141,7 +150,7 @@ async function iniciar() {
   app.innerHTML = `<div class="tarjeta"><span class="cargando">Cargando la bandeja…</span></div>`;
   try { estado.general = await api(rutaEstado()); }
   catch (e) {
-    app.innerHTML = `<div class="tarjeta estado-lista"><span>No se pudo cargar la bandeja.</span><button class="boton boton--secundario boton--chico" onclick="iniciar()">Reintentar</button></div>`;
+    app.innerHTML = `<div class="tarjeta estado-lista"><span>No se pudo cargar la bandeja.</span><button class="boton boton--secundario boton--chico" ${al("click", "iniciar")}>Reintentar</button></div>`;
     return;
   }
   document.getElementById("modo-ia").textContent = estado.general.ia.rotulo;
@@ -164,7 +173,7 @@ function pintarLlaves(llaves) {
   estado.llaves = llaves;
   if (!llaves || !(estado.general.buzon || llaves.radicar.activa || llaves.mover.activa) || JSON.stringify(llaves) === antes) return;
   document.getElementById("llaves").innerHTML = Object.entries(llaves).map(([k, l]) =>
-    `<button class="llave ${l.activa ? "llave--activa" : ""}" role="switch" aria-checked="${l.activa}" onclick="tocarLlave('${k}')" title="${esc(l.impedimento || (l.activa ? "Encendido: toque para apagar" : "Apagado: toque para encender"))}">
+    `<button class="llave ${l.activa ? "llave--activa" : ""}" role="switch" aria-checked="${l.activa}" ${al("click", "tocarLlave", k)} title="${esc(l.impedimento || (l.activa ? "Encendido: toque para apagar" : "Apagado: toque para encender"))}">
       <span class="llave__riel"></span>${esc(l.nombre)}</button>`).join("");
   document.body.classList.toggle("flujo-real", llaves.radicar.activa || llaves.mover.activa);
   if (antes && vistaDe(location.hash.split("/")[2]) === "decision") pintar();
@@ -184,7 +193,7 @@ function avisar(titulo, texto) { preguntar(titulo, texto); }
 function preguntar(titulo, texto, si = "", hacer = null, otra = null) {
   const modal = document.getElementById("modal");
   modal.innerHTML = `<div class="aviso-modal__caja" role="dialog" aria-modal="true" aria-label="${esc(titulo)}"><h2>${esc(titulo)}</h2><p>${esc(texto)}</p>
-    <div class="aviso-modal__botones"><button class="boton boton--secundario" onclick="cerrarModal()">${hacer ? "Cancelar" : "Cerrar"}</button>
+    <div class="aviso-modal__botones"><button class="boton boton--secundario" ${al("click", "cerrarModal")}>${hacer ? "Cancelar" : "Cerrar"}</button>
     ${otra ? `<button class="boton boton--secundario" id="modal-otra">${esc(otra[0])}</button>` : ""}
     ${hacer ? `<button class="boton boton--primario" id="modal-si">${esc(si)}</button>` : ""}</div></div>`;
   modal.hidden = false;
@@ -214,38 +223,43 @@ function buscarBuzon(texto) {
   clearTimeout(buzon.espera);
   buzon.espera = setTimeout(() => refrescarBandeja(true), 250);
 }
+function quitarBuzon(id) {
+  preguntar("Quitar el buzón", "Se borra su permiso de este equipo. Los correos ya procesados se conservan.", "Quitar", () => accionBuzon("quitar", null, id));
+}
+function alternarGuardados() { buzon.guardados = !buzon.guardados; vistaBandeja(); refrescarBandeja(true); }
+function reintentarLista() { refrescarBandeja(true); vistaBandeja(); }
 function masBuzon(boton) { boton.disabled = true; buzon.cantidad += 50; refrescarBandeja(true); }
 function panelBuzones(b) {
   const a = b.activo;
   const fila = x => `<li class="buzones__uno ${a && x.id === a.id ? "buzones__uno--activo" : ""}">
-      <button class="buzones__ver" onclick="accionBuzon('ver', this, '${x.id}')" ${a && x.id === a.id ? 'aria-current="true"' : ""}>${icono("correo")}<span class="buzones__cuenta">${esc(x.cuenta)}</span>
+      <button class="buzones__ver" ${al("click", "accionBuzon", "ver", ESTE, x.id)} ${a && x.id === a.id ? 'aria-current="true"' : ""}>${icono("correo")}<span class="buzones__cuenta">${esc(x.cuenta)}</span>
         <span class="etiqueta etiqueta--${x.error ? "falta" : x.conectado ? "ok" : "neutra"}">${x.error ? "Con problemas" : x.conectado ? "Conectado" : "Desconectado"}</span></button>
-      <span class="buzones__acciones">${x.conectado ? `<button class="enlace-btn" onclick="accionBuzon('desconectar', this, '${x.id}')">Desconectar</button>` : ""}
-        ${!x.con_clave || !x.conectado ? `<button class="enlace-btn" onclick="accionBuzon('reconectar', this, '${x.id}')">${x.conectado ? "Renovar permiso" : "Conectar"}</button>` : ""}
-        ${x.con_clave ? "" : `<button class="enlace-btn" onclick="preguntar('Quitar el buzón', 'Se borra su permiso de este equipo. Los correos ya procesados se conservan.', 'Quitar', () => accionBuzon('quitar', null, '${x.id}'))">Quitar</button>`}</span></li>`;
+      <span class="buzones__acciones">${x.conectado ? `<button class="enlace-btn" ${al("click", "accionBuzon", "desconectar", ESTE, x.id)}>Desconectar</button>` : ""}
+        ${!x.con_clave || !x.conectado ? `<button class="enlace-btn" ${al("click", "accionBuzon", "reconectar", ESTE, x.id)}>${x.conectado ? "Renovar permiso" : "Conectar"}</button>` : ""}
+        ${x.con_clave ? "" : `<button class="enlace-btn" ${al("click", "quitarBuzon", x.id)}>Quitar</button>`}</span></li>`;
   return `<section class="tarjeta buzones"><div class="tarjeta__cabeza"><h2>${icono("bandeja")}Buzones</h2>
-      ${b.formas && !b.ingreso ? `<button class="boton boton--secundario boton--chico" onclick="accionBuzon('agregar', this)">Agregar buzón</button>` : ""}</div>
+      ${b.formas && !b.ingreso ? `<button class="boton boton--secundario boton--chico" ${al("click", "accionBuzon", "agregar", ESTE)}>Agregar buzón</button>` : ""}</div>
     ${b.lista.length ? `<ul class="buzones__lista">${b.lista.map(fila).join("")}</ul>` : `<p>Agregue un buzón para ver los correos que llegan.</p>`}
     ${panelIngreso(b)}
-    <div class="buzones__pie">${b.destinos.length ? `<div class="buzon__campo buzones__destino"><span>Al radicar, mover el correo a</span>${elegir({ clave: "buzon:destino", valor: b.destino ? b.destino.id : "", mostrar: b.destino ? b.destino.nombre : "", vacio: "Elija una carpeta", opciones: b.destinos.map(c => [c.id, c.nombre]), alElegir: v => accionBuzon("destino", null, v) })}</div>` : ""}<button class="enlace-btn" onclick="buzon.guardados = !buzon.guardados; vistaBandeja(); refrescarBandeja(true)">${buzon.guardados ? "Volver al buzón" : "Ver los casos guardados"}</button></div></section>`;
+    <div class="buzones__pie">${b.destinos.length ? `<div class="buzon__campo buzones__destino"><span>Al radicar, mover el correo a</span>${elegir({ clave: "buzon:destino", valor: b.destino ? b.destino.id : "", mostrar: b.destino ? b.destino.nombre : "", vacio: "Elija una carpeta", opciones: b.destinos.map(c => [c.id, c.nombre]), alElegir: v => accionBuzon("destino", null, v) })}</div>` : ""}<button class="enlace-btn" ${al("click", "alternarGuardados")}>${buzon.guardados ? "Volver al buzón" : "Ver los casos guardados"}</button></div></section>`;
 }
 function panelIngreso(b) {
   const i = b.ingreso;
   if (!i && !b.error) return "";
   return `<div class="ingreso">
-    ${i ? `<ol class="ingreso__pasos"><li>Abra <a href="${esc(i.direccion)}" target="_blank" rel="noopener noreferrer">${esc(i.direccion.replace("https://", ""))}</a></li>
-        <li>Escriba este código:<div class="ingreso__codigo"><b>${esc(i.codigo)}</b><button class="boton boton--secundario boton--chico" onclick="navigator.clipboard.writeText('${esc(i.codigo)}'); this.textContent = 'Copiado'">Copiar</button></div></li>
+    ${i ? `<ol class="ingreso__pasos"><li>Abra <a href="${esc(/^https:\/\//.test(i.direccion) ? i.direccion : "#")}" target="_blank" rel="noopener noreferrer">${esc(i.direccion.replace("https://", ""))}</a></li>
+        <li>Escriba este código:<div class="ingreso__codigo"><b>${esc(i.codigo)}</b><button class="boton boton--secundario boton--chico" ${al("click", "copiar", i.codigo, ESTE)}>Copiar</button></div></li>
         <li>Entre con la cuenta del buzón y acepte el permiso de lectura.</li></ol>
       <p class="nota ingreso__espera"><span class="cargando">Esperando el ingreso…</span><span>El código sirve hasta las ${new Date(i.vence_en * 1000).toLocaleTimeString("es-CO", { hour: "numeric", minute: "2-digit" })}</span></p>` : ""}
     ${b.error ? `<div class="aviso aviso--alerta">${icono("alerta")}${esc(b.error)}</div>` : ""}
-    <div class="ingreso__botones">${b.formas > 1 ? `<button class="boton boton--secundario boton--chico" onclick="accionBuzon('otra', this)">Probar otra forma de ingreso</button>` : ""}
-      <button class="enlace-btn" onclick="accionBuzon('cancelar', this)">Cancelar</button></div></div>`;
+    <div class="ingreso__botones">${b.formas > 1 ? `<button class="boton boton--secundario boton--chico" ${al("click", "accionBuzon", "otra", ESTE)}>Probar otra forma de ingreso</button>` : ""}
+      <button class="enlace-btn" ${al("click", "accionBuzon", "cancelar", ESTE)}>Cancelar</button></div></div>`;
 }
 function barraBuzon(g) {
   const b = g.buzon.activo;
   return `${b.error ? `<div class="aviso aviso--alerta">${icono("alerta")}${esc(b.error)}</div>` : ""}
     <div class="buzon"><div class="buzon__campo"><span>Carpeta</span>${elegir({ clave: "buzon:carpeta", valor: b.carpeta || "", mostrar: (b.carpetas.find(c => c.id === b.carpeta) || {}).nombre || "", vacio: "Elija una carpeta", opciones: b.carpetas.map(c => [c.id, `${c.nombre} (${c.total})`]), alElegir: v => accionBuzon("carpeta", null, v) })}</div>
-      <label class="buzon__campo buzon__campo--ancho">Buscar<input id="buzon-buscar" type="search" value="${esc(buzon.buscar)}" placeholder="Remitente, asunto o texto" oninput="buscarBuzon(this.value)"></label>
+      <label class="buzon__campo buzon__campo--ancho">Buscar<input id="buzon-buscar" type="search" value="${esc(buzon.buscar)}" placeholder="Remitente, asunto o texto" ${al("input", "buscarBuzon", VALOR)}></label>
       <span class="nota buzon__estado">${b.completa ? "Al día con el buzón" : `<span class="cargando">Trayendo correos…</span>`}</span></div>`;
 }
 
@@ -254,7 +268,7 @@ function avisoAutomatico(a) {
   const d = new Date(a.desde), hoy = d.toDateString() === new Date().toDateString();
   const desde = `${hoy ? "" : d.toLocaleDateString("es-CO", { day: "numeric", month: "short" }) + ", "}${d.toLocaleTimeString("es-CO", { hour: "numeric", minute: "2-digit" })}`;
   const partes = [`${a.hechos} ${a.hechos === 1 ? "listo" : "listos"}`, a.caso ? "1 en proceso" : "", a.en_espera ? `${a.en_espera} en espera` : "",
-    a.sin_terminar ? `<button type="button" class="enlace-btn" onclick="irSinTerminar()">${a.sin_terminar} sin terminar</button>` : ""];
+    a.sin_terminar ? `<button type="button" class="enlace-btn" ${al("click", "irSinTerminar")}>${a.sin_terminar} sin terminar</button>` : ""];
   return `<div class="aviso aviso--${a.error ? "alerta" : "info"}" role="status" title="Desde las ${esc(desde)}">${icono(a.error ? "alerta" : "chispa")}<span><b>Automático:</b> ${a.error ? esc(a.error) : partes.filter(Boolean).join(" · ")}</span></div>`;
 }
 function irSinTerminar() {
@@ -287,7 +301,7 @@ async function refrescarBandeja(siempre = false) {
 
 function pintar() {
   const partes = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
-  if (partes[0] === "caso" && partes[1]) {
+  if (partes[0] === "caso" && /^[a-z0-9-]{1,80}$/.test(partes[1] || "")) {
     const vista = partes[2] || "recepcion";
     cargarCorrida(partes[1]);
     pintarPasos(partes[1], vista);
@@ -319,13 +333,13 @@ function pintarPasos(id, vista) {
   const m = c && mensajeBandeja(c.caso);
   const titulo = r ? (r.presentacion && r.presentacion.asunto) || (r.correo && r.correo.de && r.correo.de.nombre) || "" : (m && m.asunto) || "";
   navPasos.hidden = false;
-  navPasos.innerHTML = `<button class="volver" onclick="ir('#/')">${icono("izquierda")}Bandeja de entrada</button>
+  navPasos.innerHTML = `<button class="volver" ${al("click", "ir", "#/")}>${icono("izquierda")}Bandeja de entrada</button>
     ${titulo && vista !== "analisis" ? `<span class="caso-titulo" title="${esc(titulo)}">${esc(titulo)}</span>` : ""}
     <div class="pasos__lista">` + pasos.map(([clave, nombre], i) => `${i ? '<span class="paso-sep" aria-hidden="true"></span>' : ""}
       <button class="paso ${i === actual ? "paso--activo" : ""} ${i < actual && listo ? "paso--hecho" : ""}" ${i > 0 && !listo ? "disabled" : ""}
-        ${i === actual ? 'aria-current="step"' : ""} onclick="ir('#/caso/${id}/${clave}')"><b>${i < actual && listo ? icono("check") : i + 1}</b>${nombre}</button>`).join("") + `</div>
-    ${listo && r ? `<button class="boton boton--secundario boton--chico pasos__reprocesar" onclick="procesar('${c.caso}', this, '${c.id}')" title="${esc(cuandoProceso(c))}. Vuelve a leer y analizar el correo">${icono("reloj")}Reprocesar</button>
-    <button class="boton boton--secundario boton--chico pasos__docs ${vista === "analisis" ? "pasos__docs--alado" : ""}" onclick="abrirVisor('${id}')">${icono("clip")}Documentos (${documentosDe(c).length})</button>` : ""}`;
+        ${i === actual ? 'aria-current="step"' : ""} ${al("click", "ir", `#/caso/${id}/${clave}`)}><b>${i < actual && listo ? icono("check") : i + 1}</b>${nombre}</button>`).join("") + `</div>
+    ${listo && r ? `<button class="boton boton--secundario boton--chico pasos__reprocesar" ${al("click", "procesar", c.caso, ESTE, c.id)} title="${esc(cuandoProceso(c))}. Vuelve a leer y analizar el correo">${icono("reloj")}Reprocesar</button>
+    <button class="boton boton--secundario boton--chico pasos__docs ${vista === "analisis" ? "pasos__docs--alado" : ""}" ${al("click", "abrirVisor", id)}>${icono("clip")}Documentos (${documentosDe(c).length})</button>` : ""}`;
 }
 
 function cuandoProceso(x) {
@@ -394,9 +408,9 @@ function listaCorreos(g, real, guardados) {
         </div>
       </div>
       <div class="correo-item__lado"><div class="correo-fecha">${horaCorreo(m.recibido)}</div>
-        <div class="correo-item__botones">${visto && !m.en_curso && r.listos != null ? `<span class="correo-item__listos" title="Datos listos">${anillo(r.listos, "Datos listos", "anillo--chico")}</span>` : ""}${m.en_curso ? `<button class="boton boton--secundario boton--chico" onclick="procesar('${m.id}', this)">Ver avance</button>`
-          : visto ? `<button class="boton boton--secundario boton--chico" onclick="procesar('${m.id}', this, '${m.vista || ""}')" title="Vuelve a leer y analizar el correo">${icono("reloj")}Reprocesar</button><button class="boton boton--primario boton--chico" onclick="ir('#/caso/${m.corrida}/analisis')">Abrir</button>`
-          : `<button class="boton boton--primario boton--chico" onclick="procesar('${m.id}', this, '${m.vista || ""}')">${icono("chispa")}Procesar</button>`}</div></div>
+        <div class="correo-item__botones">${visto && !m.en_curso && r.listos != null ? `<span class="correo-item__listos" title="Datos listos">${anillo(r.listos, "Datos listos", "anillo--chico")}</span>` : ""}${m.en_curso ? `<button class="boton boton--secundario boton--chico" ${al("click", "procesar", m.id, ESTE)}>Ver avance</button>`
+          : visto ? `<button class="boton boton--secundario boton--chico" ${al("click", "procesar", m.id, ESTE, m.vista || "")} title="Vuelve a leer y analizar el correo">${icono("reloj")}Reprocesar</button><button class="boton boton--primario boton--chico" ${al("click", "ir", `#/caso/${m.corrida}/analisis`)}>Abrir</button>`
+          : `<button class="boton boton--primario boton--chico" ${al("click", "procesar", m.id, ESTE, m.vista || "")}>${icono("chispa")}Procesar</button>`}</div></div>
     </li>`;
   }).join("");
   const { total, con_anexos: conAnexos, escaneados, procesados: hechos } = g.resumen;
@@ -408,11 +422,11 @@ function listaCorreos(g, real, guardados) {
       ${cifra("check", "Procesados", `${hechos} de ${total}`)}
     </div>
     <div class="tarjeta tarjeta--lista">${items ? `<ul class="correos">${items}</ul>` : `<p class="vacio" style="padding:1.25rem">${real && !b.activo.completa ? "Trayendo los correos del buzón…" : buzon.buscar ? "Ningún correo coincide con la búsqueda." : "No hay mensajes."}</p>`}</div>
-    ${g.coinciden > g.bandeja.length ? `<div class="buzon__mas"><button class="boton boton--secundario" onclick="masBuzon(this)">Ver más (${g.bandeja.length} de ${g.coinciden})</button></div>` : ""}`}`;
+    ${g.coinciden > g.bandeja.length ? `<div class="buzon__mas"><button class="boton boton--secundario" ${al("click", "masBuzon", ESTE)}>Ver más (${g.bandeja.length} de ${g.coinciden})</button></div>` : ""}`}`;
 }
 function listaFallida() {
   return `<div class="tarjeta tarjeta--lista"><div class="estado-lista"><span>No se pudo mostrar esta lista.</span>
-    <button type="button" class="boton boton--secundario boton--chico" onclick="refrescarBandeja(true); vistaBandeja()">Reintentar</button></div></div>`;
+    <button type="button" class="boton boton--secundario boton--chico" ${al("click", "reintentarLista")}>Reintentar</button></div></div>`;
 }
 
 function selectorBandeja(g) {
@@ -420,8 +434,8 @@ function selectorBandeja(g) {
   if (!r && !w) return "";
   const pqrd = !!r && buzon.vista === "pqrd", web = !!w && buzon.vista === "web", n = r ? cuantos(r.lista) : 0;
   return `<div class="vista-bandeja" role="tablist" aria-label="Qué ver en la bandeja">
-    <button type="button" role="tab" class="vista-bandeja__op ${pqrd || web ? "" : "vista-bandeja__op--activa"}" aria-selected="${!pqrd && !web}" onclick="verBandeja('')">${icono("correo")}Correos</button>
-    ${r ? `<button type="button" role="tab" class="vista-bandeja__op ${pqrd ? "vista-bandeja__op--activa" : ""}" aria-selected="${pqrd}" onclick="verBandeja('pqrd')">${icono("formulario")}Reclasificaciones de PQRD pendientes${n ? `<span class="vista-bandeja__cuenta">${n}</span>` : ""}</button>` : ""}
+    <button type="button" role="tab" class="vista-bandeja__op ${pqrd || web ? "" : "vista-bandeja__op--activa"}" aria-selected="${!pqrd && !web}" ${al("click", "verBandeja", "")}>${icono("correo")}Correos</button>
+    ${r ? `<button type="button" role="tab" class="vista-bandeja__op ${pqrd ? "vista-bandeja__op--activa" : ""}" aria-selected="${pqrd}" ${al("click", "verBandeja", "pqrd")}>${icono("formulario")}Reclasificaciones de PQRD pendientes${n ? `<span class="vista-bandeja__cuenta">${n}</span>` : ""}</button>` : ""}
     ${pestanaWeb(w, web)}</div>`;
 }
 function verBandeja(vista) { buzon.vista = vista; vistaBandeja(); }
@@ -436,7 +450,7 @@ function avisoConsulta(x, cual) {
   return x.error ? `<div class="aviso aviso--alerta">${icono("alerta")}<span>${esc(x.error)}</span>${botonReintentar(cual)}</div>` : "";
 }
 function botonReintentar(cual) {
-  return `<button type="button" class="boton boton--secundario boton--chico" onclick="reintentarConsulta('${cual}', this)">Reintentar</button>`;
+  return `<button type="button" class="boton boton--secundario boton--chico" ${al("click", "reintentarConsulta", cual, ESTE)}>Reintentar</button>`;
 }
 async function reintentarConsulta(cual, boton) {
   if (boton) boton.disabled = true;
@@ -447,7 +461,7 @@ async function reintentarConsulta(cual, boton) {
 function pestanaWeb(w, activa) {
   if (!w) return "";
   const n = varios(w.lista).filter(m => cuantos(m.faltantes) + cuantos(m.incoherencias) + cuantos(m.duplicados) + cuantos(m.correos)).length;
-  return `<button type="button" role="tab" class="vista-bandeja__op ${activa ? "vista-bandeja__op--activa" : ""}" aria-selected="${activa}" onclick="verBandeja('web')">${icono("formulario")}Formulario web${n ? `<span class="vista-bandeja__cuenta">${n}</span>` : ""}</button>`;
+  return `<button type="button" role="tab" class="vista-bandeja__op ${activa ? "vista-bandeja__op--activa" : ""}" aria-selected="${activa}" ${al("click", "verBandeja", "web")}>${icono("formulario")}Formulario web${n ? `<span class="vista-bandeja__cuenta">${n}</span>` : ""}</button>`;
 }
 function listaWeb(w) {
   const lista = varios(w.lista), items = lista.map(itemWeb).join("");
@@ -516,25 +530,25 @@ function itemPqrd(m) {
           ${r.tipo_solicitud ? `<span class="correo-item__tipo">${esc(r.tipo_solicitud)}</span>` : ""}<span class="nota">${esc(cuandoProceso(m))}</span>` : m.fallo ? `<span class="etiqueta etiqueta--falta">El último intento no terminó</span>` : `<span class="etiqueta etiqueta--neutra">Sin procesar</span>`}
       </div></div>
     <div class="correo-item__lado"><div class="correo-fecha">${horaCorreo(p.fecha_pqrd || m.recibido)}</div>
-      <div class="correo-item__botones">${r && !m.en_curso && r.listos != null ? `<span class="correo-item__listos" title="Datos listos">${anillo(r.listos, "Datos listos", "anillo--chico")}</span>` : ""}${m.en_curso ? `<button class="boton boton--secundario boton--chico" onclick="procesar('${m.id}', this)">Ver avance</button>`
-        : r ? `<button class="boton boton--secundario boton--chico" onclick="procesar('${m.id}', this, '${m.vista || ""}')" title="Vuelve a leer y analizar la solicitud">${icono("reloj")}Reprocesar</button><button class="boton boton--primario boton--chico" onclick="ir('#/caso/${m.corrida}/decision')">Abrir</button>`
-        : `<button class="boton boton--primario boton--chico" onclick="procesar('${m.id}', this, '${m.vista || ""}')">${icono("chispa")}Procesar</button>`}</div></div>
+      <div class="correo-item__botones">${r && !m.en_curso && r.listos != null ? `<span class="correo-item__listos" title="Datos listos">${anillo(r.listos, "Datos listos", "anillo--chico")}</span>` : ""}${m.en_curso ? `<button class="boton boton--secundario boton--chico" ${al("click", "procesar", m.id, ESTE)}>Ver avance</button>`
+        : r ? `<button class="boton boton--secundario boton--chico" ${al("click", "procesar", m.id, ESTE, m.vista || "")} title="Vuelve a leer y analizar la solicitud">${icono("reloj")}Reprocesar</button><button class="boton boton--primario boton--chico" ${al("click", "ir", `#/caso/${m.corrida}/decision`)}>Abrir</button>`
+        : `<button class="boton boton--primario boton--chico" ${al("click", "procesar", m.id, ESTE, m.vista || "")}>${icono("chispa")}Procesar</button>`}</div></div>
   </li>`;
 }
 function radicadoPqrd(x) {
   const cuando = x.horas == null ? "" : x.horas < 1 ? "a la misma hora" : x.horas < 48 ? `a ${plural(x.horas, "hora")}` : `a ${plural(Math.round(x.horas / 24), "día")}`;
   return `<li class="pqrd__radicado"><b>${esc(x.numero)}</b><span>${esc([x.tipo_solicitud, x.fecha ? fecha(x.fecha) : "", cuando ? `${cuando} del PQRD` : ""].filter(Boolean).join(" · "))}</span>
-    ${x.mismo_correo ? `<span class="etiqueta etiqueta--aviso">Mismo remitente</span>` : ""}<button type="button" class="enlace-btn" onclick="navigator.clipboard.writeText('${esc(x.numero)}'); this.textContent = 'Copiado'">Copiar número</button></li>`;
+    ${x.mismo_correo ? `<span class="etiqueta etiqueta--aviso">Mismo remitente</span>` : ""}<button type="button" class="enlace-btn" ${al("click", "copiar", x.numero, ESTE)}>Copiar número</button></li>`;
 }
 function correoPqrd(casoId) {
   const m = ((estado.general || {}).bandeja || []).find(x => x.id === casoId);
   if (!m) return `<li class="pqrd__radicado"><b>Correo ya recibido</b><span>Está en el buzón de Medicina Laboral</span></li>`;
   return `<li class="pqrd__radicado"><b>${esc(quien(m))}</b><span>${esc(m.asunto || "")} · ${fecha(m.recibido)}</span>
     ${m.radicado ? `<span class="etiqueta etiqueta--ok">${icono("check")}Radicado ${esc(m.radicado)}</span>` : ""}
-    ${m.corrida ? `<button type="button" class="enlace-btn" onclick="ir('#/caso/${m.corrida}/recepcion')">Abrir el correo</button>` : ""}</li>`;
+    ${m.corrida ? `<button type="button" class="enlace-btn" ${al("click", "ir", `#/caso/${m.corrida}/recepcion`)}>Abrir el correo</button>` : ""}</li>`;
 }
 function tarjetaPqrd(o) {
-  const docs = o.documentos.length ? `<ul class="pqrd__docs">${o.documentos.map(d => `<li>${tipoAdjunto(d.formato === "PDF" ? "application/pdf" : "")}<span>${esc(d.nombre)}</span><span class="nota">${esc(d.formato)} · ${d.tamano_kb} KB</span></li>`).join("")}</ul>
+  const docs = o.documentos.length ? `<ul class="pqrd__docs">${o.documentos.map(d => `<li>${tipoAdjunto(d.formato === "PDF" ? "application/pdf" : "")}<span>${esc(d.nombre)}</span><span class="nota">${esc(d.formato)} · ${esc(d.tamano_kb)} KB</span></li>`).join("")}</ul>
       <p class="nota">Estos documentos se abren en el gestor documental, en el radicado ${esc(o.numero_pqrd)}.</p>` : `<p class="vacio">El radicado de PQRD no tiene documentos.</p>`;
   return `<section class="tarjeta pqrd"><div class="tarjeta__cabeza"><h2>${icono("formulario")}Radicado de PQRD ${esc(o.numero_pqrd)}</h2>
       <span class="etiqueta etiqueta--neutra">${o.estado === "PENDIENTE" ? "Por aprobar en PQRD" : "Por decidir en Medicina Laboral"}</span></div>
@@ -647,7 +661,7 @@ function vistaRecepcion(c) {
   const docs = documentosLeidos(c);
   app.innerHTML = `${avisoAsociados(c)}${r && r.reclasificacion ? tarjetaPqrd(r.reclasificacion) : ""}
     ${c.resultado ? `<section class="tarjeta tarjeta--indicadores">${indicadores(c)}
-      <button class="boton boton--secundario" onclick="repasar('${c.id}')">${icono("lupa")}Ver cómo se analizó</button></section>` : ""}
+      <button class="boton boton--secundario" ${al("click", "repasar", c.id)}>${icono("lupa")}Ver cómo se analizó</button></section>` : ""}
     <div class="rejilla rejilla--recepcion">
       <div class="pila">${tarjetaCorreo(c.id, r, null, false, true)}${tarjetaSeguridadAnexos(c)}</div>
       <div class="pila">${tarjetaLector(c, docs)}</div>
@@ -706,7 +720,7 @@ function tarjetaLector(c, docs) {
     const mini = d.paginas.find(p => p.miniatura);
     const dentro = docs.filter(x => x.id.startsWith(d.id + ":")).length;
     const escaneadas = d.paginas.filter(p => p.es_imagen).length;
-    return `<button class="pestana" data-doc="${d.id}" onclick="mostrarPaginaLector('${c.id}','${d.id}',1)">
+    return `<button class="pestana" data-doc="${d.id}" ${al("click", "mostrarPaginaLector", c.id, d.id, 1)}>
       <span class="pestana__mini">${mini ? `<img src="/api/corridas/${c.id}/imagen/${mini.miniatura}" alt="">` : tipoAdjunto(d.mime)}</span>
       <span class="pestana__texto"><span class="pestana__nombre">${esc(d.nombre)}</span>
         <span class="pestana__estado"><span class="pestana__hecho">${icono("check")}${dentro && !d.paginas.length ? `${plural(dentro, "documento", "documentos")} adentro` : pags(d.paginas.length)}${escaneadas ? ` · ${plural(escaneadas, "escaneada", "escaneadas")}` : ""}${calidadDe(d.paginas) == null ? "" : ` · lectura <b>${pct(calidadDe(d.paginas))}</b>`}</span></span></span></button>`;
@@ -740,10 +754,10 @@ function mostrarPaginaLector(id, docId, numero) {
     if (a.left < f.left || a.right > f.right) fila.scrollLeft += a.left - f.left - 8;
   }
   const metodo = p.es_imagen ? `<span class="metodo metodo--ocr">${icono("lupa")}Escaneada</span>` : `<span class="metodo">${icono("documento")}Texto</span>`;
-  const tiras = d.paginas.length > 1 ? `<div class="tira">${d.paginas.map(x => `<button class="tira__pag ${x.numero === p.numero ? "tira__pag--activa" : ""}" onclick="mostrarPaginaLector('${id}','${docId}',${x.numero})">${x.miniatura ? `<img loading="lazy" src="/api/corridas/${id}/imagen/${x.miniatura}" alt="">` : ""}<span>${x.numero}</span></button>`).join("")}</div>` : "";
+  const tiras = d.paginas.length > 1 ? `<div class="tira">${d.paginas.map(x => `<button class="tira__pag ${x.numero === p.numero ? "tira__pag--activa" : ""}" ${al("click", "mostrarPaginaLector", id, docId, x.numero)}>${x.miniatura ? `<img loading="lazy" src="/api/corridas/${id}/imagen/${x.miniatura}" alt="">` : ""}<span>${x.numero}</span></button>`).join("")}</div>` : "";
   caja.innerHTML = `<div class="lector__hoja">
       <div class="lector__meta">${metodo}<span class="nota">Pág. ${p.numero} de ${d.paginas.length}${p.calidad != null ? ` · lectura ${pct(p.calidad)}` : ""}</span></div>
-      <div class="escaner">${p.imagen ? `<img src="/api/corridas/${id}/imagen/${p.imagen}" alt="Página ${p.numero} de ${esc(d.nombre)}" onclick="abrirVisor('${id}','${docId}',${p.numero})">` : `${tablaHoja(textoPagina(p)) ? `<div class="hoja-tabla">${tablaHoja(textoPagina(p))}</div>` : `<div class="escaner__sin">${tipoAdjunto(d.mime)}</div>`}`}</div>
+      <div class="escaner">${p.imagen ? `<img src="/api/corridas/${id}/imagen/${p.imagen}" alt="Página ${p.numero} de ${esc(d.nombre)}" ${al("click", "abrirVisor", id, docId, p.numero)}>` : `${tablaHoja(textoPagina(p)) ? `<div class="hoja-tabla">${tablaHoja(textoPagina(p))}</div>` : `<div class="escaner__sin">${tipoAdjunto(d.mime)}</div>`}`}</div>
       ${tiras}</div>
     <div class="lector__texto"><div class="rotulo">Texto de la página</div>
       <div class="texto-leido texto-leido--lector" id="lector-texto">${htmlTextoPagina(p) || '<span class="vacio">La página no tiene texto</span>'}</div></div>`;
@@ -776,7 +790,7 @@ function tarjetaCorreo(id, r, marcas = null, evidencia = false, compacto = false
   const enCuerpo = marcas && marcas.cuerpo, enAsunto = !enCuerpo && marcas && marcas.asunto;
   const asunto = co.asunto ? `<div class="correo__asunto">${marcarPosiciones(co.asunto, enAsunto)}</div>` : `<span class="correo__sin-asunto">Sin asunto</span>`;
   const cuerpo = marcarPosiciones(co.cuerpo || "", enCuerpo);
-  const adjuntos = co.adjuntos.map(a => `<button class="adjunto-vista" onclick="abrirVisor('${id}','${a.id}',1)" ${a.bloqueado ? "disabled" : ""} title="Abrir ${esc(a.nombre)}">
+  const adjuntos = co.adjuntos.map(a => `<button class="adjunto-vista" ${al("click", "abrirVisor", id, a.id, 1)} ${a.bloqueado ? "disabled" : ""} title="Abrir ${esc(a.nombre)}">
       ${a.miniatura ? `<img loading="lazy" src="/api/corridas/${id}/imagen/${a.miniatura}" alt="">` : `<span class="adjunto-vista__sin">${tipoAdjunto(a.mime)}</span>`}
       <span class="adjunto-vista__nombre">${esc(a.nombre)}</span>
       <span class="adjunto-vista__meta">${esc(a.tipo || "")}${a.paginas ? ` · ${pags(a.paginas)}` : ""}</span>
@@ -794,7 +808,7 @@ function tarjetaCorreo(id, r, marcas = null, evidencia = false, compacto = false
         ${co.para.length ? `<dt>Para</dt><dd>${lista(co.para)}</dd>` : ""}
         ${co.cc.length ? `<dt>CC</dt><dd>${lista(co.cc)}</dd>` : ""}
         ${evidencia ? `<dt>Fecha</dt><dd>${fecha(co.fecha)}</dd>` : ""}</dl></div>
-    ${cuerpo ? `<div class="correo__cuerpo">${cuerpo}</div>${evidencia ? "" : `<button class="enlace-btn correo__mas" hidden onclick="abrirCuerpo(this)">${icono("abajo")}Ver todo el mensaje</button>`}` : `<p class="vacio">Sin texto en el cuerpo.</p>`}
+    ${cuerpo ? `<div class="correo__cuerpo">${cuerpo}</div>${evidencia ? "" : `<button class="enlace-btn correo__mas" hidden ${al("click", "abrirCuerpo", ESTE)}>${icono("abajo")}Ver todo el mensaje</button>`}` : `<p class="vacio">Sin texto en el cuerpo.</p>`}
     ${campos}
     ${!evidencia && compacto && co.adjuntos.length ? `<p class="nota">${icono("clip")} ${plural(co.adjuntos.length, "adjunto")} →</p>` : ""}
     ${!evidencia && !compacto && co.adjuntos.length ? `<div><h3>${plural(co.adjuntos.length, "adjunto")}</h3><div class="adjuntos-vista">${adjuntos}</div></div>` : ""}
@@ -903,8 +917,8 @@ function abrirVisor(id, documento = null, pagina = 1) {
   const visor = document.getElementById("visor");
   visor.hidden = false;
   document.body.classList.add("con-visor");
-  visor.innerHTML = `<div class="visor__caja" role="dialog" aria-modal="true" aria-label="Documentos de la solicitud" onclick="event.stopPropagation()"><div class="docs docs--amplio" data-docs="${id}"></div></div>`;
-  visor.onclick = cerrarVisor;
+  visor.innerHTML = `<div class="visor__caja" role="dialog" aria-modal="true" aria-label="Documentos de la solicitud"><div class="docs docs--amplio" data-docs="${id}"></div></div>`;
+  visor.onclick = e => { if (e.target === visor) cerrarVisor(); };
   refrescarDocs(id);
   const cerrar = visor.querySelector(".docs__cerrar");
   if (cerrar) cerrar.focus();
@@ -933,11 +947,11 @@ function pintarDocs(raiz, id) {
   const d = docs.find(x => x.id === v.doc) || docs[0];
   const nAnexos = docs.filter(x => x.anexo).length;
   if (!raiz.firstElementChild) {
-    const buscar = `<label class="docs__buscar">${icono("lupa")}<input type="search" placeholder="Buscar en el correo y los anexos" aria-label="Buscar en los documentos" oninput="docsBuscar('${id}', this.value)"></label>`;
+    const buscar = `<label class="docs__buscar">${icono("lupa")}<input type="search" placeholder="Buscar en el correo y los anexos" aria-label="Buscar en los documentos" ${al("input", "docsBuscar", id, VALOR)}></label>`;
     raiz.innerHTML = `<div class="docs__cabeza">${amplio ? `<h2><span class="circulo">${icono("documento")}</span><span>Documentos de la solicitud<small>El correo${nAnexos ? ` y ${plural(nAnexos, "anexo")}` : ", sin anexos"}</small></span></h2>` : ""}${buscar}
-        <div class="docs__acciones"><button class="boton boton--secundario boton--chico docs__volver" onclick="docsVolver('${id}')">${icono("izquierda")}Volver</button>
-          ${amplio ? `<button class="boton boton--primario boton--chico docs__cerrar" onclick="cerrarVisor()">${icono("cruz")}Cerrar</button>`
-            : `<button class="boton boton--secundario boton--chico" onclick="abrirVisor('${id}')">${icono("ampliar")}Ampliar</button>`}</div></div>
+        <div class="docs__acciones"><button class="boton boton--secundario boton--chico docs__volver" ${al("click", "docsVolver", id)}>${icono("izquierda")}Volver</button>
+          ${amplio ? `<button class="boton boton--primario boton--chico docs__cerrar" ${al("click", "cerrarVisor")}>${icono("cruz")}Cerrar</button>`
+            : `<button class="boton boton--secundario boton--chico" ${al("click", "abrirVisor", id)}>${icono("ampliar")}Ampliar</button>`}</div></div>
       <div class="docs__indice"><div class="docs__lista" role="tablist"></div></div>
       <div class="docs__centro"><div class="docs__dato" aria-live="polite"></div><div class="docs__barra"></div><div class="docs__hoja"></div></div>
       ${amplio ? `<div class="docs__texto"></div>` : ""}`;
@@ -952,11 +966,11 @@ function pintarDocs(raiz, id) {
   const conImagen = !!(p && p.imagen);
   const modo = amplio || !conImagen ? "pagina" : v.modo;
   raiz.querySelector(".docs__barra").innerHTML = `<span class="docs__nombre" title="${esc(d.nombre)}">${icono(d.correo ? "correo" : d.registro ? "base" : "documento")}<strong>${esc(d.nombre)}</strong></span>
-    <span class="docs__controles">${d.paginas.length > 1 ? `<span class="docs__pags"><button class="icono-btn" aria-label="Página anterior" onclick="docsPagina('${id}',-1)" ${k ? "" : "disabled"}>${icono("atras")}</button>
+    <span class="docs__controles">${d.paginas.length > 1 ? `<span class="docs__pags"><button class="icono-btn" aria-label="Página anterior" ${al("click", "docsPagina", id, -1)} ${k ? "" : "disabled"}>${icono("atras")}</button>
         <span>Página <b>${p.numero}</b> de ${d.paginas.length}</span>
-        <button class="icono-btn" aria-label="Página siguiente" onclick="docsPagina('${id}',1)" ${k < d.paginas.length - 1 ? "" : "disabled"}>${icono("adelante")}</button></span>` : ""}
-      ${conImagen && !amplio ? `<span class="docs__modo"><button class="${modo === "pagina" ? "activo" : ""}" onclick="docsModo('${id}','pagina')">Página</button><button class="${modo === "texto" ? "activo" : ""}" onclick="docsModo('${id}','texto')">Texto leído</button></span>` : ""}
-      ${conImagen && modo === "pagina" ? `<span class="docs__zoom"><button class="icono-btn" aria-label="Alejar" onclick="docsZoom('${id}',-.25)" ${v.zoom > 1 ? "" : "disabled"}>−</button><button class="icono-btn" aria-label="Acercar" onclick="docsZoom('${id}',.25)" ${v.zoom < 3 ? "" : "disabled"}>+</button></span>` : ""}</span>`;
+        <button class="icono-btn" aria-label="Página siguiente" ${al("click", "docsPagina", id, 1)} ${k < d.paginas.length - 1 ? "" : "disabled"}>${icono("adelante")}</button></span>` : ""}
+      ${conImagen && !amplio ? `<span class="docs__modo"><button class="${modo === "pagina" ? "activo" : ""}" ${al("click", "docsModo", id, "pagina")}>Página</button><button class="${modo === "texto" ? "activo" : ""}" ${al("click", "docsModo", id, "texto")}>Texto leído</button></span>` : ""}
+      ${conImagen && modo === "pagina" ? `<span class="docs__zoom"><button class="icono-btn" aria-label="Alejar" ${al("click", "docsZoom", id, -.25)} ${v.zoom > 1 ? "" : "disabled"}>−</button><button class="icono-btn" aria-label="Acercar" ${al("click", "docsZoom", id, .25)} ${v.zoom < 3 ? "" : "disabled"}>+</button></span>` : ""}</span>`;
 
   const aqui = v.dato && v.dato.ub && v.dato.ub.documento === v.doc && v.dato.ub.pagina === v.pagina;
   const marcas = aqui ? v.marcas : null;
@@ -1011,7 +1025,7 @@ function pintarListaDocs(raiz, id, docs, actual, v) {
   const lista = raiz.querySelector(".docs__lista");
   if (v.busca.trim().length > 1) {
     lista.classList.add("docs__lista--busqueda");
-    lista.innerHTML = v.resultados.length ? v.resultados.map((x, k) => `<button class="docs__hallado" onclick="docsIrHallado('${id}',${k})"><strong>${esc(x.nombre)}${x.paginas > 1 ? ` · página ${x.pagina}` : ""}</strong>
+    lista.innerHTML = v.resultados.length ? v.resultados.map((x, k) => `<button class="docs__hallado" ${al("click", "docsIrHallado", id, k)}><strong>${esc(x.nombre)}${x.paginas > 1 ? ` · página ${x.pagina}` : ""}</strong>
         ${x.texto ? `<span>${esc(x.antes)}<mark class="marca-valor">${esc(x.texto)}</mark>${esc(x.despues)}</span>` : ""}</button>`).join("")
       : `<span class="vacio">Sin resultados</span>`;
     return;
@@ -1024,7 +1038,7 @@ function pintarListaDocs(raiz, id, docs, actual, v) {
   lista.innerHTML = docs.map(x => {
     const mini = x.paginas.find(p => p.miniatura), n = citados.get(x.id);
     const meta = x.registro ? `<b>${plural(x.datos, "dato")}</b>` : x.correo ? "Mensaje" : x.bloqueado ? "Bloqueado" : x.paginas.length ? plural(x.paginas.length, "página") : x.dentro ? plural(x.dentro, "documento") : "Sin vista";
-    return `<button class="pestana ${x.registro ? "pestana--registro" : ""} ${x.id === actual.id ? "pestana--activa" : ""}" role="tab" aria-selected="${x.id === actual.id}" title="${esc(x.nombre)}${x.dentroDe ? ` (viene dentro de ${esc(x.dentroDe)})` : ""}" onclick="docsAbrir('${id}','${x.id}',1)">
+    return `<button class="pestana ${x.registro ? "pestana--registro" : ""} ${x.id === actual.id ? "pestana--activa" : ""}" role="tab" aria-selected="${x.id === actual.id}" title="${esc(x.nombre)}${x.dentroDe ? ` (viene dentro de ${esc(x.dentroDe)})` : ""}" ${al("click", "docsAbrir", id, x.id, 1)}>
       <span class="pestana__mini">${mini ? `<img loading="lazy" src="/api/corridas/${id}/imagen/${mini.miniatura}" alt="">` : x.correo || x.registro || x.id === "campos" ? icono(x.correo ? "correo" : x.registro ? "base" : "formulario") : tipoAdjunto(x.mime)}</span>
       <span class="pestana__texto"><span class="pestana__nombre">${esc(x.correo ? "Correo" : x.nombre)}</span><span class="pestana__estado">${n ? `<b>${plural(n, "dato")}</b>` : meta}</span></span></button>`;
   }).join("");
@@ -1040,7 +1054,7 @@ function pintarListaDocs(raiz, id, docs, actual, v) {
 
 function htmlDatoDocs(id, v, docs) {
   const x = v.dato, ub = x.ub;
-  const cerrar = `<button class="icono-btn" aria-label="Quitar el resaltado" title="Quitar el resaltado" onclick="docsQuitar('${id}')">${icono("cruz")}</button>`;
+  const cerrar = `<button class="icono-btn" aria-label="Quitar el resaltado" title="Quitar el resaltado" ${al("click", "docsQuitar", id)}>${icono("cruz")}</button>`;
   const cabeza = `<div class="docs__dato-cabeza"><span class="rotulo">${x.busqueda ? "Búsqueda" : esc(x.etiqueta)}</span>${x.estado ? chipEstado(x.estado) : ""}${cerrar}</div>
     <div class="docs__dato-valor">${x.valor ? esc(x.valor) : '<span class="vacio">Sin valor</span>'}</div>`;
   if (!ub) return cabeza + `<div class="docs__dato-donde docs__dato-donde--sin">${icono("info")}<span>${esc(x.nota)}</span></div>`;
@@ -1052,7 +1066,7 @@ function htmlDatoDocs(id, v, docs) {
   const fuera = v.doc !== ub.documento || v.pagina !== ub.pagina;
   const sinMarca = !fuera && v.marcas && v.marcas.estado === "no_ubicada" && ub.cita;
   return cabeza + `<div class="docs__dato-donde">${icono(ub.tipo === "registro" ? "base" : ub.tipo === "deducido" ? "regla" : "marcador")}<span>${lugar}.${x.nota ? ` ${esc(x.nota)}` : ""}</span>
-      ${fuera ? `<button class="enlace-btn" onclick="docsAlDato('${id}')">Ir al dato</button>` : ""}</div>
+      ${fuera ? `<button class="enlace-btn" ${al("click", "docsAlDato", id)}>Ir al dato</button>` : ""}</div>
     ${ub.cita && !x.busqueda ? `<div class="docs__dato-frase">${fraseConValor(ub.cita, ub.valor)}</div>` : ""}
     ${x.revisar ? `<div class="docs__dato-revisar">${icono("alerta")}<span>Confirme: ${esc(minuscula(x.revisar))}</span></div>` : ""}
     ${!fuera && !v.marcas && ub.cita ? `<div class="nota"><span class="cargando">Buscando…</span></div>` : ""}
@@ -1197,7 +1211,7 @@ function botonDato(id, f, i) {
   const [icon, texto] = r.tipo === "registro" ? ["base", r.documento === "institucional" ? "Ver radicados anteriores" : "Ver en el registro"] : r.tipo === "deducido" ? ["regla", "Ver de qué se deduce"]
     : r.tipo === "entendido" ? ["comillas", "Ver la frase"] : r.tipo === "formulario" || r.documento === "campos" ? ["formulario", "Ver en el formulario"]
     : enCorreo ? ["correo", "Ver en el correo"] : ["documento", "Ver en el documento"];
-  return `<button class="enlace-btn" data-boton="campo-${i}" onclick="verCita('${id}', ${i})">${icono(icon)}${texto}</button>`;
+  return `<button class="enlace-btn" data-boton="campo-${i}" ${al("click", "verCita", id, i)}>${icono(icon)}${texto}</button>`;
 }
 
 function documentoCompuesto(a, rol) {
@@ -1263,7 +1277,7 @@ function celdaDato(id, f, i) {
   const motivo = e.codigo === "revisar" || e.codigo === "falta" && e.linea !== NO_ESTA ? e.linea
     : f.valor && f.valido === false ? "Formato no válido" : "";
   const confianza = f.valor && f.confianza != null ? `<b class="porciento ${f.confianza < .9 ? "porciento--bajo" : ""}" title="Seguridad del dato">${pct(f.confianza)}</b>` : "";
-  return `<button type="button" class="celda celda--${e.nivel}" data-campo="${i}" onclick="verCita('${id}', ${i})" ${f.valor || e.linea ? `title="${esc(limpio(e.linea || texto))}"` : ""}>
+  return `<button type="button" class="celda celda--${esc(e.nivel)}" data-campo="${i}" ${al("click", "verCita", id, i)} ${f.valor || e.linea ? `title="${esc(limpio(e.linea || texto))}"` : ""}>
     <span class="celda__nombre">${esc(etiquetaCorta(f))}${f.obligatorio ? '<span class="ob" title="Obligatorio">*</span>' : ""}</span>
     <span class="celda__valor">${f.valor ? esc(f.valor_mostrar).replace("@", "<wbr>@") : e.codigo === "falta" ? "Falta" : "Sin dato"}</span>
     ${f.valor ? `<span class="celda__origen">${icono(icon)}<span>${esc(texto)}</span>${confianza}</span>` : ""}
@@ -1273,7 +1287,7 @@ function celdaDato(id, f, i) {
 function resumenCaso(c, datos, boton) {
   const a = c.resultado.analisis, t = a.tipo, id = c.id;
   const bloque = (titulo, valor, detalle, i) => `<div class="resumen__bloque"><span class="rotulo">${titulo}</span>
-      ${i >= 0 && valor ? `<button type="button" class="resumen__valor resumen__valor--abre" onclick="verCita('${id}', ${i})">${esc(valor)}</button>` : `<span class="resumen__valor ${valor ? "" : "resumen__valor--falta"}">${esc(valor || "Falta")}</span>`}
+      ${i >= 0 && valor ? `<button type="button" class="resumen__valor resumen__valor--abre" ${al("click", "verCita", id, i)}>${esc(valor)}</button>` : `<span class="resumen__valor ${valor ? "" : "resumen__valor--falta"}">${esc(valor || "Falta")}</span>`}
       ${detalle ? `<span class="nota">${esc(detalle)}</span>` : ""}</div>`;
   const persona = (titulo, rol) => {
     const [n, i] = campoPorNombre(a, `nombre_${rol}`), [calidad] = campoPorNombre(a, `tipo_${rol}`);
@@ -1301,7 +1315,7 @@ function pendientesPorPersona(id, a, pendientes) {
   const fila = (titulo, lista) => {
     const grupos = ["remitente", "afectado", "tramite"].map(g => [g, lista.filter(([f]) => f.grupo === g)]).filter(([, l]) => l.length);
     return grupos.length ? `<div class="resumen__pendientes"><span class="rotulo">${titulo}</span>${grupos.map(([g, l]) => `<span class="pendientes__grupo"><b>${esc(a.grupos[g] || "")}:</b>${l.map(([f, i]) =>
-      `<button type="button" class="pendiente-btn pendiente-btn--${f.estado.nivel}" onclick="irADato('${id}', ${i})" title="${esc(limpio(f.estado.linea))}">${esc(etiquetaCorta(f))}</button>`).join("")}</span>`).join("")}</div>` : "";
+      `<button type="button" class="pendiente-btn pendiente-btn--${esc(f.estado.nivel)}" ${al("click", "irADato", id, i)} title="${esc(limpio(f.estado.linea))}">${esc(etiquetaCorta(f))}</button>`).join("")}</span>`).join("")}</div>` : "";
   };
   return fila("Faltan", pendientes.filter(([f]) => f.estado.codigo === "falta")) + fila("Confirmar", pendientes.filter(([f]) => f.estado.codigo !== "falta"));
 }
@@ -1320,7 +1334,7 @@ function vistaAnalisis(c) {
   const [tramite] = campoPorNombre(a, "tipo_tramite");
   const duda = tramite && (tramite.estado || {}).codigo === "revisar" ? tramite.estado.linea : "";
 
-  const frases = ((t && t.evidencias) || []).map((e, j) => `<button type="button" class="frase" data-boton="clasificacion-${j}" onclick="seleccionar('${id}', 'clasificacion-${j}')" title="${esc(e.cita)}">
+  const frases = ((t && t.evidencias) || []).map((e, j) => `<button type="button" class="frase" data-boton="clasificacion-${j}" ${al("click", "seleccionar", id, `clasificacion-${j}`)} title="${esc(e.cita)}">
       ${icono("comillas")}<span class="frase__texto">${esc(e.cita.replace(/\s+/g, " "))}</span><span class="frase__lugar">${e.ubicacion ? esc(["cuerpo", "campos"].includes(e.ubicacion.documento) ? "Correo" : e.ubicacion.nombre) : "Sin ubicar"}</span></button>`).join("");
   const titulo = iaDePrueba(c) ? "Trámite (prueba)" : p.no_corresponde && p.tramite !== "Medicina Laboral" ? "Por qué no corresponde a Medicina Laboral" : "Por qué este trámite y tipo de solicitud";
   const porque = `<section class="tarjeta porque"><div class="tarjeta__cabeza"><h2>${icono("chispa")}${titulo}</h2>${t && t.confianza != null ? `<span class="porciento ${t.confianza < .9 ? "porciento--bajo" : ""}" title="Seguridad de la IA">${pct(t.confianza)}</span>` : ""}</div>
@@ -1335,7 +1349,7 @@ function vistaAnalisis(c) {
 
   const extra = rz.descartes.length + rz.consultas.length ? `<details class="tarjeta plegable"><summary>${[rz.descartes.length ? `${plural(rz.descartes.length, "dato de la IA descartado", "datos de la IA descartados")}` : "", rz.consultas.length ? plural(rz.consultas.length, "consulta") : ""].filter(Boolean).join(" · ")}</summary>
       <ul class="extra">${rz.descartes.map(x => `<li>${icono("cruz")}<span><b>${esc(x.etiqueta)}</b>: ${esc(x.motivo)}</span></li>`).join("")}
-        ${rz.consultas.map(x => `<li class="extra--${x.nivel}">${icono(x.nivel === "ok" ? "check" : "alerta")}<span><b>${esc(x.texto)}</b>: ${esc(minuscula(x.resultado))}</span></li>`).join("")}</ul></details>` : "";
+        ${rz.consultas.map(x => `<li class="extra--${esc(x.nivel)}">${icono(x.nivel === "ok" ? "check" : "alerta")}<span><b>${esc(x.texto)}</b>: ${esc(minuscula(x.resultado))}</span></li>`).join("")}</ul></details>` : "";
 
   app.innerHTML = `${avisoAsociados(c)}${resumenCaso(c, datos, botonPaso(id, "decision", esReclasificacion(c) ? "Ver la propuesta" : "Ir a Radicar"))}
     <div class="rejilla rejilla--razon">
@@ -1562,9 +1576,9 @@ function pintarCabezaVivo() {
     4: ["Listo", plural(total, "página leída", "páginas leídas")],
   }[fase];
   const fases = ["Lectura", "Análisis con IA", "Comprobación"].map((n, i) => `<span class="vivo__fase ${fase > i + 1 ? "vivo__fase--hecha" : fase === i + 1 ? "vivo__fase--actual" : ""}">${fase > i + 1 ? icono("check") : `<b>${i + 1}</b>`}${n}</span>`).join("");
-  const boton = fase === 4 ? `<button class="boton boton--primario" onclick="ir('#/caso/${vivo.id}/analisis')">Ver los datos ${icono("flecha")}</button>${vivo.cola ? `<button class="boton boton--secundario" onclick="cerrarRepaso()">Volver a la lectura</button>` : ""}`
-    : vivo.cola ? `<button class="boton boton--secundario" onclick="avanzarRepaso(Infinity)">Ir al final</button>`
-    : fase === -1 ? `<button class="boton boton--primario" onclick="procesar('${m.fin.caso}', this, '${vivo.id}')">${icono("reloj")}Reintentar</button>` : `<span class="nota">${m.inicio ? tiempo : ""}</span>`;
+  const boton = fase === 4 ? `<button class="boton boton--primario" ${al("click", "ir", `#/caso/${vivo.id}/analisis`)}>Ver los datos ${icono("flecha")}</button>${vivo.cola ? `<button class="boton boton--secundario" ${al("click", "cerrarRepaso")}>Volver a la lectura</button>` : ""}`
+    : vivo.cola ? `<button class="boton boton--secundario" ${al("click", "avanzarRepaso", 1e9)}>Ir al final</button>`
+    : fase === -1 ? `<button class="boton boton--primario" ${al("click", "procesar", m.fin.caso, ESTE, vivo.id)}>${icono("reloj")}Reintentar</button>` : `<span class="nota">${m.inicio ? tiempo : ""}</span>`;
   const html = `<div class="vivo__linea"><div class="vivo__avance">${anillo(parte, "Avance", "anillo--grande")}<div><div class="vivo__titulo">${titulo}</div><div class="nota">${[vivo.cola ? "Repaso" : "", detalle].filter(Boolean).join(" · ")}</div></div></div><div class="vivo__fases">${fases}</div><div class="vivo__botones">${boton}</div></div>
     ${fase === 4 ? "" : `<div class="vivo__barra" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(parte * 100)}"><span style="width:${(parte * 100).toFixed(1)}%"></span></div>`}
     ${m.fin || !m.enCurso ? "" : `<div class="vivo__ahora"><span class="cargando">${esc(m.enCurso)}</span></div>`}${fase === 4 ? indicadores(m.fin) : ""}`;
@@ -1581,7 +1595,7 @@ function pintarDocsVivo() {
     const listo = lectura || total > 0 && d.paginas.size >= total && !leyendo.length;
     const calidad = calidadDe([...d.paginas.values()]);
     const texto = d.id === "cuerpo" ? "Texto del mensaje" : listo ? d.paginas.size ? plural(d.paginas.size, "página leída", "páginas leídas") : "Sin texto que leer" : leyendo.length ? `Leyendo pág. ${leyendo.slice(0, 4).join(", ")}${leyendo.length > 4 ? "…" : ""} · ${d.paginas.size} de ${total || "?"}` : `${d.paginas.size} de ${total || "?"}`;
-    return `<button type="button" title="${esc(d.nombre)}" class="vivo__doc ${m.vista && m.vista.doc === d.id ? "vivo__doc--activo" : ""}" onclick="fijarVivo('${d.id}')">
+    return `<button type="button" title="${esc(d.nombre)}" class="vivo__doc ${m.vista && m.vista.doc === d.id ? "vivo__doc--activo" : ""}" ${al("click", "fijarVivo", d.id)}>
       <span class="vivo__doc-nombre">${listo ? icono(m.avisos.has(d.id) ? "alerta" : "check") : ""}${esc(nombreCorto(d.nombre))}</span><span class="nota vivo__doc-nota"><span>${esc(texto)}${calidad == null ? "" : ` · lectura ${pct(calidad)}`}</span><b>${pct(listo ? 1 : total ? d.paginas.size / total : 0)}</b></span>
       <span class="vivo__barra vivo__barra--fina"><span style="width:${listo ? 100 : total ? (100 * d.paginas.size / total).toFixed(1) : 0}%"></span></span></button>`;
   }).join("") + (lectura ? "" : pendientes.map(a => `<div class="vivo__doc vivo__doc--espera"><span class="vivo__doc-nombre">${esc(a.nombre)}</span><span class="nota">En espera</span></div>`).join("")) + (sinAnexos ? `<p class="vacio">Sin anexos.</p>` : "");
@@ -1628,12 +1642,14 @@ function pintarPaginaVivo() {
   m.mostradaEn = Date.now();
   const total = Math.max(d.total, d.paginas.size);
   caja.innerHTML = `<div class="tarjeta__cabeza"><h2>${icono(v.ia && !m.fin ? "chispa" : "documento")}<span class="vivo__hoja" title="${esc(d.nombre)}">${esc(nombreCorto(d.nombre))}</span></h2>
-      <div class="vivo__mover" ${mensaje ? "hidden" : ""}><button class="boton boton--secundario boton--chico" aria-label="Página anterior" onclick="moverVivo(-1)">${icono("atras")}</button><span class="nota">Página ${v.pagina} de ${total}</span><button class="boton boton--secundario boton--chico" aria-label="Página siguiente" onclick="moverVivo(1)">${icono("adelante")}</button>
-      ${m.seguir || m.fin ? "" : `<button class="boton boton--primario boton--chico" onclick="seguirVivo()">Seguir el avance</button>`}</div></div>
+      <div class="vivo__mover" ${mensaje ? "hidden" : ""}><button class="boton boton--secundario boton--chico" aria-label="Página anterior" ${al("click", "moverVivo", -1)}>${icono("atras")}</button><span class="nota">Página ${esc(v.pagina)} de ${total}</span><button class="boton boton--secundario boton--chico" aria-label="Página siguiente" ${al("click", "moverVivo", 1)}>${icono("adelante")}</button>
+      ${m.seguir || m.fin ? "" : `<button class="boton boton--primario boton--chico" ${al("click", "seguirVivo")}>Seguir el avance</button>`}</div></div>
     ${d.nombre.includes(" > ") ? `<p class="nota">Dentro de ${esc(d.nombre.split(" > ").slice(0, -1).join(" > "))}</p>` : ""}
     <div class="lector__meta">${v.ia && !m.fin ? `<span class="metodo metodo--ocr">${icono("chispa")}La IA revisa ${mensaje ? "el mensaje" : "esta página"}</span>` : leyendo ? `<span class="metodo metodo--ocr">${icono("lupa")}Leyendo esta página</span>` : p.imagen ? `<span class="metodo metodo--ocr">${icono("lupa")}Escaneada</span>` : `<span class="metodo">${icono("documento")}Texto</span>`}${p.imagen && p.calidad != null ? `<span class="porciento ${p.calidad < .9 ? "porciento--bajo" : ""}">Lectura ${pct(p.calidad)}</span>` : ""}</div>
-    <div class="lector__cuerpo ${mensaje ? "lector__cuerpo--solo" : ""}"><div class="escaner ${leyendo ? "escaner--leyendo" : ""}" ${mensaje ? "hidden" : ""}><img ${mensaje ? "hidden " : ""}src="${mensaje ? "data:," : `/api/corridas/${vivo.id}/pagina?documento=${encodeURIComponent(v.doc)}&numero=${v.pagina}`}" alt="Página ${v.pagina} de ${esc(d.nombre)}" onerror="sinImagenVivo(this)"><div class="hoja-tabla" hidden>${mensaje || leyendo ? "" : tablaHoja(p.texto)}</div></div>
+    <div class="lector__cuerpo ${mensaje ? "lector__cuerpo--solo" : ""}"><div class="escaner ${leyendo ? "escaner--leyendo" : ""}" ${mensaje ? "hidden" : ""}><img ${mensaje ? "hidden " : ""}src="${mensaje ? "data:," : `/api/corridas/${vivo.id}/pagina?documento=${encodeURIComponent(v.doc)}&numero=${encodeURIComponent(v.pagina)}`}" alt="Página ${esc(v.pagina)} de ${esc(d.nombre)}"><div class="hoja-tabla" hidden>${mensaje || leyendo ? "" : tablaHoja(p.texto)}</div></div>
       <div class="texto-leido texto-leido--lector">${leyendo ? '<span class="cargando">Leyendo el texto de la página</span>' : esc(p.texto) || '<span class="vacio">La página no tiene texto</span>'}</div></div>`;
+  const imagen = caja.querySelector(".escaner img");
+  imagen.onerror = () => sinImagenVivo(imagen);
 }
 function tablaHoja(texto) {
   const lineas = (texto || "").split("\n").filter(l => l.trim());
@@ -1746,33 +1762,36 @@ function panelRadicacion(c, auto, datos) {
   const r = c.radicacion;
   if (!r) return "";
   const cuando = r.momento ? ` ${fecha(r.momento)}.` : "", encendida = estado.llaves.radicar.activa, m = r.correo;
-  const boton = (texto, accion, clase = "primario") => `<button class="boton boton--${clase} boton--chico" onclick="${accion}">${texto}</button>`;
+  const boton = (texto, accion, clase = "primario") => `<button class="boton boton--${clase} boton--chico" ${accion}>${texto}</button>`;
   const p = c.resultado.presentacion || {}, otraArea = !!p.no_corresponde && p.tramite !== "Medicina Laboral";
   let aviso, botones = "";
   if (r.estado === "cerrado") {
     aviso = ["neutra", "archivar", "Cerrado sin radicar.", ` ${esc(r.cierre || "No corresponde a Medicina Laboral")}. No se envió nada al gestor documental.`];
   } else if (r.estado === "radicado") {
     aviso = ["ok", "check", `Radicado con el número ${esc(r.numero)}.`, `${cuando}${r.anexos_pendientes ? ` Falta subir ${plural(r.anexos_pendientes, "anexo")} al radicado.` : ""}${r.sin_mover ? ` El correo no se movió: ${esc(r.sin_mover)}` : ""}`];
-    if (r.anexos_pendientes) botones = encendida ? boton("Subir anexos", `enviarCaso('radicar', '${c.id}')`) : boton("Encender", "tocarLlave('radicar')", "secundario");
+    if (r.anexos_pendientes) botones = encendida ? boton("Subir anexos", al("click", "enviarCaso", "radicar", c.id)) : boton("Encender", al("click", "tocarLlave", "radicar"), "secundario");
   } else if (r.estado === "enviando") aviso = ["info", "reloj", "Radicando…", ""];
   else if (r.estado === "por_verificar") {
     aviso = ["alerta", "alerta", "El envío quedó sin respuesta.", ` Pudo quedar radicado: búsquelo en el gestor documental antes de intentarlo de nuevo.${cuando}`];
-    botones = boton("Ya lo busqué y no está", `preguntar('Permitir radicarlo de nuevo', 'Si el caso sí quedó radicado, se crearía un radicado repetido. Confirme que lo buscó y no está.', 'No está, permitir', () => enviarCaso('liberar', '${c.id}'))`, "secundario");
+    botones = boton("Ya lo busqué y no está", al("click", "confirmarLiberar", c.id), "secundario");
   } else {
     const faltan = !auto && datos.faltan.length;
     aviso = r.estado ? ["falta", "alerta", "No se radicó.", ` ${r.motivos.map(esc).join(". ")}`]
       : otraArea ? ["falta", "alerta", "No corresponde a Medicina Laboral.", " Si lo confirma, ciérrelo sin radicar: no se envía nada al gestor documental."]
       : faltan ? ["neutra", "pausa", `${datos.faltan.length > 1 ? "Faltan" : "Falta"} ${plural(datos.faltan.length, "dato")} para radicar.`, ""]
       : encendida ? ["aviso", "enviar", "Listo para radicar.", ""] : ["neutra", "pausa", "Radicar está apagado.", ""];
-    if (!faltan && (encendida || !otraArea)) botones = encendida ? boton(`${icono("check")}Radicar`, `confirmarRadicar('${c.id}')`, otraArea ? "secundario" : "primario") : boton("Encender", "tocarLlave('radicar')", "secundario");
-    if (!auto) botones = boton(`${icono("archivar")}Cerrar sin radicar`, `confirmarCierre('${c.id}')`, otraArea ? "primario" : "secundario") + botones;
+    if (!faltan && (encendida || !otraArea)) botones = encendida ? boton(`${icono("check")}Radicar`, al("click", "confirmarRadicar", c.id), otraArea ? "secundario" : "primario") : boton("Encender", al("click", "tocarLlave", "radicar"), "secundario");
+    if (!auto) botones = boton(`${icono("archivar")}Cerrar sin radicar`, al("click", "confirmarCierre", c.id), otraArea ? "primario" : "secundario") + botones;
   }
   if (r.estado === "enviando") botones = "";
   else if (m && m.se_puede && m.movido_a) {
     aviso[3] += ` El correo está en «${esc(m.movido_a)}».`;
-    if (estado.llaves.mover.activa) botones += boton(`Devolver a «${esc(m.de)}»`, `enviarCaso('devolver', '${c.id}')`, "secundario");
-  } else if (m && m.se_puede && m.destino && estado.llaves.mover.activa) botones += boton(`Mover a «${esc(m.destino)}»`, `enviarCaso('mover', '${c.id}')`, "secundario");
+    if (estado.llaves.mover.activa) botones += boton(`Devolver a «${esc(m.de)}»`, al("click", "enviarCaso", "devolver", c.id), "secundario");
+  } else if (m && m.se_puede && m.destino && estado.llaves.mover.activa) botones += boton(`Mover a «${esc(m.destino)}»`, al("click", "enviarCaso", "mover", c.id), "secundario");
   return `<div class="aviso aviso--${aviso[0]} aviso--grande radicacion">${icono(aviso[1])}<span><b>${aviso[2]}</b>${aviso[3]}</span><span class="radicacion__botones">${botones}</span></div>`;
+}
+function confirmarLiberar(id) {
+  preguntar("Permitir radicarlo de nuevo", "Si el caso sí quedó radicado, se crearía un radicado repetido. Confirme que lo buscó y no está.", "No está, permitir", () => enviarCaso("liberar", id));
 }
 function confirmarRadicar(id) {
   const mueve = estado.llaves.mover.activa && ((estado.corridas[id].radicacion || {}).correo || {}).se_puede;
@@ -1786,7 +1805,7 @@ function confirmarCierre(id) {
     <p>Confirma que este correo no corresponde a Medicina Laboral. No se envía nada al gestor documental. El caso queda cerrado y ya no se radica.</p>
     <div class="buzon__campo cierre__categoria"><span>Qué es${ci.sugerida ? " (lo que propone la IA)" : ""}</span>${elegir({ clave: "cierre:categoria", valor: elegida,
       mostrar: (ci.opciones.find(([k]) => k === elegida) || [])[1] || "", vacio: "Elija qué es (opcional)", opciones: ci.opciones, alElegir: v => { elegida = v; } })}</div>
-    <div class="aviso-modal__botones"><button class="boton boton--secundario" onclick="cerrarModal()">Cancelar</button>
+    <div class="aviso-modal__botones"><button class="boton boton--secundario" ${al("click", "cerrarModal")}>Cancelar</button>
     <button class="boton boton--primario" id="modal-si">${icono("archivar")}Sí, cerrar sin radicar</button></div></div>`;
   modal.hidden = false;
   modal.onclick = e => { if (e.target === modal) cerrarModal(); };
@@ -1837,15 +1856,15 @@ function campoEditable(c, f, i, activo) {
         memoria: `${c.id}:${f.campo}:${JSON.stringify(c.ediciones || {})}`, alElegir: valor => guardarCampo(c.id, f.campo, valor),
         cargar: () => api(`/api/corridas/${c.id}/opciones?campo=${encodeURIComponent(f.campo)}`).then(r => r.opciones || []) })
     : `<input class="campo__entrada" data-campo="${f.campo}" value="${esc(v.mostrar || "")}" ${activo ? "" : "readonly"}
-        onkeydown="if(event.key==='Enter')this.blur()" onchange="guardarCampo('${c.id}', '${f.campo}', this.value)">`;
-  const volver = v.corregido && activo ? `<button class="enlace-btn" onclick="guardarCampo('${c.id}', '${f.campo}', null)">${icono("atras")}Volver a lo sugerido</button>` : "";
+        ${al("keydown", "soltarConEnter", EVENTO, ESTE)} ${al("change", "guardarCampo", c.id, f.campo, VALOR)}>`;
+  const volver = v.corregido && activo ? `<button class="enlace-btn" ${al("click", "guardarCampo", c.id, f.campo, null)}>${icono("atras")}Volver a lo sugerido</button>` : "";
   return `<div class="campo"><label title="${esc(f.etiqueta)}">${esc(etiquetaCorta(f))}${f.obligatorio ? '<span class="ob">*</span>' : ""}</label>
     <div class="campo__caja ${clase}">${entrada}${porc}</div>
     <div class="campo__pie">${nivel}${origen}${volver}<span class="campo__error" data-error="${f.campo}"></span></div></div>`;
 }
 function botonOrigen(id, f, i) {
   const [icon, texto] = origenDato(f);
-  return `<button class="enlace-btn campo__origen" data-boton="campo-${i}" onclick="verCita('${id}', ${i})" title="Ver de dónde sale">${icono(icon)}${esc(texto)} ›</button>`;
+  return `<button class="enlace-btn campo__origen" data-boton="campo-${i}" ${al("click", "verCita", id, i)} title="Ver de dónde sale">${icono(icon)}${esc(texto)} ›</button>`;
 }
 const LISTAS = new Set(["tipo_documento", "genero", "tipo_remitente", "tipo_evento", "si_no", "pais", "departamento", "municipio"]);
 async function guardarCampo(id, campo, valor) {
@@ -1906,12 +1925,12 @@ async function cargarDespues(id) {
     if (location.hash.includes(`${id}/despues`)) pintarDespues(estado.corridas[id], r);
   } catch (e) {
     const caja = document.getElementById("despues");
-    if (caja) caja.innerHTML = `<div class="aviso aviso--alerta">${icono("alerta")}<span>No se pudo hacer la comparación. <button class="enlace-btn" onclick="cargarDespues('${id}')">Reintentar</button></span></div>`;
+    if (caja) caja.innerHTML = `<div class="aviso aviso--alerta">${icono("alerta")}<span>No se pudo hacer la comparación. <button class="enlace-btn" ${al("click", "cargarDespues", id)}>Reintentar</button></span></div>`;
   } finally { estado.cargandoDespues[id] = false; }
 }
 
 function volverBandeja() {
-  return `<div class="siguiente"><button class="boton boton--primario" onclick="ir('#/')">${icono("bandeja")}Volver a la bandeja</button></div>`;
+  return `<div class="siguiente"><button class="boton boton--primario" ${al("click", "ir", "#/")}>${icono("bandeja")}Volver a la bandeja</button></div>`;
 }
 function dona(valor, texto) {
   const radio = 52, largo = 2 * Math.PI * radio;
@@ -1925,7 +1944,7 @@ function dona(valor, texto) {
 function cambioHtml(x, simulado = false) {
   const antes = x.sugerido == null ? '<span class="vacio">Sin valor</span>' : `<span class="cambio__antes">${esc(x.sugerido)}</span>`;
   const despues = x.final == null ? '<span class="vacio">Sin valor</span>' : `<span class="cambio__despues">${esc(x.final)}</span>`;
-  return `<div class="cambio cambio--${x.estado || (x.coincide ? "coincide" : "difiere")}"><span class="cambio__nombre">${esc(x.etiqueta)}</span>
+  return `<div class="cambio cambio--${esc(x.estado || (x.coincide ? "coincide" : "difiere"))}"><span class="cambio__nombre">${esc(x.etiqueta)}</span>
     <span class="cambio__valores">${x.estado === "falto" ? `<span class="nota">${simulado ? "Final" : "Radicado"}:</span>${despues}` : `${antes}<span class="cambio__flecha">${icono("flecha")}</span>${despues}`}</span></div>`;
 }
 function aciertosHtml(lista) {
@@ -1989,7 +2008,7 @@ let elegirAbierto = null;
 function elegir({ clave, valor = "", mostrar = "", vacio = "Elegir…", opciones = null, cargar = null, memoria = "", alElegir, deshabilitado = false, clase = "" }) {
   ELEGIR.set(clave, { valor, mostrar, opciones, cargar, memoria, alElegir });
   return `<button type="button" class="elegir ${clase} ${valor ? "" : "elegir--vacio"}" data-elegir="${esc(clave)}" aria-haspopup="listbox" aria-expanded="false"
-    ${deshabilitado ? "disabled" : ""} onclick="elegirAbrir(this)" onkeydown="elegirTecla(event)"><span class="elegir__texto">${esc(valor ? mostrar || valor : vacio)}</span>${icono("abajo", "i elegir__flecha")}</button>`;
+    ${deshabilitado ? "disabled" : ""} ${al("click", "elegirAbrir", ESTE)} ${al("keydown", "elegirTecla", EVENTO)}><span class="elegir__texto">${esc(valor ? mostrar || valor : vacio)}</span>${icono("abajo", "i elegir__flecha")}</button>`;
 }
 async function elegirAbrir(boton) {
   const abierto = elegirAbierto && elegirAbierto.boton === boton;
@@ -2020,14 +2039,14 @@ function elegirPintar(enfocar) {
   if (!a) return;
   if (!a.panel.querySelector(".elegir-panel__lista")) {
     a.panel.innerHTML = `${a.opciones.length > 7 ? `<div class="elegir-panel__buscar">${icono("lupa")}<input type="text" placeholder="Buscar…" aria-label="Buscar"
-      oninput="elegirFiltrar(this.value)" onkeydown="elegirTecla(event)"></div>` : ""}<div class="elegir-panel__lista"></div>`;
+      ${al("input", "elegirFiltrar", VALOR)} ${al("keydown", "elegirTecla", EVENTO)}></div>` : ""}<div class="elegir-panel__lista"></div>`;
   }
   const f = sinTildes(a.filtro);
   a.filtradas = a.opciones.filter(([, t]) => !f || sinTildes(t).includes(f));
   a.activo = Math.min(a.activo, Math.max(0, a.filtradas.length - 1));
   a.panel.querySelector(".elegir-panel__lista").innerHTML = a.filtradas.length
     ? a.filtradas.map(([v, t], k) => `<div class="elegir-panel__op ${k === a.activo ? "elegir-panel__op--activa" : ""} ${v === a.d.valor ? "elegir-panel__op--elegida" : ""}"
-        role="option" aria-selected="${v === a.d.valor}" data-k="${k}" onmousedown="event.preventDefault(); elegirTomar(${k})" onmousemove="elegirMarcar(${k})">
+        role="option" aria-selected="${v === a.d.valor}" data-k="${k}" ${al("mousedown", "tomarOpcion", EVENTO, k)} ${al("mousemove", "elegirMarcar", k)}>
         <span>${esc(t)}</span>${v === a.d.valor ? icono("check", "i elegir-panel__marca") : ""}</div>`).join("")
     : `<div class="elegir-panel__nota">Sin resultados</div>`;
   elegirUbicar();
@@ -2050,6 +2069,7 @@ function elegirFiltrar(texto) {
   elegirAbierto.activo = 0;
   elegirPintar(false);
 }
+function tomarOpcion(e, k) { e.preventDefault(); elegirTomar(k); }
 function elegirTomar(k) {
   const a = elegirAbierto;
   if (!a || !a.filtradas[k]) return;
@@ -2113,3 +2133,23 @@ document.addEventListener("mousedown", e => {
 window.addEventListener("scroll", e => { if (elegirAbierto && !elegirAbierto.panel.contains(e.target)) elegirUbicar(); }, true);
 window.addEventListener("resize", () => elegirUbicar());
 new MutationObserver(() => { if (elegirAbierto && !elegirAbierto.boton.isConnected) elegirUbicar(); }).observe(document.body, { childList: true, subtree: true });
+
+const ACCIONES = {
+  click: { abrirCuerpo, abrirVisor, accionBuzon, alternarGuardados, avanzarRepaso, cargarDespues, cerrarModal, cerrarRepaso, cerrarVisor, confirmarCierre,
+    confirmarLiberar, confirmarRadicar, copiar, docsAbrir, docsAlDato, docsIrHallado, docsModo, docsPagina, docsQuitar, docsVolver, docsZoom, elegirAbrir,
+    enviarCaso, fijarVivo, guardarCampo, iniciar, ir, irADato, irSinTerminar, masBuzon, mostrarPaginaLector, moverVivo, procesar, quitarBuzon,
+    reintentarConsulta, reintentarLista, repasar, seguirVivo, seleccionar, tocarLlave, verBandeja, verCita },
+  input: { buscarBuzon, docsBuscar, elegirFiltrar },
+  change: { guardarCampo },
+  keydown: { elegirTecla, soltarConEnter },
+  mousedown: { tomarOpcion },
+  mousemove: { elegirMarcar },
+};
+for (const [tipo, acciones] of Object.entries(ACCIONES)) {
+  document.addEventListener(tipo, e => {
+    const el = e.target instanceof Element && e.target.closest(`[data-al-${tipo}]`);
+    if (!el || el.matches(":disabled")) return;
+    const [accion, ...datos] = JSON.parse(el.getAttribute(`data-al-${tipo}`));
+    if (Object.hasOwn(acciones, accion)) acciones[accion](...datos.map(d => d === null || typeof d !== "object" ? d : { este: el, valor: el.value, evento: e }[d.$]));
+  });
+}

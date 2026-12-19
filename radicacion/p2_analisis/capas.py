@@ -117,6 +117,9 @@ _RADICADOS_PARA_COSTUMBRE = 5
 _COSTUMBRE_FIRME = 0.8
 CONTACTO_SIN_CONFIRMAR = "contacto_de_entidad_no_confirmada"
 _MINIMO_DEL_BUZON, _PROPORCION_DEL_BUZON = 5, 0.9
+BUZON_SIN_VINCULO = "buzon_sin_vinculo_con_la_entidad"
+DOMINIO_PARECIDO = "dominio_parecido_al_de_la_entidad"
+CORREO_NO_REGISTRADO = "correo_distinto_del_registrado"
 _COPIADO_DEL_AFECTADO = "copiado_del_afectado"
 _EN_DOS_LINEAS = "nombre_en_dos_lineas"
 _ROLES_DE_TERCERO = frozenset({"apoderado", "familiar"})
@@ -424,6 +427,8 @@ class Resolutor:
         self._canal_nombre = canal_nombre
         self._fragmentos = [f for f in fragmentos or [] if not f.sospechoso]
         self._opcion_canal = None
+        self._sin_vinculo: str | None = None
+        self._correo_persona: dict[str, str] = {}
         self._correo_registro = None
         self._correos_radicados: tuple[UsoCorreo, ...] = ()
         if canal:
@@ -445,6 +450,7 @@ class Resolutor:
             self._ubicacion(rol)
         self._ubicacion_de_quien_envia()
         self._telefono_de_quien_envia()
+        self._correo_de_persona_registrada()
         for campo in self._esquema.campos:
             if self._esquema.campos[campo].aplica_a(tipo) or self._ops.get(campo):
                 self._elegir(campo)
@@ -598,6 +604,8 @@ class Resolutor:
                 self._sin_confirmar(rol, numero, "no_identificada", empresa=True,
                                     efecto=lambda: self._no_identificada(rol))
             return
+        if rol == "remitente":
+            self._canal_de_la_entidad(empresa, numero)
         self._contacto_habitual(rol, numero)
         self._institucionales(rol, empresa)
         self._agregar_institucional(f"tipo_documento_{rol}", NIT)
@@ -681,6 +689,27 @@ class Resolutor:
         if propio is not True and any(mismo_dominio(self._canal, c) is True for c in empresa.correos_registrados):
             return True
         return True if propio is False and misma_raiz(self._canal, empresa.correo) else propio
+
+    def _vinculo_del_canal(self, empresa: EmpresaInstitucional, numero: str) -> str | None:
+        canal = (self._canal or "").strip().lower()
+        registrados = [c.strip().lower() for c in (empresa.correo, *empresa.correos_registrados) if c]
+        if canal in registrados or clave_nit(numero) == self._nit_por_buzon \
+                or any(mismo_dominio(canal, c) is True for c in registrados):
+            return None
+        if any(misma_raiz(canal, c) for c in registrados):
+            return DOMINIO_PARECIDO
+        return BUZON_SIN_VINCULO
+
+    # Decir que se es una entidad no lo prueba: nombre visible, membrete, NIT y encabezados citados los escribe quien envía.
+    def _canal_de_la_entidad(self, empresa: EmpresaInstitucional, numero: str) -> None:
+        if not self._canal or self._canal_digitado:
+            return
+        motivo = self._vinculo_del_canal(empresa, numero)
+        if motivo is None:
+            return
+        self._hallazgos.append((f"remitente:{motivo}", None))
+        self._advertir("documento_remitente", motivo)
+        self._sin_vinculo = motivo
 
     def _nit_citado(self, rol: str, numero: str) -> bool:
         """El NIT está escrito en la solicitud (cita del documento o del formulario), no derivado de otro dato."""
@@ -773,7 +802,6 @@ class Resolutor:
         self._advertir(f"documento_{rol}", "identidad_no_confirmada")
 
     def _otra_persona_con_mas_respaldo(self) -> None:
-        """Otra persona en un lugar de más peso la contradice; si la elegida solo está en anexos, otra con casos propios."""
         elegido = self._elegir("documento_afectado")
         if elegido is None or elegido.opcion.fuente not in (DOCUMENTO, FORMULARIO):
             return
@@ -800,12 +828,16 @@ class Resolutor:
                 registrado = self._nombre_registrado(numero)
                 if registrado:
                     suyo = min(suyo, self._rango("nombre_persona", registrado))
+            elif suyo == rango and consultas < _MAX_CONSULTAS_OTRAS_PERSONAS:
+                # Dos personas escritas en el mismo mensaje: quién es el afectado no lo decide solo quien lo lee.
+                consultas += 1
+                registrado = self._nombre_registrado(numero)
             if suyo < rango:
                 if registrado is None and consultas < _MAX_CONSULTAS_OTRAS_PERSONAS:
                     consultas += 1
                     registrado = self._nombre_registrado(numero)
                 otras[clave] = registrado
-            elif registrado and suyo == rango >= _RANGO_ANEXO:
+            elif registrado and suyo == rango:
                 al_mismo_nivel[clave] = (numero, registrado)
         if not otras and al_mismo_nivel and not self._atado_a_la_solicitud():
             otras = {c: nombre for c, (numero, nombre) in al_mismo_nivel.items() if self._con_siniestros(numero)}
@@ -915,6 +947,9 @@ class Resolutor:
 
     def _persona(self, rol: str, p: PersonaInstitucional) -> None:
         self._institucionales(rol, p)
+        correo = validar("correo_persona", p.correo or "")
+        if correo.valido and correo.normalizado:
+            self._correo_persona[rol] = correo.normalizado
         if p.tipo_documento:
             self._agregar_institucional(f"tipo_documento_{rol}", p.tipo_documento)
         if rol == "afectado":
@@ -1139,8 +1174,8 @@ class Resolutor:
         elegido: Opcion | None = None
         if registro or habitual:
             referencia = registro or habitual[0]
-            de_la_entidad = canal is not None and (mismo_dominio(canal.valor, referencia) is not False
-                                                   or misma_raiz(canal.valor, referencia))
+            de_la_entidad = canal is not None and self._sin_vinculo != BUZON_SIN_VINCULO and (
+                mismo_dominio(canal.valor, referencia) is not False or misma_raiz(canal.valor, referencia))
             # Con historia, el más usado acierta más que el canal en los cuatro conjuntos reales: 25 contra 5.
             if canal is not None and habitual is not None and canal.valor.strip().lower() != habitual[0]:
                 elegido = self._por_costumbre(canal, *habitual)
@@ -1165,6 +1200,10 @@ class Resolutor:
                                      self._registrada("correo_remitente")))
             if canal is not None and elegido is not canal and not de_la_entidad:
                 self._hallazgos.append(("correo_del_canal_es_de_un_tercero", None))
+                if self._sin_vinculo:
+                    opciones = self._opciones_revision.setdefault("correo_remitente", [elegido.valor])
+                    if canal.valor not in opciones:
+                        opciones.append(canal.valor)
         elif canal is not None and not self._canal_digitado:
             palabras = self._palabras_del_nombre("remitente")
             largas = [p for p in palabras if len(p) >= 4]
@@ -1176,12 +1215,30 @@ class Resolutor:
                         elegido = replace(elegido, advertencia="correo_con_parte_del_nombre")
         if elegido is None:
             return
+        if elegido is canal and self._sin_vinculo:
+            elegido = replace(canal, advertencia=self._sin_vinculo)
         prioridad = self._esquema.campos["correo_remitente"].prioridad
         resto = [o for o in self._ops.get("correo_remitente", [])
                  if o is not elegido and o.fuente not in (CANAL, INSTITUCIONAL)
                  and prioridad(o.fuente) > prioridad(elegido.fuente)]
         self._ops["correo_remitente"] = [elegido, *resto]
         self._elegidos.pop("correo_remitente", None)
+
+    # Saber el nombre y el documento de una persona no da su contacto: un correo distinto del registrado lo confirma alguien.
+    def _correo_de_persona_registrada(self) -> None:
+        canal, consulta = self._opcion_canal, self._consultas.get("remitente")
+        registrado = self._correo_persona.get("remitente")
+        if canal is None or self._canal_digitado or not registrado or consulta is None or consulta.empresa \
+                or not consulta.confirma or canal.valor.strip().lower() == registrado:
+            return
+        mismo = consulta is self._consultas.get("afectado")
+        for campo in ("correo_remitente", "correo_afectado") if mismo else ("correo_remitente",):
+            elegido = self._elegir(campo)
+            valor = (elegido.resultado.normalizado or elegido.opcion.valor).lower() if elegido else None
+            if valor == canal.valor.strip().lower():
+                self._advertir(campo, CORREO_NO_REGISTRADO)
+                self._opciones_revision[campo] = [valor, registrado]
+                self._hallazgos.append((f"{campo}:{CORREO_NO_REGISTRADO}", None))
 
     def _correo_habitual(self) -> tuple[str, int, int] | None:
         uso = [(u.correo, u.recientes) for u in self._correos_radicados if u.recientes]
@@ -1374,6 +1431,8 @@ class Resolutor:
         consulta = self._consultas.get("afectado")
         if consulta:
             self._consultas["remitente"] = consulta
+        if "afectado" in self._correo_persona:
+            self._correo_persona["remitente"] = self._correo_persona["afectado"]
         if "nombre_afectado" in self._referencias:
             self._referencias["nombre_remitente"] = self._referencias["nombre_afectado"]
             self._elegidos.pop("nombre_remitente", None)

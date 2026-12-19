@@ -41,7 +41,7 @@ def sistema(tmp_path: Path):
                                 FuenteInstitucionalLocal(), auditoria, MotorReglas(cfg.dir_catalogos), catalogo), sgdea
 
     def recibir(cuerpo: str) -> str:
-        solicitud = Solicitud(canal=Canal.CORREO, remitente="remitente@empresa.example", asunto="Controversia",
+        solicitud = Solicitud(canal=Canal.CORREO, remitente="remitente@empresa-sintetica-a.example", asunto="Controversia",
                               cuerpo=cuerpo)
         p1.recibir(solicitud, {})
         p1.leer(solicitud.id)

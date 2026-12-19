@@ -8,8 +8,14 @@ from typing import Any
 from radicacion.transversal.observabilidad import fase_actual
 
 TOPE_BYTES_CONSULTA = 1024**3
+TIEMPO_MAXIMO_CONSULTA_S = 300.0
 JOBS = frozenset({"p1", "p2", "carga"})
 _ETIQUETA = re.compile(r"[a-z][a-z0-9_-]{0,62}")
+_SOLO_CONSULTA = re.compile(r"\s*(?:SELECT|WITH)\b", re.IGNORECASE)
+
+
+class EscrituraNoPermitida(RuntimeError):
+    """Un cliente de solo lectura recibió algo que no es una única consulta SELECT."""
 
 
 def bigquery() -> Any:
@@ -29,14 +35,19 @@ class EjecutorBigQuery:
     """Cliente de BigQuery de un job, con el tope de bytes y las etiquetas aplicados a cada consulta."""
 
     def __init__(self, proyecto: str, job: str, cliente: Any | None = None, *,
-                 max_bytes_facturados: int = TOPE_BYTES_CONSULTA) -> None:
+                 max_bytes_facturados: int = TOPE_BYTES_CONSULTA, solo_lectura: bool = False,
+                 tiempo_maximo_s: float = TIEMPO_MAXIMO_CONSULTA_S) -> None:
         if job not in JOBS:
             raise ValueError("job debe ser p1, p2 o carga")
         if max_bytes_facturados <= 0:
             raise ValueError("el tope de bytes facturables debe ser positivo")
+        if tiempo_maximo_s <= 0:
+            raise ValueError("el tiempo máximo de la consulta debe ser positivo")
         self.proyecto = proyecto
         self.job = job
         self.max_bytes_facturados = max_bytes_facturados
+        self.solo_lectura = solo_lectura
+        self.tiempo_maximo_s = tiempo_maximo_s
         self._cliente = cliente
 
     @property
@@ -49,20 +60,30 @@ class EjecutorBigQuery:
         return {"job": self.job, "fase": _etiqueta(fase_actual()), "consulta": _etiqueta(consulta)}
 
     def configuracion(self, parametros: Sequence[Any], consulta: str) -> Any:
-        return bigquery().QueryJobConfig(query_parameters=list(parametros),
-                                         maximum_bytes_billed=self.max_bytes_facturados,
-                                         labels=self.etiquetas(consulta))
+        config = bigquery().QueryJobConfig(query_parameters=list(parametros),
+                                           maximum_bytes_billed=self.max_bytes_facturados,
+                                           labels=self.etiquetas(consulta))
+        config.job_timeout_ms = round(self.tiempo_maximo_s * 1000)
+        return config
 
     def consultar(self, sql: str, parametros: Sequence[Any], consulta: str) -> list[Any]:
+        if self.solo_lectura and (not _SOLO_CONSULTA.match(sql) or ";" in sql):
+            raise EscrituraNoPermitida(f"consulta {consulta}: el cliente de solo lectura solo admite un SELECT")
         return list(self.cliente.query(sql, job_config=self.configuracion(parametros, consulta)).result())
 
+    def _exigir_escritura(self, operacion: str) -> None:
+        if self.solo_lectura:
+            raise EscrituraNoPermitida(f"{operacion}: el cliente es de solo lectura")
+
     def modificar(self, sql: str, parametros: Sequence[Any], consulta: str) -> int:
+        self._exigir_escritura(f"consulta {consulta}")
         trabajo = self.cliente.query(sql, job_config=self.configuracion(parametros, consulta))
         trabajo.result()
         return int(getattr(trabajo, "num_dml_affected_rows", 0) or 0)
 
     def insertar(self, tabla: str, filas: list[dict[str, Any]], ids_fila: list[str]) -> None:
         """Inserción por streaming (`tabla` como `proyecto.dataset.tabla`)."""
+        self._exigir_escritura("inserción")
         if not filas:
             return
         errores = self.cliente.insert_rows_json(tabla, filas, row_ids=ids_fila)

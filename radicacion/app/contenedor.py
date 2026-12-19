@@ -200,12 +200,15 @@ def _gcp(cfg: Config, job: str):
     from radicacion.base_conocimiento.bigquery import BaseConocimientoBigQuery
 
     proyecto, dataset, tope = cfg.proyecto_gcp, cfg.dataset_bigquery, cfg.bigquery_max_bytes
+    if (proyecto, dataset) == (cfg.replica_sgdea_proyecto, cfg.replica_sgdea_dataset):
+        raise ConfiguracionIncompleta("RAD_DATASET_BIGQUERY no puede ser el dataset de la réplica de SGDEA")
     llave = _secreto(cfg.llave_seudonimo).encode("utf-8") if job == "p2" else None
     kb = BaseConocimientoBigQuery(proyecto, dataset, EmbeddingsVertex(proyecto=proyecto, ubicacion=cfg.region_gcp),
                                   job=job, llave_seudonimo=llave, max_bytes_facturados=tope)
     return (kb, AlmacenDocumentosGCS(cfg.bucket_documentos),
             AuditoriaBigQuery(proyecto, dataset, _secreto(cfg.llave_auditoria).encode("utf-8"), job=job,
-                              max_bytes_facturados=tope))
+                              max_bytes_facturados=tope,
+                              llaves_anteriores=[_secreto(k).encode("utf-8") for k in cfg.llaves_auditoria_anteriores]))
 
 
 def _ensamblar_p1(cfg: Config, fuente, kb, almacen, auditoria) -> ContenedorP1:

@@ -11,12 +11,15 @@ from lxml import html as lxml_html
 from radicacion.p1_recepcion.formatos.base import Aviso, Contexto, DocumentoExtraido, Formato, PaginaExtraida
 from radicacion.p1_recepcion.formatos.despacho import extraer_hijo, incorporar_hijo
 from radicacion.p1_recepcion.formatos.texto import decodificar
-from radicacion.seguridad.instrucciones import motivo_oculto
+from radicacion.p1_recepcion.formatos.ocultos import avisar_ocultos, aviso_oculto, con_datos
+from radicacion.seguridad.instrucciones import color_sin_contraste, estilo_oculta, ocultos_html
 
 MIME_HTML = "text/html"
 MIME_SVG = "image/svg+xml"
 _SVG_TEXTO = frozenset({"text", "title", "desc"})
 _SVG_DESCARTADOS = frozenset({"script", "style", "foreignobject", "metadata", "defs"})
+_SVG_PRESENTACION = ("display", "visibility", "opacity", "font-size", "fill", "fill-opacity", "stroke")
+_SVG_FORMAS = frozenset({"rect", "circle", "ellipse", "path", "polygon"})
 _PARSER_SVG = etree.XMLParser(resolve_entities=False, no_network=True, load_dtd=False, huge_tree=False, recover=True,
                               remove_comments=True, remove_pis=True)
 _DESCARTADOS = frozenset({"head", "script", "style", "noscript", "template", "iframe", "frame", "frameset", "object",
@@ -25,7 +28,7 @@ _BLOQUES = ("p", "div", "tr", "li", "h1", "h2", "h3", "h4", "h5", "h6", "table",
             "section", "article", "header", "footer", "nav", "aside", "main", "blockquote", "pre", "ul", "ol", "dl",
             "dt", "dd", "hr", "form", "fieldset", "address", "figure", "figcaption", "caption", "center")
 _DATA_IMAGEN = re.compile(r"^\s*data:image/([a-z0-9.+-]{1,20});base64,", re.IGNORECASE)
-_SEPARADOR_CELDA = re.compile(r"^(?:\s*\|\s*)+|(?:\s*\|\s*)+$")
+_SEPARADOR_CELDA = re.compile(r"^[\s|]*+|(?<![\s|])[\s|]*+$")
 _PARSER = lxml_html.HTMLParser(encoding="utf-8", no_network=True, remove_comments=True, remove_pis=True)
 
 
@@ -38,8 +41,8 @@ def _leer(contenido: str) -> tuple[str, list[tuple[str, str]]]:
         raiz = lxml_html.document_fromstring(contenido.encode("utf-8", errors="replace"), parser=_PARSER)
     except (etree.LxmlError, ValueError):
         return "", []
-    descartar = [e for e in raiz.iter() if not isinstance(e.tag, str) or e.tag in _DESCARTADOS
-                  or motivo_oculto(e)]
+    descartar = [e for e, _ in ocultos_html(raiz)[0]]
+    descartar += [e for e in raiz.iter() if not isinstance(e.tag, str) or e.tag in _DESCARTADOS]
     for elemento in descartar:
         if elemento.getparent() is not None:
             elemento.drop_tree()
@@ -103,13 +106,21 @@ def _visible(datos: bytes) -> bool:
 
 
 def svg_a_texto(contenido: bytes) -> str:
+    return _leer_svg(contenido)[0]
+
+
+def _leer_svg(contenido: bytes) -> tuple[str, list[str], list[str]]:
     try:
         raiz = etree.fromstring(contenido, _PARSER_SVG)
     except (etree.LxmlError, ValueError):
-        return ""
+        return "", [], []
     if raiz is None:
-        return ""
+        return "", [], []
     lineas: list[str] = []
+    quitado: list[str] = []
+    descripciones: list[str] = []
+    con_fondo = any(_pinta(_propiedades_svg(e)) for e in raiz.iter() if isinstance(e.tag, str)
+                    and etree.QName(e).localname.lower() in _SVG_FORMAS)
     caminante = etree.iterwalk(raiz, events=("start",))
     for _, elemento in caminante:
         if not isinstance(elemento.tag, str):
@@ -117,12 +128,55 @@ def svg_a_texto(contenido: bytes) -> str:
         local = etree.QName(elemento).localname.lower()
         if local in _SVG_DESCARTADOS:
             caminante.skip_subtree()
+        elif _svg_oculto(elemento, local, con_fondo):
+            quitado.append(" ".join("".join(_texto_svg(elemento)).split()))
+            caminante.skip_subtree()
         elif local in _SVG_TEXTO:
             texto = " ".join("".join(t for t in _texto_svg(elemento)).split())
             if texto:
                 lineas.append(texto)
+                if local != "text":
+                    descripciones.append(texto)
             caminante.skip_subtree()
-    return "\n".join(lineas)
+    return "\n".join(lineas), quitado, descripciones
+
+
+def _propiedades_svg(elemento) -> dict[str, str]:
+    propias = {a: elemento.get(a).strip().lower() for a in _SVG_PRESENTACION if elemento.get(a)}
+    for parte in (elemento.get("style") or "").split(";"):
+        nombre, separador, valor = parte.partition(":")
+        if separador:
+            propias[nombre.strip().lower()] = valor.strip().lower()
+    return propias
+
+
+def _pinta(propias: dict[str, str]) -> bool:
+    relleno = propias.get("fill", "black")
+    return relleno != "none" and not color_sin_contraste(relleno)
+
+
+def _svg_oculto(elemento, local: str, con_fondo: bool) -> bool:
+    propias = _propiedades_svg(elemento)
+    es_texto = local in ("text", "tspan")
+    # El relleno y el tamaño de un contenedor los puede cambiar cada texto; lo demás oculta todo lo que contiene.
+    del_contenedor = ("display", "visibility", "opacity")
+    if estilo_oculta(";".join(f"{n}:{propias[n]}" for n in (*del_contenedor, *(("font-size",) if es_texto else ()))
+                              if n in propias)):
+        return True
+    if not es_texto:
+        return False
+    if _numero_svg(propias.get("fill-opacity"), 1.0) <= 0.1:
+        return True
+    relleno = propias.get("fill")
+    if relleno and not con_fondo and propias.get("stroke", "none") == "none" \
+            and (relleno == "none" or color_sin_contraste(relleno)):
+        return True
+    return any(_numero_svg(elemento.get(eje), 0.0) <= -100 for eje in ("x", "y"))
+
+
+def _numero_svg(valor: str | None, por_defecto: float) -> float:
+    coincidencia = re.match(r"\s*(-?(?:\d+(?:\.\d*)?|\.\d+))", valor or "")
+    return float(coincidencia.group(1)) if coincidencia else por_defecto
 
 
 def _texto_svg(elemento):
@@ -136,7 +190,12 @@ def _texto_svg(elemento):
 def extraer_svg(contenido: bytes, ctx: Contexto) -> DocumentoExtraido:
     if not ctx.inicio:
         return DocumentoExtraido()
-    return DocumentoExtraido(paginas=[PaginaExtraida(None, svg_a_texto(contenido))])
+    texto, quitado, descripciones = _leer_svg(contenido)
+    resultado = DocumentoExtraido(paginas=[PaginaExtraida(None, texto)])
+    avisar_ocultos(resultado.avisos, quitado)
+    if con_datos(" ".join(descripciones)):
+        resultado.avisos.append(aviso_oculto(" ".join(descripciones), "título o descripción"))
+    return resultado
 
 
 FORMATOS = (Formato("html", frozenset({MIME_HTML}), extraer_html), Formato("svg", frozenset({MIME_SVG}), extraer_svg))

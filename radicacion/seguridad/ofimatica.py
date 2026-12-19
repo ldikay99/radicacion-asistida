@@ -1,13 +1,18 @@
 """Contenido activo dentro de documentos de ofimática, sobre el XML ya interpretado (entidades y comillas resueltas)."""
 from __future__ import annotations
 
+import io
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from lxml import etree
 
-_PARSER = etree.XMLParser(resolve_entities=False, no_network=True, load_dtd=False, huge_tree=True, recover=True,
-                          remove_comments=True, remove_pis=True)
+_OPCIONES = {"resolve_entities": False, "no_network": True, "load_dtd": False, "huge_tree": True, "recover": True,
+             "remove_comments": True, "remove_pis": True}
+_PARSER = etree.XMLParser(**_OPCIONES)
+_ELEMENTOS_POR_REVISION = 8192
+_MIN_VALOR_ACTIVO = 6
 
 
 def arbol_xml(datos: bytes) -> etree._Element | None:
@@ -25,32 +30,133 @@ def _local(nombre: object) -> str:
 @dataclass
 class ParteXML:
     raiz: str = ""
-    instrucciones: list[str] = field(default_factory=list)
-    formulas: list[str] = field(default_factory=list)
+    campos: set[str] = field(default_factory=set)
+    formulas: set[str] = field(default_factory=set)
     elementos: set[str] = field(default_factory=set)
+    relacion_peligrosa: bool = False
+    relacion_a_macrohoja: bool = False
+    tipo_de_macrohoja: bool = False
+    accion_ejecutable: bool = False
+    macro_odf: bool = False
+    dde_odf: bool = False
+    entidades: bool = False
+    anidamiento_excesivo: bool = False
 
 
+_ELEMENTOS_DE_CAMPO = frozenset({"fldsimple", "fldchar"})
 _ELEMENTOS_DE_INTERES = frozenset({"ddelink", "olelink", "event-listener", "dde-connection-decl", "dde-link",
                                    "dde-source", "section-source", "table-source"})
 _ELEMENTOS_FORMULA = frozenset({"f", "formula", "formula1", "formula2", "definedname", "calculatedcolumnformula",
                                 "totalsrowformula"})
 
 
-def analizar_parte(raiz: etree._Element) -> ParteXML:
-    parte = ParteXML(raiz=_local(raiz.tag))
-    campos = _Campos(parte.instrucciones)
-    for elemento in raiz.iter():
-        if not isinstance(elemento.tag, str):
-            continue
-        nombre = _local(elemento.tag)
-        if nombre in ("fldsimple", "fldchar", "instrtext"):
-            campos.agregar(nombre, elemento)
-        elif nombre in _ELEMENTOS_FORMULA and elemento.text:
-            parte.formulas.append(elemento.text)
+class _Vencido(Exception):
+    pass
+
+
+def analizar_parte(datos: bytes, vencido: Callable[[], bool] | None = None) -> ParteXML | None:
+    parte = ParteXML()
+    revision = _Revision(parte, vencido)
+    parser = etree.XMLParser(target=revision, **_OPCIONES)
+    try:
+        etree.fromstring(datos, parser)
+    except (etree.XMLSyntaxError, ValueError, _Vencido):
+        pass
+    revision.terminar()
+    parte.anidamiento_excesivo = anidamiento_excesivo(parser.error_log)
+    if any(marca in datos for marca in _MARCAS_DE_ENTIDAD):
+        parte.entidades = _declara_entidades(datos)
+    return parte if parte.raiz or parte.entidades else None
+
+
+_MARCAS_DE_ENTIDAD = tuple("<!ENTITY".encode(codificacion) for codificacion in ("ascii", "utf-16-le", "utf-16-be"))
+
+
+def _declara_entidades(datos: bytes) -> bool:
+    try:
+        for _, elemento in etree.iterparse(io.BytesIO(datos), events=("start",), **_OPCIONES):
+            dtd = elemento.getroottree().docinfo.internalDTD
+            return dtd is not None and next(iter(dtd.iterentities()), None) is not None
+    except (etree.XMLSyntaxError, ValueError):
+        pass
+    return True
+
+
+def anidamiento_excesivo(errores) -> bool:
+    return any("Excessive depth" in (error.message or "") for error in errores)
+
+
+class _Revision:
+
+    def __init__(self, parte: ParteXML, vencido: Callable[[], bool] | None) -> None:
+        self.parte = parte
+        self.vencido = vencido
+        self.campos = _Campos(lambda instruccion: parte.campos.add(campo_activo(instruccion) or ""))
+        self.nombres: dict[str, str] = {}
+        self.abierto: str | None = None
+        self.tramos: list[str] = []
+        self.vistos = 0
+
+    def start(self, etiqueta: str, atributos) -> None:
+        nombre = self.nombres.get(etiqueta)
+        if nombre is None:
+            nombre = self.nombres[etiqueta] = _local(etiqueta)
+        parte = self.parte
+        parte.raiz = parte.raiz or nombre
+        if self.abierto is not None:
+            self._cerrar_texto()
+        if nombre == "instrtext" or nombre in _ELEMENTOS_FORMULA:
+            self.abierto = nombre
+        elif nombre in _ELEMENTOS_DE_CAMPO:
+            self.campos.agregar(nombre, atributos)
         elif nombre in _ELEMENTOS_DE_INTERES:
             parte.elementos.add(nombre)
-    campos.cerrar()
-    return parte
+        elif nombre == "relationship":
+            _revisar_relacion(atributos, parte)
+        elif nombre in ("override", "default"):
+            parte.tipo_de_macrohoja = parte.tipo_de_macrohoja or es_macrohoja(atributos.get("ContentType") or "")
+        for clave, valor in atributos.items():
+            if len(valor) >= _MIN_VALOR_ACTIVO:
+                _revisar_atributo(clave, valor, parte)
+        self.vistos += 1
+        if self.vencido is not None and not self.vistos % _ELEMENTOS_POR_REVISION and self.vencido():
+            raise _Vencido
+
+    def data(self, texto: str) -> None:
+        if self.abierto is not None:
+            self.tramos.append(texto)
+
+    def end(self, etiqueta: str) -> None:
+        if self.abierto is not None:
+            self._cerrar_texto()
+
+    def close(self) -> None:
+        return None
+
+    def _cerrar_texto(self) -> None:
+        # como `.text`: el texto del elemento llega hasta su primer hijo
+        nombre, texto = self.abierto, "".join(self.tramos)
+        self.abierto, self.tramos = None, []
+        if nombre == "instrtext":
+            self.campos.texto(texto)
+        elif texto:
+            self.parte.formulas.add(formula_peligrosa(texto) or "")
+
+    def terminar(self) -> None:
+        if self.abierto is not None:
+            self._cerrar_texto()
+        self.campos.cerrar()
+
+
+def _revisar_atributo(clave: str, valor: str, parte: ParteXML) -> None:
+    minusculas = valor.lower()
+    if "ppaction" in minusculas and _RE_ESPACIO.sub("", minusculas).startswith(_ACCIONES_EJECUTABLES):
+        parte.accion_ejecutable = True
+    if "vnd.sun.star.script:" in minusculas or "macro:" in minusculas:
+        parte.macro_odf = True
+    if clave.endswith("formula") and _local(clave) == "formula" and _RE_FUNCION_ODF.search(
+            _RE_TOKENS_FORMULA.sub(_vaciar_texto, valor)):
+        parte.dde_odf = True
 
 
 _RE_ESQUEMA = re.compile(r"^[a-z][a-z0-9+.-]*://", re.IGNORECASE)
@@ -100,21 +206,23 @@ def campo_activo(instruccion: str) -> str | None:
 
 
 class _Campos:
-    def __init__(self, instrucciones: list[str]) -> None:
-        self.instrucciones = instrucciones
+    def __init__(self, registrar: Callable[[str], object]) -> None:
+        self.registrar = registrar
         self.pila: list[list[str] | None] = []
         self.sueltos: list[str] = []
 
-    def agregar(self, nombre: str, elemento: etree._Element) -> None:
+    def agregar(self, nombre: str, atributos) -> None:
         if nombre == "fldsimple":
-            self.instrucciones += [v for k, v in elemento.attrib.items() if _local(k) == "instr"]
-        elif nombre == "instrtext":
-            destino = self.pila[-1] if self.pila else self.sueltos
-            if destino is not None:
-                destino.append(elemento.text or "")
+            for instruccion in (v for k, v in atributos.items() if _local(k) == "instr"):
+                self.registrar(instruccion)
         else:
-            tipo = next((v for k, v in elemento.attrib.items() if _local(k) == "fldchartype"), "").strip().lower()
+            tipo = next((v for k, v in atributos.items() if _local(k) == "fldchartype"), "").strip().lower()
             self._marca(tipo)
+
+    def texto(self, texto: str) -> None:
+        destino = self.pila[-1] if self.pila else self.sueltos
+        if destino is not None:
+            destino.append(texto)
 
     def _marca(self, tipo: str) -> None:
         if tipo == "begin":
@@ -122,19 +230,21 @@ class _Campos:
             self.pila.append([])
         elif tipo in ("separate", "end") and self.pila:
             if self.pila[-1] is not None:
-                self.instrucciones.append("".join(self.pila[-1]))
+                self.registrar("".join(self.pila[-1]))
                 self.pila[-1] = None
             if tipo == "end":
                 self.pila.pop()
 
     def _vaciar_sueltos(self) -> None:
         if self.sueltos:
-            self.instrucciones.append("".join(self.sueltos))
+            self.registrar("".join(self.sueltos))
             self.sueltos = []
 
     def cerrar(self) -> None:
         self._vaciar_sueltos()
-        self.instrucciones += ["".join(tramos) for tramos in self.pila if tramos is not None]
+        for tramos in self.pila:
+            if tramos is not None:
+                self.registrar("".join(tramos))
 
 
 _RELACIONES_ACTIVAS = frozenset({"attachedtemplate", "oleobject", "frame", "subdocument", "afchunk", "package",
@@ -142,16 +252,15 @@ _RELACIONES_ACTIVAS = frozenset({"attachedtemplate", "oleobject", "frame", "subd
 _RELACIONES_A_PEDIDO = frozenset({"hyperlink", "externallinkpath"})
 
 
-def relaciones_peligrosas(raiz: etree._Element) -> list[str]:
-    peligrosas: list[str] = []
-    for relacion in raiz.iter("{*}Relationship"):
-        if (relacion.get("TargetMode") or "").strip().lower() != "external":
-            continue
-        tipo = (relacion.get("Type") or "").strip().rstrip("/").rsplit("/", 1)[-1].lower()
-        destino = relacion.get("Target") or ""
-        if tipo in _RELACIONES_ACTIVAS or (tipo not in _RELACIONES_A_PEDIDO and ruta_de_red(destino)):
-            peligrosas.append(f"{tipo} -> {destino[:120]}")
-    return peligrosas
+def _revisar_relacion(relacion, parte: ParteXML) -> None:
+    tipo = relacion.get("Type") or ""
+    parte.relacion_a_macrohoja = parte.relacion_a_macrohoja or es_macrohoja(tipo)
+    if (relacion.get("TargetMode") or "").strip().lower() != "external":
+        return
+    tipo = tipo.strip().rstrip("/").rsplit("/", 1)[-1].lower()
+    destino = relacion.get("Target") or ""
+    if tipo in _RELACIONES_ACTIVAS or (tipo not in _RELACIONES_A_PEDIDO and ruta_de_red(destino)):
+        parte.relacion_peligrosa = True
 
 
 def es_macrohoja(tipo_o_ruta: str) -> bool:
@@ -159,17 +268,9 @@ def es_macrohoja(tipo_o_ruta: str) -> bool:
     return "macrosheet" in texto or texto.startswith(("xl/macrosheets/", "xl/intlmacrosheets/"))
 
 
-def tipos_de_contenido_con_macrohoja(raiz: etree._Element) -> bool:
-    return any(es_macrohoja(e.get("ContentType") or "") for e in raiz.iter("{*}Override", "{*}Default"))
-
-
-def relaciones_a_macrohoja(raiz: etree._Element) -> bool:
-    return any(es_macrohoja(r.get("Type") or "") for r in raiz.iter("{*}Relationship"))
-
-
 _RE_FUNCION_PELIGROSA = re.compile(r"(?<![\w.])(?:_xlfn\.|_xll\.)?(?:WEBSERVICE|CALL|REGISTER(?:\.ID)?|EXEC)\s*\(",
                                    re.IGNORECASE)
-_RE_TOKENS_FORMULA = re.compile(r'"(?:[^"]|"")*"|\'(?:[^\']|\'\')*\'|\|')
+_RE_TOKENS_FORMULA = re.compile(r'"(?:[^"]|"")*+"|\'(?:[^\']|\'\')*+\'|\|')
 
 
 def formula_peligrosa(formula: str) -> str | None:
@@ -185,26 +286,15 @@ def _vaciar_texto(m: re.Match[str]) -> str:
 
 
 _ACCIONES_EJECUTABLES = ("ppaction://program", "ppaction://macro", "ppaction://ole")
-_MINUSCULAS = "translate(., 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz')"
-_XP_PPACTION = etree.XPath(f"//@*[contains({_MINUSCULAS}, 'ppaction')]")
-
-
-def acciones_ejecutables(raiz: etree._Element) -> bool:
-    return any(re.sub(r"\s", "", str(v)).lower().startswith(_ACCIONES_EJECUTABLES) for v in _XP_PPACTION(raiz))
-
-
-_XP_MACRO_ODF = etree.XPath(f"//@*[contains({_MINUSCULAS}, 'vnd.sun.star.script:') or "
-                            f"contains({_MINUSCULAS}, 'macro:')]")
-_XP_FORMULA_ODF = etree.XPath("//@*[local-name()='formula' or substring-after(name(), ':')='formula']")
+_RE_ESPACIO = re.compile(r"\s")
 _RE_FUNCION_ODF = re.compile(r"(?<![\w.])(?:DDE|WEBSERVICE)\s*\(", re.IGNORECASE)
 
 
-def activo_odf(raiz: etree._Element, parte: ParteXML) -> set[str]:
+def activo_odf(parte: ParteXML) -> set[str]:
     codigos: set[str] = set()
-    if "event-listener" in parte.elementos or _XP_MACRO_ODF(raiz):
+    if "event-listener" in parte.elementos or parte.macro_odf:
         codigos.add("macros")
-    if parte.elementos & {"dde-connection-decl", "dde-link", "dde-source"} or any(
-            _RE_FUNCION_ODF.search(_RE_TOKENS_FORMULA.sub(_vaciar_texto, str(f))) for f in _XP_FORMULA_ODF(raiz)):
+    if parte.elementos & {"dde-connection-decl", "dde-link", "dde-source"} or parte.dde_odf:
         codigos.add("odf_dde")
     if parte.elementos & {"section-source", "table-source"}:
         codigos.add("odf_referencia_externa")
@@ -216,15 +306,22 @@ _RE_TOKEN_RTF = re.compile(rb"\\'([0-9a-fA-F]{2})|\\([a-zA-Z]{1,32})(-?\d{1,10})
 _MAX_BIN_RTF = 1 << 31
 
 
-def instrucciones_rtf(contenido: bytes) -> list[bytes]:
+_TOKENS_POR_REVISION = 65536
+
+
+def instrucciones_rtf(contenido: bytes, vencido: Callable[[], bool] | None = None) -> list[bytes]:
     if b"\\fldinst" not in contenido:
         return []
+    vistos = 0
     instrucciones: list[bytearray] = []
     pila: list[bytearray | None] = []
     actual: bytearray | None = None
     inicio_de_grupo = ignorable = False
     posicion, largo = 0, len(contenido)
     while posicion < largo:
+        vistos += 1
+        if vencido is not None and vistos % _TOKENS_POR_REVISION == 0 and vencido():
+            break
         m = _RE_TOKEN_RTF.match(contenido, posicion)
         if m is None:
             posicion += 1

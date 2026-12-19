@@ -18,7 +18,7 @@ from demo.buzon import PRINCIPAL, Buzones
 from demo.llaves import LlaveApagada, Llaves
 from demo.motor import Motor
 from demo.radicacion_real import NoSeRadica, RadicacionReal, Registro, SalidaConLlave
-from demo.servidor import crear_servidor
+from demo.servidor import ENCABEZADO_SESION, crear_servidor
 from tests.microsoft_falso import MicrosoftFalso
 from tests.unit import sgdea_apoyo as apoyo
 
@@ -81,10 +81,12 @@ def _demo(tmp_path, *, con_clave: bool):
     base = f"http://127.0.0.1:{servidor.server_address[1]}"
 
     def pedir(ruta: str, metodo: str = "GET", **encabezados) -> dict:
+        encabezados = {ENCABEZADO_SESION: servidor.sesion, **encabezados}
         with urllib.request.urlopen(urllib.request.Request(base + ruta, method=metodo, headers=encabezados), timeout=60) as r:
             return json.load(r)
     motor.gestor_falso = gestor
     pedir.base = base
+    _SESIONES[base] = servidor.sesion
     yield falso, motor, pedir, abrir
     servidor.shutdown()
     motor.buzon.detener()
@@ -523,10 +525,14 @@ def test_mientras_se_cargan_soportes_solo_salen_la_carga_y_su_confirmacion(tmp_p
         cliente.post(apoyo.URL + apoyo.RUTA_RADICAR)
 
 
+_SESIONES: dict[str, str] = {}
+
+
 def _corregir(pedir_base: str, corrida: str, campo: str, valor) -> tuple[int, dict]:
     cuerpo = json.dumps({"campo": campo, "valor": valor}).encode()
     pedido = urllib.request.Request(f"{pedir_base}/api/corridas/{corrida}/campo", data=cuerpo, method="POST",
-                                    headers={"Content-Type": "application/json"})
+                                    headers={"Content-Type": "application/json",
+                                             ENCABEZADO_SESION: _SESIONES[pedir_base]})
     try:
         with urllib.request.urlopen(pedido, timeout=30) as r:
             return r.status, json.load(r)

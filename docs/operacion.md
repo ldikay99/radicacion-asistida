@@ -36,7 +36,7 @@ Cada job escribe una línea JSON por registro en la salida de errores; Cloud Log
 | Campo | Contenido |
 |---|---|
 | `severity` | `DEBUG`, `INFO`, `WARNING`, `ERROR` o `CRITICAL` |
-| `message` | Texto con datos personales enmascarados: `[correo]`, `[documento]`, `[nit]`, `[celular]`, `[telefono]`, `[direccion]`, `[nombre]`, `[numero]` (número largo). En campos adicionales, el valor de una clave sensible se reemplaza por `[oculto]` y el de una clave de secreto por `[secreto]` |
+| `message` | Texto con datos personales enmascarados: `[correo]`, `[documento]`, `[nit]`, `[celular]`, `[telefono]`, `[direccion]`, `[nombre]`, `[fecha]`, `[diagnostico]`, `[numero]` (número largo), `[bytes]` y `[objeto]`; un secreto se reemplaza por `[secreto]`. En campos adicionales, el valor de una clave sensible se reemplaza por `[oculto]` y el de una clave de secreto por `[secreto]` |
 | `time` | Momento UTC |
 | `logger` | Módulo que emite el registro |
 | `logging.googleapis.com/sourceLocation` | Archivo, línea y función de origen |
@@ -166,7 +166,7 @@ ORDER BY momento;
 
 Etapas en el orden en que ocurren: `p1.registro`, `p1.seguridad`, `p1.lectura`, `p2.recuperacion`, `p2.sugerencia` (`recibida`, `falla_ia`, `descartada_formato`…), `p2.validacion`, `p2.verificacion` (registros públicos), `p2.confianza` (la acción es la ruta, `automatica` o `radicador`, con el umbral y los motivos), `p2.asignacion`, `p2.radicacion` (`radicado_recibido`, `radicada`, `complemento_registrado`…), `p2.radicador` (`enviado_formulario`, `falla_envio_formulario`), `p2.analisis` (`reevaluacion_omitida`, `error_del_caso`, `caso_reclamado_por_otro`…) y `p2.conciliacion` (`conciliada`, `no_conciliada`, `sin_conciliar`).
 
-La integridad del historial se verifica con `python -m radicacion.app.cli auditoria`: sin opciones recorre los últimos 30 días (en el ambiente local, toda la cadena); `--solicitud ID` verifica una solicitud y `--desde` y `--hasta` (AAAA-MM-DD) un rango. Sale con código 1 si encuentra una alteración. Detección y recuperación en [`despliegue.md`](despliegue.md#protección-de-la-auditoría).
+La integridad del historial se verifica con `python -m radicacion.app.cli auditoria`: sin opciones recorre los últimos 30 días (en el ambiente local, toda la cadena); `--solicitud ID` verifica una solicitud y `--desde` y `--hasta` (AAAA-MM-DD) un rango. El informe lista los eventos alterados, los repetidos (copias exactas, que se cuentan una sola vez) y los guardados en una fecha distinta de la suya. `--resguardo [DATASET] --instantanea AAAA-MM-DD` compara además con la instantánea de ese día y lista los eventos que ya no están. Sale con código 1 si encuentra una alteración, un evento fuera de fecha o un faltante. Detección y recuperación en [`despliegue.md`](despliegue.md#protección-de-la-auditoría).
 
 ## Métricas basadas en logs
 

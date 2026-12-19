@@ -12,6 +12,7 @@ from radicacion.campos import clave_documento, separar_tipo
 from radicacion.campos.documentos import NIT
 from radicacion.campos.personas import a_una_edicion
 from radicacion.campos.sgdea import documento_busqueda
+from radicacion.campos.reenvios import remitente_confiable
 from radicacion.config import Config
 from radicacion.dominio.modelos import (
     Canal,
@@ -231,6 +232,14 @@ class ProyectoAnalisis:
         if solicitud.hilo_cerrado:
             motivos.append(MotivoRevision.HILO_CERRADO_SIN_RADICAR.value)
         motivos += [m for m in self._cruce_formulario_web(solicitud, validacion, sugerencia) if m not in motivos]
+        if solicitud.hilo_ajeno:
+            motivos.append(MotivoRevision.HILO_DE_OTRO_REMITENTE.value)
+        if not remitente_confiable(solicitud.remitente, solicitud.autenticacion_remitente):
+            motivos.append(MotivoRevision.REMITENTE_NO_AUTENTICADO.value)
+        cambiados = _identidad_cambiada(previo, validacion)
+        if cambiados:
+            motivos.append(MotivoRevision.IDENTIDAD_CAMBIADA.value)
+            self._auditar(solicitud_id, "p2.validacion", "identidad_cambiada", campos=cambiados)
         origen = OrigenDecision.RADICADOR if motivos else OrigenDecision.AUTOMATICA
         self._auditar(solicitud_id, "p2.confianza", origen.value, umbral=self._parametros.umbral_confianza,
                       confianza_ajustada=validacion.confianza_ajustada, motivos=motivos)
@@ -687,6 +696,21 @@ def documentos_solo_por_enlace(solicitud: Solicitud) -> bool:
         return False
     texto = f"{solicitud.asunto or ''}\n{solicitud.cuerpo or ''}"
     return bool(_ENLACE_A_DOCUMENTOS.search(texto)) and (bool(extraer_urls(texto)) or "ver contenido" in texto.lower())
+
+
+def _identidad_cambiada(previo: Caso, validacion: ResultadoValidacion) -> list[str]:
+    if previo.validacion is None:
+        return []
+    antes = {c.campo: c.valor for c in previo.validacion.campos if c.campo in _CAMPOS_DE_IDENTIDAD and c.valor}
+    ahora_ = {c.campo: c for c in validacion.campos if c.campo in _CAMPOS_DE_IDENTIDAD}
+    cambiados = []
+    for campo, valor in antes.items():
+        nuevo = ahora_.get(campo)
+        if nuevo is None or not nuevo.valor or clave_documento(nuevo.valor) == clave_documento(valor):
+            continue
+        cambiados.append(campo)
+        nuevo.opciones = list(dict.fromkeys([nuevo.valor, valor, *nuevo.opciones]))
+    return cambiados
 
 
 def _decidido(caso: Caso) -> bool:

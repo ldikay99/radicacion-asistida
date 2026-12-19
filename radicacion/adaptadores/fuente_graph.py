@@ -105,7 +105,7 @@ class CategoriasCorreo:
 class ConfigGraph:
     tenant_id: str
     client_id: str
-    client_secret: str
+    client_secret: str = field(repr=False)
     buzon: str
     carpeta_entrada: str = "inbox"
     carpeta_procesadas: str | None = None
@@ -330,11 +330,14 @@ class FuenteGraph:
         return crear_solicitud(Canal.CORREO, remitente=correo.remitente, remitente_nombre=correo.remitente_nombre,
                                asunto=correo.asunto, cuerpo=correo.cuerpo,
                                cuerpo_html=correo.cuerpo_html, anexos=anexos, id_externo=f"{PREFIJO_ID}{mensaje_id}",
-                               recibido_en=recibido_en, enviado_en=fecha_de_encabezado(correo.fecha))
+                               recibido_en=recibido_en, enviado_en=fecha_de_encabezado(correo.fecha),
+                               autenticacion_remitente=correo.autenticacion)
 
     def _pedir(self, metodo: str, ruta: str, *, json: dict | None = None, encabezados: dict[str, str] | None = None,
                aceptar: frozenset[int] = frozenset()) -> httpx.Response:
         url = ruta if ruta.startswith("https://") else GRAPH + ruta
+        if not url.startswith(GRAPH + "/"):
+            raise ValueError("Graph devolvió una dirección que no es la suya")
         for intento in range(self._cfg.intentos):
             headers = {"Authorization": f"Bearer {self._vigente()}", **(encabezados or {})}
             if self._cfg.ids_inmutables:

@@ -75,7 +75,7 @@ class FuenteFormularioWebSGDEA:
                  usuario_web: int | None = None) -> None:
         self._tablas = TablasBigQuery(proyecto_replica, dataset)
         self._bq = EjecutorBigQuery(proyecto_consultas or proyecto_replica, job, cliente,
-                                    max_bytes_facturados=max_bytes_facturados)
+                                    max_bytes_facturados=max_bytes_facturados, solo_lectura=True)
         self._usuario_web = usuario_web
 
     def _t(self, tabla: str) -> str:

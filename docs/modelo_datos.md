@@ -174,6 +174,8 @@ Estructura de `datos` (`Solicitud`):
 | `duplicado_de` | Solicitud original si es un duplicado |
 | `hilo_cerrado` | Caso del mismo hilo de correo cerrado sin radicar: esta solicitud no lo reabre, entra como nueva y va al radicador con el motivo `hilo_cerrado_sin_radicar` |
 | `reclasificaciones` | Reclasificaciones de PQRD del mismo original que este correo: cuando el correo se radica, su número pasa a la propuesta de cada una |
+| `hilo_ajeno` | Caso del mismo hilo de correo que envió otra dirección: esta solicitud no lo modifica, entra como nueva y va al radicador con el motivo `hilo_de_otro_remitente` |
+| `autenticacion_remitente` | Lo que el servidor que recibió el correo verificó del remitente: `pasa`, `interna` (buzón de la propia organización), `falla` o `dudosa` (hay resultados y ninguno prueba el dominio). Vacío si el canal no lo informa |
 
 El HTML original del cuerpo (`cuerpo_html`) solo sirve a la validación de seguridad de P1 y no se guarda: después de validar se descarta. Ningún paso posterior lo usa (la lectura, P2, la radicación y el formulario trabajan con `cuerpo`), y una solicitud retomada no se vuelve a validar.
 

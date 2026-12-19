@@ -14,7 +14,7 @@ RAD_AMBIENTE=local python -m demo --sin-navegador --puerto 8090
 | Opción | Variable | Por defecto |
 |---|---|---|
 | `--puerto` | `RAD_DEMO_PUERTO` | `8080` |
-| `--host` | `RAD_DEMO_HOST` | `127.0.0.1` |
+| `--host` | `RAD_DEMO_HOST` | `127.0.0.1`; solo admite el propio equipo (`127.0.0.1` o `localhost`): con otra dirección no arranca |
 | `--sin-navegador` | — | Abre el navegador |
 | `--casos CARPETA` | `RAD_DEMO_CASOS` | Casos ficticios |
 | `--casos-si-existen` | — | Sin la carpeta no arranca; con esta opción usa los ficticios y lo avisa |

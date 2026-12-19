@@ -51,8 +51,35 @@ MIN_TRAZOS_TEXTO_VECTORIAL = 50
 PPP_OCR = 300
 _CANDADO = threading.RLock()
 _ERROR_CLAVE = 4
+ESCALA_VISIBILIDAD = 1.5
+_PRECISION = 64
+MAX_PIXELES_VISIBILIDAD = 4_000_000
+CONTRASTE_MINIMO_VISIBLE = 16
 
 CajaPDF = tuple[float, float, float, float]
+
+
+def _grises(mapa):
+    import numpy as np
+
+    pixeles = mapa.to_numpy()
+    return (pixeles[..., 0] if pixeles.ndim == 3 else pixeles).astype(np.int16)
+
+
+def _recortado_o_en_capa(objeto) -> bool:
+    import pypdfium2.raw as pdfium_c
+
+    recorte = pdfium_c.FPDFPageObj_GetClipPath(objeto)
+    if recorte and pdfium_c.FPDFClipPath_CountPaths(recorte) > 0:
+        return True
+    nombre = ctypes.create_string_buffer(16)
+    largo = ctypes.c_ulong()
+    for k in range(pdfium_c.FPDFPageObj_CountMarks(objeto)):
+        marca = pdfium_c.FPDFPageObj_GetMark(objeto, k)
+        if pdfium_c.FPDFPageObjMark_GetName(marca, ctypes.cast(nombre, ctypes.POINTER(pdfium_c.FPDF_WCHAR)), 16, largo) \
+                and nombre.raw[:max(largo.value - 2, 0)] == "OC".encode("utf-16-le"):
+            return True
+    return False
 
 
 class PDFProtegido(Exception):
@@ -183,11 +210,18 @@ class _PaginaPdfium:
 
         tramos: list[str] = []
         actual: list[str] = []
+        letras: list[str] = []
+        ocultas: list[bool] = []
+        por_dibujo: list[tuple[int, float, float, float, float]] = []
+        objetos: dict[int, object] = {}
+        matriz: tuple[float, ...] | None = None
         r, g, b, a = (ctypes.c_uint(), ctypes.c_uint(), ctypes.c_uint(), ctypes.c_uint())
         caja = (ctypes.c_double(), ctypes.c_double(), ctypes.c_double(), ctypes.c_double())
         holgada = pdfium_c.FS_RECTF()
         fondos: list[CajaPDF] | None = None
         imagenes: list[CajaPDF] | None = None
+        graficos: bool | None = None
+        dudosos: dict[int, bool] = {}
         with _CANDADO:
             tp = self._textpage()
 
@@ -199,25 +233,109 @@ class _PaginaPdfium:
             for i in range(tp.count_chars()):
                 if pdfium_c.FPDFText_IsGenerated(tp.raw, i) == 1:
                     continue
+                letra = chr(pdfium_c.FPDFText_GetUnicode(tp.raw, i))
                 oculto = pdfium_c.FPDFText_GetFontSize(tp.raw, i) < TAMANO_MINIMO_VISIBLE_PT \
                     and bool(pdfium_c.FPDFText_GetLooseCharBox(tp.raw, i, holgada)) \
                     and abs(holgada.top - holgada.bottom) < 2
                 objeto = pdfium_c.FPDFText_GetTextObject(tp.raw, i)
-                if not oculto and objeto and \
-                        pdfium_c.FPDFTextObj_GetTextRenderMode(objeto) == pdfium_c.FPDF_TEXTRENDERMODE_INVISIBLE:
+                invisible = bool(objeto) and \
+                    pdfium_c.FPDFTextObj_GetTextRenderMode(objeto) == pdfium_c.FPDF_TEXTRENDERMODE_INVISIBLE
+                if not oculto and invisible:
                     imagenes = self._fondos(solo_imagenes=True) if imagenes is None else imagenes
                     oculto = not debajo(i, imagenes)
                 elif not oculto and pdfium_c.FPDFText_GetFillColor(tp.raw, i, r, g, b, a) \
                         and es_blanco(r.value, g.value, b.value):
                     fondos = self._fondos() if fondos is None else fondos
                     oculto = not debajo(i, fondos)
-                if oculto:
-                    actual.append(chr(pdfium_c.FPDFText_GetUnicode(tp.raw, i)))
-                elif actual:
-                    tramos.append("".join(actual))
-                    actual = []
+                if not oculto and not invisible and objeto and not letra.isspace():
+                    matriz = matriz or self._a_puntos()
+                    pdfium_c.FPDFText_GetCharBox(tp.raw, i, *caja)
+                    izquierda, derecha, abajo, arriba = (v.value for v in caja)
+                    x, y = (izquierda + derecha) / 2, (abajo + arriba) / 2
+                    en_x = matriz[0] * x + matriz[2] * y + matriz[4]
+                    en_y = matriz[1] * x + matriz[3] * y + matriz[5]
+                    if not (-1 <= en_x <= self.ancho + 1 and -1 <= en_y <= self.alto + 1):
+                        oculto = True
+                    else:
+                        if graficos is None:
+                            graficos = self._con_graficos()
+                        direccion = ctypes.addressof(objeto.contents)
+                        if direccion not in dudosos:
+                            dudosos[direccion] = graficos or _recortado_o_en_capa(objeto)
+                        if dudosos[direccion]:
+                            imagenes = self._fondos(solo_imagenes=True) if imagenes is None else imagenes
+                            if not any(x0 <= x <= x1 and y0 <= y <= y1 for x0, y0, x1, y1 in imagenes):
+                                objetos[direccion] = objeto
+                                por_dibujo.append((len(letras), izquierda, derecha, abajo, arriba))
+                letras.append(letra)
+                ocultas.append(oculto)
+            for posicion in self._sin_tinta(list(objetos.values()), por_dibujo, matriz):
+                ocultas[posicion] = True
+        for letra, oculta in zip(letras, ocultas):
+            if oculta:
+                actual.append(letra)
+            elif actual and not letra.isspace():
+                tramos.append("".join(actual))
+                actual = []
+            elif actual:
+                actual.append(letra)
         tramos.append("".join(actual))
         return [t for t in tramos if t.strip()]
+
+    def _a_puntos(self) -> tuple[float, ...]:
+        import pypdfium2.raw as pdfium_c
+
+        x, y = ctypes.c_int(), ctypes.c_int()
+        ancho, alto = max(round(self.ancho * _PRECISION), 1), max(round(self.alto * _PRECISION), 1)
+        puntos = []
+        for px, py in ((0.0, 0.0), (1000.0, 0.0), (0.0, 1000.0)):
+            pdfium_c.FPDF_PageToDevice(self._pagina.raw, 0, 0, ancho, alto, 0, px, py, x, y)
+            puntos.append((x.value / _PRECISION, y.value / _PRECISION))
+        (ex, ey), (ax, ay), (cx, cy) = puntos
+        return (ax - ex) / 1000, (ay - ey) / 1000, (cx - ex) / 1000, (cy - ey) / 1000, ex, ey
+
+    def _con_graficos(self) -> bool:
+        import pypdfium2.raw as pdfium_c
+
+        relleno, trazo = ctypes.c_int(), ctypes.c_int()
+        tipos = [pdfium_c.FPDF_PAGEOBJ_PATH, pdfium_c.FPDF_PAGEOBJ_SHADING]
+        for objeto in self._pagina.get_objects(filter=tipos, max_depth=3):
+            if objeto.type == pdfium_c.FPDF_PAGEOBJ_SHADING:
+                return True
+            if pdfium_c.FPDFPath_GetDrawMode(objeto.raw, relleno, trazo) and relleno.value:
+                return True
+        return False
+
+    def _sin_tinta(self, objetos: list, letras: list[tuple[int, float, float, float, float]],
+                   matriz: tuple[float, ...] | None) -> list[int]:
+        import numpy as np
+        import pypdfium2.raw as pdfium_c
+
+        if not letras or matriz is None or not hasattr(pdfium_c, "FPDFPageObj_SetIsActive"):
+            return []
+        escala = min(ESCALA_VISIBILIDAD, (MAX_PIXELES_VISIBILIDAD / max(self.ancho * self.alto, 1.0)) ** 0.5)
+        con = _grises(self._pagina.render(scale=escala, grayscale=True))
+        try:
+            for objeto in objetos:
+                pdfium_c.FPDFPageObj_SetIsActive(objeto, False)
+            sin = _grises(self._pagina.render(scale=escala, grayscale=True))
+        finally:
+            for objeto in objetos:
+                pdfium_c.FPDFPageObj_SetIsActive(objeto, True)
+        cambio = np.abs(con - sin) >= CONTRASTE_MINIMO_VISIBLE
+        alto, ancho = cambio.shape
+        suma = np.zeros((alto + 1, ancho + 1), dtype=np.int64)
+        suma[1:, 1:] = cambio.cumsum(0).cumsum(1)
+        cajas = np.array([c[1:] for c in letras], dtype=np.float64)
+        a, b, c, d, e, f = matriz
+        xs = np.stack([a * cajas[:, 0] + c * cajas[:, 3] + e, a * cajas[:, 1] + c * cajas[:, 2] + e]) * ancho / self.ancho
+        ys = np.stack([b * cajas[:, 0] + d * cajas[:, 3] + f, b * cajas[:, 1] + d * cajas[:, 2] + f]) * alto / self.alto
+        x0 = np.clip(np.floor(xs.min(0)).astype(int) - 1, 0, ancho)
+        x1 = np.clip(np.ceil(xs.max(0)).astype(int) + 1, 0, ancho)
+        y0 = np.clip(np.floor(ys.min(0)).astype(int) - 1, 0, alto)
+        y1 = np.clip(np.ceil(ys.max(0)).astype(int) + 1, 0, alto)
+        tinta = suma[y1, x1] - suma[y0, x1] - suma[y1, x0] + suma[y0, x0]
+        return [letras[i][0] for i in np.flatnonzero(tinta == 0)]
 
     def _fondos(self, solo_imagenes: bool = False) -> list[CajaPDF]:
         """Imágenes y rellenos de color de la página (debajo de ellos un texto blanco sí se ve)."""

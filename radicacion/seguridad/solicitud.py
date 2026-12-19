@@ -8,6 +8,7 @@ from radicacion.dominio.modelos import HallazgoSeguridad, ResultadoSeguridad, So
 from radicacion.seguridad.archivos import MIME_TEXTO, detectar_mime, validar_anexo
 from radicacion.seguridad.instrucciones import (
     analizar_instrucciones,
+    datos_solo_en_texto_plano,
     enlaces_de_html,
     texto_de_html,
 )
@@ -15,7 +16,7 @@ from radicacion.seguridad.pii import enmascarar
 from radicacion.seguridad.urls import DOMINIOS_PERMITIDOS, extraer_urls, url_permitida
 
 _UNION = 400
-_RE_PARECE_HTML = re.compile(r"<\s*(html|body|div|span|p|table|font|style|a\s)[^>]*>", re.IGNORECASE)
+_RE_PARECE_HTML = re.compile(r"<\s*(html|body|div|span|p|table|font|style|a\s)[^<>]*>", re.IGNORECASE)
 
 
 def validar_solicitud(solicitud: Solicitud, contenidos: dict[str, bytes], cfg: Config,
@@ -28,6 +29,7 @@ def validar_solicitud(solicitud: Solicitud, contenidos: dict[str, bytes], cfg: C
     for origen, texto in textos:
         hallazgos.extend(_hallazgos_instrucciones(origen, texto))
     hallazgos.extend(_hallazgos_en_uniones(solicitud, contenidos, bloqueados))
+    hallazgos.extend(_hallazgos_texto_plano(solicitud.cuerpo, html_cuerpo))
     hallazgos.extend(_hallazgos_urls(textos, html_cuerpo, solicitud.cuerpo, cfg))
     return ResultadoSeguridad(hallazgos=hallazgos, anexos_bloqueados=bloqueados, anexos_en_cuarentena=cuarentena)
 
@@ -102,6 +104,15 @@ def _hallazgos_en_uniones(solicitud: Solicitud, contenidos: dict[str, bytes],
                                         detalle=f"{codigo} en cuerpo+anexo:{anexo.id}", anexo_id=anexo.id)
                       for codigo in sorted(nuevos)]
     return hallazgos
+
+
+def _hallazgos_texto_plano(cuerpo: str, html_cuerpo: str | None) -> list[HallazgoSeguridad]:
+    from radicacion.p1_recepcion.formatos.html import html_a_texto
+
+    if not html_cuerpo or not (cuerpo or "").strip() or not datos_solo_en_texto_plano(cuerpo, html_a_texto(html_cuerpo)):
+        return []
+    return [HallazgoSeguridad(codigo="instruccion_oculta", severidad="advertencia",
+                              detalle="texto_plano_con_datos_que_el_html_no_muestra en cuerpo")]
 
 
 def _html_en_cuerpo(cuerpo: str) -> str | None:

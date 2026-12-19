@@ -155,8 +155,8 @@ def _get(url: str) -> tuple[int, bytes]:
         return r.status, r.read()
 
 
-def _post(url: str) -> dict:
-    with urllib.request.urlopen(urllib.request.Request(url, method="POST"), timeout=60) as r:
+def _post(url: str, sesion: str) -> dict:
+    with urllib.request.urlopen(urllib.request.Request(url, method="POST", headers={"X-Sesion": sesion}), timeout=60) as r:
         return json.loads(r.read())
 
 
@@ -173,7 +173,7 @@ def test_el_servidor_arranca_y_responde(procesados):
         assert _get(base + "/static/app.js")[0] == 200
         datos = json.loads(_get(base + "/api/estado")[1])
         assert len(datos["bandeja"]) == len(casos.CASOS) and datos["ia"]["real"] is False
-        corrida = _post(base + "/api/procesar/formulario-web")["corrida"]
+        corrida = _post(base + "/api/procesar/formulario-web", servidor.sesion)["corrida"]
         limite = time.monotonic() + 120
         vivo = _get(f"{base}/api/corridas/{corrida}/eventos")[1].decode()
         assert vivo.startswith("id: ") and vivo.rstrip().splitlines()[-2] == "event: fin" and '"tipo": "datos"' in vivo
@@ -183,7 +183,7 @@ def test_el_servidor_arranca_y_responde(procesados):
                 break
             time.sleep(0.5)
         assert avance["estado"] == "terminada" and avance["resultado"]["decision"]["formulario"]
-        despues = _post(f"{base}/api/corridas/{corrida}/despues")
+        despues = _post(f"{base}/api/corridas/{corrida}/despues", servidor.sesion)
         assert despues["aplica"] and despues["conciliada"] and despues["numero"]
         assert despues["corregidos"] and despues["acierto"] < 100
         with pytest.raises(urllib.error.HTTPError):

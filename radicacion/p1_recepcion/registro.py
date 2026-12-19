@@ -9,9 +9,9 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from radicacion.campos.contacto import es_dominio_propio
-from radicacion.campos.reenvios import traslado
+from radicacion.campos.reenvios import remitente_confiable, traslado
 from radicacion.config import CAMPOS_VOLATILES_FORMULARIO
-from radicacion.dominio.modelos import Anexo, Canal, Solicitud
+from radicacion.dominio.modelos import Anexo, AutenticacionRemitente, Canal, Solicitud
 from radicacion.puertos import AlmacenDocumentos
 from radicacion.seguridad import detectar_mime
 from radicacion.texto import colapsar_espacios, plegar
@@ -60,6 +60,7 @@ def crear_solicitud(
     id_externo: str | None = None,
     recibido_en: datetime | None = None,
     enviado_en: datetime | None = None,
+    autenticacion_remitente: AutenticacionRemitente | None = None,
 ) -> tuple[Solicitud, dict[str, bytes]]:
     canal_ok = canal if isinstance(canal, Canal) else _canal(canal)
     lista: list[Anexo] = []
@@ -71,7 +72,7 @@ def crear_solicitud(
     solicitud = Solicitud(
         canal=canal_ok, remitente=remitente, remitente_nombre=remitente_nombre or None, asunto=asunto, cuerpo=cuerpo or "", cuerpo_html=cuerpo_html,
         campos={str(k): "" if v is None else str(v) for k, v in (campos or {}).items()},
-        anexos=lista, id_externo=id_externo, enviado_en=enviado_en,
+        anexos=lista, id_externo=id_externo, enviado_en=enviado_en, autenticacion_remitente=autenticacion_remitente,
         **({"recibido_en": recibido_en} if recibido_en else {}),
     )
     return normalizar_solicitud(solicitud), contenidos
@@ -197,6 +198,9 @@ class Original:
 
 def original_de(solicitud: Solicitud) -> Original | None:
     if solicitud.canal != Canal.CORREO or not solicitud.remitente:
+        return None
+    # Un remitente que el servidor de correo no pudo probar no asocia su mensaje al caso de otro.
+    if not remitente_confiable(solicitud.remitente, solicitud.autenticacion_remitente):
         return None
     t = traslado(solicitud.remitente, solicitud.asunto, solicitud.cuerpo)
     if t is not None:

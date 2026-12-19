@@ -9,6 +9,8 @@ from email.message import EmailMessage, Message
 from email.parser import BytesParser
 from email.utils import format_datetime, parseaddr
 
+from radicacion.dominio.modelos import AutenticacionRemitente
+from radicacion.p1_recepcion.autenticacion import autenticacion_del_remitente
 from radicacion.p1_recepcion.formatos.html import html_a_texto
 from radicacion.texto import reparar_codificacion
 
@@ -28,6 +30,7 @@ class CorreoParseado:
     fecha: str | None
     cuerpo_html: str | None = None
     remitente_nombre: str | None = None
+    autenticacion: AutenticacionRemitente | None = None
     adjuntos: list[AdjuntoCorreo] = field(default_factory=list)
     incrustados: list[tuple[str, CorreoParseado]] = field(default_factory=list)
     omitidos: list[tuple[str, str]] = field(default_factory=list)
@@ -60,6 +63,7 @@ def parsear_correo(contenido: bytes, max_profundidad: int = MAX_PROFUNDIDAD_MIME
         cuerpo=_cuerpo(msg),
         cuerpo_html=_html(msg),
         fecha=str(msg.get("Date")) if msg.get("Date") else None,
+        autenticacion=autenticacion_del_remitente(msg),
         adjuntos=_adjuntos(msg),
     )
 

@@ -78,6 +78,7 @@ def test_verifica_el_rango_completo_de_todas_las_solicitudes():
         auditoria.registrar(EventoAuditoria(solicitud_id=sid, etapa="p2.confianza", accion="automatica"))
     desde, hasta = date.today() - timedelta(days=1), date.today() + timedelta(days=1)
     assert auditoria.verificar_rango(desde, hasta) == {"integra": True, "eventos": 3, "alterados": [],
+                                                        "repetidos": [], "fuera_de_fecha": [],
                                                         "desde": desde.isoformat(), "hasta": hasta.isoformat()}
     cliente.filas[1]["accion"] = "radicador"
     informe = auditoria.verificar_rango(desde, hasta)

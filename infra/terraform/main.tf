@@ -17,12 +17,15 @@ locals {
 
   # Secreto -> variable de entorno y jobs que lo leen.
   secretos = {
-    for variable, jobs in {
-      RAD_GRAPH_CLIENT_SECRET                                                              = ["p1"]
-      RAD_LLAVE_AUDITORIA                                                                  = ["p1", "p2"]
-      RAD_LLAVE_SEUDONIMO                                                                  = ["p2"]
-      (var.sgdea_grant == "password" ? "RAD_SGDEA_CONTRASENA" : "RAD_SGDEA_CLIENT_SECRET") = ["p2"]
-    } :
+    for variable, jobs in merge(
+      {
+        RAD_GRAPH_CLIENT_SECRET                                                              = ["p1"]
+        RAD_LLAVE_AUDITORIA                                                                  = ["p1", "p2"]
+        RAD_LLAVE_SEUDONIMO                                                                  = ["p2"]
+        (var.sgdea_grant == "password" ? "RAD_SGDEA_CONTRASENA" : "RAD_SGDEA_CLIENT_SECRET") = ["p2"]
+      },
+      var.llaves_auditoria_anteriores ? { RAD_LLAVES_AUDITORIA_ANTERIORES = ["p2"] } : {},
+    ) :
     variable => {
       id   = "${local.base}-${replace(lower(trimprefix(variable, "RAD_")), "_", "-")}"
       jobs = jobs
@@ -51,18 +54,18 @@ locals {
       eventos_auditoria     = "escritura_sin_lectura"
     }
     p2 = {
-      solicitudes             = "lectura"
-      fragmentos              = "lectura"
-      datos_extraidos         = "lectura"
-      lecturas_completas      = "lectura"
-      cola_analisis           = "lectura"
-      casos                   = "escritura"
-      candados_corrida        = "escritura"
-      eventos_auditoria       = "escritura"
-      parametros_negocio      = "lectura"
-      verificaciones_externas = "escritura"
-      ejemplos_clasificacion  = "lectura"
-      ejemplos_lexico         = "lectura"
+      solicitudes              = "lectura"
+      fragmentos               = "lectura"
+      datos_extraidos          = "lectura"
+      lecturas_completas       = "lectura"
+      cola_analisis            = "lectura"
+      casos                    = "escritura"
+      candados_corrida         = "escritura"
+      eventos_auditoria        = "escritura"
+      parametros_negocio       = "lectura"
+      verificaciones_externas  = "escritura"
+      ejemplos_clasificacion   = "lectura"
+      ejemplos_lexico          = "lectura"
       ejemplos_reclasificacion = "lectura"
     }
   }

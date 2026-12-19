@@ -9,6 +9,7 @@ import io
 import re
 import stat
 import time
+import unicodedata
 import zipfile
 from collections.abc import Iterable
 from dataclasses import dataclass, field
@@ -116,6 +117,7 @@ CODIGOS_NEUTRALIZABLES = frozenset({
     "pdf_importa_datos", "pdf_accion_embebido", "pdf_accion_automatica", "pdf_enlace_de_red",
     "pdf_embebido_no_inspeccionable", "csv_formula_ejecutable", "sylk_disfrazado", "nombre_enganoso",
     "imagen_poliglota", "zip_cifrado", "zip_ruta_insegura", "zip_enlace_simbolico",
+    "xml_con_entidades", "marcado_demasiado_anidado",
 })
 
 
@@ -211,6 +213,7 @@ _EXTENSION_REAL = {
 }
 
 MAX_ENTRADAS_ZIP = 10_000
+MAX_ENTRADAS_ANEXO = 100_000
 MAX_BYTES_DESCOMPRIMIDOS = 2 * 1024 ** 3
 MAX_RATIO_COMPRESION = 1000
 MIN_BYTES_PARA_RATIO = 64 * 1024 * 1024
@@ -234,6 +237,15 @@ class _Contexto:
     agotado: bool = False
     validaciones: dict[tuple[str, str], list[HallazgoSeguridad]] | None = None
     descomprimido: int = 0
+    entradas: int = 0
+
+    def contar_entradas(self, cantidad: int) -> bool:
+        self.entradas += cantidad
+        if cantidad <= MAX_ENTRADAS_ZIP and self.entradas <= MAX_ENTRADAS_ANEXO:
+            return True
+        self.agregar("zip_demasiadas_entradas", "bloqueante",
+                     f"{cantidad} entradas ({self.entradas} sumando los comprimidos del anexo)")
+        return False
 
     def descomprimir(self, total: int, origen: str) -> bool:
         self.descomprimido += total
@@ -372,7 +384,7 @@ def _parece_texto(muestra: bytes) -> bool:
     return control <= max(1, len(muestra) // 100)
 
 
-_RE_HTML = re.compile(rb"(?:\s*(?:<\?.*?\?>|<!--.*?-->|<!doctype[^>]*>))*\s*"
+_RE_HTML = re.compile(rb"(?>\s*(?:<\?.*?\?>|<!--.*?-->|<!doctype(?!\s+html)[^>]*>))*+\s*"
                       rb"(?:<!doctype\s+html|<html|<head|<body|<script|<iframe|<object|<embed)",
                       re.IGNORECASE | re.DOTALL)
 _ESPACIO_XHTML = b"http://www.w3.org/1999/xhtml"
@@ -481,7 +493,7 @@ def _revisar_contenido(nombre: str, contenido: bytes, ctx: _Contexto, profundida
         ctx.agregar("tipo_no_permitido", "bloqueante", mime)
     _revisar_por_tipo(nombre, contenido, mime, ctx, profundidad)
     if _extension(nombre) in _EXTENSIONES_MARCADO and mime not in (MIME_HTML, MIME_SVG) and \
-            _activo_en_marcado(contenido):
+            _con_limites(ctx, marcado_activo, contenido):
         ctx.agregar("contenido_activo", "bloqueante",
                     f".{_extension(nombre)} con script, eventos, marcos, objetos o formularios (contenido {mime})")
 
@@ -616,7 +628,7 @@ def _revisar_extension_raiz(ext: str, contenido: bytes, mime: str, ctx: _Context
 
 
 _RE_SCRIPT_TEXTO = re.compile(
-    rb"^[ \t]*(?:@?echo[ \t]+off|@?setlocal\b|set-executionpolicy\b|invoke-expression\b|iex[ \t(]|"
+    rb"^[ \t]*+(?:@?echo[ \t]+off|@?setlocal\b|set-executionpolicy\b|invoke-expression\b|iex[ \t(]|"
     rb"start-process\b|wscript\.|cscript\b|powershell(?:\.exe)?[ \t]+-|cmd(?:\.exe)?[ \t]+/[ck]\b)"
     rb"|createobject[ \t]*\(", re.IGNORECASE | re.MULTILINE)
 
@@ -830,13 +842,21 @@ def _revisar_mensaje(correo: CorreoParseado, ctx: _Contexto, profundidad: int) -
 
 def _revisar_cuerpo_correo(cuerpo: str, html_cuerpo: str | None, ctx: _Contexto) -> None:
     urls = extraer_urls(cuerpo)
-    if html_cuerpo:
-        texto, _ = texto_de_html(html_cuerpo)
-        urls += extraer_urls(texto) + enlaces_de_html(html_cuerpo)
-        if _RE_ACTIVO_MARCADO.search(html_cuerpo.encode("utf-8", errors="replace")) or                 _ArbolMarcado(html_cuerpo).activo:
+    revisado = _con_limites(ctx, cuerpo_html_de_correo, html_cuerpo) if html_cuerpo else None
+    if revisado is not None:
+        urls += revisado[0]
+        if revisado[1]:
             ctx.agregar("correo_html_activo", "advertencia",
                         "HTML del cuerpo con script, eventos, marcos, objetos o formularios")
     _revisar_urls(urls, ctx)
+
+
+def cuerpo_html_de_correo(html_cuerpo: str) -> tuple[list[str], bool]:
+    texto, _ = texto_de_html(html_cuerpo)
+    urls = extraer_urls(texto) + enlaces_de_html(html_cuerpo)
+    activo = bool(_RE_ACTIVO_MARCADO.search(html_cuerpo.encode("utf-8", errors="replace"))) or \
+        _ArbolMarcado(html_cuerpo).activo
+    return list(dict.fromkeys(urls)), activo
 
 
 _MIMES_CABECERA_SIMPLE = ("image/png", "image/jpeg", "image/gif")
@@ -962,8 +982,8 @@ def _revisar_zip_anexado(contenido: bytes, ctx: _Contexto, profundidad: int) -> 
         if not _estructura_zip_segura(entradas, ctx):
             return
         try:
-            _revisar_entradas(((nombre_entrada(i), z.read(i)) for i in entradas if not i.is_dir()
-                               and not (i.flag_bits & 0x1 or stat.S_ISLNK(i.external_attr >> 16))), ctx, profundidad)
+            _revisar_entradas(_contenidos(z, [i for i in entradas if not i.is_dir() and not (
+                i.flag_bits & 0x1 or stat.S_ISLNK(i.external_attr >> 16))], ctx), ctx, profundidad)
         except (zipfile.BadZipFile, OSError, RuntimeError, ValueError, NotImplementedError, EOFError) as e:
             ctx.agregar("zip_corrupto", "bloqueante", f"comprimido anexado: {type(e).__name__}")
 
@@ -976,44 +996,83 @@ def _revisar_office_antiguo(contenido: bytes, mime: str, ctx: _Contexto) -> None
 
 _RE_ACTIVO_MARCADO = re.compile(
     rb"<script|[\s/\"'`]on[a-z]+\s*=|javascript:|vbscript:|<i?frame|<object|<embed|<applet|<form\b|<foreignobject|"
-    rb"<meta[^>]+http-equiv\s*=\s*[\"']?\s*(?:refresh|set-cookie)", re.IGNORECASE)
+    rb"<meta[^<>]+http-equiv\s*=\s*(?:[\"']\s*)?(?:refresh|set-cookie)", re.IGNORECASE)
+_RE_ENTIDAD_EXTERNA = re.compile(r"<!ENTITY\s+(?:%\s+)?[^\s\"'<>]+\s+(?:SYSTEM|PUBLIC)\s")
 _ELEMENTOS_ACTIVOS = frozenset({"script", "iframe", "frame", "frameset", "object", "embed", "applet", "form",
                                 "foreignobject"})
 _ESQUEMAS_ACTIVOS = ("javascript:", "vbscript:", "data:text/html", "data:application/xhtml")
 _RE_ESPACIOS_URL = re.compile(r"[\x00-\x20\x7f]+")
-_PARSER_MARCADO = lxml_html.HTMLParser(encoding="utf-8", no_network=True, huge_tree=True, remove_comments=True,
-                                       remove_pis=True)
+_OPCIONES_MARCADO = {"encoding": "utf-8", "no_network": True, "huge_tree": True, "remove_comments": True,
+                     "remove_pis": True}
 MAX_BYTES_MARCADO = 64 * 1024 * 1024
+MAX_MARCADO_EN_LINEA = 256 * 1024
+
+
+def _con_limites(ctx: _Contexto, funcion, contenido: bytes | str, *argumentos):
+    from radicacion.p1_recepcion.formatos import aislamiento
+
+    try:
+        if len(contenido) <= MAX_MARCADO_EN_LINEA:
+            return funcion(contenido, *argumentos)
+        tiempo = ctx.tiempo_de_inspeccion()
+        if tiempo is None:
+            return None
+        return aislamiento.ejecutar_aislado(ctx.cfg, funcion, contenido, *argumentos, tiempo_maximo=tiempo)
+    except (aislamiento.LimiteExcedido, MemoryError) as e:
+        ctx.agregar("marcado_inspeccion_excedida", "bloqueante",
+                    f"marcado no inspeccionable dentro de los límites ({e or type(e).__name__})")
+        return None
 
 
 def _revisar_marcado(contenido: bytes, mime: str, ctx: _Contexto) -> None:
+    revisado = _con_limites(ctx, analizar_marcado, contenido, mime)
+    if revisado is None:
+        return
+    estructura, urls, texto = revisado
+    for hallazgo in estructura:
+        ctx.agregar(*hallazgo)
+    _revisar_urls(urls, ctx)
+    for hallazgo in texto:
+        ctx.agregar(*hallazgo)
+
+
+_Hallazgos = list[tuple[str, str, str]]
+
+
+def analizar_marcado(contenido: bytes, mime: str) -> tuple[_Hallazgos, list[str], _Hallazgos]:
     from radicacion.p1_recepcion.formatos.texto import decodificar
 
     texto_completo = decodificar(contenido)
     arbol = _ArbolMarcado(texto_completo)
+    estructura: _Hallazgos = []
     if _RE_ACTIVO_MARCADO.search(contenido) or arbol.activo:
-        ctx.agregar("contenido_activo", "bloqueante", f"{mime} con script, eventos, marcos, objetos o formularios")
+        estructura.append(("contenido_activo", "bloqueante",
+                           f"{mime} con script, eventos, marcos, objetos o formularios"))
+    if arbol.truncado:
+        estructura.append(("marcado_demasiado_anidado", "bloqueante",
+                           "más niveles de etiquetas anidadas de los que se pueden inspeccionar"))
+    if _RE_ENTIDAD_EXTERNA.search(texto_completo):
+        estructura.append(("xml_con_entidades", "bloqueante", "declara entidades externas (archivos o direcciones)"))
     if _utf7(contenido):
-        ctx.agregar("html_utf7", "bloqueante", "marcado declarado en UTF-7 (puede ocultar scripts)")
+        estructura.append(("html_utf7", "bloqueante", "marcado declarado en UTF-7 (puede ocultar scripts)"))
     if mime != MIME_HTML:
-        return
+        return estructura, [], []
     if arbol.base:
-        ctx.agregar("html_base", "advertencia", "<base> cambia el destino de todos los enlaces relativos")
-    _revisar_urls(arbol.urls, ctx)
+        estructura.append(("html_base", "advertencia", "<base> cambia el destino de todos los enlaces relativos"))
     texto, detecciones = texto_de_html(texto_completo[:MAX_BYTES_MARCADO])
-    for deteccion in detecciones:
-        ctx.agregar(deteccion.codigo, "advertencia", deteccion.extracto)
-    for codigo in detectar_instrucciones_ocultas(texto):
-        ctx.agregar("instruccion_oculta", "advertencia", f"{codigo} en el HTML")
+    del_texto = [(d.codigo, "advertencia", d.extracto) for d in detecciones]
+    del_texto += [("instruccion_oculta", "advertencia", f"{codigo} en el HTML")
+                  for codigo in detectar_instrucciones_ocultas(texto)]
+    return estructura, list(dict.fromkeys(arbol.urls)), del_texto
 
 
-def _activo_en_marcado(contenido: bytes) -> bool:
+def marcado_activo(contenido: bytes) -> bool:
     from radicacion.p1_recepcion.formatos.texto import decodificar
 
     return bool(_RE_ACTIVO_MARCADO.search(contenido)) or _utf7(contenido) or _ArbolMarcado(decodificar(contenido)).activo
 
 
-_RE_UTF7 = re.compile(rb"charset\s*=\s*[\"']?\s*(?:x-)?utf-?7(?![0-9])", re.IGNORECASE)
+_RE_UTF7 = re.compile(rb"charset\s*=\s*(?:[\"']\s*)?(?:x-)?utf-?7(?![0-9])", re.IGNORECASE)
 _BOM_UTF7 = (b"+/v8", b"+/v9", b"+/v+", b"+/v/")
 
 
@@ -1026,12 +1085,14 @@ _ATRIBUTOS_URL = frozenset({"href", "src", "action", "formaction", "data", "back
 
 class _ArbolMarcado:
     def __init__(self, texto: str) -> None:
-        self.activo = self.base = False
+        self.activo = self.base = self.truncado = False
         self.urls: list[str] = []
+        parser = lxml_html.HTMLParser(**_OPCIONES_MARCADO)
         try:
-            raiz = lxml_html.document_fromstring(texto.encode("utf-8", errors="replace"), parser=_PARSER_MARCADO)
+            raiz = lxml_html.document_fromstring(texto.encode("utf-8", errors="replace"), parser=parser)
         except (etree.LxmlError, ValueError):
             return
+        self.truncado = ofimatica.anidamiento_excesivo(parser.error_log)
         for elemento in raiz.iter():
             if isinstance(elemento.tag, str):
                 self._elemento(elemento)
@@ -1061,7 +1122,7 @@ _RE_RTF_CAMPO_ACTIVO = re.compile(rb"^\s*(?:INCLUDEPICTURE|INCLUDETEXT|IMPORT|LI
 def _revisar_rtf(contenido: bytes, ctx: _Contexto) -> None:
     if _RE_RTF_OBJETO.search(contenido):
         ctx.agregar("rtf_objeto_incrustado", "bloqueante", "RTF con objeto OLE incrustado o vinculado")
-    if any(_RE_RTF_CAMPO_ACTIVO.search(i) for i in ofimatica.instrucciones_rtf(contenido)):
+    if any(_RE_RTF_CAMPO_ACTIVO.search(i) for i in ofimatica.instrucciones_rtf(contenido, ctx.sin_tiempo)):
         ctx.agregar("rtf_campo_activo", "bloqueante", "campo DDE, INCLUDE, IMPORT o LINK")
 
 
@@ -1085,9 +1146,25 @@ def _revisar_zip(nombre: str, contenido: bytes, mime: str, ctx: _Contexto, profu
                 if archivos:
                     ctx.agregar("paquete_con_entradas_ajenas", "advertencia",
                                 ", ".join(i.filename[:60] for i in archivos[:5]))
-            _revisar_entradas(((nombre_entrada(i), z.read(i)) for i in archivos), ctx, profundidad)
+            _revisar_entradas(_contenidos(z, archivos, ctx), ctx, profundidad)
     except (zipfile.BadZipFile, OSError, RuntimeError, ValueError, NotImplementedError, EOFError) as e:
         ctx.agregar("zip_corrupto", "bloqueante", type(e).__name__)
+
+
+def _contenidos(z: zipfile.ZipFile, entradas: list[zipfile.ZipInfo], ctx: _Contexto) -> Iterable[tuple[str, bytes]]:
+    for info in entradas:
+        datos = _leer_entrada(z, info, ctx)
+        if datos is not None:
+            yield nombre_entrada(info), datos
+
+
+def _leer_entrada(z: zipfile.ZipFile, info: zipfile.ZipInfo, ctx: _Contexto, avisar: bool = True) -> bytes | None:
+    if info.file_size > ctx.cfg.tamano_maximo_anexo_mb * 1024 * 1024:
+        if avisar:
+            ctx.agregar("tamano_excedido", "bloqueante", f"entrada de {info.file_size} bytes")
+        return None
+    with z.open(info) as f:
+        return f.read(info.file_size)
 
 
 _PARTES_PRINCIPALES = {
@@ -1152,8 +1229,7 @@ def nombre_entrada(info: zipfile.ZipInfo) -> str:
 
 def _estructura_zip_segura(entradas: list[zipfile.ZipInfo], ctx: _Contexto) -> bool:
     """Revisa metadatos (sin descomprimir). Devuelve False si no se debe seguir leyendo el contenido."""
-    if len(entradas) > MAX_ENTRADAS_ZIP:
-        ctx.agregar("zip_demasiadas_entradas", "bloqueante", f"{len(entradas)} entradas")
+    if not ctx.contar_entradas(len(entradas)):
         return False
     seguro = _tamanos_zip_seguros(entradas, ctx)
     desplazamientos: set[int] = set()
@@ -1178,10 +1254,21 @@ def _tamanos_zip_seguros(entradas: list[zipfile.ZipInfo], ctx: _Contexto) -> boo
     return True
 
 
+_DISPOSITIVOS_WINDOWS = frozenset({"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"} | {
+    f"{puerto}{numero}" for puerto in ("COM", "LPT") for numero in "123456789"})
+_MAX_BYTES_SEGMENTO = 255
+
+
 def _ruta_insegura(ruta: str) -> bool:
+    return _ruta_no_admitida(ruta) or _ruta_no_admitida(unicodedata.normalize("NFKC", ruta))
+
+
+def _ruta_no_admitida(ruta: str) -> bool:
     if ruta.startswith(("/", "\\")) or re.match(r"^[A-Za-z]:", ruta) or "\x00" in ruta:
         return True
-    return any(segmento == ".." for segmento in re.split(r"[\\/]", ruta))
+    return any(segmento == ".." or len(segmento.encode("utf-8", errors="replace")) > _MAX_BYTES_SEGMENTO
+               or segmento.split(".", 1)[0].rstrip().upper() in _DISPOSITIVOS_WINDOWS
+               for segmento in re.split(r"[\\/]", ruta))
 
 
 def _entrada_zip_segura(info: zipfile.ZipInfo, ctx: _Contexto) -> bool:
@@ -1198,6 +1285,8 @@ def _entrada_zip_segura(info: zipfile.ZipInfo, ctx: _Contexto) -> bool:
 def _revisar_entradas(entradas: Iterable[tuple[str, bytes]], ctx: _Contexto, profundidad: int) -> None:
     """Cada entrada se valida como si fuera un anexo, en memoria (acotada: el total declarado ya se verificó)."""
     for nombre, datos in entradas:
+        if ctx.sin_tiempo():
+            return
         mime = detectar_mime(datos, nombre)
         if mime in MIMES_ARCHIVO_COMPRIMIDO or _extension(nombre) in {"zip", "rar", "7z", "gz", "tar", "tgz"}:
             if profundidad + 1 >= ctx.cfg.max_profundidad_zip:
@@ -1222,8 +1311,7 @@ def _revisar_archivo(contenido: bytes, ctx: _Contexto, profundidad: int, formato
     if listado.cifrado:
         ctx.agregar("zip_cifrado", "bloqueante", f"{formato} cifrado: no se puede inspeccionar")
         return
-    if len(listado.entradas) > MAX_ENTRADAS_ZIP:
-        ctx.agregar("zip_demasiadas_entradas", "bloqueante", f"{len(listado.entradas)} entradas")
+    if not ctx.contar_entradas(len(listado.entradas)):
         return
     total = sum(tamano for _, tamano, _ in listado.entradas)
     if not ctx.descomprimir(total, formato):
@@ -1290,16 +1378,33 @@ def _parece_xml(ruta: str, datos: bytes) -> bool:
 
 
 def _partes(z: zipfile.ZipFile, archivos: list[zipfile.ZipInfo], mime: str, ctx: _Contexto, profundidad: int,
-            propio: bool) -> Iterable[tuple[str, etree._Element]]:
+            propio: bool) -> Iterable[tuple[str, ofimatica.ParteXML]]:
+    avisos: set[str] = set()
     for info in archivos:
+        if ctx.sin_tiempo():
+            return
         ruta = info.filename.lower()
-        datos = z.read(info)
+        de_paquete = propio and not _entrada_ajena(ruta, mime)
+        datos = _leer_entrada(z, info, ctx, avisar=de_paquete)
+        if datos is None:
+            continue
         if _parece_xml(ruta, datos):
-            raiz = ofimatica.arbol_xml(datos)
-            if raiz is not None:
-                yield ruta, raiz
-        elif propio and not _entrada_ajena(ruta, mime):
+            parte = ofimatica.analizar_parte(datos, ctx.sin_tiempo)
+            if parte is not None:
+                _revisar_xml(parte, avisos, ctx)
+                yield ruta, parte
+        elif de_paquete:
             _revisar_parte(nombre_entrada(info), datos, ctx, profundidad)
+
+
+def _revisar_xml(parte: ofimatica.ParteXML, avisos: set[str], ctx: _Contexto) -> None:
+    if parte.entidades and "xml_con_entidades" not in avisos:
+        ctx.agregar("xml_con_entidades", "bloqueante", "parte XML que declara entidades (DTD)")
+        avisos.add("xml_con_entidades")
+    if parte.anidamiento_excesivo and "marcado_demasiado_anidado" not in avisos:
+        ctx.agregar("marcado_demasiado_anidado", "bloqueante",
+                    "parte XML con más niveles anidados de los que se pueden inspeccionar")
+        avisos.add("marcado_demasiado_anidado")
 
 
 def _revisar_parte(nombre: str, datos: bytes, ctx: _Contexto, profundidad: int) -> None:
@@ -1328,8 +1433,8 @@ def _revisar_ooxml(z: zipfile.ZipFile, archivos: list[zipfile.ZipInfo], mime: st
     hallados: set[tuple[str, str]] = set()
     if any(ofimatica.es_macrohoja(n) for n in nombres):
         hallados.add(_MACROHOJA)
-    for ruta, raiz in _partes(z, archivos, mime, ctx, profundidad, propio):
-        hallados |= _activo_ooxml(ruta, raiz)
+    for ruta, parte in _partes(z, archivos, mime, ctx, profundidad, propio):
+        hallados |= _activo_ooxml(ruta, parte)
     for codigo, detalle in sorted(hallados):
         ctx.agregar(codigo, "bloqueante", detalle)
 
@@ -1337,34 +1442,29 @@ def _revisar_ooxml(z: zipfile.ZipFile, archivos: list[zipfile.ZipInfo], mime: st
 _MACROHOJA = ("macros", "hoja de macros de Excel 4.0")
 
 
-def _activo_ooxml(ruta: str, raiz: etree._Element) -> set[tuple[str, str]]:
+def _activo_ooxml(ruta: str, parte: ofimatica.ParteXML) -> set[tuple[str, str]]:
     hallados: set[tuple[str, str]] = set()
     if ruta.endswith(".rels"):
-        if ofimatica.relaciones_peligrosas(raiz):
+        if parte.relacion_peligrosa:
             hallados.add(("ooxml_referencia_externa", "plantilla, objeto o recurso externo que se carga al abrir"))
-        if ofimatica.relaciones_a_macrohoja(raiz):
+        if parte.relacion_a_macrohoja:
             hallados.add(_MACROHOJA)
         return hallados
     if ruta == "[content_types].xml":
-        return {_MACROHOJA} if ofimatica.tipos_de_contenido_con_macrohoja(raiz) else hallados
-    parte = ofimatica.analizar_parte(raiz)
+        return {_MACROHOJA} if parte.tipo_de_macrohoja else hallados
     if ofimatica.es_macrohoja(parte.raiz):
         hallados.add(_MACROHOJA)
-    for instruccion in parte.instrucciones:
-        tipo = ofimatica.campo_activo(instruccion)
-        if tipo == "dde":
-            hallados.add(("ooxml_dde", "campo DDE (ejecución de comandos)"))
-        elif tipo == "remoto":
-            hallados.add(("ooxml_campo_remoto", "campo que incluye contenido remoto o de una ruta de red"))
-    for formula in parte.formulas:
-        tipo = ofimatica.formula_peligrosa(formula)
-        if tipo == "dde":
-            hallados.add(("ooxml_dde", "fórmula DDE (ejecución de comandos)"))
-        elif tipo == "funcion":
-            hallados.add(("ooxml_funcion_peligrosa", "fórmula con WEBSERVICE, CALL, REGISTER o EXEC"))
+    if "dde" in parte.campos:
+        hallados.add(("ooxml_dde", "campo DDE (ejecución de comandos)"))
+    if "remoto" in parte.campos:
+        hallados.add(("ooxml_campo_remoto", "campo que incluye contenido remoto o de una ruta de red"))
+    if "dde" in parte.formulas:
+        hallados.add(("ooxml_dde", "fórmula DDE (ejecución de comandos)"))
+    if "funcion" in parte.formulas:
+        hallados.add(("ooxml_funcion_peligrosa", "fórmula con WEBSERVICE, CALL, REGISTER o EXEC"))
     if parte.elementos & {"ddelink", "olelink"}:
         hallados.add(("ooxml_dde", "vínculo DDE u OLE en un libro externo"))
-    if ofimatica.acciones_ejecutables(raiz):
+    if parte.accion_ejecutable:
         hallados.add(("ooxml_accion_ejecutable", "acción de diapositiva que ejecuta un programa o macro"))
     return hallados
 
@@ -1396,7 +1496,7 @@ def _revisar_odf(z: zipfile.ZipFile, archivos: list[zipfile.ZipInfo], mime: str,
         ctx.agregar("office_con_clave", "advertencia", "documento OpenDocument con contraseña: no se puede leer")
         return
     codigos: set[str] = set()
-    for _, raiz in _partes(z, archivos, mime, ctx, profundidad, propio):
-        codigos |= ofimatica.activo_odf(raiz, ofimatica.analizar_parte(raiz))
+    for _, parte in _partes(z, archivos, mime, ctx, profundidad, propio):
+        codigos |= ofimatica.activo_odf(parte)
     for codigo in sorted(codigos):
         ctx.agregar(codigo, "bloqueante", _DETALLES_ODF[codigo])

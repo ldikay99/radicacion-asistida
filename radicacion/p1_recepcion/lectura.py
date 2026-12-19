@@ -14,6 +14,7 @@ from enum import IntEnum
 
 from radicacion.campos.contacto import es_dominio_propio, propios
 from radicacion.campos.documentos import digito_verificacion_nit, menciones
+from radicacion.campos.reenvios import remitente_confiable
 from radicacion.config import Config
 from radicacion.dominio.modelos import (
     Anexo,
@@ -815,4 +816,6 @@ def _linea_de(solicitud: Solicitud) -> str:
         return ""
     nombre = " ".join((solicitud.remitente_nombre or "").replace("<", " ").replace(">", " ").split())
     buzon = f"{nombre} <{solicitud.remitente}>" if nombre else solicitud.remitente
-    return f"Reenviado desde un buzón de la entidad: {buzon}" if es_dominio_propio(solicitud.remitente) else f"De: {buzon}"
+    interno = es_dominio_propio(solicitud.remitente) \
+        and remitente_confiable(solicitud.remitente, solicitud.autenticacion_remitente)
+    return f"Reenviado desde un buzón de la entidad: {buzon}" if interno else f"De: {buzon}"

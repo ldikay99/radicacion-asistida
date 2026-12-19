@@ -18,6 +18,8 @@ _NUMERADO = re.compile(r"^\d{1,2}(\.\d{1,2})*[.)]\s+\S")
 _FIN_ORACION = re.compile(r"[.!?;:]\s+|\n")
 _FIN_FILA = re.compile(r"\n")
 _ESPACIO = re.compile(r"\s")
+_SEPARADORES_NOMBRE = re.compile(r"[_\-.+/\\]+")
+_UNION = 400
 
 
 @dataclass
@@ -131,11 +133,31 @@ class Fragmentador:
 
     def fragmentar(self, textos: Iterable[TextoLeido]) -> list[Fragmento]:
         resultado: list[Fragmento] = []
+        previos: list[Fragmento] = []
+        cola = ""
         for leido in textos:
             nuevos = self._fragmentos_campo(leido) if leido.campo else self._fragmentos_texto(leido)
             _marcar_sospechosos(nuevos, leido.texto)
+            if not nuevos:
+                continue
+            # El nombre del documento (también el de una entrada de un comprimido) va al contexto de la IA.
+            nombre = _SEPARADORES_NOMBRE.sub(" ", (leido.documento_nombre or "").rpartition(".")[0])
+            cabeza = leido.texto[:_UNION]
+            if self._sospechoso(leido.documento_nombre or "") or self._sospechoso(nombre) \
+                    or (nombre.strip() and self._partida(nombre, cabeza)):
+                _marcar(nuevos)
+            if cola.strip() and self._partida(cola, cabeza):
+                _marcar(previos + nuevos)
+            previos, cola = nuevos, leido.texto[-_UNION:]
             resultado.extend(nuevos)
         return resultado
+
+    def _partida(self, cola: str, cabeza: str) -> bool:
+        if not cabeza.strip():
+            return False
+        juntas = set(detectar_instrucciones_ocultas(f"{cola} {cabeza}"))
+        return bool(juntas and juntas - set(detectar_instrucciones_ocultas(cola))
+                    - set(detectar_instrucciones_ocultas(cabeza)))
 
     def _fragmentos_campo(self, leido: TextoLeido) -> list[Fragmento]:
         texto = f"{leido.campo}: {leido.texto.strip()}"
@@ -175,8 +197,12 @@ class Fragmentador:
 def _marcar_sospechosos(fragmentos: list[Fragmento], texto_pagina: str) -> None:
     """Si la instrucción oculta quedó partida entre fragmentos, se marca toda la página (se cita, no se obedece)."""
     if fragmentos and not any(f.sospechoso for f in fragmentos) and detectar_instrucciones_ocultas(texto_pagina):
-        for f in fragmentos:
-            f.sospechoso = True
+        _marcar(fragmentos)
+
+
+def _marcar(fragmentos: list[Fragmento]) -> None:
+    for f in fragmentos:
+        f.sospechoso = True
 
 
 def fragmentar(solicitud_id: str, textos: Iterable[TextoLeido], max_caracteres: int,

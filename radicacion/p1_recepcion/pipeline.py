@@ -181,6 +181,12 @@ class ProyectoRecepcion:
             hilos.enlazar(self.kb, solicitud_id, cerrada)
             self._auditar(solicitud_id, "p1.registro", "hilo_de_caso_cerrado", {"caso_cerrado": cerrada})
 
+    def _enlazar_ajeno(self, solicitud: Solicitud, ajeno: str | None) -> None:
+        if ajeno:
+            hilos.enlazar_ajeno(self.kb, solicitud.id, ajeno)
+            self._auditar(solicitud.id, "p1.registro", "hilo_de_otro_remitente", {
+                "caso_del_hilo": ajeno, "autenticacion": getattr(solicitud.autenticacion_remitente, "value", None)})
+
     def _candado_traslado(self, escrito: Original | None) -> AbstractContextManager:
         if escrito is None:
             return nullcontext()
@@ -202,9 +208,9 @@ class ProyectoRecepcion:
                    for f in escrito.lecturas] if escrito else []
         consulta.update({f"{CAPA_TRASLADO}{i}": h for i, h in enumerate(huellas)})
         previas = self.indice_duplicados.buscar_referencias(consulta)
-        cerrada = None
+        cerrada = ajeno = None
         if not previas.get(CAPA_CONTENIDO):
-            destino, cerrada = hilos.del_hilo(self.kb, previas.get(CAPA_HILO, []))
+            destino, cerrada, ajeno = hilos.del_remitente(self.kb, previas.get(CAPA_HILO, []), solicitud)
             if destino is not None:
                 return self._ingresar_en_hilo(destino, solicitud, por_id, mensaje, referencias)
             candidatas = [s for i in range(len(huellas)) for s in previas.get(f"{CAPA_TRASLADO}{i}", [])]
@@ -215,10 +221,12 @@ class ProyectoRecepcion:
             if reclasificacion is not None:
                 ingreso = self._ingresar_reclasificado(reclasificacion, solicitud, por_id, mensaje, propias)
                 self._enlazar_cerrada(solicitud.id, cerrada)
+                self._enlazar_ajeno(solicitud, ajeno)
                 return ingreso
         # La reclasificación deja huella en cada tramo del día anterior al PQRD: el correo que llegue después la halla.
         self.recibir(solicitud, por_id, mensaje, traslado=propias or traslados)
         self._enlazar_cerrada(solicitud.id, cerrada)
+        self._enlazar_ajeno(solicitud, ajeno)
         original = self.duplicado_de(solicitud.id)
         if original is None:
             return Ingreso(TipoIngreso.NUEVA, solicitud.id)

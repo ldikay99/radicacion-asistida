@@ -26,9 +26,10 @@ class HistoricoSGDEA:
     """Consultas de solo lectura sobre las tablas `public_medicina_laboral*` de la réplica."""
 
     def __init__(self, proyecto: str, dataset: str, cliente: Any | None = None, *,
-                 max_bytes_facturados: int = TOPE_BYTES_CONSULTA) -> None:
+                 max_bytes_facturados: int = TOPE_BYTES_CONSULTA, proyecto_consultas: str | None = None) -> None:
         self._tablas = TablasBigQuery(proyecto, dataset)
-        self._bq = EjecutorBigQuery(proyecto, "carga", cliente, max_bytes_facturados=max_bytes_facturados)
+        self._bq = EjecutorBigQuery(proyecto_consultas or proyecto, "carga", cliente,
+                                    max_bytes_facturados=max_bytes_facturados, solo_lectura=True)
 
     def _t(self, tabla: str) -> str:
         return self._tablas.sql(tabla)

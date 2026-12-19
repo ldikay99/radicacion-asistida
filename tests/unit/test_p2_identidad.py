@@ -132,12 +132,18 @@ def test_nit_sin_razon_social_desde_otro_dominio_es_discrepancia():
     assert r.frenos
 
 
-def test_razon_social_igual_desde_otro_dominio_se_identifica():
+def test_razon_social_igual_desde_otro_dominio_se_propone_y_va_a_revision():
     kb, sid, f = preparar()
     _con_remitente(kb, sid, "juridica@otra-empresa-sintetica.example")
     r = validar(kb, sid, sugerencia(f.id))
+    c = campos(r)
     assert not any(o.startswith("discrepancia_nit") for o in r.observaciones), r.observaciones
-    assert r.confianza_ajustada == 0.9333
+    assert c["documento_remitente"].valor == "860069804"
+    assert "buzon_sin_vinculo_con_la_entidad" in c["documento_remitente"].advertencias
+    assert "revision:documento_remitente:buzon_sin_vinculo_con_la_entidad" in r.frenos
+    assert c["correo_remitente"].valor == "notificaciones@empresa-sintetica-a.example"
+    assert c["correo_remitente"].opciones == ["notificaciones@empresa-sintetica-a.example",
+                                              "juridica@otra-empresa-sintetica.example"]
 
 
 def test_el_dominio_solo_no_identifica_a_la_empresa():

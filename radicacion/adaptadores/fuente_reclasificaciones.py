@@ -77,7 +77,7 @@ class FuenteReclasificacionesSGDEA:
         self._esquema = esquema
         self._recibidas = recibidas
         self._bq = EjecutorBigQuery(proyecto_consultas or proyecto_replica, "p1", cliente,
-                                    max_bytes_facturados=max_bytes_facturados)
+                                    max_bytes_facturados=max_bytes_facturados, solo_lectura=True)
 
     def _t(self, tabla: str) -> str:
         return self._tablas.sql(tabla)

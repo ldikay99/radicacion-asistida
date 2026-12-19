@@ -3,7 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from radicacion.config import PROVEEDORES_IA, cargar
@@ -203,7 +203,7 @@ def _cargar_ejemplos(cfg, a) -> dict:
         destino = EjemplosBigQuery(cfg.proyecto_gcp, cfg.dataset_bigquery, job="carga",
                                    max_bytes_facturados=cfg.bigquery_max_bytes)
     historico = HistoricoSGDEA(cfg.replica_sgdea_proyecto, cfg.replica_sgdea_dataset,
-                               max_bytes_facturados=cfg.bigquery_max_bytes)
+                               max_bytes_facturados=cfg.bigquery_max_bytes, proyecto_consultas=cfg.proyecto_gcp)
     return cargar(historico, destino, embeddings_consulta(cfg), cargar_catalogo(cfg.dir_catalogos),
                   desde=a.desde, hasta=a.hasta, excluir=leer_lista(Path(a.excluir)) if a.excluir else (),
                   excluir_usuarios=a.excluir_usuario or (), canales=a.canal or (CANAL_MAIL,))
@@ -233,7 +233,7 @@ def _cargar_reclasificaciones(cfg, a) -> dict:
                                           cargar_catalogo(cfg.dir_catalogos).esquema, cfg.proyecto_gcp,
                                           max_bytes_facturados=cfg.bigquery_max_bytes)
     historico = HistoricoSGDEA(cfg.replica_sgdea_proyecto, cfg.replica_sgdea_dataset,
-                               max_bytes_facturados=cfg.bigquery_max_bytes)
+                               max_bytes_facturados=cfg.bigquery_max_bytes, proyecto_consultas=cfg.proyecto_gcp)
     return cargar(fuente, destino, embeddings_consulta(cfg), lexico=historico.lexico_nombres(), desde=a.desde,
                   hasta=a.hasta)
 
@@ -248,7 +248,14 @@ def _auditoria(cfg, a) -> dict:
     if a.solicitud:
         return {"integra": auditoria.verificar_integridad(a.solicitud), "solicitud_id": a.solicitud}
     hasta = a.hasta or date.today()
-    return auditoria.verificar_rango(a.desde or hasta - timedelta(days=30), hasta)
+    desde = a.desde or hasta - timedelta(days=30)
+    informe = auditoria.verificar_rango(desde, hasta)
+    if a.resguardo is not None:
+        resguardo = auditoria.verificar_contra_resguardo(
+            a.resguardo or f"{cfg.dataset_bigquery}_resguardo",
+            a.instantanea or datetime.now(timezone.utc).date(), desde, hasta)
+        informe = {**informe, "integra": informe["integra"] and resguardo["integra"], "resguardo": resguardo}
+    return informe
 
 
 def _probar_ia(cfg) -> list[dict]:
@@ -296,6 +303,11 @@ def main(argv: list[str] | None = None) -> int:
     au.add_argument("--desde", type=date.fromisoformat,
                     help="BigQuery: primer día del rango a verificar (AAAA-MM-DD); por defecto, hace 30 días")
     au.add_argument("--hasta", type=date.fromisoformat, help="BigQuery: último día del rango; por defecto, hoy")
+    au.add_argument("--resguardo", nargs="?", const="", metavar="DATASET",
+                    help="BigQuery: además busca los eventos de la instantánea que ya no están en la tabla; "
+                         "sin valor, <dataset>_resguardo")
+    au.add_argument("--instantanea", type=date.fromisoformat,
+                    help="BigQuery: día (UTC) de la instantánea a comparar (AAAA-MM-DD); por defecto, la de hoy")
     sub.add_parser("recalcular-huellas")
     sub.add_parser("probar-ia", help="una consulta ficticia a la IA de RAD_PROVEEDOR_IA (costo mínimo)")
     ev = sub.add_parser("evaluar")

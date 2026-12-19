@@ -12,6 +12,7 @@ _URL = re.compile(
 _ETIQUETA_DNS = re.compile(r"^(?!-)[a-z0-9-]{1,63}(?<!-)$")
 _MAX_LARGO_URL = 2048
 DOMINIOS_PERMITIDOS = ("positiva.gov.co", "sealmail.juntanacional.co")
+_NAT64 = ipaddress.ip_network("64:ff9b::/96")
 
 
 def extraer_urls(texto: str) -> list[str]:
@@ -74,6 +75,10 @@ def ip_publica(ip: str) -> bool:
         direccion = ipaddress.ip_address(ip)
     except ValueError:
         return False
-    if isinstance(direccion, ipaddress.IPv6Address) and direccion.ipv4_mapped:
-        direccion = direccion.ipv4_mapped
+    if isinstance(direccion, ipaddress.IPv6Address):
+        if direccion.ipv4_mapped:
+            direccion = direccion.ipv4_mapped
+        elif direccion in _NAT64:
+            # Detrás de un traductor NAT64 esta dirección llega a la IPv4 que lleva dentro.
+            direccion = ipaddress.IPv4Address(int(direccion) & 0xFFFFFFFF)
     return direccion.is_global and not direccion.is_multicast

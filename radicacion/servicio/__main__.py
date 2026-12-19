@@ -9,6 +9,9 @@ from radicacion.config import cargar
 from radicacion.transversal.registro_logs import configurar_logging
 
 APAGADO_S = 3
+CONEXIONES_A_LA_VEZ = 200
+ESPERA_ENTRE_PETICIONES_S = 5
+MAXIMO_CABECERAS = 16384
 
 
 def main() -> int:
@@ -33,7 +36,9 @@ def main() -> int:
             super().handle_exit(sig, frame)
 
     Servidor(uvicorn.Config(crear_api(cfg, servicio), host=host, port=int(os.environ.get("PORT", "8080")), log_config=None,
-                            access_log=False, server_header=False, timeout_graceful_shutdown=APAGADO_S)).run()
+                            access_log=False, server_header=False, timeout_graceful_shutdown=APAGADO_S,
+                            limit_concurrency=CONEXIONES_A_LA_VEZ, timeout_keep_alive=ESPERA_ENTRE_PETICIONES_S,
+                            h11_max_incomplete_event_size=MAXIMO_CABECERAS)).run()
     return 0
 
 

@@ -105,7 +105,11 @@ class ClienteSGDEA:
             raise ValueError(f"servicio SGDEA desconocido: {servicio}")
         base = {"api": self.cfg.url, "personas": self.cfg.url_personas or self.cfg.url,
                 "empresas": self.cfg.url_empresas or self.cfg.url}[servicio]
-        return base.rstrip("/") + ruta.format(**{k: quote(str(v), safe="") for k, v in parametros.items()})
+        valores = {k: quote(str(v), safe="") for k, v in parametros.items()}
+        if any(v in (".", "..") for v in valores.values()):
+            # Un segmento de solo puntos cambiaría la ruta al normalizarla.
+            raise ErrorSGDEA("ruta_invalida")
+        return base.rstrip("/") + ruta.format(**valores)
 
     def solicitar(self, metodo: str, url: str, *, operacion: str, timeout: float | None = None,
                   cabeceras: Mapping[str, str] | None = None, **opciones: Any) -> httpx.Response:

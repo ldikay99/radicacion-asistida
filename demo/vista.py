@@ -80,6 +80,9 @@ MOTIVOS = {
     "registro_publico_cancelada_por_muerte": "El registro público reporta la cédula cancelada por fallecimiento",
     "anexo_sin_lectura_completa": "Un anexo no se leyó completo",
     "hilo_cerrado_sin_radicar": "Llega en la conversación de un caso cerrado sin radicar: revíselo",
+    "hilo_de_otro_remitente": "Responde a la conversación de un caso que envió otra dirección: no lo cambia",
+    "remitente_no_autenticado": "El servidor de correo no pudo comprobar quién lo envió",
+    "identidad_cambiada": "Un mensaje posterior trae otro documento: elija cuál es",
 }
 HALLAZGOS = {
     "pdf_texto_oculto": "Texto oculto en el PDF",
@@ -151,6 +154,9 @@ ADVERTENCIAS = {
     "contacto_de_entidad_no_confirmada": "De radicados de una entidad sin confirmar: confírmelo",
     "nit_no_corresponde": "El NIT no corresponde",
     "nit_no_corresponde_al_remitente": "El NIT no es de quien envía",
+    "correo_distinto_del_registrado": "No es el correo registrado de la persona: confírmelo",
+    "buzon_sin_vinculo_con_la_entidad": "El buzón que envía no está registrado a nombre de la entidad: confírmelo",
+    "dominio_parecido_al_de_la_entidad": "El dominio se parece al de la entidad y no es el registrado: confírmelo",
     "nombre_junta_incompleto": "Nombre de la junta incompleto",
     "remitente_registrado_como_afectado": "Se usa el documento del afectado",
     "remitente_sin_documento": "Quien envía no da documento",
@@ -984,4 +990,7 @@ def _paso(ev: dict, nombres: dict[str, str] | None = None) -> dict | None:
     if etapa == "p1.registro" and accion == "hilo_de_caso_cerrado":
         return {"clave": "hilo_cerrado", "fase": "P1", "titulo": "Conversación de un caso cerrado sin radicar",
                 "detalle": "no se reabre: lo revisa una persona", "nivel": "aviso"}
+    if etapa == "p1.registro" and accion == "hilo_de_otro_remitente":
+        return {"clave": "hilo_ajeno", "fase": "P1", "titulo": "Conversación de un caso de otro remitente",
+                "detalle": "no cambia ese caso: lo revisa una persona", "nivel": "aviso"}
     return None

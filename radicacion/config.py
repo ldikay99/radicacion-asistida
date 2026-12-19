@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Mapping
 from importlib.util import find_spec
 from pathlib import Path
@@ -158,6 +159,7 @@ class Config(BaseSettings):
     bucket_documentos: str | None = None
     dataset_bigquery: str | None = None
     llave_auditoria: SecretStr | None = None
+    llaves_auditoria_anteriores: tuple[SecretStr, ...] = ()
     llave_seudonimo: SecretStr | None = None
     bigquery_max_bytes: int = 1024**3
 
@@ -177,7 +179,7 @@ class Config(BaseSettings):
     sgdea_max_verificaciones: int = 3
     sgdea_max_intentos_adjuntos: int = 3
 
-    servicio_claves: dict[str, str] = {}
+    servicio_claves: dict[str, str] = Field(default={}, repr=False)
     servicio_destinos: dict[str, str] = {}
     servicio_llave_firma: SecretStr | None = None
     servicio_registro: Literal["sqlite", "firestore"] = "sqlite"
@@ -209,6 +211,14 @@ class Config(BaseSettings):
     def _intentos_lectura(cls, valor: int) -> int:
         if valor < 1:
             raise ValueError("max_intentos_lectura debe ser al menos 1 (la primera lectura)")
+        return valor
+
+    @field_validator("region_gcp", "documentai_region", "graph_tenant_id")
+    @classmethod
+    def _parte_de_direccion(cls, valor: str | None) -> str | None:
+        # Estos valores forman el host o la ruta de una llamada saliente.
+        if valor is not None and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]{0,252}", valor):
+            raise ValueError("solo admite letras, dígitos, puntos y guiones")
         return valor
 
     @field_validator("firma_revocacion")

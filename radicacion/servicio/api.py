@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, Response, UploadFile
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError
@@ -21,7 +22,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from radicacion.config import Config
 from radicacion.dominio.modelos import Canal
 from radicacion.servicio.almacenamiento import Almacenamiento, construir_almacenamiento
-from radicacion.servicio.entregas import Entregas, validar_destinos
+from radicacion.servicio.entregas import Entregas, destino_publico, validar_destinos
 from radicacion.servicio.gestor import Gestor
 from radicacion.servicio.procesador import Procesador
 from radicacion.servicio.solicitudes import SolicitudInvalida, Solicitudes
@@ -33,8 +34,17 @@ PAUSA_EVENTOS_S = 0.25
 SENAL_DE_VIDA_S = 15.0
 REVISAR_PURGA_S = 3600.0
 LARGO_LLAVE = 32
+ENVIOS_POR_MINUTO = 300
+CONSULTAS_POR_MINUTO = 3000
+SEGUIMIENTOS_A_LA_VEZ = 20
+ESPERA_CUERPO_S = 30.0
+TOPE_CUERPO_S = 300.0
 _HUELLA = re.compile(r"[0-9a-f]{64}")
 _MUY_GRANDE = "la solicitud supera el tamaño máximo"
+_MUY_LENTA = "la solicitud tardó demasiado en llegar"
+_CABECERAS = ((b"x-content-type-options", b"nosniff"), (b"cache-control", b"no-store"), (b"referrer-policy", b"no-referrer"),
+              (b"x-frame-options", b"DENY"), (b"content-security-policy", b"default-src 'none'; frame-ancestors 'none'"))
+_TRANSPORTE_SEGURO = (b"strict-transport-security", b"max-age=31536000; includeSubDomains")
 
 
 class ServicioMalConfigurado(RuntimeError):
@@ -105,8 +115,10 @@ class Servicio:
         self.gestor = Gestor(self.registro, self.procesador.atender, personas=cfg.servicio_trabajos_a_la_vez, fondo=1,
                              publicar=self.procesador.publicar, pausa_lote_s=guarda.pausa_avance_s)
         self._entregas = guarda.entregas
-        self.entregas = Entregas(guarda.entregas, self.destinos, llave, self.contenido_de_entrega, http=http)
+        self.entregas = Entregas(guarda.entregas, self.destinos, llave, self.contenido_de_entrega, http=http,
+                                 comprobar=None if local else destino_publico)
         self._fin = threading.Event()
+        self.siguiendo: dict[str, int] = {}
 
     def iniciar(self) -> None:
         if self.destinos:
@@ -150,8 +162,45 @@ class Servicio:
                 "error": trabajo.error, "resultado": resultado}
 
 
+class Limite:
+
+    def __init__(self, por_minuto: int, reloj: Any = time.monotonic) -> None:
+        self._por_minuto, self._reloj = por_minuto, reloj
+        self._ventanas: dict[str, tuple[float, int]] = {}
+        self._candado = threading.Lock()
+
+    def pasa(self, quien: str) -> bool:
+        with self._candado:
+            ahora = self._reloj()
+            desde, cuenta = self._ventanas.get(quien, (ahora, 0))
+            if ahora - desde >= 60:
+                desde, cuenta = ahora, 0
+            self._ventanas[quien] = (desde, cuenta + 1)
+            return cuenta < self._por_minuto
+
+
+class Cabeceras:
+
+    def __init__(self, app: ASGIApp, fijas: tuple[tuple[bytes, bytes], ...]) -> None:
+        self._app, self._fijas = app, fijas
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self._app(scope, receive, send)
+            return
+
+        async def enviar(mensaje: Message) -> None:
+            if mensaje["type"] == "http.response.start":
+                puestas = {nombre.lower() for nombre, _ in mensaje.get("headers", [])}
+                # La descripción interactiva (solo en local) carga su propia página.
+                mensaje = {**mensaje, "headers": [*mensaje.get("headers", []), *(
+                    (n, v) for n, v in self._fijas if n not in puestas
+                    and not (n == b"content-security-policy" and scope["path"] == "/docs"))]}
+            await send(mensaje)
+        await self._app(scope, receive, enviar)
+
+
 class LimiteDeTamano:
-    """Corta una petición que supera el máximo, venga o no con su tamaño declarado."""
 
     def __init__(self, app: ASGIApp, maximo: int) -> None:
         self._app, self._maximo = app, maximo
@@ -164,14 +213,20 @@ class LimiteDeTamano:
         if not declarado.isdigit() or int(declarado) > self._maximo:
             await JSONResponse({"detail": _MUY_GRANDE}, 413)(scope, receive, send)
             return
-        recibido = 0
+        recibido, completo, limite = 0, False, time.monotonic() + TOPE_CUERPO_S
 
         async def contar() -> Message:
-            nonlocal recibido
-            mensaje = await receive()
+            nonlocal recibido, completo
+            if completo:
+                return await receive()
+            try:
+                mensaje = await asyncio.wait_for(receive(), max(0.0, min(ESPERA_CUERPO_S, limite - time.monotonic())))
+            except TimeoutError:
+                raise HTTPException(408, _MUY_LENTA) from None
             recibido += len(mensaje.get("body", b""))
             if recibido > self._maximo:
                 raise HTTPException(413, _MUY_GRANDE)
+            completo = mensaje["type"] != "http.request" or not mensaje.get("more_body", False)
             return mensaje
         await self._app(scope, contar, send)
 
@@ -187,14 +242,23 @@ def crear_api(cfg: Config, servicio: Servicio | None = None) -> FastAPI:
 
     local = cfg.ambiente == "local"
     api = FastAPI(title="Radicación asistida", version="1", lifespan=ciclo, docs_url="/docs" if local else None,
-                  redoc_url=None, description="Recibe solicitudes, las lee y analiza, y entrega una propuesta.")
+                  redoc_url=None, openapi_url="/openapi.json" if local else None,
+                  description="Recibe solicitudes, las lee y analiza, y entrega una propuesta.")
     api.add_middleware(LimiteDeTamano, maximo=cfg.tamano_maximo_total_mb * 1024 * 1024)
+    api.add_middleware(Cabeceras, fijas=_CABECERAS if local else (*_CABECERAS, _TRANSPORTE_SEGURO))
 
     @api.exception_handler(Exception)
     async def falla(_: Request, __: Exception) -> JSONResponse:
         return JSONResponse({"detail": "error interno"}, 500)
 
+    @api.exception_handler(RequestValidationError)
+    async def invalida(_: Request, error: RequestValidationError) -> JSONResponse:
+        return JSONResponse({"detail": [{"campo": ".".join(map(str, e["loc"])), "motivo": e["msg"]} for e in error.errors()]},
+                            422)
+
     portador = HTTPBearer(auto_error=False)
+    envios, consultas, rechazos = Limite(ENVIOS_POR_MINUTO), Limite(CONSULTAS_POR_MINUTO), Limite(30)
+    siguiendo = servicio.siguiendo
 
     def cliente(credencial: Annotated[HTTPAuthorizationCredentials | None, Depends(portador)]) -> str:
         if not servicio.claves:
@@ -202,8 +266,21 @@ def crear_api(cfg: Config, servicio: Servicio | None = None) -> FastAPI:
         huella = hashlib.sha256(credencial.credentials.encode()).hexdigest() if credencial else ""
         propios = [nombre for nombre, esperada in servicio.claves.items() if hmac.compare_digest(huella, esperada)]
         if not propios:
+            if rechazos.pasa(""):
+                log.warning("petición con una clave que no es de ningún sistema")
             raise HTTPException(401, "clave inválida", headers={"WWW-Authenticate": "Bearer"})
         return propios[0]
+
+    def _con_cupo(limite: Limite, quien: str) -> str:
+        if not limite.pasa(quien):
+            raise HTTPException(429, "demasiadas peticiones", headers={"Retry-After": "60"})
+        return quien
+
+    def quien_envia(quien: Annotated[str, Depends(cliente)]) -> str:
+        return _con_cupo(envios, quien)
+
+    def quien_consulta(quien: Annotated[str, Depends(cliente)]) -> str:
+        return _con_cupo(consultas, quien)
 
     def solicitud_de(solicitud_id: str, quien: str) -> SolicitudRecibida:
         recibida = servicio.solicitudes.obtener(solicitud_id)
@@ -213,9 +290,9 @@ def crear_api(cfg: Config, servicio: Servicio | None = None) -> FastAPI:
 
     def trabajo_de(trabajo_id: str, quien: str) -> Trabajo:
         trabajo = servicio.registro.trabajo(trabajo_id)
-        if trabajo is None:
+        recibida = servicio.solicitudes.obtener(trabajo.clave) if trabajo else None
+        if recibida is None or recibida.cliente != quien:
             raise HTTPException(404, "el trabajo no existe")
-        solicitud_de(trabajo.clave, quien)
         return trabajo
 
     def pedir(recibida: SolicitudRecibida, prioridad: Prioridad, respuesta: Response,
@@ -232,7 +309,7 @@ def crear_api(cfg: Config, servicio: Servicio | None = None) -> FastAPI:
 
     @api.post("/v1/solicitudes", response_model=Recibida, status_code=202, tags=["Recibir"])
     def recibir(
-        respuesta: Response, quien: Annotated[str, Depends(cliente)],
+        respuesta: Response, quien: Annotated[str, Depends(quien_envia)],
         mensaje: Annotated[UploadFile | None, File(description="Correo completo (.eml)")] = None,
         datos: Annotated[str | None, Form(description="JSON con los datos de la solicitud, si no es un correo: canal, "
                                           "remitente, asunto, cuerpo, campos, recibido_en")] = None,
@@ -261,7 +338,7 @@ def crear_api(cfg: Config, servicio: Servicio | None = None) -> FastAPI:
         return pedir(recibida, Prioridad[prioridad.upper()], respuesta)
 
     @api.get("/v1/solicitudes/{solicitud_id}", response_model=EstadoTrabajo, tags=["Consultar"])
-    def consultar(solicitud_id: str, quien: Annotated[str, Depends(cliente)]) -> dict[str, Any]:
+    def consultar(solicitud_id: str, quien: Annotated[str, Depends(quien_consulta)]) -> dict[str, Any]:
         """El último trabajo de la solicitud."""
         ultimo = servicio.registro.ultimo(solicitud_de(solicitud_id, quien).id)
         if ultimo is None:
@@ -269,7 +346,7 @@ def crear_api(cfg: Config, servicio: Servicio | None = None) -> FastAPI:
         return servicio.estado(ultimo)
 
     @api.get("/v1/solicitudes/{solicitud_id}/resultado", tags=["Consultar"])
-    def resultado(solicitud_id: str, quien: Annotated[str, Depends(cliente)]) -> dict[str, Any]:
+    def resultado(solicitud_id: str, quien: Annotated[str, Depends(quien_consulta)]) -> dict[str, Any]:
         """La última propuesta terminada, aunque haya un reproceso en curso."""
         terminado = servicio.registro.ultimo(solicitud_de(solicitud_id, quien).id, Estado.TERMINADO)
         contenido = servicio.contenido_de_entrega(terminado.id) if terminado else None
@@ -279,25 +356,35 @@ def crear_api(cfg: Config, servicio: Servicio | None = None) -> FastAPI:
 
     @api.post("/v1/solicitudes/{solicitud_id}/reprocesar", response_model=Recibida, status_code=202, tags=["Recibir"])
     def reprocesar(solicitud_id: str, pedido: PedidoReproceso, respuesta: Response,
-                   quien: Annotated[str, Depends(cliente)]) -> dict[str, Any]:
+                   quien: Annotated[str, Depends(quien_envia)]) -> dict[str, Any]:
         """Vuelve a leer y analizar la solicitud. Repetir el mismo pedido no lanza otro proceso."""
         return pedir(solicitud_de(solicitud_id, quien), Prioridad.PERSONA, respuesta, pedido.despues_de)
 
     @api.get("/v1/trabajos/{trabajo_id}", response_model=EstadoTrabajo, tags=["Consultar"])
-    def consultar_trabajo(trabajo_id: str, quien: Annotated[str, Depends(cliente)]) -> dict[str, Any]:
+    def consultar_trabajo(trabajo_id: str, quien: Annotated[str, Depends(quien_consulta)]) -> dict[str, Any]:
         return servicio.estado(trabajo_de(trabajo_id, quien))
 
     @api.post("/v1/trabajos/{trabajo_id}/cancelar", response_model=EstadoTrabajo, tags=["Recibir"])
-    def cancelar(trabajo_id: str, quien: Annotated[str, Depends(cliente)]) -> dict[str, Any]:
+    def cancelar(trabajo_id: str, quien: Annotated[str, Depends(quien_consulta)]) -> dict[str, Any]:
         servicio.gestor.cancelar(trabajo_de(trabajo_id, quien).id)
         return servicio.estado(trabajo_de(trabajo_id, quien))
 
     @api.get("/v1/trabajos/{trabajo_id}/eventos", response_class=StreamingResponse, tags=["Consultar"])
-    async def eventos(trabajo_id: str, quien: Annotated[str, Depends(cliente)],
+    async def eventos(trabajo_id: str, quien: Annotated[str, Depends(quien_consulta)],
                       last_event_id: Annotated[int, Header(ge=0)] = 0) -> StreamingResponse:
         """Avance en vivo (Server-Sent Events): cada página leída y cada paso de la IA en cuanto ocurre."""
         await asyncio.to_thread(trabajo_de, trabajo_id, quien)
-        return StreamingResponse(_seguir(servicio, trabajo_id, last_event_id), media_type="text/event-stream",
+        if siguiendo.get(quien, 0) >= SEGUIMIENTOS_A_LA_VEZ:
+            raise HTTPException(429, "demasiados seguimientos abiertos", headers={"Retry-After": "60"})
+
+        async def seguido() -> AsyncIterator[str]:
+            siguiendo[quien] = siguiendo.get(quien, 0) + 1
+            try:
+                async for parte in _seguir(servicio, trabajo_id, last_event_id):
+                    yield parte
+            finally:
+                siguiendo[quien] -= 1
+        return StreamingResponse(seguido(), media_type="text/event-stream",
                                  headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
     return api

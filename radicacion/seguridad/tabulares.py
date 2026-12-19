@@ -5,10 +5,10 @@ import re
 
 _SEPARADORES = (b",", b";", b"\t")
 _BOM = b"\xef\xbb\xbf"
-_RE_CANDIDATA = re.compile(rb'(?:\A|[,;\t\r\n])(?:\xef\xbb\xbf)?"?[\t\r]*[=+\-@]')
-_RE_NUMERO = re.compile(rb"[+-][\d\s.,]*\d[\d\s.,]*%?")
+_RE_CANDIDATA = re.compile(rb'(?:\A|[,;\t\r\n])(?:\xef\xbb\xbf)?(?:"[\t\r]*)?[=+\-@]')
+_RE_NUMERO = re.compile(rb"[+-][\s.,]*\d[\d\s.,]*%?")
 _RE_SYLK_ID = re.compile(rb"\AID;P[^\r\n]*(?:\r\n|\r|\n)")
-_RE_SYLK_CELDA = re.compile(rb"^C(?:;[XY]\d+)+(?:;[^;\r\n]*)*?;[KE]", re.MULTILINE)
+_RE_SYLK_CELDA = re.compile(rb"^C;[XY]\d+(?:;[^\r\n]*?)??;[KE]", re.MULTILINE)
 
 
 def es_sylk(contenido: bytes) -> bool:

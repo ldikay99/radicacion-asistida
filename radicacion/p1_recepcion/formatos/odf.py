@@ -20,7 +20,13 @@ from radicacion.p1_recepcion.formatos.base import (
     Protegido,
 )
 from radicacion.p1_recepcion.formatos.hojas import MAX_COLUMNAS_COMBINADA, Hoja, texto_hoja
-from radicacion.p1_recepcion.formatos.ocultos import TAMANO_MINIMO_VISIBLE_PT, avisar_ocultos, hex_blanco
+from radicacion.p1_recepcion.formatos.ocultos import (
+    TAMANO_MINIMO_VISIBLE_PT,
+    avisar_ocultos,
+    aviso_oculto,
+    con_datos,
+    hex_blanco,
+)
 from radicacion.p1_recepcion.formatos.ofimatica import Segmentos, region
 
 MIME_ODT = "application/vnd.oasis.opendocument.text"
@@ -51,6 +57,7 @@ _ANIDADOS = frozenset({_q("draw", "frame"), _q("text", "note"), _q("office", "an
 _OMITIDOS = frozenset({_q("office", "annotation"), _q("text", "tracked-changes"), _q("office", "forms")})
 _ESPACIO, _TABULADOR, _SALTO = _q("text", "s"), _q("text", "tab"), _q("text", "line-break")
 _HREF = _q("xlink", "href")
+_NOTAS_ODP = "{urn:oasis:names:tc:opendocument:xmlns:presentation:1.0}notes"
 _CAMPO_TEXTO_OCULTO, _CAMPO_PARRAFO_OCULTO = _q("text", "hidden-text"), _q("text", "hidden-paragraph")
 _ESTA_OCULTO = _q("text", "is-hidden")
 _ESTILO_TEXTO, _ESTILO_TABLA = _q("text", "style-name"), _q("table", "style-name")
@@ -271,8 +278,10 @@ def extraer_ods(contenido: bytes, ctx: Contexto) -> DocumentoExtraido:
             indice = 0
             for hoja in lector.hojas():
                 if indice in ctx.rango(indice + 1):
-                    resultado.paginas.append(PaginaExtraida(indice + 1, texto_hoja(hoja,
-                                                                                    ctx.cfg.max_caracteres_fragmento)))
+                    texto = texto_hoja(hoja, ctx.cfg.max_caracteres_fragmento)
+                    if hoja.oculta and texto.strip():
+                        resultado.avisos.append(aviso_oculto(texto, f"hoja {indice + 1}"))
+                    resultado.paginas.append(PaginaExtraida(indice + 1, texto))
                 else:
                     for _ in hoja.filas:
                         pass
@@ -411,6 +420,9 @@ def extraer_odp(contenido: bytes, ctx: Contexto) -> DocumentoExtraido:
             _recorrer(diapositiva, textos.append,
                       lambda imagen: _region_odp(imagen, paquete, pagina, tamano, resultado.avisos), ocultos)
             avisar_ocultos(resultado.avisos, ocultos.tomar(), f"diapositiva {i + 1}")
+            notas = " ".join(" ".join(n.itertext()) for n in diapositiva.iter(_NOTAS_ODP))
+            if con_datos(notas):
+                resultado.avisos.append(aviso_oculto(notas, f"notas de la diapositiva {i + 1}"))
             pagina.texto = "\n".join(t.strip() for t in textos if t.strip())
             resultado.paginas.append(pagina)
         if len(diapositivas) > limite and len(rango) and rango.stop == limite:

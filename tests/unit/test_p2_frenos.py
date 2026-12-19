@@ -102,11 +102,12 @@ def test_correo_registrado_solo_por_el_caso_no_se_ve_en_su_vista(tmp_path):
 
 
 @pytest.mark.parametrize("buzon", ["juridica@empresa-sintetica-a.com.co", "juridica@empresa-sintetica-a.co"])
-def test_dominio_con_otro_sufijo_de_la_entidad_es_de_la_entidad(tmp_path, buzon):
+def test_dominio_con_otro_sufijo_propone_la_entidad_y_va_a_revision(tmp_path, buzon):
     kb, sid, f = preparar()
     _desde(kb, sid, buzon)
     r = validar(kb, sid, sugerencia(f.id, datos=_sin_nombre_remitente(f)), fuente=_empresa_con_registrados(tmp_path))
     assert not any(o.startswith("discrepancia_nit") for o in r.observaciones), r.observaciones
+    assert "revision:documento_remitente:dominio_parecido_al_de_la_entidad" in r.frenos
 
 
 @pytest.mark.parametrize("buzon", ["juridica@empresa-sintetica-b.example", "juridica@sintetica-a.example"])
@@ -302,9 +303,11 @@ def test_buzon_de_la_entidad_distinto_del_registrado_va_con_el_registrado_como_o
     assert c.opciones == ["notificaciones@junta-ficticia.example", "radicacion@junta-ficticia.example"]
 
 
-def test_buzon_de_la_entidad_con_otro_sufijo_es_de_la_misma_entidad(tmp_path):
+def test_buzon_con_el_nombre_de_la_entidad_y_otro_sufijo_se_propone_y_va_a_revision(tmp_path):
     c = _junta_registrada(tmp_path, "notificaciones@junta-ficticia.com", buzon="notificaciones@junta-ficticia.com.co")
     assert c.valor == "notificaciones@junta-ficticia.com.co" and c.fuente == "canal"
+    assert c.advertencias == ["dominio_parecido_al_de_la_entidad"]
+    assert c.opciones == ["notificaciones@junta-ficticia.com.co", "notificaciones@junta-ficticia.com"]
 
 
 def test_correo_del_buzon_que_es_el_registrado_no_va_a_revision(tmp_path):

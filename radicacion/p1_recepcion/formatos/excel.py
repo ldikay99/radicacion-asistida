@@ -15,6 +15,7 @@ from radicacion.p1_recepcion.formatos.base import (
     Protegido,
 )
 from radicacion.p1_recepcion.formatos.hojas import Hoja, texto_hoja
+from radicacion.p1_recepcion.formatos.ocultos import TAMANO_MINIMO_VISIBLE_PT, aviso_oculto, hex_blanco
 
 MIME_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 MIME_XLSM = "application/vnd.ms-excel.sheet.macroEnabled.12"
@@ -22,11 +23,19 @@ MIME_XLS = "application/vnd.ms-excel"
 MIME_XLSB = "application/vnd.ms-excel.sheet.binary.macroEnabled.12"
 
 _COMBINADA = re.compile(rb'<(?:[\w.-]+:)?mergeCell\b[^>]*?\bref="([A-Z]{1,3})(\d{1,7})(?::([A-Z]{1,3})(\d{1,7}))?"')
+_NO_SE_VE = rb'(?=[^>]*\b(?:hidden="(?:1|true)"|(?:ht|width)="0(?:\.0*)?"))'
+_FILA_OCULTA = re.compile(rb'<(?:[\w.-]+:)?row\b' + _NO_SE_VE + rb'[^>]*?\br="(\d{1,7})"')
+_COLUMNAS_OCULTAS = re.compile(rb'<(?:[\w.-]+:)?col\b' + _NO_SE_VE + rb'(?=[^>]*\bmin="(\d{1,5})")[^>]*?\bmax="(\d{1,5})"')
+_FORMATO_QUE_OCULTA = ";;;"
 _BLOQUE = 1024 * 1024
 
 
-def _pagina(numero: int, hoja: Hoja, ctx: Contexto) -> PaginaExtraida:
-    return PaginaExtraida(numero, texto_hoja(hoja, ctx.cfg.max_caracteres_fragmento))
+def _pagina(numero: int, hoja: Hoja, ctx: Contexto, avisos: list, ocultas: list[str] | None = None) -> PaginaExtraida:
+    texto = texto_hoja(hoja, ctx.cfg.max_caracteres_fragmento)
+    no_visto = texto if hoja.oculta else " ".join(ocultas or [])
+    if no_visto.strip():
+        avisos.append(aviso_oculto(no_visto, f"hoja {numero}"))
+    return PaginaExtraida(numero, texto)
 
 
 def extraer_xlsx(contenido: bytes, ctx: Contexto) -> DocumentoExtraido:
@@ -44,9 +53,13 @@ def extraer_xlsx(contenido: bytes, ctx: Contexto) -> DocumentoExtraido:
             for i in ctx.rango(len(hojas)):
                 hoja = hojas[i]
                 hoja.reset_dimensions()
-                combinadas = _combinadas_xlsx(paquete, getattr(hoja, "_worksheet_path", ""))
-                resultado.paginas.append(_pagina(i + 1, Hoja(hoja.title, _filas_xlsx(hoja), combinadas,
-                                                             hoja.sheet_state != "visible"), ctx))
+                combinadas, filas_ocultas, columnas_ocultas = _estructura_xlsx(
+                    paquete, getattr(hoja, "_worksheet_path", ""))
+                ocultas: list[str] = []
+                filas = _filas_xlsx(hoja, filas_ocultas, columnas_ocultas, ocultas)
+                resultado.paginas.append(_pagina(i + 1, Hoja(hoja.title, filas, combinadas,
+                                                             hoja.sheet_state != "visible"), ctx, resultado.avisos,
+                                                 ocultas))
         return resultado
     except (zipfile.BadZipFile, KeyError, ValueError, TypeError, OSError) as e:
         raise Danado("xlsx_danado") from e
@@ -54,29 +67,55 @@ def extraer_xlsx(contenido: bytes, ctx: Contexto) -> DocumentoExtraido:
         libro.close()
 
 
-def _filas_xlsx(hoja) -> Iterator[tuple[int, list[str]]]:
+def _filas_xlsx(hoja, filas_ocultas: set[int], columnas_ocultas: list[tuple[int, int]],
+                ocultas: list[str]) -> Iterator[tuple[int, list[str]]]:
     for fila in hoja.iter_rows():
         numero = next((c.row for c in fila if getattr(c, "row", None)), None)
         if numero is None:
             continue
-        yield numero, [celdas.mostrar(c.value, c.number_format) for c in fila]
+        valores = [celdas.mostrar(c.value, c.number_format) for c in fila]
+        ocultas += [v for c, v in zip(fila, valores) if v and (
+            numero in filas_ocultas or any(a <= c.column <= b for a, b in columnas_ocultas) or _celda_sin_ver(c))]
+        yield numero, valores
 
 
-def _combinadas_xlsx(paquete: zipfile.ZipFile, ruta: str) -> list[tuple[int, int, int, int]]:
-    """Rangos `<mergeCell ref="A1:H1"/>` de la hoja, leyendo el XML por bloques (van después de los datos)."""
+def _celda_sin_ver(celda) -> bool:
+    try:
+        fuente, relleno, formato = celda.font, celda.fill, celda.number_format
+    except (AttributeError, IndexError, KeyError):
+        return False
+    if (formato or "").strip() == _FORMATO_QUE_OCULTA or (fuente.sz is not None and fuente.sz < TAMANO_MINIMO_VISIBLE_PT):
+        return True
+    color = fuente.color
+    blanca = color is not None and ((color.type == "rgb" and hex_blanco(str(color.rgb)[-6:]))
+                                    or (color.type == "theme" and color.theme == 0))
+    return blanca and (relleno is None or relleno.fill_type in (None, "none"))
+
+
+def _estructura_xlsx(paquete: zipfile.ZipFile,
+                     ruta: str) -> tuple[list[tuple[int, int, int, int]], set[int], list[tuple[int, int]]]:
     ruta = ruta.lstrip("/")
-    if not ruta or ruta not in paquete.namelist():
-        return []
     rangos: list[tuple[int, int, int, int]] = []
+    filas: set[int] = set()
+    columnas: list[tuple[int, int]] = []
+    if not ruta or ruta not in paquete.namelist():
+        return rangos, filas, columnas
     resto = b""
+
+    def procesar(datos: bytes) -> None:
+        rangos.extend(_rango(m) for m in _COMBINADA.finditer(datos))
+        if b"hidden=" in datos or b'="0' in datos:
+            filas.update(int(m.group(1)) for m in _FILA_OCULTA.finditer(datos))
+            columnas.extend((int(m.group(1)), int(m.group(2))) for m in _COLUMNAS_OCULTAS.finditer(datos))
+
     with paquete.open(ruta) as f:
         while bloque := f.read(_BLOQUE):
             datos = resto + bloque
             corte = datos.rfind(b"<")
-            procesar, resto = (datos[:corte], datos[corte:]) if corte > 0 else (datos, b"")
-            rangos += [_rango(m) for m in _COMBINADA.finditer(procesar)]
-        rangos += [_rango(m) for m in _COMBINADA.finditer(resto)]
-    return rangos
+            parte, resto = (datos[:corte], datos[corte:]) if corte > 0 else (datos, b"")
+            procesar(parte)
+        procesar(resto)
+    return rangos, filas, columnas
 
 
 def _rango(m: re.Match) -> tuple[int, int, int, int]:
@@ -113,7 +152,10 @@ def extraer_xls(contenido: bytes, ctx: Contexto) -> DocumentoExtraido:
             combinadas = [(rlo + 1, clo + 1, rhi, chi) for rlo, rhi, clo, chi in hoja.merged_cells]
             filas = [(r + 1, [_valor_xls(libro, hoja.cell(r, c)) for c in range(hoja.row_len(r))])
                      for r in range(hoja.nrows)]
-            resultado.paginas.append(_pagina(i + 1, Hoja(hoja.name, filas, combinadas, hoja.visibility != 0), ctx))
+            ocultas = [v for r, valores in filas for c, v in enumerate(valores) if v and (
+                getattr(hoja.rowinfo_map.get(r - 1), "hidden", 0) or getattr(hoja.colinfo_map.get(c), "hidden", 0))]
+            resultado.paginas.append(_pagina(i + 1, Hoja(hoja.name, filas, combinadas, hoja.visibility != 0), ctx,
+                                             resultado.avisos, ocultas))
             libro.unload_sheet(i)
         return resultado
     finally:
@@ -172,7 +214,8 @@ def extraer_xlsb(contenido: bytes, ctx: Contexto) -> DocumentoExtraido:
             except (CalamineError, ValueError, OSError) as e:
                 raise Danado("xlsb_danado") from e
             resultado.paginas.append(_pagina(i + 1, Hoja(meta.name, filas, estilos.combinadas,
-                                                         meta.visible != SheetVisibleEnum.Visible), ctx))
+                                                         meta.visible != SheetVisibleEnum.Visible), ctx,
+                                             resultado.avisos))
         return resultado
     finally:
         paquete.close()

@@ -5,6 +5,8 @@ import hashlib
 import json
 import os
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +15,20 @@ from radicacion.seguridad.pii import enmascarar, enmascarar_dict
 
 HASH_INICIAL = "0" * 64
 _COLA_BYTES = 1024 * 1024
+
+
+@contextmanager
+def _exclusivo(archivo) -> Iterator[None]:
+    try:
+        import fcntl
+    except ImportError:
+        yield
+        return
+    fcntl.flock(archivo.fileno(), fcntl.LOCK_EX)
+    try:
+        yield
+    finally:
+        fcntl.flock(archivo.fileno(), fcntl.LOCK_UN)
 
 
 def _canonico(datos: Any) -> str:
@@ -86,13 +102,12 @@ class AuditoriaJSONL:
         return registros
 
     def registrar(self, evento: EventoAuditoria) -> None:
-        with self._candado:
+        with self._candado, self.ruta.open("a", encoding="utf-8") as f, _exclusivo(f):
             secuencia, anterior = self._estado_actual()
             registro = _nuevo_registro(secuencia, anterior, preparar_evento(evento))
-            with self.ruta.open("a", encoding="utf-8") as f:
-                f.write(_canonico(registro) + "\n")
-                f.flush()
-                os.fsync(f.fileno())
+            f.write(_canonico(registro) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
             self._ancla_sesion = registro["hash"]
 
     def eventos(self, solicitud_id: str) -> list[EventoAuditoria]:

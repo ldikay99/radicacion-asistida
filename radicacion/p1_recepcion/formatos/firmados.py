@@ -23,7 +23,8 @@ MIME_P7M = "application/pkcs7-mime"
 MAX_CAPAS = 5
 _OID_SIGNED_DATA = bytes.fromhex("06092a864886f70d010702")
 _OID_ENVELOPED_DATA = bytes.fromhex("06092a864886f70d010703")
-_PEM = re.compile(rb"-----BEGIN (?:PKCS7|CMS|PKCS #7 SIGNED DATA)-----(.+?)-----END [A-Z #0-9]+-----", re.DOTALL)
+_PEM_INICIO = re.compile(rb"-----BEGIN (?:PKCS7|CMS|PKCS #7 SIGNED DATA)-----")
+_PEM_FIN = re.compile(rb"-----END [A-Z #0-9]+-----")
 _BASE64 = re.compile(rb"^[A-Za-z0-9+/=\s]+$")
 _SUFIJOS = (".p7m", ".p7s", ".p7b")
 
@@ -33,8 +34,8 @@ def a_der(contenido: bytes) -> bytes | None:
     if es_cms_der(contenido):
         return contenido
     texto = contenido.strip()
-    pem = _PEM.search(texto)
-    candidato = pem.group(1) if pem else (texto if texto[:4096] and _BASE64.match(texto[:4096]) else None)
+    pem = _cuerpo_pem(texto)
+    candidato = pem or (texto if texto[:4096] and _BASE64.match(texto[:4096]) else None)
     if candidato is None:
         return None
     try:
@@ -42,6 +43,12 @@ def a_der(contenido: bytes) -> bytes | None:
     except (binascii.Error, ValueError):
         return None
     return der if es_cms_der(der) else None
+
+
+def _cuerpo_pem(texto: bytes) -> bytes | None:
+    inicio = _PEM_INICIO.search(texto)
+    fin = _PEM_FIN.search(texto, inicio.end() + 1) if inicio else None
+    return texto[inicio.end():fin.start()] if fin else None
 
 
 def es_cms_der(contenido: bytes) -> bool:

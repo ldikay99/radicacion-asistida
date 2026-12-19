@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass, field
 
 from radicacion.campos.contacto import es_dominio_propio
-from radicacion.campos.reenvios import mensajes
+from radicacion.campos.reenvios import mensajes, remitente_confiable
 from radicacion.config import Config
 from radicacion.dominio.modelos import DatoExtraido, Fragmento, TipoDocumento
 from radicacion.p2_analisis.herramientas import HerramientasCaso
@@ -80,7 +80,8 @@ def renderizar(contexto: Contexto, solicitud=None) -> str:
     bloques = [f"LECTURA DE LA SOLICITUD: {estado}\nFRAGMENTOS: {len(contexto.fragmentos)} "
                f"(cuerpo: {len(cuerpo)}; documentos: {len(herramientas.codigos) - (1 if cuerpo else 0)})"]
     if solicitud is not None and solicitud.remitente:
-        interno = " (buzón de la propia entidad: es un reenvío interno)" if es_dominio_propio(solicitud.remitente) else ""
+        interno = " (buzón de la propia entidad: es un reenvío interno)" if es_dominio_propio(solicitud.remitente) \
+            and remitente_confiable(solicitud.remitente, solicitud.autenticacion_remitente) else ""
         bloques.append("REMITENTE DEL CANAL" + interno + ":\n" + delimitar_como_datos(
             f"{solicitud.remitente_nombre or ''} <{solicitud.remitente}>".strip(), "CANAL"))
     bloques.append("CUERPO COMPLETO:\n" + "\n\n".join(_bloque_fragmento(f, herramientas) for f in cuerpo))

@@ -41,6 +41,7 @@ Validación al arrancar, fuera de `local`:
 | `RAD_FORMULARIO_WEB_USUARIO` | No | — | Usuario de sistema con que el formulario web crea los radicados en SGDEA. Con él se distingue lo que cargó una persona en el canal web | `1234` |
 | `RAD_BIGQUERY_MAX_BYTES` | No | `1073741824` (1 GiB) | Tope de bytes facturables por consulta; la que lo supera falla en lugar de cobrarse | `1073741824` |
 | `RAD_LLAVE_AUDITORIA` | P1, P2 | — | **Secreto.** Llave aleatoria de 32 bytes o más del sello HMAC-SHA256 de cada evento de auditoría | Secret Manager |
+| `RAD_LLAVES_AUDITORIA_ANTERIORES` | P2 | `[]` | **Secreto.** Lista JSON con las llaves de auditoría retiradas (32 bytes o más cada una): lo sellado con ellas se sigue verificando | Secret Manager |
 | `RAD_LLAVE_SEUDONIMO` | P2 | — | **Secreto.** Llave aleatoria de 32 bytes o más de la huella del documento del afectado y de la caché de la verificación externa. Si cambia, se ejecuta `recalcular-huellas` ([`modelo_datos.md`](modelo_datos.md#casos)) | Secret Manager |
 | `RAD_TIMEOUT_CORRIDA_S` | No | `3600` | Igual al tiempo máximo de la tarea del job | `3600` |
 | `RAD_MARGEN_CORRIDA_S` | No | `180` | Antes del tiempo máximo, la corrida deja de reclamar mensajes y casos | `180` |

@@ -35,7 +35,7 @@ class HistorialCorreosSGDEA:
                  ttl_cache_s: float = 300.0, max_cache: int = 512, reloj: Callable[[], float] = time.monotonic) -> None:
         self._tablas = TablasBigQuery(proyecto_replica, dataset)
         self._bq = EjecutorBigQuery(proyecto_consultas or proyecto_replica, "p2", cliente,
-                                    max_bytes_facturados=max_bytes_facturados)
+                                    max_bytes_facturados=max_bytes_facturados, solo_lectura=True)
         self._ttl = ttl_cache_s
         self._max_cache = max_cache
         self._reloj = reloj
@@ -51,7 +51,7 @@ class HistorialCorreosSGDEA:
             f"WITH usos AS (SELECT {_CORREO_SQL} AS correo, DATE(m.fecha_radicacion) AS dia, "  # nosec B608 - tablas validadas; valores parametrizados
             "ROW_NUMBER() OVER (ORDER BY DATE(m.fecha_radicacion) DESC, m.id_radicado DESC) AS orden "
             + self._desde()
-            + f"WHERE r.tipo_documento_id = @tipo_nit AND {_NIT_SQL} IN UNNEST(@claves) "
+            + f"WHERE r.tipo_documento_id = @tipo_nit AND {_NIT_SQL} IN UNNEST(@claves) "  # nosec B608
             f"AND STRPOS(r.email, '@') > 1 AND {_CORTE_SQL}) "
             "SELECT correo, COUNTIF(orden <= @recientes) AS recientes, COUNT(*) AS total, "
             "CAST(MAX(dia) AS STRING) AS ultima FROM usos GROUP BY correo "

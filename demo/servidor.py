@@ -1,10 +1,13 @@
 """Servidor HTTP de la demostración (solo biblioteca estándar)."""
 from __future__ import annotations
 
+import hmac
+import ipaddress
 import json
 import logging
 import mimetypes
 import re
+import secrets
 from contextlib import suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -23,9 +26,22 @@ ESTATICOS = Path(__file__).with_name("static")
 _TIPOS = {".woff2": "font/woff2", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".webmanifest": "application/manifest+json"}
 _NOMBRE_SEGURO = re.compile(r"^[A-Za-z0-9_.-]{1,120}$")
 _ID_CORRIDA = re.compile(r"^[a-z0-9-]{1,80}$")
-_ID_DOCUMENTO = re.compile(r"^[A-Za-z0-9_-]{1,64}(:\d{1,4}){0,6}$")
+_ID_DOCUMENTO = re.compile(r"^[A-Za-z0-9_-]{1,64}(:\d{1,4}){0,6}$", re.ASCII)
+_NUMERO = re.compile(r"^[0-9]{1,6}$")
 
 ANFITRIONES = {"localhost", "127.0.0.1"}
+ENCABEZADO_SESION = "X-Sesion"
+_MARCA_SESION = "__SESION__"
+_SIN_DATOS_S = 30
+_SERVIDOS = frozenset({".css", ".js", ".svg", ".png", ".ico", ".woff2", ".webmanifest"})
+_PROPIO = ("same-origin", "none")
+_CSP_PAGINA = ("default-src 'none'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; "
+               "img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; "
+               "form-action 'none'; frame-ancestors 'none'")
+_CSP_DATOS = "default-src 'none'; frame-ancestors 'none'; sandbox"
+_SIEMPRE = {"X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer",
+            "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Resource-Policy": "same-origin",
+            "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()"}
 ACCIONES_BUZON = {"agregar": lambda b, _: b.agregar(), "otra": lambda b, _: b.otra_forma(),
                   "cancelar": lambda b, _: b.cancelar(), "ver": lambda b, i: b.ver(i),
                   "reconectar": lambda b, i: b.reconectar(i), "desconectar": lambda b, i: b.desconectar(i),
@@ -117,7 +133,7 @@ def _pagina(motor: Motor, items: list[dict], consulta: dict) -> tuple[list[dict]
         items = [i for i in items if all(p in plegar(" ".join(str(x or "") for x in (
             i["de"]["nombre"], i["de"]["correo"], i["asunto"], i["extracto"], *(a["nombre"] for a in i["adjuntos"]))))
             for p in palabras)]
-    visibles = items[:max(int(consulta.get("cantidad", ["50"])[0]), 1)]
+    visibles = items[:max(_entero(consulta.get("cantidad", [""])[0], 50), 1)]
     motor.buzon.detallar([i["id"] for i in visibles if i["id"] not in motor.casos])
     return visibles, len(items)
 
@@ -151,51 +167,115 @@ def _otro(motor: Motor, caso_id: str) -> dict:
             "adjuntos": len(r.get("adjuntos") or [])}
 
 
-def crear_manejador(motor: Motor, umbral: float, ia_real: bool, aviso: str | None = None):
+class SoloEsteEquipo(ValueError):
+    pass
+
+
+class PedidoNoValido(ValueError):
+    pass
+
+
+def _entero(texto: str | None, defecto: int) -> int:
+    if not texto:
+        return defecto
+    if not _NUMERO.match(texto):
+        raise PedidoNoValido(texto)
+    return int(texto)
+
+
+def _estatico(partes: list[str]) -> Path | None:
+    if not all(_NOMBRE_SEGURO.match(p) and not p.startswith(".") for p in partes):
+        return None
+    ruta = ESTATICOS.joinpath(*partes).resolve()
+    return ruta if ruta.suffix in _SERVIDOS and ruta.is_relative_to(ESTATICOS.resolve()) else None
+
+
+def crear_manejador(motor: Motor, umbral: float, ia_real: bool, aviso: str | None = None, sesion: str | None = None):
+    sesion = sesion or secrets.token_urlsafe(32)
+
     class Manejador(BaseHTTPRequestHandler):
-        server_version = "Demostracion/1.0"
+        timeout = _SIN_DATOS_S
+
+        def version_string(self) -> str:
+            return "Demostracion"
 
         def log_message(self, formato, *args):
             return
 
         def handle(self) -> None:
-            with suppress(ConnectionError):
+            with suppress(ConnectionError, TimeoutError):
                 super().handle()
 
-        def _json(self, datos, estado: int = 200) -> None:
-            cuerpo = json.dumps(datos, ensure_ascii=False, default=str).encode("utf-8")
+        def end_headers(self) -> None:
+            for nombre, valor in _SIEMPRE.items():
+                self.send_header(nombre, valor)
+            super().end_headers()
+
+        def send_error(self, code, message=None, explain=None) -> None:
+            self._json({"error": "pedido no válido"}, code)
+
+        def _enviar(self, estado: int, tipo: str, cuerpo: bytes, csp: str = _CSP_DATOS, **encabezados: str) -> None:
             self.send_response(estado)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Type", tipo)
             self.send_header("Content-Length", str(len(cuerpo)))
             self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Security-Policy", csp)
+            for nombre, valor in encabezados.items():
+                self.send_header(nombre, valor)
             self.end_headers()
             self.wfile.write(cuerpo)
 
-        def _archivo(self, ruta: Path) -> None:
-            if not ruta.is_file():
+        def _json(self, datos, estado: int = 200, **encabezados: str) -> None:
+            self._enviar(estado, "application/json; charset=utf-8",
+                         json.dumps(datos, ensure_ascii=False, default=str).encode("utf-8"), **encabezados)
+
+        def _inicio(self) -> None:
+            html = (ESTATICOS / "index.html").read_text(encoding="utf-8").replace(_MARCA_SESION, sesion)
+            self._enviar(200, "text/html; charset=utf-8", html.encode("utf-8"), _CSP_PAGINA)
+
+        def _archivo(self, ruta: Path | None) -> None:
+            if ruta is None or not ruta.is_file():
                 self._json({"error": "no encontrado"}, 404)
                 return
-            contenido = ruta.read_bytes()
             tipo = _TIPOS.get(ruta.suffix) or mimetypes.guess_type(ruta.name)[0] or "application/octet-stream"
-            self.send_response(200)
-            self.send_header("Content-Type", tipo + ("; charset=utf-8" if tipo.startswith("text/") or
-                                                     tipo.endswith("javascript") else ""))
-            self.send_header("Content-Length", str(len(contenido)))
-            self.send_header("X-Content-Type-Options", "nosniff")
-            self.end_headers()
-            self.wfile.write(contenido)
+            self._enviar(200, tipo + ("; charset=utf-8" if tipo.startswith("text/") or tipo.endswith("javascript")
+                                      else ""), ruta.read_bytes())
+
+        def _imagen(self, ruta: Path | None) -> None:
+            if ruta is None or ruta.suffix != ".png" or not ruta.is_file():
+                self._json({"error": "no encontrado"}, 404)
+            else:
+                self._enviar(200, "image/png", ruta.read_bytes())
 
         def _corrida(self, corrida_id: str):
             return motor.corrida(corrida_id) if _ID_CORRIDA.match(corrida_id) else None
 
         def _de_este_equipo(self) -> bool:
             """Otra página abierta en el navegador no puede leer la bandeja ni pedir nada."""
-            anfitrion = (self.headers.get("Host") or "").rsplit(":", 1)[0]
-            propia = self.headers.get("Sec-Fetch-Site", "none") in ("same-origin", "none")
-            if anfitrion in ANFITRIONES and (propia or self.command == "GET" and not self.path.startswith("/api/")):
+            if self._propia():
                 return True
             self._json({"error": "no permitido"}, 403)
             return False
+
+        def _propia(self) -> bool:
+            anfitriones = self.headers.get_all("Host") or []
+            if len(anfitriones) != 1 or anfitriones[0].rsplit(":", 1)[0] not in ANFITRIONES:
+                return False
+            origen, sitio = self.headers.get("Origin"), self.headers.get("Sec-Fetch-Site")
+            if origen is not None and origen != f"http://{anfitriones[0]}":
+                return False
+            if self.command == "POST":
+                return sitio in (None, "same-origin") and hmac.compare_digest(
+                    (self.headers.get(ENCABEZADO_SESION) or "").encode(), sesion.encode())
+            if [p for p in urlsplit(self.path).path.split("/") if p][:1] == ["api"]:
+                return sitio is None or sitio in _PROPIO
+            return sitio is None or sitio in _PROPIO or (self.headers.get("Sec-Fetch-Mode") == "navigate"
+                                                         and self.headers.get("Sec-Fetch-Dest") == "document")
+
+        def _no_permitido(self) -> None:
+            self._json({"error": "método no permitido"}, 405, Allow="GET, POST")
+
+        do_HEAD = do_PUT = do_DELETE = do_PATCH = do_OPTIONS = do_TRACE = do_CONNECT = _no_permitido  # noqa: N815
 
         def do_GET(self) -> None:  # noqa: N802
             if not self._de_este_equipo():
@@ -204,11 +284,11 @@ def crear_manejador(motor: Motor, umbral: float, ia_real: bool, aviso: str | Non
             partes = [p for p in url.path.split("/") if p]
             try:
                 if not partes:
-                    self._archivo(ESTATICOS / "index.html")
+                    self._inicio()
                 elif partes == ["favicon.ico"]:
                     self._archivo(ESTATICOS / "marca" / "favicon.ico")
-                elif partes[0] == "static" and len(partes) in (2, 3) and all(_NOMBRE_SEGURO.match(p) for p in partes[1:]):
-                    self._archivo(ESTATICOS.joinpath(*partes[1:]))
+                elif partes[0] == "static" and len(partes) in (2, 3):
+                    self._archivo(_estatico(partes[1:]))
                 elif partes == ["api", "estado"]:
                     consulta = parse_qs(url.query)
                     items = bandeja(motor, _ve_buzon(motor, consulta))
@@ -232,20 +312,20 @@ def crear_manejador(motor: Motor, umbral: float, ia_real: bool, aviso: str | Non
                     if corrida is None:
                         self._json({"error": "no encontrado"}, 404)
                     else:
-                        self._en_vivo(corrida, int(self.headers.get("Last-Event-ID") or 0))
+                        self._en_vivo(corrida, _entero(self.headers.get("Last-Event-ID"), 0))
                 elif len(partes) == 4 and partes[:2] == ["api", "corridas"] and partes[3] == "pagina":
                     q = parse_qs(url.query)
                     documento, numero = q.get("documento", [""])[0], q.get("numero", ["1"])[0]
                     corrida = self._corrida(partes[2])
                     ruta = motor.pagina(corrida.id, documento, int(numero)) if corrida and _ID_DOCUMENTO.match(
-                        documento) and numero.isdigit() else None
-                    self._archivo(ruta) if ruta else self._json({"error": "no encontrado"}, 404)
+                        documento) and _NUMERO.match(numero) else None
+                    self._imagen(ruta)
                 elif len(partes) == 5 and partes[:2] == ["api", "corridas"] and partes[3] == "imagen":
                     corrida = self._corrida(partes[2])
                     if corrida is None or not _NOMBRE_SEGURO.match(partes[4]) or not partes[4].endswith(".png"):
                         self._json({"error": "no encontrado"}, 404)
                     else:
-                        self._archivo(motor.imagen(corrida.id, partes[4]))
+                        self._imagen(motor.imagen(corrida.id, partes[4]))
                 elif len(partes) == 4 and partes[:2] == ["api", "corridas"] and partes[3] == "opciones":
                     corrida = self._corrida(partes[2])
                     campo = parse_qs(url.query).get("campo", [""])[0]
@@ -254,12 +334,14 @@ def crear_manejador(motor: Motor, umbral: float, ia_real: bool, aviso: str | Non
                 elif len(partes) == 4 and partes[:2] == ["api", "corridas"] and partes[3] == "cita":
                     q = parse_qs(url.query)
                     uno = lambda k: (q.get(k, [""])[0] or None)  # noqa: E731
-                    self._json(motor.ubicar(partes[2], uno("documento") or "", int(uno("pagina") or 1),
+                    self._json(motor.ubicar(partes[2], uno("documento") or "", _entero(uno("pagina"), 1),
                                             (uno("cita") or "")[:2000] or None, (uno("valor") or "")[:300] or None,
                                             (uno("mostrado") or "")[:300] or None)
                                if self._corrida(partes[2]) else {"estado": "no_ubicada", "motivo": "caso no disponible"})
                 else:
                     self._json({"error": "no encontrado"}, 404)
+            except PedidoNoValido:
+                self._json({"error": "pedido no válido"}, 400)
             except Exception as error:
                 log.error("error en la solicitud ruta=%s error=%s", url.path, type(error).__name__)
                 self._json({"error": type(error).__name__}, 500)
@@ -294,8 +376,10 @@ def crear_manejador(motor: Motor, umbral: float, ia_real: bool, aviso: str | Non
                 elif len(partes) == 4 and partes[:2] == ["api", "corridas"] and partes[3] == "campo" \
                         and (corrida := self._corrida(partes[2])):
                     pedido = self._cuerpo_json()
-                    valor = pedido.get("valor")
-                    if not isinstance(pedido.get("campo"), str) or not (valor is None or isinstance(valor, str)):
+                    valor = (pedido or {}).get("valor")
+                    if pedido is None:
+                        self._json({"error": "pedido demasiado grande"}, 413)
+                    elif not isinstance(pedido.get("campo"), str) or not (valor is None or isinstance(valor, str)):
                         self._json({"error": "pedido no válido"}, 400)
                     elif cierre.cerrado(motor, corrida.caso_id):
                         raise NoSeRadica("Este correo se cerró sin radicar: sus datos no se cambian.")
@@ -323,13 +407,17 @@ def crear_manejador(motor: Motor, umbral: float, ia_real: bool, aviso: str | Non
                 log.error("error en la solicitud error=%s", type(error).__name__)
                 self._json({"error": type(error).__name__}, 500)
 
-        def _cuerpo_json(self) -> dict:
-            largo = int(self.headers.get("Content-Length") or 0)
-            if not 0 < largo <= _MAX_CUERPO:
+        def _cuerpo_json(self) -> dict | None:
+            declarado = self.headers.get("Content-Length") or "0"
+            if not (declarado.isascii() and declarado.isdigit()):
+                return {}
+            if len(declarado) > 6 or int(declarado) > _MAX_CUERPO:
+                return None
+            if self.headers.get_content_type() != "application/json" or not int(declarado):
                 return {}
             try:
-                datos = json.loads(self.rfile.read(largo))
-            except ValueError:
+                datos = json.loads(self.rfile.read(int(declarado)))
+            except (ValueError, RecursionError):
                 return {}
             return datos if isinstance(datos, dict) else {}
 
@@ -351,6 +439,7 @@ def crear_manejador(motor: Motor, umbral: float, ia_real: bool, aviso: str | Non
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Security-Policy", _CSP_DATOS)
             self.end_headers()
 
             def enviar(datos, tipo: str = "message", n: int | None = None) -> None:
@@ -367,10 +456,20 @@ def crear_manejador(motor: Motor, umbral: float, ia_real: bool, aviso: str | Non
                     else:
                         enviar(self._estado(corrida), "estado")
                 enviar(self._estado(corrida), "fin")
-            except (BrokenPipeError, ConnectionResetError):
+            except (BrokenPipeError, ConnectionResetError, TimeoutError):
                 self.close_connection = True
 
     return Manejador
+
+
+def solo_este_equipo(host: str) -> str:
+    try:
+        direccion = ipaddress.ip_address("127.0.0.1" if host == "localhost" else host)
+    except ValueError:
+        direccion = None
+    if direccion is None or direccion.version != 4 or not direccion.is_loopback:
+        raise SoloEsteEquipo("la demostración solo escucha en este equipo (127.0.0.1)")
+    return str(direccion)
 
 
 def crear_servidor(motor: Motor, host: str = "127.0.0.1", puerto: int = 8080, *,
@@ -379,7 +478,9 @@ def crear_servidor(motor: Motor, host: str = "127.0.0.1", puerto: int = 8080, *,
     cfg = entorno.exigir_local()
     from radicacion.parametros import Parametros, ParametrosFijos
     umbral = Parametros(ParametrosFijos()).umbral_confianza
-    servidor = ThreadingHTTPServer((host, puerto), crear_manejador(
-        motor, umbral, entorno.ia_real(cfg, casos_externos=motor.externos), aviso))
+    sesion = secrets.token_urlsafe(32)
+    servidor = ThreadingHTTPServer((solo_este_equipo(host), puerto), crear_manejador(
+        motor, umbral, entorno.ia_real(cfg, casos_externos=motor.externos), aviso, sesion))
     servidor.daemon_threads = True
+    servidor.sesion = sesion
     return servidor

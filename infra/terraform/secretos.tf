@@ -24,3 +24,23 @@ resource "google_secret_manager_secret_iam_member" "acceso" {
   role      = "roles/secretmanager.secretAccessor"
   member    = google_service_account.job[each.value.job].member
 }
+
+# Autoritativo para secretmanager.googleapis.com en el proyecto, igual que google_project_iam_audit_config.storage.
+resource "google_project_iam_audit_config" "secretos" {
+  count = var.auditoria_secretos != null ? 1 : 0
+
+  project = var.proyecto
+  service = "secretmanager.googleapis.com"
+
+  dynamic "audit_log_config" {
+    for_each = var.auditoria_secretos
+    content {
+      log_type         = audit_log_config.key
+      exempted_members = audit_log_config.value
+    }
+  }
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}

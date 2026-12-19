@@ -14,6 +14,8 @@ from radicacion.transversal import avance
 MAX_RESULTADOS_BUSQUEDA = 12
 MAX_CARACTERES_RESPUESTA = 24_000
 MAX_LLAMADAS = 24
+MAX_CARACTERES_CONSULTA = 300
+MAX_PALABRAS_CONSULTA = 20
 # Cambia cuando cambia lo que devuelven las herramientas (forma parte de la llave de la caché de la evaluación).
 VERSION_RESPUESTAS = 2
 _EN_EL_MAPA = frozenset({TipoDocumento.CUERPO, TipoDocumento.CAMPOS_FORMULARIO})
@@ -90,7 +92,8 @@ class HerramientasCaso:
         return con_cita[0] if len(con_cita) == 1 else None
 
     def buscar(self, consulta: str, desde: int | None = None) -> str:
-        palabras = [p for p in re.findall(r"[a-z0-9]+", _clave(consulta or "")) if p]
+        # La consulta la escribe la IA y se repite en la respuesta: acotada, no infla el contexto ni la búsqueda.
+        palabras = re.findall(r"[a-z0-9]+", _clave((consulta or "")[:MAX_CARACTERES_CONSULTA]))[:MAX_PALABRAS_CONSULTA]
         if not palabras:
             return "Consulta vacía."
         hallados = [f for f in self.fragmentos

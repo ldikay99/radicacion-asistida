@@ -218,6 +218,28 @@ variable "verificacion_externa" {
   default     = false
 }
 
+variable "llaves_auditoria_anteriores" {
+  description = "Crea el secreto de RAD_LLAVES_AUDITORIA_ANTERIORES (lista JSON con las llaves de auditoría retiradas) y lo entrega a P2. Se activa al rotar RAD_LLAVE_AUDITORIA, con el valor ya cargado."
+  type        = bool
+  default     = false
+}
+
+variable "auditoria_secretos" {
+  description = <<-EOT
+    Configuración COMPLETA de los registros de auditoría de secretmanager.googleapis.com en el proyecto: tipo de
+    registro (ADMIN_READ, DATA_READ, DATA_WRITE) -> miembros exentos. Ejemplo: { DATA_READ = [] } (quién lee el
+    valor de un secreto). null (por defecto): Terraform no la toca.
+    ADVERTENCIA: es autoritativa, con las mismas reglas que auditoria_storage.
+  EOT
+  type        = map(list(string))
+  default     = null
+
+  validation {
+    condition     = try(length(var.auditoria_secretos) > 0 && alltrue([for tipo in keys(var.auditoria_secretos) : contains(["ADMIN_READ", "DATA_READ", "DATA_WRITE"], tipo)]), var.auditoria_secretos == null)
+    error_message = "auditoria_secretos: null o al menos un tipo, entre ADMIN_READ, DATA_READ y DATA_WRITE."
+  }
+}
+
 variable "region_secretos" {
   description = "Región de réplica de los secretos. Vacío: la región del ambiente."
   type        = string
@@ -282,7 +304,7 @@ variable "variables_p1" {
   default     = {}
 
   validation {
-    condition     = alltrue([for k in keys(var.variables_p1) : startswith(k, "RAD_") && !contains(["RAD_GRAPH_CLIENT_SECRET", "RAD_LLAVE_AUDITORIA", "RAD_LLAVE_SEUDONIMO", "RAD_SGDEA_CLIENT_SECRET", "RAD_SGDEA_CONTRASENA", "RAD_SERVICIO_LLAVE_FIRMA"], k)])
+    condition     = alltrue([for k in keys(var.variables_p1) : startswith(k, "RAD_") && !contains(["RAD_GRAPH_CLIENT_SECRET", "RAD_LLAVE_AUDITORIA", "RAD_LLAVES_AUDITORIA_ANTERIORES", "RAD_LLAVE_SEUDONIMO", "RAD_SGDEA_CLIENT_SECRET", "RAD_SGDEA_CONTRASENA", "RAD_SERVICIO_LLAVE_FIRMA"], k)])
     error_message = "variables_p1: solo variables RAD_* y ningún secreto."
   }
 }
@@ -293,7 +315,7 @@ variable "variables_p2" {
   default     = {}
 
   validation {
-    condition     = alltrue([for k in keys(var.variables_p2) : startswith(k, "RAD_") && !contains(["RAD_GRAPH_CLIENT_SECRET", "RAD_LLAVE_AUDITORIA", "RAD_LLAVE_SEUDONIMO", "RAD_SGDEA_CLIENT_SECRET", "RAD_SGDEA_CONTRASENA", "RAD_SERVICIO_LLAVE_FIRMA", "RAD_VERIFICACION_EXTERNA"], k)])
+    condition     = alltrue([for k in keys(var.variables_p2) : startswith(k, "RAD_") && !contains(["RAD_GRAPH_CLIENT_SECRET", "RAD_LLAVE_AUDITORIA", "RAD_LLAVES_AUDITORIA_ANTERIORES", "RAD_LLAVE_SEUDONIMO", "RAD_SGDEA_CLIENT_SECRET", "RAD_SGDEA_CONTRASENA", "RAD_SERVICIO_LLAVE_FIRMA", "RAD_VERIFICACION_EXTERNA"], k)])
     error_message = "variables_p2: solo variables RAD_* y ningún secreto (RAD_VERIFICACION_EXTERNA va en verificacion_externa)."
   }
 }

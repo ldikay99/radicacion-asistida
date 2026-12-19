@@ -12,7 +12,7 @@ import pytest
 
 from demo.motor import Motor
 from demo.reclasificaciones import Reclasificaciones
-from demo.servidor import crear_servidor
+from demo.servidor import ENCABEZADO_SESION, crear_servidor
 from radicacion.adaptadores.fuente_reclasificaciones import id_externo
 from radicacion.dominio.modelos import Canal, DocumentoOrigen, OrigenReclasificacion, RadicadoRelacionado
 from radicacion.p1_recepcion.registro import crear_solicitud
@@ -65,7 +65,8 @@ def demo(tmp_path):
     base = f"http://127.0.0.1:{servidor.server_address[1]}"
 
     def pedir(ruta: str, metodo: str = "GET") -> dict:
-        with urllib.request.urlopen(urllib.request.Request(base + ruta, method=metodo), timeout=60) as r:
+        pedido = urllib.request.Request(base + ruta, method=metodo, headers={ENCABEZADO_SESION: servidor.sesion})
+        with urllib.request.urlopen(pedido, timeout=60) as r:
             return json.load(r)
     yield motor, replica, pedir
     servidor.shutdown()

@@ -369,7 +369,8 @@ def parsear(crudo: str, fragmentos: list[Fragmento] | None = None,
     objeto = _sin_elementos_invalidos(_citas_recortadas(objeto, catalogo))
     try:
         respuesta = RespuestaIA.model_validate(objeto)
-        return _a_sugerencia(respuesta, {f.id: f for f in fragmentos or []}, {c.id: c for c in candidatos or []})
+        return _a_sugerencia(respuesta, {f.id: f for f in fragmentos or []}, {c.id: c for c in candidatos or []},
+                             catalogo)
     except (ValidationError, ValueError) as error:
         log.warning("respuesta IA fuera de esquema: %s", type(error).__name__)
         return None
@@ -472,16 +473,41 @@ def extraer_respuesta(texto: str) -> dict | None:
     return None
 
 
-def _a_sugerencia(r: RespuestaIA, fragmentos: dict[str, Fragmento], candidatos: dict[str, Candidato]) -> SugerenciaIA:
+CAMPO_DESCONOCIDO = "desconocido"
+SUBTIPO_NO_VALIDO = "no_valido"
+_IDENTIFICADOR = re.compile(r"[a-z][a-z0-9_]{0,59}")
+
+
+def _campo(nombre: str, catalogo: Catalogo | None) -> str:
+    # El nombre del campo acaba en las observaciones, la auditoría y el formulario: nunca texto libre de la IA.
+    conocido = nombre in catalogo.campos if catalogo is not None else bool(_IDENTIFICADOR.fullmatch(nombre))
+    return nombre if conocido else CAMPO_DESCONOCIDO
+
+
+def _subtipo(tipo: TipoGestion, subtipo: str | None, catalogo: Catalogo | None) -> str | None:
+    if not subtipo:
+        return None
+    if catalogo is None:
+        return subtipo if _IDENTIFICADOR.fullmatch(subtipo) else SUBTIPO_NO_VALIDO
+    if catalogo.tipo(tipo) is None:
+        return None
+    return subtipo if catalogo.subtipo_valido(tipo, subtipo) else SUBTIPO_NO_VALIDO
+
+
+def _a_sugerencia(r: RespuestaIA, fragmentos: dict[str, Fragmento], candidatos: dict[str, Candidato],
+                  catalogo: Catalogo | None = None) -> SugerenciaIA:
+    tipo = TipoGestion(r.tipo_gestion)
+    datos = [d.model_copy(update={"campo": _campo(d.campo, catalogo)}) for d in r.datos]
     return SugerenciaIA(
-        tipo_gestion=TipoGestion(r.tipo_gestion),
-        subtipo=r.subtipo or None,
+        tipo_gestion=tipo,
+        subtipo=_subtipo(tipo, r.subtipo, catalogo),
         confianza=r.confianza,
         justificacion=r.justificacion,
         evidencias_clasificacion=[_evidencia(c.fragmento_id, c.cita, fragmentos, candidatos)
                                   for c in r.evidencias_clasificacion],
-        datos=[_dato(d, fragmentos, candidatos) for d in r.datos],
-        discrepancias=r.discrepancias,
+        datos=[_dato(d, fragmentos, candidatos) for d in datos],
+        discrepancias=list(dict.fromkeys(d for d in r.discrepancias
+                                         if d == "tipo_solicitud" or _campo(d, catalogo) != CAMPO_DESCONOCIDO)),
     )
 
 

@@ -166,13 +166,17 @@ Otras identidades:
 | Cuenta del resguardo de auditoría | Sobre `eventos_auditoria`: `bigquery.tables.get`, `bigquery.tables.getData` y `bigquery.tables.createSnapshot`. Sobre el dataset de la aplicación: `bigquery.datasets.get`. Sobre el dataset de resguardo: `bigquery.datasets.get`, `bigquery.tables.create`, `bigquery.tables.get` y `bigquery.tables.updateData`, y además `bigquery.tables.deleteSnapshot` solo si `dias_vigencia_instantaneas` es mayor que 0. En el proyecto: `roles/bigquery.jobUser` |
 | Identidad del release | `roles/iam.serviceAccountUser` sobre las cuentas de P1 y P2, para actualizar los jobs que corren con ellas |
 | Usuarios del negocio | Escritura sobre `parametros_negocio` y `bigquery.jobs.create` en un proyecto: los cambios los hace el negocio con su propio usuario ([`operacion.md`](operacion.md#parámetros-de-negocio)) |
+| Quien verifica la auditoría | Lectura de `eventos_auditoria` y, para comparar con el resguardo (`cli auditoria --resguardo`), lectura del dataset de resguardo, más `bigquery.jobs.create` en un proyecto. Es una persona o una cuenta distinta de las de los jobs, que no tienen acceso al resguardo |
+
+Ninguna cuenta recibe roles básicos (Propietario, Editor, Lector), `roles/bigquery.admin` ni `roles/bigquery.dataEditor` en el proyecto, `roles/secretmanager.secretAccessor` en el proyecto, `roles/iam.serviceAccountTokenCreator` ni llaves de cuenta de servicio. Los datasets se crean con el acceso predeterminado de BigQuery, que da a los roles básicos del proyecto acceso a todas sus tablas: quien administra el proyecto limita esos roles a las personas que deben ver los datos.
 
 ### Protección de la auditoría
 
 | Control | Qué cubre |
 |---|---|
 | Inserción por streaming (`tabledata.insertAll`) | Es la única escritura de la aplicación en `eventos_auditoria`: no ejecuta DML sobre esa tabla |
-| Sello HMAC-SHA256 por evento | La alteración de un evento se detecta al recalcular el sello (`cli auditoria`) |
+| Sello HMAC-SHA256 por evento | La alteración de un evento se detecta al recalcular el sello (`cli auditoria`), que también señala la copia de un evento válido y el evento guardado en una fecha distinta de la suya |
+| Comparación con el resguardo (`cli auditoria --resguardo`) | El borrado de un evento: lista los eventos de una instantánea que ya no están, con el mismo sello, en la tabla |
 | Instantánea diaria en el dataset de resguardo (`<dataset>_resguardo`) | Una consulta programada, con su propia cuenta de servicio, crea cada día una instantánea de solo lectura de `eventos_auditoria`. Las cuentas de los jobs no tienen acceso a ese dataset. La instantánea solo factura el almacenamiento que deja de compartir con la tabla; su vigencia la fija `dias_vigencia_instantaneas` |
 | Alerta `RAD-AUDITORIA-MODIFICADA` | Métrica sobre los registros de auditoría de BigQuery. En el de acceso a datos (activo por defecto): cualquier cambio de datos en `eventos_auditoria` hecho por un trabajo (DML, consulta con tabla de destino, carga o copia) o que borre o trunque filas. En el de actividad de administración (siempre activo) y en el de eventos del sistema: creación o reemplazo de la tabla (`CREATE OR REPLACE TABLE`), cambio de esquema, vencimiento u opciones (`ALTER TABLE`, `tables.update` o `tables.patch`) y borrado, incluido el vencimiento; cambio de opciones o permisos y borrado del dataset de la aplicación y del de resguardo; borrado de una instantánea del resguardo que no sea por vencimiento |
 | Time travel del dataset (hasta 7 días) | Recupera el estado anterior a un cambio detectado dentro de la ventana |
@@ -231,6 +235,7 @@ Si falta una, el proceso termina al arrancar con un mensaje que la nombra; tambi
 | `RAD_GRAPH_CLIENT_SECRET` | P1 | Secreto de la aplicación de Microsoft Graph |
 | `RAD_SGDEA_CLIENT_SECRET` o `RAD_SGDEA_CONTRASENA` | P2 y servicio | Credencial de integración con SGDEA, según `RAD_SGDEA_GRANT` |
 | `RAD_LLAVE_AUDITORIA` | P1 y P2 | Llave del sello de la auditoría |
+| `RAD_LLAVES_AUDITORIA_ANTERIORES` | P2 y quien verifica la auditoría | Opcional: lista JSON con las llaves de auditoría retiradas, para seguir verificando lo sellado antes de una rotación. Terraform lo crea con `llaves_auditoria_anteriores = true` |
 | `RAD_LLAVE_SEUDONIMO` | P2 | Llave de la huella del documento del afectado y de la caché de la verificación externa |
 | `RAD_SERVICIO_LLAVE_FIRMA` | Servicio, con destinos | Llave de la firma de los envíos. Terraform no la crea |
 | `DATOS_GOV_CO_APP_TOKEN` | P2 | Opcional: token de aplicación de datos.gov.co. Terraform no lo crea |
@@ -287,6 +292,8 @@ Otras variables (`infra/terraform/variables.tf`):
 | `programacion_p1`, `programacion_p2` | Cron de los disparadores | `*/5 * * * *` y `*/2 * * * *` |
 | `editores_parametros` | Miembros (`user:`, `group:`) que agregan filas a `parametros_negocio` | `[]` |
 | `alerta_auditoria` | Crea la métrica y la alerta `RAD-AUDITORIA-MODIFICADA` | `true` |
+| `llaves_auditoria_anteriores` | Crea el secreto de `RAD_LLAVES_AUDITORIA_ANTERIORES` y lo entrega a P2. Se activa al rotar la llave de auditoría, con el valor ya cargado | `false` |
+| `auditoria_secretos` | Configuración de los registros de auditoría de Secret Manager del proyecto (por ejemplo `{ DATA_READ = [] }`: quién lee el valor de un secreto). Autoritativa, con las mismas reglas que `auditoria_storage` | `null`: no se toca |
 | `ubicacion_bucket` | Ubicación del bucket de documentos | La región del ambiente |
 | `region_secretos` | Región de réplica de los secretos | La región del ambiente |
 | `region_vertex` | Región de Vertex AI (valor de `RAD_REGION_GCP`) | La región del ambiente |

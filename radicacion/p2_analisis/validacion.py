@@ -11,7 +11,7 @@ from radicacion.campos.documentos import NIT, etiqueta_contradice, exige_numero,
 from radicacion.campos.contacto import es_dominio_propio
 from radicacion.campos.esquema import DOCUMENTO, PRELLENADO
 from radicacion.campos.personas import CAMPOS_NOMBRE, limpiar_nombre
-from radicacion.campos.reenvios import encabezados, remitente_original
+from radicacion.campos.reenvios import encabezados, remitente_confiable, remitente_original
 from radicacion.campos.validadores import casilla_de_sexo, genero_en_casilla
 from radicacion.dominio.modelos import (
     Canal,
@@ -243,6 +243,11 @@ class Validador:
             return {}
         if solicitud.canal == Canal.FORMULARIO_WEB:
             return {"canal": solicitud.remitente, "canal_digitado": True}
+        if not remitente_confiable(solicitud.remitente, solicitud.autenticacion_remitente):
+            # Sin autenticación la dirección no prueba nada: ni es un reenvío interno ni identifica a una entidad.
+            if es_dominio_propio(solicitud.remitente):
+                return {}
+            return {"canal": solicitud.remitente, "canal_digitado": True}
         if not solicitud.remitente or not es_dominio_propio(solicitud.remitente):
             return {"canal": solicitud.remitente, "canal_nombre": solicitud.remitente_nombre,
                     "fragmentos": self._kb.fragmentos(sid)}
@@ -268,7 +273,8 @@ class Validador:
             inicios.append(len(texto))
             texto += f.texto + "\n"
         cadena = encabezados(texto)
-        if solicitud.remitente and es_dominio_propio(solicitud.remitente):
+        if solicitud.remitente and es_dominio_propio(solicitud.remitente) \
+                and remitente_confiable(solicitud.remitente, solicitud.autenticacion_remitente):
             original = next((i for i, e in enumerate(cadena) if not e.interno), None)
             cadena = cadena[original + 1:] if original is not None else []
         if not cadena:

@@ -74,7 +74,9 @@ Las operaciones sobre un trabajo devuelven su estado:
 | `401` | Clave ausente o inválida |
 | `404` | No existe, es de otro sistema o, en `/resultado`, todavía no hay propuesta |
 | `413` | La petición supera `RAD_TAMANO_MAXIMO_TOTAL_MB` (con el tamaño declarado o al leerla) |
-| `422` | Entrada inválida: sin `mensaje` ni `datos`, con ambos, anexos sueltos junto a `mensaje`, campos desconocidos, `prioridad` distinta de `persona` o `fondo`, `Idempotency-Key` de más de 255 caracteres, reproceso sin `despues_de`, destino sin configurar o más de `RAD_MAX_ANEXOS` anexos |
+| `408` | El cuerpo de la petición llegó demasiado despacio (más de 30 s sin datos o más de 300 s en total) |
+| `429` | El sistema superó su cupo por minuto (300 envíos, 3.000 consultas) o sus 20 seguimientos abiertos; `Retry-After` dice cuándo reintentar |
+| `422` | Entrada inválida: sin `mensaje` ni `datos`, con ambos, anexos sueltos junto a `mensaje`, campos desconocidos, `prioridad` distinta de `persona` o `fondo`, `Idempotency-Key` de más de 255 caracteres, reproceso sin `despues_de`, destino sin configurar o más de `RAD_MAX_ANEXOS` anexos. La respuesta dice el campo y el motivo, nunca el valor enviado |
 | `500` | Falla inesperada: `{"detail": "error interno"}`, sin más datos |
 
 `/resultado` devuelve `trabajo`, `solicitud`, `estado`, `error` y `resultado`, con esta propuesta:

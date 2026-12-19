@@ -23,7 +23,7 @@ _PALABRAS = {"par": "\n", "line": "\n", "sect": "\n\n", "page": "\n\n", "row": "
              "nestcell": " | ", "tab": "\t", "emdash": "—", "endash": "–", "bullet": "•", "lquote": "‘",
              "rquote": "’", "ldblquote": "“", "rdblquote": "”", "emspace": " ", "enspace": " ", "qmspace": " "}
 _SIMBOLOS = {"~": "\u00a0", "_": "-", "\\": "\\", "{": "{", "}": "}", "\n": "\n", "\r": "\n"}
-_SEPARADOR_CELDA = re.compile(r"(?:\s*\|\s*)+$")
+_SEPARADOR_CELDA = re.compile(r"(?<![\s|])[\s|]*+$")
 _COLORES = re.compile(r"\\colortbl([^}]*)")
 _CANAL_NOMBRADO = {n: re.compile(rf"\\{n}(\d{{1,3}})") for n in ("red", "green", "blue")}
 _FONDO_CARACTER = frozenset({"cb", "highlight", "chcbpat", "chshdng"})

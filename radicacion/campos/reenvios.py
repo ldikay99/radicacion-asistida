@@ -55,6 +55,12 @@ def remitente_original(texto: str, canal: str | None) -> Encabezado | None:
     return next((e for e in encabezados(texto) if not e.interno), None)
 
 
+def remitente_confiable(remitente: str | None, autenticacion: str | None) -> bool:
+    if autenticacion == "falla":
+        return False
+    return not (autenticacion == "dudosa" and bool(remitente) and es_dominio_propio(remitente))
+
+
 def _nombre(texto: str | None) -> str | None:
     limpio = re.sub(r"\s+", " ", (texto or "").strip().strip("\"'*_ "))
     return limpio or None

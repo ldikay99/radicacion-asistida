@@ -40,7 +40,7 @@ stages:
               pip install --no-deps --no-build-isolation -e .
               pip check
               python infra/verificar_dependencias.py
-            displayName: Dependencias (versiones exactas verificadas por hash)
+            displayName: Dependencias (versiones exactas verificadas por hash y licencias permitidas)
           - script: ruff check radicacion tests --select F
             displayName: Revisión de código
           - script: |

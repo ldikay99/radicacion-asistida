@@ -36,7 +36,9 @@ llave_kms_documentos          = ""
 auditoria_storage             = null
 
 # Secretos
-sgdea_grant = "client_credentials"
+sgdea_grant                 = "client_credentials"
+llaves_auditoria_anteriores = false
+auditoria_secretos          = null
 
 # IA y OCR
 region_vertex  = ""

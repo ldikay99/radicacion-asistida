@@ -3,6 +3,16 @@
 __pycache__/
 *.pyc
 .env
+.env.*
+!.env.ejemplo
+*.pem
+*.key
+*.pfx
+*.p12
+*.jks
+*.tfstate
+*.tfstate.*
+*.log
 .pytest_cache/
 muestras/*
 !muestras/generar_muestras.py

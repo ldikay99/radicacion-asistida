@@ -163,7 +163,8 @@ class FuenteCarpeta:
                                asunto=correo.asunto,
                                cuerpo=correo.cuerpo, cuerpo_html=correo.cuerpo_html, anexos=anexos,
                                id_externo=f"archivo:{archivo.name}", recibido_en=_llegada(archivo),
-                               enviado_en=fecha_de_encabezado(correo.fecha))
+                               enviado_en=fecha_de_encabezado(correo.fecha),
+                               autenticacion_remitente=correo.autenticacion)
 
     def _ruta_segura(self, relativa: str) -> Path | None:
         """Solo anexos dentro de la carpeta de la fuente."""

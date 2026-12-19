@@ -38,6 +38,7 @@ class Procesador:
         self._dir = dir_servicio / "corridas"
         self._dir.mkdir(parents=True, exist_ok=True)
         self._fuente: Any = None
+        self._compartidos: dict | None = None
         self._carga = threading.Lock()
 
     def atender(self, trabajo: Trabajo) -> None:
@@ -82,7 +83,11 @@ class Procesador:
         return self._dir / f"{trabajo.id}-{trabajo.intentos}"
 
     def _procesar(self, carpeta: Path) -> dict[str, Any]:
-        from radicacion.app.contenedor import construir_fuente_institucional, construir_propuesta
+        from radicacion.app.contenedor import (
+            componentes_compartidos,
+            construir_fuente_institucional,
+            construir_propuesta,
+        )
         from radicacion.app.job_p1 import ProcesadorRecepcion
         from radicacion.p2_analisis.radicador import armar_resumen
         from radicacion.reglas.catalogo import cargar_catalogo
@@ -90,8 +95,10 @@ class Procesador:
         with self._carga:
             if self._fuente is None:
                 self._fuente = construir_fuente_institucional(self._cfg)
+            if self._compartidos is None:
+                self._compartidos = componentes_compartidos(self._cfg)
         cfg = self._cfg.model_copy(update={"dir_datos": carpeta / "datos", "dir_entrada": carpeta / "entrada"})
-        p1, p2 = construir_propuesta(cfg, self._fuente)
+        p1, p2 = construir_propuesta(cfg, self._fuente, self._compartidos)
         recepcion = ProcesadorRecepcion(p1.p1, p1.fuente)
         recepcion.ejecutar(1)
         if not recepcion.solicitudes:

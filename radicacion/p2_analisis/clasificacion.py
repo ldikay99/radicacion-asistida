@@ -107,7 +107,8 @@ def prompt_clasificacion(catalogo: Catalogo, con_ejemplos: bool = False) -> str:
          "solo la evidencia encontrada (0 a 1)."),
         "TIPOS DE GESTION\n" + texto_tipos(catalogo),
         JUSTIFICACION,
-        "FORMATO DE RESPUESTA\nSolo un objeto JSON con exactamente estas claves (sin texto ni claves extra):\n"
+        "FORMATO DE RESPUESTA\nSolo un objeto JSON en una sola línea (sin sangría, saltos de línea ni bloque de "
+        "código) con exactamente estas claves (sin texto ni claves extra):\n"
         + json.dumps(_EJEMPLO, ensure_ascii=False),
     ])
 

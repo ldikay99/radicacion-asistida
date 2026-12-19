@@ -345,3 +345,26 @@ def test_otra_instancia_muestra_el_avance_y_el_resultado_de_la_que_procesa(servi
         eventos = [e["event"] for e in _hasta_el_fin(b, pedido["trabajo"])]
         assert eventos[:2] == ["inicio", "pagina"] and eventos[-1] == "fin" and set(falso.veces.values()) == {1}
         assert b.get(f"/v1/solicitudes/{pedido['solicitud']}/resultado").json()["resultado"]["corrida"] == 1
+
+
+def test_los_trabajos_comparten_la_ia_y_los_indices_de_historicos(tmp_path, monkeypatch):
+    from radicacion.app import contenedor
+    from radicacion.servicio.procesador import Procesador
+
+    armados, recibidos = [], []
+
+    class Corte(Exception):
+        pass
+
+    def construir(cfg, fuente, compartidos=None):
+        recibidos.append(compartidos)
+        raise Corte
+
+    monkeypatch.setattr(contenedor, "construir_fuente_institucional", lambda cfg: object())
+    monkeypatch.setattr(contenedor, "componentes_compartidos", lambda cfg: armados.append(1) or {"ia": object()})
+    monkeypatch.setattr(contenedor, "construir_propuesta", construir)
+    procesador = Procesador(_cfg(tmp_path), None, None, tmp_path)
+    for n in range(2):
+        with pytest.raises(Corte):
+            procesador._procesar(tmp_path / f"corrida{n}")
+    assert armados == [1] and recibidos[0] is recibidos[1] and "ia" in recibidos[0]

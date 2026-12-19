@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import date
 
@@ -42,6 +43,7 @@ from radicacion.p2_analisis.verificacion import VerificacionExterna
 from radicacion.puertos import BaseConocimiento
 from radicacion.reglas.catalogo import Catalogo
 from radicacion.reglas.texto import contar_palabras, normalizar_espacios, plegar
+from radicacion.transversal import avance
 
 log = logging.getLogger(__name__)
 
@@ -61,6 +63,8 @@ _RECHAZOS_SIEMPRE_TOPE = frozenset({"fragmento_de_otra_solicitud", "cita_inexist
 OBS_CITA_RECHAZADA = "cita_rechazada"
 OBS_AFECTADO_SIN_DOCUMENTO = "afectado_sin_documento"
 _ROL_POR_IA = frozenset({"nit_remitente", "nit_junta"})
+_NIT_DE_REGLAS = frozenset({"nit", "nit_junta", "nit_sin_rotulo"})
+_MAX_PRECARGA = 4
 
 __all__ = ["ConfianzaFuentes", "EntradaValidacion", "Topes", "Validador"]
 
@@ -200,6 +204,38 @@ class Validador:
                     dudosa=v.fragmento.requiere_revision or corregido, leida=leida(v.fragmento),
                     advertencia=v.advertencia))
         return opciones
+
+    def precargar(self, sid: str, datos_p1: list[DatoExtraido]) -> None:
+        fuente = self._fuente
+        if fuente is None:
+            return
+        tareas: list[Callable[[], object]] = []
+        entidades = getattr(fuente, "entidades_del_correo", None)
+        canal = self._canal(sid)
+        if entidades is not None and canal.get("canal") and not canal.get("canal_digitado"):
+            def del_buzon(correo: str = canal["canal"]) -> None:
+                usos = entidades(correo)
+                if usos:
+                    self._precargar_empresa(usos[0][0])
+            tareas.append(del_buzon)
+        nits = list(dict.fromkeys(clave_nit(d.valor) for d in datos_p1 if d.campo in _NIT_DE_REGLAS and d.valor))
+        documentos = list(dict.fromkeys(d.valor for d in datos_p1 if d.campo == "documento_identidad" and d.valor))
+        tareas += [lambda n=n: self._precargar_empresa(n) for n in nits[:_MAX_PRECARGA] if n]
+        tareas += [lambda d=d: (fuente.personas(d), fuente.siniestros(d)) for d in documentos[:_MAX_PRECARGA]]
+        if not tareas:
+            return
+        with ThreadPoolExecutor(max_workers=min(len(tareas), _MAX_PRECARGA), thread_name_prefix="precarga") as hilos:
+            for futuro in [hilos.submit(avance.enlazar(t)) for t in tareas]:
+                try:
+                    futuro.result()
+                except Exception as error:  # noqa: BLE001 - la validación vuelve a consultar y decide
+                    log.info("precarga sin respuesta solicitud=%s error=%s", sid, type(error).__name__)
+
+    def _precargar_empresa(self, nit: str) -> None:
+        self._fuente.empresa(nit)
+        contacto = getattr(self._fuente, "contacto_radicado", None)
+        if contacto is not None:
+            contacto(nit)
 
     def _canal(self, sid: str) -> dict:
         solicitud = self._kb.obtener_solicitud(sid)

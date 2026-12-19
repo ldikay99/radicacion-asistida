@@ -46,6 +46,7 @@ _PARAMETROS_P2 = ("llave_seudonimo",)
 _PARAMETROS_P1 = ("graph_tenant_id", "graph_client_id", "graph_client_secret", "buzon")
 _PARAMETROS_SGDEA = ("sgdea_url", "sgdea_token_url", "sgdea_client_id", "sgdea_usuario_creador")
 SIMULADO = "simulado"
+_SIN_DAR = object()
 REGISTROS_PERSONAS: dict[str, tuple[str, str]] = {
     "adres": ("radicacion.adaptadores.registros.adres", "RegistroADRES"),
     "registraduria": ("radicacion.adaptadores.registros.registraduria", "VigenciaRegistraduria"),
@@ -157,7 +158,8 @@ def construir_fuente_institucional(cfg: Config):
     return construir_sgdea(cfg, almacen=None)[1]
 
 
-def construir_propuesta(cfg: Config, fuente_institucional) -> tuple[ContenedorP1, ContenedorP2]:
+def construir_propuesta(cfg: Config, fuente_institucional,
+                        compartidos: dict | None = None) -> tuple[ContenedorP1, ContenedorP2]:
     """P1 y P2 sobre `cfg.dir_datos`, sin salida a SGDEA: el resultado es una propuesta, nunca un radicado."""
     from radicacion.adaptadores.conciliacion_local import ConciliacionSimulada
     from radicacion.adaptadores.formulario_local import FormularioLocal
@@ -170,8 +172,14 @@ def construir_propuesta(cfg: Config, fuente_institucional) -> tuple[ContenedorP1
     p2 = _ensamblar_p2(cfg, kb, almacen, auditoria, formulario=FormularioLocal(cfg.dir_datos), sgdea=SGDEASimulado(),
                        fuente_institucional=fuente_institucional,
                        conciliacion=ConciliacionSimulada(cfg.dir_datos / "radicados.json"),
-                       parametros=Parametros(ParametrosFijos({"asignacion_automatica_activa": False})))
+                       parametros=Parametros(ParametrosFijos({"asignacion_automatica_activa": False})),
+                       **(compartidos or {}))
     return p1, p2
+
+
+def componentes_compartidos(cfg: Config) -> dict:
+    return {"ia": _ia(cfg), "ejemplos": construir_ejemplos(cfg),
+            "reclasificaciones": construir_ejemplos_reclasificacion(cfg)}
 
 
 def _locales(cfg: Config):
@@ -231,19 +239,20 @@ def construir_formulario_web(cfg: Config, job: str = "p1"):
 
 
 def _ensamblar_p2(cfg: Config, kb, almacen, auditoria, *, formulario, sgdea, fuente_institucional, conciliacion,
-                  parametros) -> ContenedorP2:
+                  parametros, ia=None, ejemplos=_SIN_DAR, reclasificaciones=_SIN_DAR) -> ContenedorP2:
     from radicacion.adaptadores.protegidos import RadicacionProtegida
     from radicacion.p2_analisis.conciliacion import Conciliador
     from radicacion.p2_analisis.pipeline import ProyectoAnalisis
     from radicacion.reglas.motor import MotorReglas
 
-    ia = _ia(cfg)
+    ia = ia if ia is not None else _ia(cfg)
     p2 = ProyectoAnalisis(cfg, kb, ia, formulario, RadicacionProtegida(sgdea, _circuito(cfg, "sgdea")),
                           fuente_institucional, auditoria, MotorReglas(cfg.dir_catalogos), parametros=parametros,
                           leer_radicado_final=cfg.conciliar_automaticas and conciliacion.habilitada,
-                          ejemplos=construir_ejemplos(cfg),
+                          ejemplos=construir_ejemplos(cfg) if ejemplos is _SIN_DAR else ejemplos,
                           verificacion=construir_verificacion(cfg, kb),
-                          reclasificaciones=construir_ejemplos_reclasificacion(cfg),
+                          reclasificaciones=construir_ejemplos_reclasificacion(cfg) if reclasificaciones is _SIN_DAR
+                          else reclasificaciones,
                           radicados_web=construir_formulario_web(cfg, "p2"))
     conciliador = Conciliador(kb, conciliacion, p2.casos, auditoria, parametros, cfg)
     return ContenedorP2(cfg, kb, almacen, auditoria, ia, formulario, sgdea, conciliacion, parametros, p2,

@@ -205,3 +205,34 @@ def test_extraccion_sin_mayoria_en_el_tipo_conserva_sus_datos_y_no_baja_la_confi
     r = combinar(extraccion, _s(subtipo="controversia", confianza=0.8))
     assert r.tipo_gestion == TipoGestion.MEDICINA_LABORAL and r.confianza == 0.8 and r.datos
     assert r.discrepancias == []
+
+
+def test_la_extraccion_no_espera_la_busqueda_de_historicos():
+    import threading
+
+    kb = KBMemoria()
+    sid = registrar(kb, ["Presento controversia; adjunto historia clínica, cédula 1012345678."])
+    contexto = armar_contexto(kb, sid, CATALOGO, Config())
+    extraccion_pedida = threading.Event()
+
+    class IA(_IA):
+        def generar_con_herramientas(self, sistema, usuario, herramientas):
+            if "No extraes datos" not in sistema:
+                extraccion_pedida.set()
+            return super().generar_con_herramientas(sistema, usuario, herramientas)
+
+    esperas = []
+
+    def historicos():
+        esperas.append(extraccion_pedida.wait(timeout=5))
+        return [EJEMPLO]
+
+    ia = IA(contexto.fragmentos[0].id)
+    r = sugerir(ia, contexto, CATALOGO, ejemplos=historicos)
+    assert esperas == [True] and r.subtipo == "controversia"
+    assert "HISTORICO 1" in dict(ia.pedidos)["clasificacion"]
+
+
+def test_la_extraccion_no_pide_evidencia_de_la_clasificacion():
+    assert "evidencias_clasificacion" not in prompt_sistema(CATALOGO)
+    assert "evidencias_clasificacion" in prompt_clasificacion(CATALOGO)

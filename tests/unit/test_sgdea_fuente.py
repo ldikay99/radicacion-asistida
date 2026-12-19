@@ -130,6 +130,17 @@ def test_empresa_por_nit():
     assert _fuente(servidor).empresa("900123456") is None and _fuente(servidor).empresa("") is None
 
 
+def test_empresa_consultada_de_nuevo_sale_de_la_cache_aunque_no_exista():
+    servidor = SGDEAFalso()
+    ruta = "/medicina/juntas-eps-arl/numero-identificacion/860069804"
+    servidor.en("GET", ruta, respuesta(200, {"numeroDocumento": "860069804-2", "nombreRemitente": "Empresa A"}))
+    fuente = _fuente(servidor)
+    assert fuente.empresa("860069804").razon_social == fuente.empresa("860.069.804-2").razon_social == "Empresa A"
+    assert fuente.empresa("900123456") is None and fuente.empresa("900123456") is None
+    assert len(servidor.a("GET", ruta)) == 1
+    assert len(servidor.a("GET", "/medicina/juntas-eps-arl/numero-identificacion/900123456")) == 1
+
+
 def test_5xx_es_falla_de_la_fuente():
     servidor = SGDEAFalso()
     servidor.en("GET", "/personas", respuesta(503))

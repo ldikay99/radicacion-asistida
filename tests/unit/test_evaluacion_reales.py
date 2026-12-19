@@ -191,6 +191,21 @@ def test_cache_con_herramientas_no_reutiliza_si_cambian_sus_declaraciones(tmp_pa
     assert base.llamadas == 2
 
 
+def test_cache_con_herramientas_no_reutiliza_si_cambian_sus_respuestas_o_el_razonamiento(tmp_path, monkeypatch):
+    from radicacion.p2_analisis import herramientas as modulo
+    base = _IAConHerramientas()
+    ia = IAConCache(base, tmp_path)
+    caso = modulo.HerramientasCaso("sol", [])
+    ia.generar_con_herramientas("sis", "mapa", caso.nueva_consulta((0, 512)))
+    ia.generar_con_herramientas("sis", "mapa", caso.nueva_consulta((0, 512)))
+    assert base.llamadas == 1
+    ia.generar_con_herramientas("sis", "mapa", caso.nueva_consulta((0, None)))
+    assert base.llamadas == 2
+    monkeypatch.setattr(modulo, "VERSION_RESPUESTAS", modulo.VERSION_RESPUESTAS + 1)
+    ia.generar_con_herramientas("sis", "mapa", caso.nueva_consulta((0, None)))
+    assert base.llamadas == 3
+
+
 def _resultado(**cambios) -> ResultadoCaso:
     base = dict(caso="C1", categoria="afectado", verdad={}, decision="formulario", campos={}, datos_p1=[],
                 datos_ia=[], fragmentos=[], observaciones=[])

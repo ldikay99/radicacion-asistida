@@ -87,14 +87,19 @@ class FuenteInstitucionalSGDEA:
         base = clave_nit(nit)
         if not base:
             return None
-        ruta = self._cliente.catalogo.rutas.empresas
-        respuesta = self._circuito.llamar(self._cliente.solicitar, "GET", self._cliente.url("empresas", ruta, nit=base),
-                                          operacion="empresas")
-        if respuesta.status_code in _NO_ENCONTRADO:
-            return None
-        if respuesta.status_code != 200:
-            raise ErrorSGDEA("empresas", respuesta.status_code)
-        for r in lista_registros(json_respuesta(respuesta, "empresas")):
+        registros = self._leer_cache(f"empresa|{base}")
+        if registros is None:
+            ruta = self._cliente.catalogo.rutas.empresas
+            respuesta = self._circuito.llamar(self._cliente.solicitar, "GET",
+                                              self._cliente.url("empresas", ruta, nit=base), operacion="empresas")
+            if respuesta.status_code in _NO_ENCONTRADO:
+                registros = []
+            elif respuesta.status_code != 200:
+                raise ErrorSGDEA("empresas", respuesta.status_code)
+            else:
+                registros = [("", r) for r in lista_registros(json_respuesta(respuesta, "empresas"))]
+            self._guardar_cache(f"empresa|{base}", registros)
+        for _, r in registros:
             encontrado = primero(r, ("numeroDocumento", "nit"))
             if encontrado and clave_nit(encontrado) == base:
                 empresa = _empresa(r)

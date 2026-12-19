@@ -40,6 +40,14 @@ def test_gemini_y_sus_variantes_comparten_el_cliente_de_vertex():
                               "http_options": {"timeout": 12000}}]
 
 
+def test_los_casos_comparten_un_cliente_por_proceso_y_configuracion():
+    genai, tipos = _GenAI(), SimpleNamespace(HttpOptions=lambda **o: o)
+    una, otra = IAGemini("modelo", "p", "us-east1", timeout_s=12), IAGemini("modelo", "p", "us-east1", timeout_s=12)
+    assert una._obtener_cliente(genai, tipos) is otra._obtener_cliente(genai, tipos)
+    assert IAGemini("modelo", "p", "global", timeout_s=12)._obtener_cliente(genai, tipos) is not una._cliente
+    assert len(genai.pedidos) == 2
+
+
 @pytest.mark.parametrize("valor", ["gemini", " Vertex "])
 def test_la_fabrica_arma_gemini_en_vertex(tmp_path, valor):
     pytest.importorskip("google.genai")

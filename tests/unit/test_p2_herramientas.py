@@ -154,3 +154,34 @@ def test_ningun_fragmento_queda_inalcanzable():
     total = int(re.search(r"parte 1 de (\d+)", primera).group(1))
     leidos = sum(h.leer("D2", 1, p).count("FRAGMENTO id=") for p in range(1, total + 1))
     assert leidos == 61
+
+
+def test_en_un_pedido_lo_ya_mostrado_vuelve_solo_con_su_id_y_sin_texto():
+    kb, sid = _caso()
+    contexto = armar_contexto(kb, sid, CATALOGO, Config())
+    h = contexto.herramientas.nueva_consulta()
+    primera = h.buscar("siniestro 501234563")
+    assert "Siniestro 501234563" in primera and "<<<DATOS" in primera
+    segunda = h.leer("D2", 1)
+    assert "ya mostrado arriba con este id" in segunda and "Siniestro" not in segunda and "<<<DATOS" not in segunda
+    assert "sospechoso=no" in segunda and h.etiqueta(next(f.id for f in contexto.fragmentos if "Siniestro" in f.texto)) \
+        in segunda
+    cuerpo = h.buscar("trámite correspondiente")
+    assert "ya mostrado arriba con este id" in cuerpo and "<<<DATOS" not in cuerpo
+    otra = contexto.herramientas.nueva_consulta()
+    assert "Siniestro 501234563" in otra.leer("D2", 1)
+    assert "Siniestro 501234563" in h.todo() and "Remito el dictamen" in h.todo()
+
+
+def test_cada_pedido_fija_el_razonamiento_de_la_consulta_y_el_de_la_respuesta():
+    kb, sid = _caso()
+    contexto = armar_contexto(kb, sid, CATALOGO, Config())
+    anexo = next(f for f in contexto.fragmentos if "Siniestro" in f.texto)
+    for razonamiento, esperado in (((0, 512), [0, 512]), ((256, None), [256, 1024]), ((None, None), [1024, 1024])):
+        ia = IAGemini("gemini-2.5-flash", "proyecto-dev", "us-central1")
+        modelos = _Modelos(anexo.id)
+        ia._cliente = SimpleNamespace(models=modelos)
+        ia.generar_con_herramientas("s", contexto.texto, contexto.herramientas.nueva_consulta(razonamiento))
+        presupuestos = [c.thinking_config.thinking_budget for _, c in modelos.peticiones]
+        modos = [c.tool_config.function_calling_config.mode for _, c in modelos.peticiones]
+        assert presupuestos == esperado and str(modos[0]).endswith("ANY")

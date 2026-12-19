@@ -4,9 +4,9 @@ from __future__ import annotations
 import hashlib
 import re
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
-from radicacion.dominio.modelos import Fragmento
+from radicacion.dominio.modelos import Fragmento, TipoDocumento
 from radicacion.seguridad import delimitar_como_datos
 from radicacion.texto import plegar
 from radicacion.transversal import avance
@@ -14,6 +14,9 @@ from radicacion.transversal import avance
 MAX_RESULTADOS_BUSQUEDA = 12
 MAX_CARACTERES_RESPUESTA = 24_000
 MAX_LLAMADAS = 24
+# Cambia cuando cambia lo que devuelven las herramientas (forma parte de la llave de la caché de la evaluación).
+VERSION_RESPUESTAS = 2
+_EN_EL_MAPA = frozenset({TipoDocumento.CUERPO, TipoDocumento.CAMPOS_FORMULARIO})
 
 DECLARACIONES: list[dict] = [
     {"name": "buscar",
@@ -50,6 +53,8 @@ class HerramientasCaso:
     llamadas: int = 0
     alias: dict[str, str] = field(default_factory=dict)
     vacias: int = 0
+    mostrados: set[str] | None = None
+    razonamiento: tuple[int | None, int | None] = (None, None)
 
     def __post_init__(self) -> None:
         self.fragmentos = [f for f in self.fragmentos if f.solicitud_id == self.solicitud_id]
@@ -58,6 +63,10 @@ class HerramientasCaso:
             self.codigos = {f"D{i}": d for i, d in enumerate(orden, 1)}
         if not self.alias:
             self.alias = {f.id: f"F{i}" for i, f in enumerate(self.fragmentos, 1)}
+
+    def nueva_consulta(self, razonamiento: tuple[int | None, int | None] = (None, None)) -> HerramientasCaso:
+        return replace(self, llamadas=0, vacias=0, razonamiento=razonamiento,
+                       mostrados={f.id for f in self.fragmentos if f.tipo_documento in _EN_EL_MAPA})
 
     def etiqueta(self, fragmento_id: str) -> str:
         return self.alias.get(fragmento_id, fragmento_id)
@@ -142,7 +151,7 @@ class HerramientasCaso:
 
     def todo(self) -> str:
         """Todos los fragmentos (para la IA simulada, que no hace llamadas)."""
-        return self._bloques("todos los fragmentos", self.fragmentos, limite=None)
+        return self._bloques("todos los fragmentos", self.fragmentos, limite=None, abreviar=False)
 
     def huella(self) -> str:
         h = hashlib.sha256()
@@ -153,18 +162,24 @@ class HerramientasCaso:
     def _codigo(self, documento_id: str) -> str:
         return next((c for c, d in self.codigos.items() if d == documento_id), "?")
 
-    def _bloques(self, cabecera: str, fragmentos: list[Fragmento], limite: int | None = MAX_CARACTERES_RESPUESTA) -> str:
+    def _bloques(self, cabecera: str, fragmentos: list[Fragmento], limite: int | None = MAX_CARACTERES_RESPUESTA,
+                 abreviar: bool = True) -> str:
         partes = [cabecera]
         total = len(cabecera)
         for f in fragmentos:
-            bloque = (f"FRAGMENTO id={self.etiqueta(f.id)} | documento={self._codigo(f.documento_id)} "
-                      f"{_sanear(f.documento_nombre)} | "
-                      f"pagina={f.pagina if f.pagina is not None else '-'} | sospechoso={'si' if f.sospechoso else 'no'}\n"
-                      + delimitar_como_datos(f.texto, self.etiqueta(f.id)))
+            encabezado = (f"FRAGMENTO id={self.etiqueta(f.id)} | documento={self._codigo(f.documento_id)} "
+                          f"{_sanear(f.documento_nombre)} | pagina={f.pagina if f.pagina is not None else '-'} | "
+                          f"sospechoso={'si' if f.sospechoso else 'no'}")
+            # Lo que ya está en el mapa o en una respuesta anterior del pedido no se repite: se reenviaría en cada ronda.
+            repetido = abreviar and self.mostrados is not None and f.id in self.mostrados
+            bloque = (encabezado + " | ya mostrado arriba con este id" if repetido
+                      else encabezado + "\n" + delimitar_como_datos(f.texto, self.etiqueta(f.id)))
             if limite is not None and total + len(bloque) > limite:
                 partes.append("(respuesta recortada por tamaño: pida una página concreta con leer)")
                 break
             partes.append(bloque)
+            if self.mostrados is not None:
+                self.mostrados.add(f.id)
             total += len(bloque)
         return "\n\n".join(partes)
 

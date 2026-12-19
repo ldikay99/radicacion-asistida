@@ -4,6 +4,7 @@ import hashlib
 import json
 import logging
 import re
+from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import timedelta
 from typing import Any
 
@@ -81,6 +82,7 @@ log = logging.getLogger(__name__)
 
 ALERTA_ERROR_CASO = "RAD-P2-ERROR-CASO"
 RECLAMO_CASO = timedelta(seconds=900)
+ESPERA_PRECARGA_S = 20.0
 ALERTA_FORMULARIO = "RAD-FORMULARIO-NO-ENVIADO"
 ALERTA_FORMULARIO_AGOTADO = "RAD-FORMULARIO-AGOTADO"
 OBSERVACION_OTRA_PERSONA = "complemento_de_otra_persona"
@@ -198,7 +200,14 @@ class ProyectoAnalisis:
 
     def _evaluar(self, solicitud: Solicitud, contexto: Contexto, fragmentos: list[Fragmento], previo: Caso) -> Caso:
         solicitud_id = solicitud.id
-        sugerencia, ia_no_disponible = self._sugerir(solicitud, contexto)
+        # Lo que la fuente puede responder sin la IA se consulta mientras la IA responde; la validación lo halla en caché.
+        hilo = ThreadPoolExecutor(max_workers=1, thread_name_prefix="precarga")
+        precarga = hilo.submit(avance.enlazar(self._precargar), solicitud_id, contexto.datos_p1)
+        try:
+            sugerencia, ia_no_disponible = self._sugerir(solicitud, contexto)
+        finally:
+            hilo.shutdown(wait=False)
+        wait([precarga], timeout=ESPERA_PRECARGA_S)
         validacion = self._validador.validar(EntradaValidacion(
             solicitud_id=solicitud_id, sugerencia=sugerencia, datos_p1=contexto.datos_p1,
             lectura_completa=contexto.lectura_completa))
@@ -262,15 +271,20 @@ class ProyectoAnalisis:
         subtipo = definicion.subtipos.get(sugerencia.subtipo) if definicion and sugerencia.subtipo else None
         return subtipo.codigo_sgdea if subtipo else None
 
+    def _precargar(self, solicitud_id: str, datos_p1: list[DatoExtraido]) -> None:
+        try:
+            self._validador.precargar(solicitud_id, datos_p1)
+        except Exception as error:  # noqa: BLE001 - sin precarga, la validación consulta por su cuenta
+            log.warning("precarga de la fuente fallida solicitud=%s error=%s", solicitud_id, type(error).__name__)
+
     def _sugerir(self, solicitud: Solicitud, contexto: Contexto) -> tuple[SugerenciaIA | None, bool]:
         nombre = getattr(self._ia, "nombre", "ia")
         solicitud_id = solicitud.id
         if solicitud.duplicado_de:
             self._auditar(solicitud_id, "p2.sugerencia", "omitida_duplicado", duplicado_de=solicitud.duplicado_de)
             return None, False
-        ejemplos = self._parecidos(solicitud)
         try:
-            sugerencia = sugerir(self._ia, contexto, self._catalogo, ejemplos=ejemplos)
+            sugerencia = sugerir(self._ia, contexto, self._catalogo, ejemplos=lambda: self._parecidos(solicitud))
         except Exception as error:
             causa = causa_de_falla(error)
             log.warning("fallo IA solicitud=%s causa=%s error=%s", solicitud_id, causa, type(error).__name__)

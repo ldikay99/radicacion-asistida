@@ -69,10 +69,13 @@ class IAGemini:
         ronda = 0
         while ronda <= tope:
             ultima = ronda == tope
+            # Cada pedido fija el razonamiento de la ronda obligada a consultar y el de las demás; sin él, el completo.
+            presupuesto = getattr(herramientas, "razonamiento", (None, None))[0 if ronda == 0 else 1]
+            razonamiento = self._tokens_razonamiento if presupuesto is None else presupuesto
             config = types.GenerateContentConfig(
                 system_instruction=instrucciones_sistema, temperature=0, top_p=1, top_k=1, seed=self._semilla,
                 max_output_tokens=self._max_tokens,
-                thinking_config=types.ThinkingConfig(thinking_budget=self._tokens_razonamiento),
+                thinking_config=types.ThinkingConfig(thinking_budget=razonamiento),
                 tools=[types.Tool(function_declarations=declaraciones)],
                 tool_config=types.ToolConfig(function_calling_config=types.FunctionCallingConfig(
                     mode="NONE" if ultima else ("ANY" if ronda == 0 else "AUTO"))),

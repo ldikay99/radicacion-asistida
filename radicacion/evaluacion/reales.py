@@ -176,7 +176,12 @@ class IAConCache:
         modelo = getattr(self._ia, "huella", None) or getattr(self._ia, "modelo", self.nombre)
         # Otra descripción de las herramientas cambia lo que la IA consulta: no reutiliza la respuesta guardada.
         llave = hashlib.sha256("\0".join([str(modelo), "herramientas", instrucciones_sistema, canonico,
-                                           herramientas.huella(), json.dumps(declaradas.DECLARACIONES, sort_keys=True)]
+                                           herramientas.huella(), json.dumps(declaradas.DECLARACIONES, sort_keys=True),
+                                           *([f"respuestas={declaradas.VERSION_RESPUESTAS}"]
+                                             if declaradas.VERSION_RESPUESTAS > 1 else []),
+                                           *([f"razonamiento={herramientas.razonamiento}"]
+                                             if getattr(herramientas, "razonamiento", (None, None)) != (None, None)
+                                             else [])]
                                           ).encode("utf-8")).hexdigest()
         ruta = self._carpeta / f"{llave}.json"
         from radicacion.adaptadores.consumo_ia import consumo_del_hilo, sumar_al_proceso

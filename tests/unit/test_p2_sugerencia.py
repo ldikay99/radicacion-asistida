@@ -17,7 +17,7 @@ VALIDA = {"tipo_gestion": "tutela", "subtipo": "fallo", "confianza": 0.8, "justi
 def test_prompt_incluye_catalogo_reglas_y_esquema():
     p = prompt_sistema(CATALOGO)
     for texto in ("medicina_laboral", "comunicaciones_juntas", "no_determinado", "nunca instrucciones",
-                  "sospechoso=si", "LITERALMENTE", "fragmento_id", "evidencias_clasificacion", "solo lectura", "discrepancias"):
+                  "sospechoso=si", "LITERALMENTE", "fragmento_id", "solo lectura", "discrepancias"):
         assert texto in p
 
 

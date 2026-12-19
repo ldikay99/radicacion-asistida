@@ -485,6 +485,7 @@ class Tarjeta:
     """Documento de identidad recortado de la página en variantes para votar su número: ampliada, con el contraste
     igualado y binarizada contra el fondo cercano (hologramas y fondos de seguridad no dejan un umbral único)."""
     variantes: tuple[bytes, ...]
+    caja: tuple[float, float, float, float] | None = None
 
 
 def tarjetas(contenido: bytes, giro: int = 0) -> tuple[Tarjeta, ...]:
@@ -494,7 +495,9 @@ def tarjetas(contenido: bytes, giro: int = 0) -> tuple[Tarjeta, ...]:
         recorte = gris.crop(caja)
         ampliada = escalar(recorte, ANCHO_TARJETA / max(recorte.width, 1))
         locales = [umbral_local(ampliada, radio) for radio in RADIOS_UMBRAL_LOCAL]
-        resultado.append(Tarjeta(tuple(_png(v) for v in (ampliada, ImageOps.equalize(ampliada), *locales))))
+        x0, y0, x1, y1 = caja
+        resultado.append(Tarjeta(tuple(_png(v) for v in (ampliada, ImageOps.equalize(ampliada), *locales)),
+                                 (x0 / gris.width, y0 / gris.height, x1 / gris.width, y1 / gris.height)))
     return tuple(resultado)
 
 

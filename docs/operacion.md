@@ -561,6 +561,17 @@ El perfil completo lee cada escenario con la solicitud (para comparar escenarios
 
 Los resultados se agrupan en total, por familia, por escenario y por plantilla, con las peores páginas y la lista de errores silenciosos. La línea base guarda solo agregados.
 
+### Banco de disposición del OCR
+
+Mide si cada rótulo llega con su valor a los fragmentos que consulta la IA cuando el texto de la imagen sale separado de su rótulo: cédulas sintéticas (anverso y reverso, formato amarillo con el valor encima del rótulo y formato digital con el valor debajo, sueltas o fotocopiadas en una hoja), formularios de casillas, tablas sin bordes y un PDF de dos páginas. Cada muestra pasa por la misma lectura de P1 y la fragmentación; un par cuenta como recuperado si el rótulo y el valor quedan juntos en un renglón del texto o en un fragmento de campo de la página donde están impresos. Requiere lo mismo que el banco del OCR.
+
+```bash
+python -m radicacion.app.cli evaluar-disposicion                  # dos variantes de cada muestra
+python -m radicacion.app.cli evaluar-disposicion --filtro cedula --semillas 1
+```
+
+Informa por tipo de muestra los pares y los recuperados, el sexo, las filas de tabla, las muestras completas, las citas en una página distinta de la impresa y los segundos por muestra.
+
 ### Banco de campos de radicación
 
 Mide, de punta a punta, el valor con que queda cada campo que se radica en medicina laboral y si una persona lo ve antes: cuántos valores errados se radicarían por API sin revisión y por qué camino llegaron. Corre P1 y P2 con la configuración de producción (lectura aislada, cascada de OCR con Tesseract, umbral de confianza de 0,90, asignación automática activa) sobre solicitudes sintéticas con la verdad de cada campo. La IA, SGDEA y el formulario de validación son simulados y la fuente institucional es una fuente en memoria; nada sale de la máquina. Requiere lo mismo que el banco de OCR.

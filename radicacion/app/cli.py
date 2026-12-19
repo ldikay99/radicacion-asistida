@@ -124,6 +124,19 @@ def _evaluar_ocr(cfg, a) -> int:
     return 1 if comparacion and comparacion["regresiones"] else 0
 
 
+def _evaluar_disposicion(cfg, a) -> int:
+    from radicacion.evaluacion import banco_disposicion
+    from radicacion.transversal.registro_logs import configurar_logging
+
+    configurar_logging("WARNING")
+    informe = banco_disposicion.ejecutar(cfg, cantidad=a.semillas, trabajadores=a.trabajadores, filtro=a.filtro)
+    salida = Path(a.salida) if a.salida else cfg.dir_datos / "evaluacion" / "banco_disposicion.json"
+    salida.parent.mkdir(parents=True, exist_ok=True)
+    salida.write_text(json.dumps(informe, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    sys.stdout.write(banco_disposicion.texto(informe) + f"\nInforme JSON: {salida}\n")
+    return 0
+
+
 def _evaluar_campos(cfg, a) -> int:
     import tempfile
 
@@ -339,6 +352,11 @@ def main(argv: list[str] | None = None) -> int:
     eo.add_argument("--tolerancia-tiempo", type=float, default=0.5,
                     help="aumento permitido (proporción) de la mediana y el p95 del tiempo por página")
     eo.add_argument("--salida", help="ruta del informe JSON")
+    ed = sub.add_parser("evaluar-disposicion")
+    ed.add_argument("--semillas", type=int, default=2, help="variantes de cada documento sintético")
+    ed.add_argument("--trabajadores", type=int, default=4, help="documentos en paralelo")
+    ed.add_argument("--filtro", default="", help="solo las muestras cuyo nombre contiene este texto")
+    ed.add_argument("--salida", help="ruta del informe JSON")
     ec = sub.add_parser("evaluar-campos")
     ec.add_argument("--perfil", choices=("rapido", "completo"), default="rapido")
     ec.add_argument("--umbral", type=float, help="umbral de la corrida; sin valor, el de producción (0,90)")
@@ -428,6 +446,8 @@ def main(argv: list[str] | None = None) -> int:
         return _evaluar(cfg, a)
     elif a.cmd == "evaluar-ocr":
         return _evaluar_ocr(cfg, a)
+    elif a.cmd == "evaluar-disposicion":
+        return _evaluar_disposicion(cfg, a)
     elif a.cmd == "evaluar-campos":
         return _evaluar_campos(cfg, a)
     elif a.cmd == "evaluar-reales":

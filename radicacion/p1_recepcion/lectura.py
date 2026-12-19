@@ -36,7 +36,7 @@ from radicacion.p1_recepcion.formatos.base import (
 from radicacion.p1_recepcion.formatos.firmados import MIME_P7M
 from radicacion.p1_recepcion.formatos.despacho import es_paginado, extraer_en_trabajador, por_bloques
 from radicacion.p1_recepcion.lectores import Lectores, capacidad, compartidos
-from radicacion.p1_recepcion.ocr import diagnostico, preprocesamiento
+from radicacion.p1_recepcion.ocr import diagnostico, disposicion, preprocesamiento
 from radicacion.p1_recepcion.ocr.cascada import (
     Cupo,
     EstadoPagina,
@@ -65,6 +65,7 @@ MAX_CLAVES_CANDIDATAS = 300
 MAX_REGIONES_VISION = 50
 MAX_IMAGENES_VISION_SOLICITUD = 500
 MAX_REINTENTOS_OCR = 2
+MAX_PAGINAS_EN_MEMORIA = 512
 _MARGEN_FIRMAS_S = 5.0
 _EN_TURNO_POR_LECTOR = 8
 _NUMEROS = re.compile(r"(\d(?<![\d.,]\d)(?:\d{0,2}(?:[.,]\d{3}){1,3}|\d{5,11}))(?!\d)")
@@ -100,6 +101,8 @@ class TextoLeido:
     estado: str = EstadoPagina.ACEPTADA.value
     requiere_revision: bool = False
     campos_ocr: tuple[CampoOCR, ...] = ()
+    pares: tuple[str, ...] = ()
+    tablas: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -227,6 +230,7 @@ class Lector:
         if aislador is None and cfg.aislar_lectura:
             aislador = aislamiento.compartido(procesos, cfg.memoria_maxima_lectura_mb)
         self.aislador = aislador
+        self.paginas = PaginasLeidas(MAX_PAGINAS_EN_MEMORIA)
         local = cfg.proveedor_ocr != "documentai"
         self.motores = Motores(ocr, vision, preparar=diagnostico.preparar, mosaicos=diagnostico.mosaicos,
                                recortar=preprocesamiento.recortar, ejecutar=self._tarea_acotada,
@@ -474,7 +478,7 @@ class Lector:
         """Envía la página y sus regiones a los lectores. La imagen solo la guarda la tarea: se suelta al leerla."""
         anexo, errores = abierto.anexo, abierto.resultado.errores
         documento = (_documento_id(anexo, pagina), _nombre(anexo, pagina))
-        leer = avance.enlazar(_leer_avisando)
+        leer = avance.enlazar(self.paginas.leer_avisando)
         ligera = replace(pagina, imagen=None, regiones=[])
 
         def enviar(leida: PaginaExtraida, *argumentos) -> None:
@@ -486,7 +490,7 @@ class Lector:
 
         def con_su_texto() -> None:
             futuro: Future[PaginaLeida] = Future()
-            futuro.set_result(_leer_avisando(*documento, pagina.numero, pagina.texto, None, None, motores))
+            futuro.set_result(self.paginas.leer_avisando(*documento, pagina.numero, pagina.texto, None, None, motores))
             abierto.paginas.append((ligera, futuro))
 
         if pagina.imagen is not None and not self._cupo_ocr(anexo.id, pagina.numero, en_curso, errores):
@@ -635,6 +639,8 @@ class Lector:
             tipo_documento=TipoDocumento.ANEXO, pagina=pagina.numero, texto=leida.texto,
             origen=leida.origen.value, confianza=leida.confianza, estado=leida.estado.value,
             requiere_revision=leida.requiere_revision, campos_ocr=revisar,
+            pares=tuple(p.con_region() for p in leida.disposicion.pares if not disposicion.en_texto(p, leida.texto)),
+            tablas=tuple("\n".join(t.con_region()) for t in leida.disposicion.tablas),
         ))
 
     def _tarea_acotada(self, tiempo_maximo_s: float, funcion, *argumentos):
@@ -732,13 +738,63 @@ def _avisar_paginas(anexo: Anexo, documento: DocumentoExtraido) -> None:
             avance.emitir("anexo", documento=f"{anexo.id}:{sufijo}", nombre=f"{anexo.nombre} > {nombre}", paginas=total)
 
 
-def _leer_avisando(documento_id: str, nombre: str, numero: int | None, texto: str, imagen: bytes | None, *argumentos):
+def _leer_avisando(paginas: PaginasLeidas, documento_id: str, nombre: str, numero: int | None, texto: str,
+                   imagen: bytes | None, *argumentos):
     if imagen is not None:
         avance.emitir("leyendo", documento=documento_id, nombre=nombre, pagina=numero)
-    leida = leer_pagina(texto, imagen, *argumentos)
+        leida = paginas.leer(texto, imagen, *argumentos)
+    else:
+        leida = leer_pagina(texto, imagen, *argumentos)
     avance.emitir("pagina", documento=documento_id, nombre=nombre, pagina=numero, como_imagen=imagen is not None,
                   calidad=leida.confianza, estado=leida.estado.value, texto=leida.texto)
     return leida
+
+
+class PaginasLeidas:
+
+    def __init__(self, maximo: int) -> None:
+        self.maximo = maximo
+        self._lecturas: OrderedDict[str, Future[PaginaLeida]] = OrderedDict()
+        self._candado = threading.Lock()
+
+    def leer(self, texto: str, imagen: bytes, mime: str | None, motores: Motores, mixta: bool = False,
+             clave: str | None = None, vision_directa: bool = False) -> PaginaLeida:
+        huella = hashlib.sha256(imagen).hexdigest() + hashlib.sha256(texto.encode("utf-8", "surrogatepass")).hexdigest()
+        llave = f"{huella}:{mime}:{mixta}:{vision_directa}:{id(motores.ocr)}:{motores.vision is not None}"
+        with self._candado:
+            futuro = self._lecturas.get(llave)
+            propia = futuro is None
+            if propia:
+                futuro = Future()
+                self._lecturas[llave] = futuro
+                while len(self._lecturas) > self.maximo:
+                    self._lecturas.popitem(last=False)
+            else:
+                self._lecturas.move_to_end(llave)
+        if not propia:
+            return _copia(futuro.result())
+        try:
+            leida = leer_pagina(texto, imagen, mime, motores, mixta, clave, vision_directa)
+        except BaseException as error:
+            self._olvidar(llave, futuro)
+            futuro.set_exception(error)
+            raise
+        if leida.tiempo_agotado or leida.motivo in aislamiento.MOTIVOS_DE_TIEMPO:
+            self._olvidar(llave, futuro)
+        futuro.set_result(leida)
+        return _copia(leida)
+
+    def leer_avisando(self, *argumentos) -> PaginaLeida:
+        return _leer_avisando(self, *argumentos)
+
+    def _olvidar(self, llave: str, futuro: Future) -> None:
+        with self._candado:
+            if self._lecturas.get(llave) is futuro:
+                del self._lecturas[llave]
+
+
+def _copia(leida: PaginaLeida) -> PaginaLeida:
+    return replace(leida, intentos=list(leida.intentos), regiones=list(leida.regiones), campos=list(leida.campos))
 
 
 def _pagina_de_region(pagina: PaginaExtraida, indice: int) -> PaginaExtraida:

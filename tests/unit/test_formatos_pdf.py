@@ -247,3 +247,43 @@ def test_extraccion_valida_cada_embebido_anidado_una_sola_vez(cfg, monkeypatch):
     doc = _extraer(contenido, cfg)
     assert doc.estado == Estado.LEIDO and len(contador) == 12
     assert sum("Hoja" in p.texto for p in doc.paginas) == 9
+
+
+def pdf_escaneado_con_capa(capa: list[tuple[float, str]]) -> bytes:
+    from PIL import Image, ImageDraw, ImageFont
+
+    escala = 200 / 72
+    imagen = Image.new("L", (int(612 * escala), int(792 * escala)), 250)
+    dibujo = ImageDraw.Draw(imagen)
+    fuente = ImageFont.load_default(size=int(12 * escala))
+    for arriba, texto in ((100, "Calificado: Laura Sintetica Uno C.C. 12.345.678"), (130, "Origen: enfermedad laboral")):
+        dibujo.text((60 * escala, arriba * escala), texto, fill=10, font=fuente)
+    salida = io.BytesIO()
+    lienzo = canvas.Canvas(salida, pagesize=(612, 792))
+    lienzo.drawImage(ImageReader(imagen), 0, 0, width=612, height=792)
+    for arriba, texto in capa:
+        objeto = lienzo.beginText(60, 792 - arriba - 10)
+        objeto.setFont("Helvetica", 12)
+        objeto.setTextRenderMode(3)
+        objeto.textLine(texto)
+        lienzo.drawText(objeto)
+    lienzo.showPage()
+    lienzo.save()
+    return salida.getvalue()
+
+
+def test_capa_invisible_de_un_escaneo_solo_vale_donde_la_imagen_tiene_tinta(cfg):
+    legitima = [(100, "Calificado: Laura Sintetica Uno C.C. 12.345.678"), (130, "Origen: enfermedad laboral")]
+    documento = pdf.BackendPdfium().abrir(pdf_escaneado_con_capa(legitima))
+    try:
+        assert documento.pagina(0).ocultos() == []
+    finally:
+        documento.cerrar()
+    agregada = legitima + [(400, "Calificado: Pedro Atacante C.C. 99.999.999")]
+    documento = pdf.BackendPdfium().abrir(pdf_escaneado_con_capa(agregada))
+    try:
+        assert "".join(documento.pagina(0).ocultos()).replace(" ", "") == "Calificado:PedroAtacanteC.C.99.999.999"
+    finally:
+        documento.cerrar()
+    extraida = _extraer(pdf_escaneado_con_capa(agregada), cfg)
+    assert "Laura Sintetica" in extraida.paginas[0].texto and "Atacante" not in extraida.paginas[0].texto

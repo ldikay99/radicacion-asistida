@@ -28,7 +28,7 @@ FRACCION_VERTICAL = 0.6
 GIRO_DE_LO_VERTICAL = 270
 MIN_TIEMPO_S = 1.0
 PPP_DECLARADO = 200
-PSM = {"pagina": 3, "bloque": 6, "linea": 7, "palabra": 8}
+PSM = {"pagina": 3, "bloque": 6, "linea": 7, "palabra": 8, "disperso": 11}
 
 Ejecutor = Callable[[str, str, str, float], dict[str, list[Any]]]
 
@@ -220,4 +220,5 @@ def convertir(datos: dict[str, list[Any]], ancho: int, alto: int, version: str, 
         parrafo_previo = (bloque, parrafo)
     palabras = tuple(p for grupo in lineas.values() for p in grupo)
     return ResultadoOCR(texto="".join(partes), motor=OCRTesseract.motor, version=version, palabras=palabras,
-                        lineas=tuple(resultado_lineas), confianza_media=confianza_media(palabras), idioma=idioma)
+                        lineas=tuple(resultado_lineas), confianza_media=confianza_media(palabras), idioma=idioma,
+                        tamano=(ancho, alto) if ancho and alto else None)

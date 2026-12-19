@@ -6,7 +6,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 
-from radicacion.dominio.modelos import Fragmento, TipoDocumento
+from radicacion.dominio.modelos import Fragmento, TipoDocumento, TipoFragmento
 from radicacion.seguridad import delimitar_como_datos
 from radicacion.texto import plegar
 from radicacion.transversal import avance
@@ -18,6 +18,7 @@ MAX_CARACTERES_CONSULTA = 300
 MAX_PALABRAS_CONSULTA = 20
 # Cambia cuando cambia lo que devuelven las herramientas (forma parte de la llave de la caché de la evaluación).
 VERSION_RESPUESTAS = 2
+_LINEA_DEL_TEXTO = frozenset({TipoFragmento.PARRAFO, TipoFragmento.TITULO})
 _EN_EL_MAPA = frozenset({TipoDocumento.CUERPO, TipoDocumento.CAMPOS_FORMULARIO})
 
 DECLARACIONES: list[dict] = [
@@ -87,9 +88,13 @@ class HerramientasCaso:
             return None
         buscada = " ".join(cita.split())
         pagina = int(m["pagina"]) if m["pagina"] else None
-        con_cita = [f.id for f in self.fragmentos if f.documento_id == documento
+        con_cita = [f for f in self.fragmentos if f.documento_id == documento
                     and (pagina is None or f.pagina == pagina) and buscada in " ".join(f.texto.split())]
-        return con_cita[0] if len(con_cita) == 1 else None
+        if len({f.pagina for f in con_cita}) != 1:
+            return None
+        # La lectura por posición repite valores en campos y tablas de la página: gana la línea del texto; sin ella, el primero.
+        originales = [f for f in con_cita if f.tipo in _LINEA_DEL_TEXTO]
+        return min(originales or con_cita, key=lambda f: f.orden).id
 
     def buscar(self, consulta: str, desde: int | None = None) -> str:
         # La consulta la escribe la IA y se repite en la respuesta: acotada, no infla el contexto ni la búsqueda.

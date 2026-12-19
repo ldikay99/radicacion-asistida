@@ -175,6 +175,11 @@ class Fragmentador:
             padre = self._padre.get(leido.documento_id)
             for pieza in partir_texto(bloque.texto, self.max_caracteres, cortes):
                 fragmentos.append(self._nuevo(leido, bloque.tipo, pieza, padre))
+        for par in leido.pares:
+            fragmentos.append(self._nuevo(leido, TipoFragmento.CAMPO, par, None))
+        for tabla in leido.tablas:
+            for pieza in partir_texto(tabla, self.max_caracteres, _FIN_FILA):
+                fragmentos.append(self._nuevo(leido, TipoFragmento.TABLA, pieza, None))
         return fragmentos
 
     def _nuevo(self, leido: TextoLeido, tipo: TipoFragmento, texto: str, padre_id: str | None) -> Fragmento:

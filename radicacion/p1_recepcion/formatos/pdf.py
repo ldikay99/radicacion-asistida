@@ -55,6 +55,7 @@ ESCALA_VISIBILIDAD = 1.5
 _PRECISION = 64
 MAX_PIXELES_VISIBILIDAD = 4_000_000
 CONTRASTE_MINIMO_VISIBLE = 16
+CONTRASTE_TINTA_ESCANEO, FRACCION_TINTA_ESCANEO, MIN_LETRAS_SIN_TINTA = 48, 0.02, 3
 
 CajaPDF = tuple[float, float, float, float]
 
@@ -204,8 +205,6 @@ class _PaginaPdfium:
         return " ".join(t.strip() for t in self.ocultos())
 
     def ocultos(self) -> list[str]:
-        """Tramos que una persona no ve: letra de menos de 2 pt, texto invisible fuera de una imagen (sobre ella es la
-        capa del escáner), o blanco sin un relleno de color o una imagen debajo."""
         import pypdfium2.raw as pdfium_c
 
         tramos: list[str] = []
@@ -222,6 +221,8 @@ class _PaginaPdfium:
         imagenes: list[CajaPDF] | None = None
         graficos: bool | None = None
         dudosos: dict[int, bool] = {}
+        capa: list[tuple[int, int, float, float, float, float, str]] = []
+        palabra = 0
         with _CANDADO:
             tp = self._textpage()
 
@@ -232,6 +233,7 @@ class _PaginaPdfium:
 
             for i in range(tp.count_chars()):
                 if pdfium_c.FPDFText_IsGenerated(tp.raw, i) == 1:
+                    palabra += 1
                     continue
                 letra = chr(pdfium_c.FPDFText_GetUnicode(tp.raw, i))
                 oculto = pdfium_c.FPDFText_GetFontSize(tp.raw, i) < TAMANO_MINIMO_VISIBLE_PT \
@@ -243,6 +245,10 @@ class _PaginaPdfium:
                 if not oculto and invisible:
                     imagenes = self._fondos(solo_imagenes=True) if imagenes is None else imagenes
                     oculto = not debajo(i, imagenes)
+                    if not oculto and not letra.isspace():
+                        matriz = matriz or self._a_puntos()
+                        pdfium_c.FPDFText_GetCharBox(tp.raw, i, *caja)
+                        capa.append((len(letras), palabra, *(v.value for v in caja), letra))
                 elif not oculto and pdfium_c.FPDFText_GetFillColor(tp.raw, i, r, g, b, a) \
                         and es_blanco(r.value, g.value, b.value):
                     fondos = self._fondos() if fondos is None else fondos
@@ -267,9 +273,13 @@ class _PaginaPdfium:
                             if not any(x0 <= x <= x1 and y0 <= y <= y1 for x0, y0, x1, y1 in imagenes):
                                 objetos[direccion] = objeto
                                 por_dibujo.append((len(letras), izquierda, derecha, abajo, arriba))
+                if not invisible or letra.isspace():
+                    palabra += 1
                 letras.append(letra)
                 ocultas.append(oculto)
             for posicion in self._sin_tinta(list(objetos.values()), por_dibujo, matriz):
+                ocultas[posicion] = True
+            for posicion in self._capa_sin_tinta(capa, matriz):
                 ocultas[posicion] = True
         for letra, oculta in zip(letras, ocultas):
             if oculta:
@@ -336,6 +346,43 @@ class _PaginaPdfium:
         y1 = np.clip(np.ceil(ys.max(0)).astype(int) + 1, 0, alto)
         tinta = suma[y1, x1] - suma[y0, x1] - suma[y1, x0] + suma[y0, x0]
         return [letras[i][0] for i in np.flatnonzero(tinta == 0)]
+
+    def _capa_sin_tinta(self, capa: list[tuple[int, int, float, float, float, float, str]],
+                        matriz: tuple[float, ...] | None) -> list[int]:
+        import numpy as np
+
+        if not capa or matriz is None:
+            return []
+        escala = min(ESCALA_VISIBILIDAD, (MAX_PIXELES_VISIBILIDAD / max(self.ancho * self.alto, 1.0)) ** 0.5)
+        grises = _grises(self._pagina.render(scale=escala, grayscale=True))
+        papel = float(np.percentile(grises, 90))
+        tinta = grises < papel - CONTRASTE_TINTA_ESCANEO
+        alto, ancho = tinta.shape
+        suma = np.zeros((alto + 1, ancho + 1), dtype=np.int64)
+        suma[1:, 1:] = tinta.cumsum(0).cumsum(1)
+        cajas = np.array([c[2:6] for c in capa], dtype=np.float64)
+        a, b, c, d, e, f = matriz
+        xs = np.stack([a * cajas[:, 0] + c * cajas[:, 3] + e, a * cajas[:, 1] + c * cajas[:, 2] + e]) * ancho / self.ancho
+        ys = np.stack([b * cajas[:, 0] + d * cajas[:, 3] + f, b * cajas[:, 1] + d * cajas[:, 2] + f]) * alto / self.alto
+        x0 = np.clip(np.floor(xs.min(0)).astype(int) - 1, 0, ancho)
+        x1 = np.clip(np.ceil(xs.max(0)).astype(int) + 1, 0, ancho)
+        y0 = np.clip(np.floor(ys.min(0)).astype(int) - 1, 0, alto)
+        y1 = np.clip(np.ceil(ys.max(0)).astype(int) + 1, 0, alto)
+        pixeles = (suma[y1, x1] - suma[y0, x1] - suma[y1, x0] + suma[y0, x0]).astype(np.float64)
+        areas = np.maximum((x1 - x0) * (y1 - y0), 1).astype(np.float64)
+        palabras = np.array([c[1] for c in capa])
+        grupos = [np.flatnonzero(palabras == p) for p in np.unique(palabras)]
+        sin_tinta = [pixeles[g].sum() < FRACCION_TINTA_ESCANEO * areas[g].sum() for g in grupos]
+        # Una letra suelta sobre una mancha del escaneo no dice nada; una palabra sin tinta sí, y con ella las cortas
+        # que la acompañan («C.C.» junto al número).
+        ocultas = [s and sum(capa[i][6].isalnum() for i in g) >= MIN_LETRAS_SIN_TINTA for s, g in zip(sin_tinta, grupos)]
+        cambio = True
+        while cambio:
+            cambio = False
+            for k in range(len(grupos)):
+                if sin_tinta[k] and not ocultas[k] and any(0 <= j < len(grupos) and ocultas[j] for j in (k - 1, k + 1)):
+                    ocultas[k] = cambio = True
+        return [capa[i][0] for g, oculta in zip(grupos, ocultas) if oculta for i in g]
 
     def _fondos(self, solo_imagenes: bool = False) -> list[CajaPDF]:
         """Imágenes y rellenos de color de la página (debajo de ellos un texto blanco sí se ve)."""

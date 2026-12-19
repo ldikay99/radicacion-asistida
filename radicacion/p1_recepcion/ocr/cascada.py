@@ -5,12 +5,12 @@ import re
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Any
 
 from radicacion.p1_recepcion.formatos.aislamiento import MOTIVOS_DE_TIEMPO, LimiteExcedido
-from radicacion.p1_recepcion.ocr import campos, diagnostico, preprocesamiento
+from radicacion.p1_recepcion.ocr import campos, diagnostico, disposicion, preprocesamiento
 from radicacion.p1_recepcion.ocr.campos import CampoLeido, Ubicado
 from radicacion.p1_recepcion.ocr.diagnostico import Diagnostico, Mosaico, Preparada
 from radicacion.p1_recepcion.ocr.metricas import (
@@ -39,6 +39,7 @@ CONFIANZA_SIN_REINTENTO = 0.88
 CONFIANZA_PAGINA_SEGURA = 0.90
 ACEPTADA_FRENTE_A_MEJOR = 0.9
 MARGEN_RECORTE, ALTO_MINIMO_RECORTE = 0.01, 96
+MARGEN_TABLA = 0.01
 _NUMERO_DE_DOCUMENTO = re.compile(r"(?<![\d.,])(?:\d{1,3}(?:[.,]\d{3}){2,3}|\d{7,10})(?![\d.,]?\d)")
 
 
@@ -86,6 +87,7 @@ class PaginaLeida:
     campos: list[CampoLeido] = field(default_factory=list)
     tiempo_agotado: bool = False
     giro: int = 0
+    disposicion: disposicion.Disposicion = field(default_factory=disposicion.Disposicion)
 
 
 class Cupo:
@@ -147,6 +149,7 @@ class _Cascada:
         self.excedido: str | None = None
         self.mejor: _Lectura | None = None
         self.giro_buscado = False
+        self.disposiciones: list[disposicion.Disposicion] = []
 
     def restante(self) -> float:
         return self.limite - time.monotonic()
@@ -262,6 +265,7 @@ def leer_pagina(texto_nativo: str, imagen: bytes | None, mime: str | None, motor
         _releer_campos(c, pagina, mejor)
     if motores.leer_tarjetas and c.diagnostico is not None and c.diagnostico.tarjetas:
         _leer_tarjetas(c, pagina, mejor)
+    pagina.disposicion = _disposicion(c, pagina, mejor)
     if vision_directa and motores.vision is not None:
         _leer_completa_con_vision(pagina, mejor.imagen, motores)
     elif pagina.motivo in _RECHAZOS_DE_CONFIANZA and motores.vision is not None and mejor.resultado.texto.strip() \
@@ -490,23 +494,69 @@ def _leer_tarjetas(c: _Cascada, pagina: PaginaLeida, mejor: _Lectura) -> None:
 
 def _leer_tarjeta(c: _Cascada, pagina: PaginaLeida, tarjeta: diagnostico.Tarjeta) -> str:
     leidos: list[tuple[str, set[str]]] = []
-    for imagen in tarjeta.variantes:
+    for k, imagen in enumerate(tarjeta.variantes):
         if c.restante() < MIN_RESTANTE_S:
             break
+        # Dispersa, la primera halla los valores sueltos (sexo, RH, estatura) que la lectura por bloques descarta.
         try:
             resultado = c.motores.ocr.leer_imagen(imagen, "image/png", OpcionesOCR(
-                clave=c.clave, modo="pagina", buscar_giro=False, tiempo_maximo_s=c.restante()))
+                clave=c.clave, modo="disperso" if k == 0 else "pagina", buscar_giro=False,
+                tiempo_maximo_s=c.restante()))
         except Exception as e:  # noqa: BLE001 - la lectura de la tarjeta es una ayuda: queda la de la página
             log.warning("Lectura de tarjeta fallida (%s)", type(e).__name__)
             break
         pagina.intentos.append(Intento(Origen.OCR_REINTENTO, resultado.motor, resultado.version,
                                        resultado.confianza_media, None, ("tarjeta",)))
+        if tarjeta.caja is not None:
+            c.disposiciones.append(disposicion.desplazar(disposicion.analizar(resultado), tarjeta.caja))
         numeros = {re.sub(r"\D", "", n) for n in _NUMERO_DE_DOCUMENTO.findall(resultado.texto)}
         for texto, anteriores in leidos:
             if numeros & anteriores:
                 return texto
         leidos.append((resultado.texto.strip(), numeros))
     return ""
+
+
+def _disposicion(c: _Cascada, pagina: PaginaLeida, mejor: _Lectura) -> disposicion.Disposicion:
+    try:
+        leida = disposicion.combinar(disposicion.analizar(mejor.resultado), *c.disposiciones)
+        if leida.tablas:
+            leida = replace(leida, tablas=tuple(_tabla_dispersa(c, t, mejor) for t in leida.tablas))
+    except Exception as e:  # noqa: BLE001 - la disposición es una ayuda: sin ella queda el texto de la página
+        log.warning("Disposición de la página fallida (%s)", type(e).__name__)
+        return disposicion.Disposicion()
+    corregidos = [(f.texto_ocr, f.texto_final) for f in pagina.campos if f.estado == "corregido" and f.texto_final]
+    if not corregidos:
+        return leida
+    pares = []
+    for par in leida.pares:
+        valor = par.valor
+        for viejo, nuevo in corregidos:
+            valor = _reemplazar(valor, viejo, nuevo)
+        pares.append(replace(par, valor=valor))
+    return replace(leida, pares=tuple(pares))
+
+
+def _tabla_dispersa(c: _Cascada, tabla: disposicion.Tabla, mejor: _Lectura) -> disposicion.Tabla:
+    if c.restante() < MIN_RESTANTE_S:
+        return tabla
+    franja = (0.0, max(tabla.caja[1] - MARGEN_TABLA, 0.0), 1.0, min(tabla.caja[3] + MARGEN_TABLA, 1.0))
+    try:
+        recorte = c.tarea(c.motores.recortar, mejor.imagen, franja, 0.0, ALTO_MINIMO_RECORTE, mejor.resultado.giro)
+        resultado = c.motores.ocr.leer_imagen(recorte, "image/png", OpcionesOCR(
+            clave=c.clave, modo="disperso", buscar_giro=False, tiempo_maximo_s=c.restante()))
+    except Exception as e:  # noqa: BLE001 - queda la tabla de la lectura de la página
+        log.warning("Relectura de tabla fallida (%s)", type(e).__name__)
+        return tabla
+    c.intentos.append(Intento(Origen.OCR_REINTENTO, resultado.motor, resultado.version, resultado.confianza_media,
+                              None, ("tabla",)))
+    otras = disposicion.desplazar(disposicion.analizar(resultado), franja).tablas
+    mejor_tabla = max(otras, key=_celdas, default=tabla)
+    return mejor_tabla if _celdas(mejor_tabla) > _celdas(tabla) else tabla
+
+
+def _celdas(tabla: disposicion.Tabla) -> int:
+    return sum(fila.count(" | ") + 1 for fila in tabla.filas)
 
 
 def lineas_dudosas(resultado: ResultadoOCR, u: Umbrales, maximo: int) -> list[LineaOCR]:

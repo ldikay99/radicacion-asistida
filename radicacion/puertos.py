@@ -125,7 +125,7 @@ class OpcionesOCR:
     idioma: str = "es"
     calidad_imagen: bool = False                      # pedir puntuación de calidad (más latencia): solo en reintento
     clave: str | None = None                          # sha256 del documento y página: caché y trazabilidad
-    modo: str = "pagina"                              # pagina | bloque | linea | palabra (segmentación del motor)
+    modo: str = "pagina"                              # pagina | bloque | linea | palabra | disperso (segmentación)
     caracteres: str | None = None                     # lista blanca (lectura de campos); el motor que no la admite la ignora
     tiempo_maximo_s: float | None = None              # tope de esta llamada (presupuesto restante de la página)
     buscar_giro: bool = True                          # False: el giro de la página ya se buscó en otra lectura
@@ -143,6 +143,7 @@ class ResultadoOCR:
     defectos: dict[str, float] = field(default_factory=dict)   # p. ej. {"blurry": 0.8}
     idioma: str | None = None
     giro: int = 0                                     # grados que el motor giró la imagen (cajas de la imagen girada)
+    tamano: tuple[int, int] | None = None             # ancho y alto en píxeles de la imagen leída (la girada si hubo giro)
 
 
 @runtime_checkable

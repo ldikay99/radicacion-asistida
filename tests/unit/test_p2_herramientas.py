@@ -185,3 +185,27 @@ def test_cada_pedido_fija_el_razonamiento_de_la_consulta_y_el_de_la_respuesta():
         presupuestos = [c.thinking_config.thinking_budget for _, c in modelos.peticiones]
         modos = [c.tool_config.function_calling_config.mode for _, c in modelos.peticiones]
         assert presupuestos == esperado and str(modos[0]).endswith("ANY")
+
+
+def test_cita_por_documento_y_pagina_repetida_en_campos_y_tablas_va_a_la_linea_del_texto():
+    from radicacion.dominio.modelos import Fragmento, TipoDocumento, TipoFragmento
+    from radicacion.p2_analisis.sugerencia import parsear
+
+    def frag(texto, tipo, orden, pagina=1):
+        return Fragmento(solicitud_id="s1", documento_id="anexo", documento_nombre="dictamen.pdf",
+                         tipo_documento=TipoDocumento.ANEXO, pagina=pagina, orden=orden, texto=texto, tipo=tipo)
+
+    texto = frag("Examen físico: talla 1,55 m, peso 60 kg", TipoFragmento.PARRAFO, 0)
+    tabla = frag("[Tabla por posición, región: x 10-90 %, y 40-60 %]\nTalla | 1,55", TipoFragmento.TABLA, 5)
+    campo = frag("TALLA: 1,55 [región: x 10-30 %, y 40-42 %]", TipoFragmento.CAMPO, 6)
+    h = HerramientasCaso("s1", [campo, tabla, texto])
+    assert h.real("D1 p1", "1,55") == texto.id and h.real("D1, pág. 1", "talla 1,55") == texto.id
+    assert HerramientasCaso("s1", [campo, tabla]).real("D1 p1", "1,55") == tabla.id
+    assert h.real("D1 p1", "no está en la página") is None
+    otra = frag("Talla 1,55 m", TipoFragmento.PARRAFO, 0, pagina=2)
+    assert HerramientasCaso("s1", [texto, otra]).real("D1", "1,55") is None
+    assert HerramientasCaso("s1", [texto, otra]).real("D1 p2", "1,55") == otra.id
+    respuesta = json.dumps({"tipo_gestion": "medicina_laboral", "confianza": 0.9, "justificacion": "j",
+                            "datos": [{"campo": "talla", "valor": "1,55", "fragmento_id": "D1 p1", "cita": "1,55"}]})
+    s = parsear(respuesta, [campo, tabla, texto], [], h.real)
+    assert s is not None and s.datos[0].evidencia.fragmento_id == texto.id

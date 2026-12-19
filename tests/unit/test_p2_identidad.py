@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pytest
 from p2_apoyo import TEXTO_ML_CONTROVERSIA, dato_p1, fragmento
-from test_p2_validacion import campos, dato, preparar, sugerencia, validar
+from test_p2_validacion import FUENTE, campos, dato, preparar, sugerencia, validar
 
 from radicacion.campos.contacto import es_dominio_publico, mismo_dominio, validar_telefono
 from radicacion.campos.personas import (
@@ -618,6 +618,27 @@ def test_nombre_con_otra_escritura_identifica_y_el_nombre_queda_en_revision():
     assert c["telefono_afectado"].fuente == "institucional"
     assert c["nombre_afectado"].valor == "Laura Sintética Uno"
     assert "nombre_difiere_institucional" in c["nombre_afectado"].advertencias
+
+
+class _FuenteConApellidoMartin:
+    def __getattr__(self, nombre):
+        return getattr(FUENTE, nombre)
+
+    def personas(self, documento, tipo=None):
+        return [p.model_copy(update={"nombre": "Laura Sintética Martín"}) for p in FUENTE.personas(documento, tipo)]
+
+
+def test_nombre_con_la_consonante_final_perdida_identifica_y_el_nombre_queda_en_revision():
+    kb, sid, f = preparar(["Afectada Laura Sintética Martí, cédula 1012345678, " + CITA])
+    s = sugerencia(f.id, cita=CITA, datos=[dato("documento_afectado", "1012345678", f.id, "cédula 1012345678"),
+                                           dato("nombre_afectado", "Laura Sintética Martí", f.id,
+                                                "Afectada Laura Sintética Martí")])
+    r = validar(kb, sid, s, fuente=_FuenteConApellidoMartin())
+    c = campos(r)
+    assert "fuente:identidad_no_confirmada:afectado" not in r.observaciones, r.observaciones
+    assert c["nombre_afectado"].valor == "Laura Sintética Martín"
+    assert "nombre_difiere_institucional" in c["nombre_afectado"].advertencias
+    assert c["nombre_afectado"].opciones == ["Laura Sintética Martín", "Laura Sintética Martí"]
 
 
 def test_documento_sin_tipo_y_nombre_con_otra_escritura_identifica():

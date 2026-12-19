@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import threading
+import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from radicacion.app.contenedor import construir_p1
+from radicacion.app import job_p2
+from radicacion.app.contenedor import construir_p1, construir_p2
 from radicacion.config import Config
 from radicacion.dominio.modelos import Canal, Caso, EstadoSolicitud, ResultadoRadicacion
 from radicacion.p1_recepcion.registro import CAPA_TRASLADO, crear_solicitud
@@ -87,9 +90,53 @@ def test_primero_radicado_recibe_los_anexos_y_el_segundo_lleva_su_numero(c):
                            radicacion=ResultadoRadicacion(exitoso=True, numero_radicado="ENT20260000000077")))
     _, segundo = _ingresar(c, _trasladado("graph:b", anexos=(DICTAMEN, SOPORTE)), "conv-b")
     assert (segundo.tipo, segundo.asociada_a, segundo.numero_radicado) == \
-        (TipoIngreso.DUPLICADO, directo.id, "ENT20260000000077")
+        (TipoIngreso.COMPLEMENTO_DE_RADICADO, directo.id, "ENT20260000000077")
     agregado = next(e for e in c.auditoria.eventos(directo.id) if e.accion == "anexos_agregados")
     assert agregado.detalle["numero_radicado"] == "ENT20260000000077"
+
+
+def test_traslado_a_un_radicado_con_anexo_nuevo_es_complemento_de_radicado_y_el_anexo_se_sube(c):
+    directo, _ = _ingresar(c, _directo("graph:a"), "conv-a")
+    c.p1.leer(directo.id)
+    incluidos = [a.id for a in c.kb.obtener_solicitud(directo.id).anexos]
+    c.kb.guardar_caso(Caso(solicitud_id=directo.id, estado=EstadoSolicitud.RADICADA,
+                           radicacion=ResultadoRadicacion(exitoso=True, numero_radicado="ENT20260000000077",
+                                                          anexos_incluidos=incluidos)))
+    _, igual = _ingresar(c, _trasladado("graph:b", anexos=(DICTAMEN,)), "conv-b")
+    assert (igual.tipo, igual.por_leer) == (TipoIngreso.DUPLICADO, True)
+    reenvio, segundo = _ingresar(c, _trasladado("graph:c", anexos=(DICTAMEN, SOPORTE),
+                                                llegada=LLEGADA + timedelta(minutes=6)), "conv-c")
+    assert (segundo.tipo, segundo.solicitud_id, segundo.asociada_a, segundo.numero_radicado) == \
+        (TipoIngreso.COMPLEMENTO_DE_RADICADO, reenvio.id, directo.id, "ENT20260000000077")
+    assert segundo.por_leer and c.kb.obtener_solicitud(reenvio.id).duplicado_de == directo.id
+    c2 = construir_p2(c.cfg)
+    job_p2.ejecutar(c2)
+    pendiente = next(e for e in c2.auditoria.eventos(directo.id) if e.accion == "complemento_registrado")
+    assert pendiente.detalle["por_subir"] == 1
+
+
+def test_original_y_reenvio_atendidos_a_la_vez_quedan_asociados(c):
+    indice = c.p1.indice_duplicados
+    buscar = indice.buscar_referencias
+
+    def lento(referencias):
+        encontradas = buscar(referencias)
+        time.sleep(0.3)
+        return encontradas
+
+    indice.buscar_referencias = lento
+    salida = {}
+
+    def ingresar(par, hilo):
+        salida[hilo] = _ingresar(c, par, hilo)[1]
+
+    hilos = [threading.Thread(target=ingresar, args=(_directo("graph:a"), "conv-a")),
+             threading.Thread(target=ingresar, args=(_trasladado("graph:b", anexos=(DICTAMEN,)), "conv-b"))]
+    for h in hilos:
+        h.start()
+    for h in hilos:
+        h.join()
+    assert sorted(i.tipo.value for i in salida.values()) == ["duplicado", "nueva"]
 
 
 def test_reenvio_manual_de_otro_buzon_propio_tambien_se_asocia(c):
@@ -119,6 +166,44 @@ def test_no_se_asocia_sin_el_mismo_original_y_dentro_de_la_ventana(c, caso):
     _ingresar(c, _directo("graph:a", asunto=asunto), "conv-a")
     _, segundo = _ingresar(c, _trasladado("graph:b", llegada=llegada, enviado=enviado), "conv-b")
     assert (segundo.tipo, segundo.asociada_a) == (TipoIngreso.NUEVA, None)
+
+
+_INGLES, _ESPANOL, _MEZCLADO = ("From", "Sent", "To", "Subject"), ("De", "Enviado", "Para", "Asunto"), \
+    ("De", "Date", "Para", "Subject")
+
+
+@pytest.mark.parametrize("claves, enviado, original, asociado", [
+    (_INGLES, "12/18/2026 2:59 PM", datetime(2026, 12, 18, 14, 59, tzinfo=UTC), True),
+    (_INGLES, "05/12/2026 2:59 PM", datetime(2026, 5, 12, 14, 59, tzinfo=UTC), True),
+    (_ESPANOL, "05/12/2026 14:59", datetime(2026, 12, 5, 14, 59, tzinfo=UTC), True),
+    (_ESPANOL, "05/12/2026 14:59", datetime(2026, 5, 12, 14, 59, tzinfo=UTC), False),
+    (_MEZCLADO, "05/12/2026 14:59", datetime(2026, 5, 12, 14, 59, tzinfo=UTC), True),
+    (_MEZCLADO, "05/12/2026 14:59", datetime(2026, 12, 5, 14, 59, tzinfo=UTC), True),
+])
+def test_fecha_numerica_del_reenvio_se_lee_segun_el_idioma_del_encabezado(c, claves, enviado, original, asociado):
+    de, fecha, para, asunto = claves
+    cuerpo = ("REENVIO ELECTRONICO AUTOMATICO CON IA\n\n"
+              f"{de}: Junta Ficticia <{JUNTA}>\n{fecha}: {enviado}\n"
+              f"{para}: Servicio Al cliente <servicioalcliente@positiva.gov.co>\n{asunto}: {ASUNTO}\n\n{CUERPO}")
+    directo, _ = _ingresar(c, _directo("graph:a", llegada=original), "conv-a")
+    reenvio = crear_solicitud(Canal.CORREO, remitente="servicioalcliente@positiva.gov.co", asunto=f"FW: {ASUNTO}",
+                              cuerpo=cuerpo, anexos=[], id_externo="graph:b",
+                              recibido_en=original + timedelta(minutes=4))
+    _, segundo = _ingresar(c, reenvio, "conv-b")
+    assert segundo.asociada_a == (directo.id if asociado else None)
+
+
+@pytest.mark.parametrize("original", [datetime(2026, 5, 12, 14, 59, tzinfo=UTC), datetime(2026, 12, 5, 14, 59, tzinfo=UTC)])
+def test_reenvio_con_fecha_ambigua_que_llega_primero_lo_halla_el_original_con_cualquier_lectura(c, original):
+    de, fecha, para, asunto = _MEZCLADO
+    cuerpo = ("REENVIO ELECTRONICO AUTOMATICO CON IA\n\n"
+              f"{de}: Junta Ficticia <{JUNTA}>\n{fecha}: 05/12/2026 14:59\n"
+              f"{para}: Servicio Al cliente <servicioalcliente@positiva.gov.co>\n{asunto}: {ASUNTO}\n\n{CUERPO}")
+    reenvio, _ = _ingresar(c, crear_solicitud(Canal.CORREO, remitente="servicioalcliente@positiva.gov.co",
+                                              asunto=f"FW: {ASUNTO}", cuerpo=cuerpo, anexos=[], id_externo="graph:a",
+                                              recibido_en=original), "conv-a")
+    _, segundo = _ingresar(c, _directo("graph:b", llegada=original + timedelta(minutes=4), enviado=original), "conv-b")
+    assert (segundo.tipo, segundo.asociada_a) == (TipoIngreso.DUPLICADO, reenvio.id)
 
 
 def test_dos_correos_directos_iguales_en_asunto_no_se_asocian_por_esta_via(c):

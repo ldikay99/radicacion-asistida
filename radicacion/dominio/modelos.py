@@ -94,7 +94,8 @@ class EstadoLecturaAnexo(str, Enum):
 class MotivoRevision(str, Enum):
     """Por qué un caso necesita a una persona o espera un documento. El valor es el código estable para métricas."""
     ASIGNACION_AUTOMATICA_DESACTIVADA = "asignacion_automatica_desactivada"
-    NO_CORRESPONDE_AL_AREA = "no_corresponde_al_area"   # otro tipo de gestión o subtipo sin uso: nunca se radica solo
+    NO_CORRESPONDE_AL_AREA = "no_corresponde_al_area"   # otro tipo de gestión: nunca se radica solo
+    SUBTIPO_SIN_USO = "subtipo_sin_uso"   # Medicina Laboral sin tipo de solicitud útil: nunca se radica solo, sí espera documentos
     HALLAZGO_SEGURIDAD = "hallazgo_seguridad"
     DUPLICADO = "duplicado"
     IA_NO_DISPONIBLE = "ia_no_disponible"
@@ -215,6 +216,7 @@ class Solicitud(Modelo):
     instruccion_oculta: bool = False       # la validación halló órdenes para la IA: nunca se obedecen; revisión humana
     estado: EstadoSolicitud = EstadoSolicitud.RECIBIDA
     reclasificacion: OrigenReclasificacion | None = None
+    reclasificaciones: list[str] = Field(default_factory=list)   # de PQRD, del mismo original: al radicar se avisa
     hilo_cerrado: str | None = None        # caso del mismo hilo cerrado sin radicar: no se reabre, el radicador lo ve
 
 
@@ -419,6 +421,7 @@ class PropuestaReclasificacion(Modelo):
     numero_pqrd: str
     duplicados: list[RadicadoRelacionado] = Field(default_factory=list)
     correos: list[str] = Field(default_factory=list)
+    radicados_por_correo: list[str] = Field(default_factory=list)   # aviso «ya radicado por correo», con su número
     tipo_gestion: TipoGestion | None = None
     confianza_tipo: float | None = None
     pertinencia: PertinenciaReclasificacion | None = None

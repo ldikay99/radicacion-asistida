@@ -15,6 +15,8 @@ from radicacion.dominio.modelos import (
     TipoGestion,
 )
 from radicacion.p2_analisis.capas import PRELLENADO_DISTINTO
+from radicacion.p2_analisis.casos import ConflictoVersion, RegistroCasos
+from radicacion.puertos import BaseConocimiento
 from radicacion.reglas.catalogo import Catalogo
 from radicacion.reglas.texto import plegar
 
@@ -28,7 +30,8 @@ _NO_ALFANUMERICO = re.compile(r"[^a-z0-9]+")
 
 
 def proponer(caso: Caso, solicitud: Solicitud, catalogo: Catalogo,
-             pertinencia: PertinenciaReclasificacion | None = None) -> PropuestaReclasificacion:
+             pertinencia: PertinenciaReclasificacion | None = None,
+             radicados_por_correo: list[str] | None = None) -> PropuestaReclasificacion:
     origen = solicitud.reclasificacion
     sugerencia = caso.sugerencia
     tipo = sugerencia.tipo_gestion if sugerencia else None
@@ -41,7 +44,8 @@ def proponer(caso: Caso, solicitud: Solicitud, catalogo: Catalogo,
     decision = DecisionReclasificacion.RECHAZAR_NO_ML if no_corresponde(pertinencia) else DecisionReclasificacion.APROBAR
     propuesta = PropuestaReclasificacion(
         decision=decision, numero_pqrd=origen.numero_pqrd if origen else "", duplicados=duplicados, correos=correos,
-        tipo_gestion=tipo, confianza_tipo=sugerencia.confianza if sugerencia else None, pertinencia=pertinencia,
+        radicados_por_correo=list(radicados_por_correo or []), tipo_gestion=tipo,
+        confianza_tipo=sugerencia.confianza if sugerencia else None, pertinencia=pertinencia,
         tipo_solicitud=tipo_solicitud)
     _comparar(propuesta, caso, solicitud, catalogo)
     if prellenado and sugerido and sugerido != prellenado:
@@ -49,6 +53,32 @@ def proponer(caso: Caso, solicitud: Solicitud, catalogo: Catalogo,
         propuesta.diferencias.insert(0, CambioPrellenado(campo="tipo_solicitud", prellenado=nombres.get(prellenado),
                                                          sugerido=nombres.get(sugerido)))
     return propuesta
+
+
+def avisar_radicado_por_correo(kb: BaseConocimiento, casos: RegistroCasos, correo: Solicitud,
+                               numero: str) -> list[str]:
+    actualizadas = []
+    for reclasificacion_id in correo.reclasificaciones:
+        previo = kb.obtener_caso(reclasificacion_id)
+        # Sin propuesta todavía, la calcula P2 con el radicado ya a la vista.
+        if previo is None or previo.propuesta is None or numero in previo.propuesta.radicados_por_correo:
+            continue
+        caso = casos.reclamar(reclasificacion_id)
+        if caso is None:
+            continue
+        try:
+            p = caso.propuesta
+            if p is not None and numero not in p.radicados_por_correo:
+                p.radicados_por_correo.append(numero)
+                if correo.id not in p.correos:
+                    p.correos.append(correo.id)
+                casos.guardar(caso)
+                actualizadas.append(reclasificacion_id)
+        except ConflictoVersion:
+            pass
+        finally:
+            casos.liberar(reclasificacion_id)
+    return actualizadas
 
 
 def no_corresponde(pertinencia: PertinenciaReclasificacion | None) -> bool:

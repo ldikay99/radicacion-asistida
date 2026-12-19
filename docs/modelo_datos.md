@@ -110,6 +110,7 @@ Fuente: [`diagramas/ciclo_de_datos.mmd`](diagramas/ciclo_de_datos.mmd).
 | 4. Lectura prioritaria y completa | P1 | Cloud Storage · `fragmentos` · `paginas_leidas` · `datos_extraidos` · `solicitudes` | Lee el contenido ya registrado (una consulta) y los originales · inserta fragmentos, la lectura de cada página y datos · `MERGE` con el estado de lectura y los avisos de cada anexo |
 | 5. Lectura completa | P1 | `lecturas_completas` | Inserta la marca |
 | 6. Cola de análisis | P1 | `cola_analisis` | `MERGE`: inserta la solicitud o sube `lectura_version` (lectura nueva de un complemento) |
+| 6b. Reclasificación recibida | P1 | `referencias_recepcion` | Inserta la huella `recibida` del id externo; al listar las pendientes, una consulta por página con las huellas de los ids listados |
 | 6b. Relectura | P1 | `solicitudes` · Cloud Storage · `fragmentos` · `paginas_leidas` · `datos_extraidos` · `cola_analisis` | Lista las que tienen `relectura_pendiente`, lee solo lo que quedó sin leer por tiempo y marca la cola si hay lectura nueva |
 | 7. Solicitudes por analizar | P2 | `cola_analisis` · `casos` | Sin caso o con `lectura_version` mayor que `casos.lectura_evaluada` |
 | 8. Reclamo del caso | P2 | `casos` | `MERGE` condicionado por versión (`reclamado_por`, `reclamado_hasta`) |
@@ -172,6 +173,7 @@ Estructura de `datos` (`Solicitud`):
 | `clave_deduplicacion` | Huella del contenido (sha256) |
 | `duplicado_de` | Solicitud original si es un duplicado |
 | `hilo_cerrado` | Caso del mismo hilo de correo cerrado sin radicar: esta solicitud no lo reabre, entra como nueva y va al radicador con el motivo `hilo_cerrado_sin_radicar` |
+| `reclasificaciones` | Reclasificaciones de PQRD del mismo original que este correo: cuando el correo se radica, su número pasa a la propuesta de cada una |
 
 El HTML original del cuerpo (`cuerpo_html`) solo sirve a la validación de seguridad de P1 y no se guarda: después de validar se descarta. Ningún paso posterior lo usa (la lectura, P2, la radicación y el formulario trabajan con `cuerpo`), y una solicitud retomada no se vuelve a validar.
 
@@ -330,7 +332,7 @@ Todo lo de esta tabla lo extraen las reglas de P1 con la cita comprobada contra 
 |---|---|---|---|
 | `solicitud_id` | STRING | Sí | Solicitud |
 | `fecha_recepcion` | DATE | Sí | Partición |
-| `estado` | STRING | Sí | `en_analisis`, `asignada`, `aplazada`, `radicada`, `enviada_formulario`, `esperando_documento`, `propuesta`, `cerrada_sin_radicar` o `error` |
+| `estado` | STRING | Sí | `en_analisis`, `asignada`, `aplazada`, `radicada`, `enviada_formulario`, `esperando_documento`, `propuesta` (reclasificación de PQRD: no se radica), `cerrada_sin_radicar` o `error` |
 | `datos` | JSON | Sí | Modelo `Caso` completo |
 | `lectura_evaluada` | INT64 | No | Versión de lectura de P1 ya atendida |
 | `conciliacion` | STRING | No | `pendiente`, `conciliada` o `sin_conciliar` |
@@ -392,7 +394,7 @@ Estructura de `datos` (`Caso`):
 
 ### `referencias_recepcion`
 
-**Propósito.** Huellas de recepción para deduplicar entre corridas e instancias: id externo del mensaje, contenido (clave de deduplicación) e hilo.
+**Propósito.** Huellas de recepción para deduplicar entre corridas e instancias: id externo del mensaje, contenido (clave de deduplicación), hilo y original citado (traslado; una reclasificación de PQRD registra una por cada tramo de las 24 horas anteriores al PQRD). Una reclasificación que terminó la recepción registra además la huella `recibida` de su id externo: la fuente la salta en las corridas siguientes.
 
 **Escribe y lee:** P1.
 

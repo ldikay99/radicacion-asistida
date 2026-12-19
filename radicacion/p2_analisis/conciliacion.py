@@ -27,6 +27,7 @@ from radicacion.dominio.modelos import (
 from radicacion.p2_analisis.casos import ConflictoVersion, RegistroCasos, transicion
 from radicacion.p2_analisis.radicacion import ya_radicado
 from radicacion.p2_analisis.radicador import valores_sugeridos
+from radicacion.p2_analisis.reclasificacion import avisar_radicado_por_correo
 from radicacion.parametros import Parametros
 from radicacion.puertos import (
     BaseConocimientoConciliacion,
@@ -363,10 +364,15 @@ class Conciliador:
             "numero_radicado": r.numero_radicado, "expediente": r.expediente, "estado_final": r.estado,
             "usuario": r.usuario, "radicado_en": r.radicado_en, "valores_finales": valores,
             "comparacion": comparacion, "conciliada_en": momento})
-        if not ya_radicado(caso):
+        recien_radicado = not ya_radicado(caso)
+        if recien_radicado:
             caso.radicacion = radicacion_conciliada(caso, solicitud, r, correlacion.metodo)
             transicion(caso, EstadoSolicitud.RADICADA)
         self._casos.guardar(caso)
+        if recien_radicado and r.numero_radicado:
+            for reclasificacion_id in avisar_radicado_por_correo(self._kb, self._casos, solicitud, r.numero_radicado):
+                self._auditar(reclasificacion_id, "propuesta_con_radicado_por_correo", correo=solicitud.id,
+                              numero_radicado=r.numero_radicado)
         retenidos = retenidos_en(caso.radicacion)
         if retenidos:
             log.warning("conciliacion: anexos nuevos retenidos; radicado asociado sin marca solicitud=%s anexos=%d",

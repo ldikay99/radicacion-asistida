@@ -152,12 +152,12 @@ def test_el_pipeline_consulta_el_indice_con_la_solicitud_seudonimizada(tmp_path)
 
 def test_la_consulta_se_seudonimiza_con_el_lexico_del_indice(tmp_path):
     e = entorno(tmp_path)
-    indice = _Indice(lexico=frozenset({"ximena", "arbelaez"}))
+    indice = _Indice(lexico=frozenset({"ximena", "sintetica"}))
     e.p2._ejemplos = indice
-    sid = registrar(e.kb, ["Remito el caso de Ximena Arbelaez para la calificación de origen."])
+    sid = registrar(e.kb, ["Remito el caso de Ximena Sintética para la calificación de origen."])
     e.p2.analizar(sid)
     texto, _ = indice.consultas[0]
-    assert "Ximena" not in texto and "Arbelaez" not in texto and "[nombre]" in texto and "calificación" in texto
+    assert "Ximena" not in texto and "Sintética" not in texto and "[nombre]" in texto and "calificación" in texto
 
 
 def test_los_historicos_largos_se_recortan_en_el_pedido():

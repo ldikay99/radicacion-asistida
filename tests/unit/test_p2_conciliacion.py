@@ -15,9 +15,11 @@ from radicacion.dominio.modelos import (
     Canal,
     Caso,
     Conciliacion,
+    DecisionReclasificacion,
     EstadoConciliacion,
     EstadoSolicitud,
     OrigenDecision,
+    PropuestaReclasificacion,
     Solicitud,
     ahora,
 )
@@ -54,6 +56,26 @@ def vencido(caso: Caso, horas: float = 2):
 def acciones(e, sid):
     return [ev.accion for ev in e.auditoria.eventos(sid) if ev.etapa == "p2.conciliacion"]
 
+
+def test_correo_conciliado_lleva_su_numero_a_la_propuesta_de_su_reclasificacion(tmp_path):
+    e = entorno(tmp_path, umbral=0.99)
+    caso = al_formulario(e)
+    reclasificacion = Solicitud(canal=Canal.RECLASIFICACION_PQRD, cuerpo="Reclasificación sintética de PQRD.")
+    e.kb.guardar_solicitud(reclasificacion)
+    e.kb.guardar_caso(Caso(solicitud_id=reclasificacion.id, estado=EstadoSolicitud.PROPUESTA,
+                           propuesta=PropuestaReclasificacion(decision=DecisionReclasificacion.APROBAR,
+                                                              numero_pqrd="ENT-PQRD-9", correos=[caso.solicitud_id])))
+    correo = e.kb.obtener_solicitud(caso.solicitud_id)
+    correo.reclasificaciones = [reclasificacion.id]
+    e.kb.guardar_solicitud(correo)
+    e.conciliacion.registrar(RadicadoExistente(
+        numero_radicado="ENT20260000000778", id_sgdea="78", expediente="EXP-2026-2", estado="radicado",
+        radicado_en=ahora(), usuario="radicador.sintetico", documento=DOCUMENTO, valores=valores_sugeridos(caso),
+        textos=(f"[RAD-IA:{caso.solicitud_id}] Controversia",)))
+    assert e.conciliador.ejecutar(10, momento=vencido(caso))["conciliadas"] == 1
+    propuesta = e.kb.obtener_caso(reclasificacion.id)
+    assert propuesta.propuesta.radicados_por_correo == ["ENT20260000000778"] and propuesta.reclamado_por is None
+    assert "propuesta_con_radicado_por_correo" in acciones(e, reclasificacion.id)
 
 def test_radicado_humano_por_referencia_concilia_y_compara_campo_por_campo(tmp_path):
     e = entorno(tmp_path, umbral=0.99)

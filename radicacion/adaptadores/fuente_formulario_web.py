@@ -7,6 +7,7 @@ from typing import Any
 
 from radicacion.base_conocimiento.consultas_bigquery import TOPE_BYTES_CONSULTA, EjecutorBigQuery, arreglo, escalar
 from radicacion.base_conocimiento.identificadores import TablasBigQuery
+from radicacion.dominio.modelos import RadicadoRelacionado
 from radicacion.texto import plegar
 
 CANAL_WEB = 4
@@ -63,15 +64,19 @@ class RadicadoAfectado:
     canal: int | None
     tipo_documento: int | None
     documento: str
+    usuario: int | None = None
+    tipo_solicitud: int | None = None
 
 
 class FuenteFormularioWebSGDEA:
 
     def __init__(self, proyecto_replica: str, dataset: str, proyecto_consultas: str | None = None,
-                 cliente: Any | None = None, *, max_bytes_facturados: int = TOPE_BYTES_CONSULTA) -> None:
+                 cliente: Any | None = None, *, max_bytes_facturados: int = TOPE_BYTES_CONSULTA, job: str = "p1",
+                 usuario_web: int | None = None) -> None:
         self._tablas = TablasBigQuery(proyecto_replica, dataset)
-        self._bq = EjecutorBigQuery(proyecto_consultas or proyecto_replica, "p1", cliente,
+        self._bq = EjecutorBigQuery(proyecto_consultas or proyecto_replica, job, cliente,
                                     max_bytes_facturados=max_bytes_facturados)
+        self._usuario_web = usuario_web
 
     def _t(self, tabla: str) -> str:
         return self._tablas.sql(tabla)
@@ -96,10 +101,11 @@ class FuenteFormularioWebSGDEA:
     def sql_mismo_afectado(self) -> str:
         return (
             "SELECT m.id_radicado, m.fecha_radicacion, r.canal_radicacion_id, "  # nosec B608 - tablas validadas; valores parametrizados
-            "a.tipo_documento_id, a.numero_documento "
+            "a.tipo_documento_id, a.numero_documento, m.usuario_creador, s.tipo_solicitud_id "
             f"FROM {self._t('public_medicina_laboral')} m "
             f"JOIN {self._t('public_medicina_laboral_afectado')} a ON a.id = m.afectado_id "
             f"LEFT JOIN {self._t('public_medicina_laboral_remitente')} r ON r.id = m.remitente_id "
+            f"LEFT JOIN {self._t('public_medicina_laboral_solicitud')} s ON s.id = m.solicitud_id "
             "WHERE a.numero_documento IN UNNEST(@documentos) "
             "AND m.fecha_radicacion >= @desde AND m.fecha_radicacion < @hasta "
             "ORDER BY m.fecha_radicacion LIMIT @tope")
@@ -123,7 +129,20 @@ class FuenteFormularioWebSGDEA:
             escalar("hasta", "TIMESTAMP", hasta), escalar("tope", "INT64", MAX_RADICADOS * 10)],
             "formulario_web_afectado")
         return [RadicadoAfectado(f["id_radicado"], _utc(f["fecha_radicacion"]), f["canal_radicacion_id"],
-                                 f["tipo_documento_id"], _texto(f["numero_documento"]) or "") for f in filas]
+                                 f["tipo_documento_id"], _texto(f["numero_documento"]) or "", f.get("usuario_creador"),
+                                 f.get("tipo_solicitud_id")) for f in filas]
+
+    def del_afectado(self, documento: str, momento: datetime,
+                     tipo_solicitud: int | None = None) -> list[RadicadoRelacionado]:
+        otros = self.mismo_afectado([documento], momento - VENTANA_DUPLICADO, momento + VENTANA_DUPLICADO)
+        return [RadicadoRelacionado(numero=o.numero, fecha=o.fecha.isoformat() if o.fecha else None,
+                                    tipo_solicitud=o.tipo_solicitud,
+                                    horas=round(abs((o.fecha - momento).total_seconds()) / 3600) if o.fecha else None)
+                for o in otros if self._del_formulario(o)
+                and (tipo_solicitud is None or o.tipo_solicitud in (None, tipo_solicitud))]
+
+    def _del_formulario(self, o: RadicadoAfectado) -> bool:
+        return o.canal == CANAL_WEB and (self._usuario_web is None or o.usuario == self._usuario_web)
 
 
 def _radicado(f: dict[str, Any], usuario_web: int | None) -> RadicadoWeb:

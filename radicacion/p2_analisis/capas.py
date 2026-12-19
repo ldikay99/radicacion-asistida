@@ -44,6 +44,7 @@ from radicacion.campos.personas import (
     CAMPOS_NOMBRE,
     CERCANO,
     DISTINTO,
+    FINAL_PERDIDO,
     IGUAL,
     OTRA_ESCRITURA,
     PARCIAL,
@@ -114,6 +115,7 @@ _DOCUMENTOS_COLOMBIANOS = frozenset({"CC", "TI", "RC", "CE", "PE", "PT"})
 _ROLES = ("afectado", "remitente")
 _RADICADOS_PARA_COSTUMBRE = 5
 _COSTUMBRE_FIRME = 0.8
+CONTACTO_SIN_CONFIRMAR = "contacto_de_entidad_no_confirmada"
 _MINIMO_DEL_BUZON, _PROPORCION_DEL_BUZON = 5, 0.9
 _COPIADO_DEL_AFECTADO = "copiado_del_afectado"
 _EN_DOS_LINEAS = "nombre_en_dos_lineas"
@@ -553,7 +555,7 @@ class Resolutor:
             self._tomar_nombre_de_fuente(rol, persona.nombre, "nombre_incompleto")
         elif variacion:
             self._tomar_nombre_de_fuente(rol, persona.nombre, variacion)
-            if variacion == OTRA_ESCRITURA:
+            if variacion in (OTRA_ESCRITURA, FINAL_PERDIDO):
                 self._advertir(f"nombre_{rol}", _ADVERTENCIA_NOMBRE[CERCANO])
                 self._opciones_revision[f"nombre_{rol}"] = [persona.nombre, nombre]
         elif contraste == IGUAL and nombre and colapsar_espacios(plegar(nombre)) != colapsar_espacios(
@@ -569,8 +571,9 @@ class Resolutor:
         self._consultas[rol] = consulta
         if empresa is None:
             self._hallazgos.append(("fuente:empresa_no_encontrada", None))
-            self._sin_confirmar(rol, numero, "no_encontrada", empresa=True)
-            self._contacto_habitual(rol, numero)
+            habituales = self._contacto_habitual(rol, numero)
+            self._sin_confirmar(rol, numero, "no_encontrada", empresa=True,
+                                efecto=lambda: self._contacto_sin_confirmar(habituales))
             return
         positivos, contradicciones = self._contraste_empresa(rol, numero, empresa)
         incompleto = "nombre_junta_incompleto" in contradicciones
@@ -607,17 +610,29 @@ class Resolutor:
 
     # Lo que SGDEA registró en los radicados recientes de la entidad pesa más que su ficha y que la carta: cuando
     # difiere de la ficha, en tres conjuntos reales acierta 18 veces y la ficha 1.
-    def _contacto_habitual(self, rol: str, numero: str) -> None:
+    def _contacto_habitual(self, rol: str, numero: str) -> list[tuple[str, Opcion]]:
         consulta = getattr(self._fuente, "contacto_radicado", None) if self._fuente else None
         if rol != "remitente" or consulta is None:
-            return
+            return []
         exito, usos = self._consultar(lambda: consulta(numero))
+        campos = []
         for uso in usos or () if exito else ():
             if uso.con_dato >= _RADICADOS_PARA_COSTUMBRE and uso.veces >= _COSTUMBRE_FIRME * uso.con_dato:
                 campo = f"{uso.dato}_{rol}"
-                self._agregar(campo, Opcion(uso.valor, INSTITUCIONAL, INSTITUCIONAL,
-                                            evidencia_sistema(FRAGMENTO_INSTITUCIONAL, uso.valor), self._registrada(campo)))
+                opcion = Opcion(uso.valor, INSTITUCIONAL, INSTITUCIONAL,
+                                evidencia_sistema(FRAGMENTO_INSTITUCIONAL, uso.valor), self._registrada(campo))
+                self._agregar(campo, opcion)
                 self._hallazgos.append((f"contacto_habitual_de_la_entidad:{uso.dato}", None))
+                campos.append((campo, opcion))
+        return campos
+
+    # Con un NIT que ninguna fuente confirma (pudo leerse mal) el contacto de sus radicados se propone, pero lo revisa
+    # una persona: su acierto solo se midió frente a la ficha de entidades registradas.
+    def _contacto_sin_confirmar(self, habituales: list[tuple[str, Opcion]]) -> None:
+        for campo, opcion in habituales:
+            self._ops[campo] = [replace(o, advertencia=CONTACTO_SIN_CONFIRMAR) if o is opcion else o
+                                for o in self._ops.get(campo, [])]
+            self._elegidos.pop(campo, None)
 
     def _contraste_empresa(self, rol: str, numero: str,
                            empresa: EmpresaInstitucional) -> tuple[list[str], list[str]]:

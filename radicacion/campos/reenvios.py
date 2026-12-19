@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import UTC, datetime, tzinfo
+from datetime import UTC, date, datetime, tzinfo
 from email.utils import parsedate_to_datetime
 from zoneinfo import ZoneInfo
 
@@ -65,22 +65,35 @@ _CAMPO_ENCABEZADO = re.compile(
     re.IGNORECASE)
 _CLAVES = {"enviado": "Fecha", "enviado el": "Fecha", "sent": "Fecha", "fecha": "Fecha", "date": "Fecha",
            "para": "Para", "to": "Para", "cc": "CC", "asunto": "Asunto", "subject": "Asunto"}
+_INGLES, _ESPANOL = "en", "es"
+_IDIOMA_CLAVE = {**dict.fromkeys(("de", "desde", "enviado", "enviado el", "fecha", "para", "asunto"), _ESPANOL),
+                 **dict.fromkeys(("from", "sent", "date", "to", "subject"), _INGLES)}
+_CLAVE_DE = re.compile(rf"^{_MARCA}(?P<clave>\w+)")
 
 
 def mensajes(texto: str) -> list[dict[str, str]]:
-    salida: list[dict[str, str]] = []
+    return [mensaje for mensaje, _ in _mensajes_con_idioma(texto)]
+
+
+def _mensajes_con_idioma(texto: str) -> list[tuple[dict[str, str], str | None]]:
+    salida: list[tuple[dict[str, str], str | None]] = []
     for e in encabezados(texto or ""):
         mensaje = {"De": f"{e.nombre} <{e.correo}>" if e.nombre else e.correo}
+        claves = [_CLAVE_DE.match(e.cita).group("clave").lower()]
         for linea in texto[e.inicio:].split("\n")[1:8]:
             m = _CAMPO_ENCABEZADO.match(linea)
             if not m:
                 if linea.strip():
                     break
                 continue
-            clave = _CLAVES.get(" ".join(m.group("clave").lower().split()))
+            original = " ".join(m.group("clave").lower().split())
+            claves.append(original)
+            clave = _CLAVES.get(original)
             if clave and clave not in mensaje:
                 mensaje[clave] = " ".join(m.group("valor").split())[:200]
-        salida.append(mensaje)
+        votos = [_IDIOMA_CLAVE[c] for c in claves if c in _IDIOMA_CLAVE]
+        ingles, espanol = votos.count(_INGLES), votos.count(_ESPANOL)
+        salida.append((mensaje, _INGLES if ingles > espanol else _ESPANOL if espanol > ingles else None))
     return salida
 
 
@@ -97,6 +110,7 @@ class Traslado:
     remitente: str
     asunto: str
     fecha: datetime | None
+    otra_lectura: datetime | None = None
 
 
 def traslado(remitente: str | None, asunto: str | None, cuerpo: str | None) -> Traslado | None:
@@ -106,13 +120,14 @@ def traslado(remitente: str | None, asunto: str | None, cuerpo: str | None) -> T
     automatico = bool(_AVISO_IA.search(texto[:_LARGO_AVISO]))
     if not automatico and not _ASUNTO_REENVIO.match(asunto or ""):
         return None
-    for mensaje in mensajes(texto):
+    for mensaje, idioma in _mensajes_con_idioma(texto):
         correo = mensaje["De"].rpartition("<")[2].rstrip(">").strip().lower()
         if es_dominio_propio(correo):
             continue
         # El reenvío automático cita la hora en UTC sin decirlo (medido contra los originales del buzón).
+        lecturas = _lecturas(mensaje.get("Fecha"), UTC if automatico else _ZONA, idioma)
         return Traslado(IA_PQRD if automatico else BUZON_INTERNO, correo, mensaje.get("Asunto") or asunto or "",
-                        fecha_de_encabezado(mensaje.get("Fecha"), UTC if automatico else _ZONA))
+                        lecturas[0] if lecturas else None, lecturas[1] if len(lecturas) > 1 else None)
     return None
 
 
@@ -124,43 +139,65 @@ _HORA = re.compile(r"\b(?P<h>\d{1,2}):(?P<m>\d{2})(?::\d{2})?\s*(?P<p>[ap])?\.?\
 _NUMERICA = re.compile(r"\b(?P<a>\d{1,4})[/.-](?P<b>\d{1,2})[/.-](?P<c>\d{2,4})\b")
 _TEXTUAL = re.compile(r"\b(?:(?P<d1>\d{1,2})\s+(?:de\s+)?(?P<m1>[a-z]{3,})\.?(?:\s+de)?,?\s+(?P<a1>\d{4})"
                       r"|(?P<m2>[a-z]{3,})\.?\s+(?P<d2>\d{1,2}),?\s+(?P<a2>\d{4}))\b")
+_AM_PM_INGLES = re.compile(r"\d\s*[AP]M\b")
+_AM_PM_ESPANOL = re.compile(r"\d\s*[ap]\.\s*m\.", re.IGNORECASE)
 
 
 def fecha_de_encabezado(valor: str | None, zona: tzinfo | None = None) -> datetime | None:
+    lecturas = _lecturas(valor, zona)
+    return lecturas[0] if lecturas else None
+
+
+def _lecturas(valor: str | None, zona: tzinfo | None = None, idioma: str | None = None) -> list[datetime]:
     if not valor:
-        return None
+        return []
     if _ZONA_NUMERICA.search(valor):
         try:
-            return parsedate_to_datetime(valor)
+            return [parsedate_to_datetime(valor)]
         except (TypeError, ValueError, IndexError):
             pass
+    idioma = idioma or (_INGLES if _AM_PM_INGLES.search(valor) else _ESPANOL if _AM_PM_ESPANOL.search(valor) else None)
     texto = plegar(valor)
     hora = _HORA.search(texto)
     # Sin hora no se puede comparar con la tolerancia de minutos del traslado.
-    dia = _dia(texto[:hora.start()] + " " + texto[hora.end():]) if hora else None
-    if dia is None:
-        return None
+    if not hora:
+        return []
     h, m = int(hora.group("h")), int(hora.group("m"))
     if hora.group("p") == "p" and h < 12:
         h += 12
     elif hora.group("p") == "a" and h == 12:
         h = 0
-    try:
-        return datetime(*dia, h, m, tzinfo=zona or _ZONA)
-    except ValueError:
-        return None
+    salida = []
+    for dia in _dias(texto[:hora.start()] + " " + texto[hora.end():], idioma):
+        try:
+            salida.append(datetime(*dia, h, m, tzinfo=zona or _ZONA))
+        except ValueError:
+            continue
+    return salida
 
 
-def _dia(texto: str) -> tuple[int, int, int] | None:
+def _dias(texto: str, idioma: str | None) -> list[tuple[int, int, int]]:
     t = _TEXTUAL.search(texto)
     if t:
         mes = _MESES.get((t.group("m1") or t.group("m2"))[:3])
         if mes:
-            return int(t.group("a1") or t.group("a2")), mes, int(t.group("d1") or t.group("d2"))
+            return [(int(t.group("a1") or t.group("a2")), mes, int(t.group("d1") or t.group("d2")))]
     n = _NUMERICA.search(texto)
     if not n:
-        return None
+        return []
     a, b, c = (int(n.group(x)) for x in "abc")
     if a > 31:
-        return a, b, c
-    return (c + 2000 if c < 100 else c), b, a
+        return [(a, b, c)]
+    anio = c + 2000 if c < 100 else c
+    dia_mes, mes_dia = (anio, b, a), (anio, a, b)
+    validas = [d for d in ((mes_dia, dia_mes) if idioma == _INGLES else (dia_mes, mes_dia)) if _existe(*d)]
+    # Con idioma conocido se toma su lectura; sin él, una fecha ambigua se compara con las dos.
+    return validas[:1] if idioma or dia_mes == mes_dia else validas
+
+
+def _existe(anio: int, mes: int, dia: int) -> bool:
+    try:
+        date(anio, mes, dia)
+    except ValueError:
+        return False
+    return True

@@ -16,7 +16,7 @@ Cordialmente,
 Grupo de Atención al Ciudadano
 
 ________________________________________
-De: SG-SST Alcaldía Ficticia <sst.alcaldia.ficticia@gmail.com>
+De: SG-SST Alcaldía Ficticia <sst.alcaldia.ficticia@ficticio.example>
 Enviado: domingo, 20 de septiembre de 2026 16:39
 Para: Servicio Al cliente <servicioalcliente@positiva.gov.co>
 Cc: Indemnizaciones <indemnizaciones@positiva.gov.co>
@@ -28,7 +28,7 @@ Señores ARL ..."""
 def test_remitente_original_de_un_reenvio_desde_un_buzon_interno():
     original = remitente_original(REENVIO_INTERNO, "servicioalcliente@positiva.gov.co")
     assert original is not None
-    assert original.correo == "sst.alcaldia.ficticia@gmail.com"
+    assert original.correo == "sst.alcaldia.ficticia@ficticio.example"
     assert original.nombre == "SG-SST Alcaldía Ficticia"
     assert original.cita in REENVIO_INTERNO and original.cita.startswith("De:")
 
@@ -81,7 +81,7 @@ def test_una_mencion_de_correo_sin_fecha_no_es_un_encabezado():
 def test_cadena_de_mensajes_con_sus_encabezados():
     from radicacion.campos.reenvios import mensajes
     cadena = mensajes(REENVIO_INTERNO)
-    assert cadena == [{"De": "SG-SST Alcaldía Ficticia <sst.alcaldia.ficticia@gmail.com>",
+    assert cadena == [{"De": "SG-SST Alcaldía Ficticia <sst.alcaldia.ficticia@ficticio.example>",
                        "Fecha": "domingo, 20 de septiembre de 2026 16:39",
                        "Para": "Servicio Al cliente <servicioalcliente@positiva.gov.co>",
                        "CC": "Indemnizaciones <indemnizaciones@positiva.gov.co>",
@@ -111,7 +111,7 @@ def test_traslado_de_la_ia_lleva_remitente_asunto_y_hora_del_original_que_cita_e
 
 def test_reenvio_manual_de_otro_buzon_y_lo_que_no_es_traslado():
     t = traslado("servicioalcliente@positiva.gov.co", "RV: Solicitud de adición de diagnóstico", REENVIO_INTERNO)
-    assert (t.origen, t.remitente) == (BUZON_INTERNO, "sst.alcaldia.ficticia@gmail.com")
+    assert (t.origen, t.remitente) == (BUZON_INTERNO, "sst.alcaldia.ficticia@ficticio.example")
     assert t.fecha == datetime(2026, 9, 20, 16, 39, tzinfo=_BOGOTA)
     assert traslado("junta@ficticio.example", "FW: algo", _DE_LA_IA) is None
     assert traslado("servicioalcliente@positiva.gov.co", "Respuesta a su solicitud", REENVIO_INTERNO) is None
@@ -124,6 +124,9 @@ def test_reenvio_manual_de_otro_buzon_y_lo_que_no_es_traslado():
     ("jueves, 3 de diciembre de 2026 3:05 p. m.", datetime(2026, 12, 3, 15, 5, tzinfo=_BOGOTA)),
     ("jueves, 3 de diciembre de 2026 12:10 a. m.", datetime(2026, 12, 3, 0, 10, tzinfo=_BOGOTA)),
     ("03/12/2026 15:05", datetime(2026, 12, 3, 15, 5, tzinfo=_BOGOTA)),
+    ("12/18/2026 2:59 PM", datetime(2026, 12, 18, 14, 59, tzinfo=_BOGOTA)),
+    ("05/12/2026 2:59 PM", datetime(2026, 5, 12, 14, 59, tzinfo=_BOGOTA)),
+    ("05/12/2026 2:59 p. m.", datetime(2026, 12, 5, 14, 59, tzinfo=_BOGOTA)),
     ("2026-12-03 15:05", datetime(2026, 12, 3, 15, 5, tzinfo=_BOGOTA)),
     ("", None), ("mañana en la tarde", None), ("3 de diciembre de 2026", None),
 ])

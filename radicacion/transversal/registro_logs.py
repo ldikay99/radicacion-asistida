@@ -14,6 +14,9 @@ from radicacion.seguridad.pii import enmascarar, enmascarar_dict
 _ATRIBUTOS_ESTANDAR = frozenset(vars(logging.LogRecord("", 0, "", 0, "", None, None)).keys()) | {"message", "asctime"}
 _MARCA_HANDLER = "_radicacion_json"
 _CONTEXTO: dict[str, str] = {}
+# Identificadores de operación, no datos personales: sin ellos no se recupera un radicado recibido y no guardado.
+_SIN_ENMASCARAR = frozenset({"numero_radicado", "id_sgdea", "solicitud_id", "anexo_id", "corrida_id", "job", "evento",
+                             "alerta", "fase"})
 
 
 class FiltroPII(logging.Filter):
@@ -29,7 +32,7 @@ class FiltroPII(logging.Filter):
             record.exc_info = None
         if record.stack_info:
             record.stack_info = enmascarar(record.stack_info)
-        for clave in [k for k in vars(record) if k not in _ATRIBUTOS_ESTANDAR]:
+        for clave in [k for k in vars(record) if k not in _ATRIBUTOS_ESTANDAR and k not in _SIN_ENMASCARAR]:
             setattr(record, clave, enmascarar_dict({clave: getattr(record, clave)})[clave])
         return True
 

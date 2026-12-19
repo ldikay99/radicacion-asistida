@@ -10,6 +10,7 @@ from typing import Any
 from radicacion.campos import clave_documento, separar_tipo
 from radicacion.campos.documentos import NIT
 from radicacion.campos.personas import a_una_edicion
+from radicacion.campos.sgdea import documento_busqueda
 from radicacion.config import Config
 from radicacion.dominio.modelos import (
     Canal,
@@ -25,6 +26,7 @@ from radicacion.dominio.modelos import (
     MotivoRevision,
     OrigenDecision,
     PertinenciaReclasificacion,
+    ResultadoValidacion,
     Solicitud,
     SugerenciaIA,
     TipoGestion,
@@ -35,7 +37,13 @@ from radicacion.dominio.modelos import (
 from radicacion.p2_analisis import conciliacion
 from radicacion.p2_analisis import radicador as formulario_radicador
 from radicacion.p2_analisis.casos import ConflictoVersion, RegistroCasos, transicion
-from radicacion.p2_analisis.confianza import SIN_ESPERA, causa_documento, motivos_radicador, no_corresponde_al_area
+from radicacion.p2_analisis.confianza import (
+    SIN_ESPERA,
+    causa_documento,
+    motivos_radicador,
+    no_corresponde_al_area,
+    subtipo_sin_uso,
+)
 from radicacion.p2_analisis.fuentes import FuenteInstitucional
 from radicacion.p2_analisis.radicacion import (
     cerrado_sin_radicar,
@@ -46,7 +54,7 @@ from radicacion.p2_analisis.radicacion import (
     trabajo_pendiente,
     ya_radicado,
 )
-from radicacion.p2_analisis.reclasificacion import proponer, tramites
+from radicacion.p2_analisis.reclasificacion import avisar_radicado_por_correo, proponer, tramites
 from radicacion.p2_analisis.recuperacion import Contexto, armar_contexto
 from radicacion.p2_analisis.sugerencia import sugerir
 from radicacion.p2_analisis.validacion import EntradaValidacion, Topes, Validador
@@ -58,6 +66,7 @@ from radicacion.puertos import (
     EjemplosClasificacion,
     FormularioValidacion,
     ProveedorIA,
+    RadicadosFormularioWeb,
     RegistroAuditoria,
     SistemaRadicacion,
 )
@@ -76,7 +85,8 @@ ALERTA_FORMULARIO = "RAD-FORMULARIO-NO-ENVIADO"
 ALERTA_FORMULARIO_AGOTADO = "RAD-FORMULARIO-AGOTADO"
 OBSERVACION_OTRA_PERSONA = "complemento_de_otra_persona"
 _CAMPOS_DE_IDENTIDAD = frozenset({"documento_afectado", "documento_remitente"})
-_CLAVES_SIN_ENMASCARAR = {"numero_radicado", "regla_aplicada", "codigo_oficina"}
+_CLAVES_SIN_ENMASCARAR = {"numero_radicado", "regla_aplicada", "codigo_oficina", "radicados_web"}
+OBS_RADICADO_WEB = "radicado_web"
 EN_FORMULARIO = frozenset({EstadoSolicitud.ENVIADA_FORMULARIO, EstadoSolicitud.ESPERANDO_DOCUMENTO})
 CAUSA_CIERRE = MotivoRevision.NO_CORRESPONDE_AL_AREA.value
 _MOTIVO_POR_DESENLACE = {Desenlace.RECHAZO_DATO: MotivoRevision.RECHAZO_DATO_SGDEA,
@@ -96,7 +106,8 @@ class ProyectoAnalisis:
                  parametros: Parametros | None = None, *, leer_radicado_final: bool = False,
                  proceso: str | None = None, ejemplos: EjemplosClasificacion | None = None,
                  verificacion: VerificacionExterna | None = None,
-                 reclasificaciones: EjemplosClasificacion | None = None) -> None:
+                 reclasificaciones: EjemplosClasificacion | None = None,
+                 radicados_web: RadicadosFormularioWeb | None = None) -> None:
         self._cfg = cfg
         self._parametros = parametros or Parametros(ParametrosFijos())
         self._kb = kb
@@ -113,6 +124,7 @@ class ProyectoAnalisis:
         self._seudonimizar = None
         self._reclasificaciones = reclasificaciones
         self._seudonimizar_reclasificaciones = None
+        self._radicados_web = radicados_web
         self.casos = RegistroCasos(kb, proceso or nuevo_id("p2"), RECLAMO_CASO)
 
     @property
@@ -209,11 +221,46 @@ class ProyectoAnalisis:
             motivos.append(MotivoRevision.ANEXO_SIN_LECTURA_COMPLETA.value)
         if solicitud.hilo_cerrado:
             motivos.append(MotivoRevision.HILO_CERRADO_SIN_RADICAR.value)
+        motivos += [m for m in self._cruce_formulario_web(solicitud, validacion, sugerencia) if m not in motivos]
         origen = OrigenDecision.RADICADOR if motivos else OrigenDecision.AUTOMATICA
         self._auditar(solicitud_id, "p2.confianza", origen.value, umbral=self._parametros.umbral_confianza,
                       confianza_ajustada=validacion.confianza_ajustada, motivos=motivos)
         return previo.model_copy(deep=True, update={"sugerencia": sugerencia, "validacion": validacion,
                                                     "origen_decision": origen, "motivos_revision": motivos})
+
+    def _cruce_formulario_web(self, solicitud: Solicitud, validacion: ResultadoValidacion,
+                              sugerencia: SugerenciaIA | None) -> list[str]:
+        if solicitud.canal != Canal.CORREO or solicitud.duplicado_de:
+            return []
+        valores = {c.campo: c.valor for c in validacion.campos if c.valor}
+        documento = valores.get("documento_afectado")
+        clave = documento_busqueda(documento, valores.get("tipo_documento_afectado")) if documento else ""
+        tipo_solicitud = self._codigo_tipo_solicitud(sugerencia)
+        # Sin tipo de solicitud de Medicina Laboral el caso no se radica solo ni se puede comparar el pedido.
+        if not clave or tipo_solicitud is None:
+            return []
+        if self._radicados_web is None:
+            self._auditar(solicitud.id, "p2.duplicados", "formulario_web_sin_consultar", motivo="replica_no_configurada")
+            return []
+        try:
+            encontrados = self._radicados_web.del_afectado(clave, solicitud.recibido_en, tipo_solicitud)
+        except Exception as error:  # noqa: BLE001 - el análisis sigue; sin el cruce no se radica solo
+            log.warning("radicados del formulario web no disponibles solicitud=%s error=%s", solicitud.id,
+                        type(error).__name__)
+            self._auditar(solicitud.id, "p2.duplicados", "formulario_web_no_disponible", error=type(error).__name__)
+            return [MotivoRevision.FUENTE_NO_DISPONIBLE.value]
+        numeros = [r.numero for r in encontrados]
+        self._auditar(solicitud.id, "p2.duplicados", "formulario_web_consultado", radicados_web=numeros,
+                      tipo_solicitud=tipo_solicitud)
+        if not numeros:
+            return []
+        validacion.observaciones.extend(f"{OBS_RADICADO_WEB}:{n}" for n in numeros)
+        return [MotivoRevision.DUPLICADO.value]
+
+    def _codigo_tipo_solicitud(self, sugerencia: SugerenciaIA | None) -> int | None:
+        definicion = self._catalogo.tipo(sugerencia.tipo_gestion) if sugerencia else None
+        subtipo = definicion.subtipos.get(sugerencia.subtipo) if definicion and sugerencia.subtipo else None
+        return subtipo.codigo_sgdea if subtipo else None
 
     def _sugerir(self, solicitud: Solicitud, contexto: Contexto) -> tuple[SugerenciaIA | None, bool]:
         nombre = getattr(self._ia, "nombre", "ia")
@@ -286,7 +333,8 @@ class ProyectoAnalisis:
 
     def _proponer(self, caso: Caso, solicitud: Solicitud) -> Caso:
         # Nunca se radica ni se publica: el radicador aprueba o rechaza la reclasificación en SGDEA.
-        caso.propuesta = proponer(caso, solicitud, self._catalogo, self._pertinencia(solicitud))
+        caso.propuesta = proponer(caso, solicitud, self._catalogo, self._pertinencia(solicitud),
+                                  self._radicados_por_correo(solicitud))
         caso.origen_decision = OrigenDecision.RADICADOR
         if MotivoRevision.RECLASIFICACION_PQRD.value not in caso.motivos_revision:
             caso.motivos_revision.append(MotivoRevision.RECLASIFICACION_PQRD.value)
@@ -295,8 +343,22 @@ class ProyectoAnalisis:
         p = caso.propuesta
         self._auditar(caso.solicitud_id, "p2.reclasificacion", "propuesta", decision=p.decision.value,
                       numero_pqrd=p.numero_pqrd, duplicados=[r.numero for r in p.duplicados], correos=p.correos,
-                      cambios=[c.campo for c in p.cambios], completados=p.completados, faltantes=p.faltantes)
+                      radicados_por_correo=p.radicados_por_correo, cambios=[c.campo for c in p.cambios],
+                      completados=p.completados, faltantes=p.faltantes)
         return caso
+
+    def avisar_reclasificaciones(self, correo: Solicitud, numero: str) -> None:
+        for reclasificacion_id in avisar_radicado_por_correo(self._kb, self.casos, correo, numero):
+            self._auditar(reclasificacion_id, "p2.reclasificacion", "propuesta_con_radicado_por_correo",
+                          correo=correo.id, numero_radicado=numero)
+
+    def _radicados_por_correo(self, solicitud: Solicitud) -> list[str]:
+        numeros = []
+        for correo_id in solicitud.reclasificacion.correos if solicitud.reclasificacion else []:
+            caso = self._kb.obtener_caso(correo_id)
+            if caso is not None and ya_radicado(caso) and caso.radicacion.numero_radicado:
+                numeros.append(caso.radicacion.numero_radicado)
+        return list(dict.fromkeys(numeros))
 
     def _enviar_a_radicador(self, caso: Caso, solicitud: Solicitud, lectura_completa: bool) -> Caso:
         causa = None
@@ -372,7 +434,8 @@ class ProyectoAnalisis:
         if caso.estado != estado_previo:
             caso.estado_desde = ahora()
         r = caso.radicacion
-        if ya_radicado(caso) and not (previo and previo.exitoso and previo.numero_radicado):
+        recien_radicado = ya_radicado(caso) and not (previo and previo.exitoso and previo.numero_radicado)
+        if recien_radicado:
             self._numero_recibido(caso)
         motivo = _MOTIVO_POR_DESENLACE.get(r.desenlace) \
             if r is not None and caso.estado == EstadoSolicitud.ENVIADA_FORMULARIO else None
@@ -384,6 +447,8 @@ class ProyectoAnalisis:
             caso.conciliacion = conciliacion.pendiente(momento, self._cfg, OrigenDecision.AUTOMATICA) \
                 if self._leer_radicado_final else conciliacion.por_respuesta(caso, momento)
         self.casos.guardar(caso)
+        if recien_radicado:
+            self.avisar_reclasificaciones(solicitud, r.numero_radicado)
         if r is None or r is previo:
             return caso
         self._auditar(caso.solicitud_id, "p2.radicacion", "radicada" if ya_radicado(caso) else "fallo_radicacion",
@@ -494,7 +559,7 @@ class ProyectoAnalisis:
                 raise CierreNoPermitido("categoria_desconocida")
             return TipoGestion.NO_CORRESPONDE, categoria
         s = caso.sugerencia
-        return (s.tipo_gestion, s.subtipo) if no_corresponde_al_area(s) else (None, None)
+        return (s.tipo_gestion, s.subtipo) if no_corresponde_al_area(s) or subtipo_sin_uso(s) else (None, None)
 
     def _registrar_complemento(self, caso: Caso) -> Caso:
         r = caso.radicacion

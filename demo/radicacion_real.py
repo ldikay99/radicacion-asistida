@@ -224,6 +224,8 @@ class RadicacionReal:
             raise
         finally:
             self._salida.terminar()
+        if caso.radicacion.exitoso and caso.radicacion.anexos_incluidos is None:
+            caso.radicacion = caso.radicacion.model_copy(update={"anexos_incluidos": [a.id for a in solicitud.anexos]})
         return self.registro.anotar(caso_id, {**_anotacion(caso.radicacion), "corregidos": corregidos})
 
 

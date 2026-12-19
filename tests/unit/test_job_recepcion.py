@@ -273,7 +273,7 @@ def test_concurrencia_no_atiende_a_la_vez_mensajes_del_mismo_hilo(c):
 
 
 CONTROVERSIA = ("Presento controversia y apelación frente al dictamen de la junta regional de calificación. "
-                "Empresa remitente Empresa Sintética A S.A.S., NIT 860.069.804-2, medicina laboral. Adjunto el dictamen.")
+                "Empresa remitente Empresa Sintética E S.A.S., NIT 830.999.990-5, medicina laboral. Adjunto el dictamen.")
 DICTAMEN = "Afectada Laura Sintética Uno, con cédula 1012345678, siniestro 501234563."
 
 

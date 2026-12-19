@@ -15,6 +15,7 @@ from radicacion.dominio.modelos import (
     Fragmento,
     LecturaPagina,
     OrigenDecision,
+    RadicadoRelacionado,
     ResultadoRadicacion,
     Solicitud,
 )
@@ -229,6 +230,12 @@ class FormularioValidacion(Protocol):
     """Formulario del radicador en SGDEA, prellenado con el resumen del caso."""
     configurado: bool
     def enviar(self, caso: Caso, solicitud: Solicitud, resumen: dict) -> None: ...
+
+
+@runtime_checkable
+class RadicadosFormularioWeb(Protocol):
+    def del_afectado(self, documento: str, momento: datetime,
+                     tipo_solicitud: int | None = None) -> list[RadicadoRelacionado]: ...
 
 
 @runtime_checkable

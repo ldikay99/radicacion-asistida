@@ -4,12 +4,14 @@ import logging
 import threading
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, replace
 from datetime import timedelta
 
 from radicacion.config import CAMPOS_VOLATILES_FORMULARIO, Config
 from radicacion.dominio.modelos import (
     Anexo,
+    Canal,
     DatoExtraido,
     EstadoLecturaAnexo,
     EventoAuditoria,
@@ -73,6 +75,7 @@ from radicacion.transversal import avance
 log = logging.getLogger(__name__)
 _PRECEDENCIA = (CAPA_ID_EXTERNO, CAPA_CONTENIDO)
 RELECTURA_NUEVA, RELECTURA_SIN_NOVEDAD, RELECTURA_OMITIDA = "lectura_nueva", "sin_novedad", "omitida"
+CAPA_RECIBIDA = "recibida"
 
 
 @dataclass(frozen=True)
@@ -82,6 +85,10 @@ class Ingreso:
     asociada_a: str | None = None
     numero_radicado: str | None = None
     reanudada: bool = False
+
+    @property
+    def por_leer(self) -> bool:
+        return self.asociada_a is None or self.solicitud_id != self.asociada_a
 
 
 def _original(anteriores: dict[str, list[str]], solicitud_id: str) -> tuple[str | None, str | None]:
@@ -124,10 +131,12 @@ class ProyectoRecepcion:
         self._duplicados: dict[str, str] = {}
         self._lock = threading.Lock()
         self._lock_complementos = threading.Lock()
+        self._candados_traslado: dict[tuple[str, str], threading.Lock] = {}
 
     def recibir(self, solicitud: Solicitud, contenidos: Mapping[str, bytes], mensaje: MensajeEntrada | None = None,
                 *, duplicado_de: str | None = None, capa_duplicado: str = CAPA_HILO,
-                traslado: str | None = None) -> ResultadoSeguridad:
+                traslado: str | Sequence[str] | None = None) -> ResultadoSeguridad:
+        huellas = [traslado] if isinstance(traslado, str) else list(traslado or ())
         registrada, por_id = registrar(solicitud, contenidos, self.almacen)
         clave = clave_deduplicacion(registrada, por_id, CAMPOS_VOLATILES_FORMULARIO)
         registrada.clave_deduplicacion = clave
@@ -142,9 +151,10 @@ class ProyectoRecepcion:
             anexo.bloqueado = anexo.id in en_cuarentena
         self.kb.guardar_solicitud(registrada)
 
-        anteriores = self.indice_duplicados.registrar_referencias(
-            registrada.id, referencias_recepcion(registrada, por_id, hilo=mensaje.hilo if mensaje else None,
-                                                 clave=clave, traslado=traslado))
+        referencias = referencias_recepcion(registrada, por_id, hilo=mensaje.hilo if mensaje else None, clave=clave,
+                                            traslado=huellas[0] if huellas else None)
+        referencias.update({f"{CAPA_TRASLADO}{i}": h for i, h in enumerate(huellas[1:], 1)})
+        anteriores = self.indice_duplicados.registrar_referencias(registrada.id, referencias)
         capa, original = _original(anteriores, registrada.id)
         if original is None and duplicado_de:
             capa, original = capa_duplicado, duplicado_de
@@ -161,14 +171,35 @@ class ProyectoRecepcion:
 
     def ingresar(self, solicitud: Solicitud, contenidos: Mapping[str, bytes],
                  mensaje: MensajeEntrada | None = None) -> Ingreso:
-        por_id = contenidos_por_id(solicitud, contenidos)
+        # Original y reenvío pueden atenderse a la vez: buscar y registrar van juntos. La corrida ya es exclusiva
+        # (candado en la base), así que basta un candado del proceso por remitente y asunto del original.
+        with self._candado_traslado(original_de(solicitud) or original_reclasificado(solicitud)):
+            return self._ingresar(solicitud, contenidos_por_id(solicitud, contenidos), mensaje)
+
+    def _enlazar_cerrada(self, solicitud_id: str, cerrada: str | None) -> None:
+        if cerrada:
+            hilos.enlazar(self.kb, solicitud_id, cerrada)
+            self._auditar(solicitud_id, "p1.registro", "hilo_de_caso_cerrado", {"caso_cerrado": cerrada})
+
+    def _candado_traslado(self, escrito: Original | None) -> AbstractContextManager:
+        if escrito is None:
+            return nullcontext()
+        with self._lock:
+            return self._candados_traslado.setdefault((escrito.remitente, escrito.asunto), threading.Lock())
+
+    def _ingresar(self, solicitud: Solicitud, por_id: dict[str, bytes], mensaje: MensajeEntrada | None) -> Ingreso:
+        reclasificado = original_reclasificado(solicitud)
+        traslados = huellas_traslado(reclasificado, self._tolerancia_traslado, _ANTES_DEL_PQRD) if reclasificado else []
         if solicitud.reclasificacion is not None:
-            solicitud.reclasificacion.correos = list(dict.fromkeys(
-                [*solicitud.reclasificacion.correos, *self._correos_reclasificados(solicitud)]))
+            enlazados = self._correos_reclasificados(solicitud, reclasificado, traslados)
+            solicitud.reclasificacion.correos = list(dict.fromkeys([*solicitud.reclasificacion.correos, *enlazados]))
         referencias = referencias_recepcion(solicitud, por_id, hilo=mensaje.hilo if mensaje else None)
         consulta = {c: referencias[c] for c in (CAPA_CONTENIDO, CAPA_HILO) if c in referencias}
         escrito = original_de(solicitud)
         huellas = huellas_traslado(escrito, self._tolerancia_traslado) if escrito else []
+        # Con una fecha ambigua se registra el tramo de cada lectura: el que llegue después la halla con cualquiera.
+        propias = [huellas_traslado(replace(escrito, fecha=f, otra_lectura=None), self._tolerancia_traslado)[0]
+                   for f in escrito.lecturas] if escrito else []
         consulta.update({f"{CAPA_TRASLADO}{i}": h for i, h in enumerate(huellas)})
         previas = self.indice_duplicados.buscar_referencias(consulta)
         cerrada = None
@@ -179,11 +210,15 @@ class ProyectoRecepcion:
             candidatas = [s for i in range(len(huellas)) for s in previas.get(f"{CAPA_TRASLADO}{i}", [])]
             destino = self._del_mismo_original(solicitud, por_id, escrito, candidatas)
             if destino is not None:
-                return self._ingresar_traslado(destino, solicitud, por_id, mensaje, escrito, huellas[0])
-        self.recibir(solicitud, por_id, mensaje, traslado=huellas[0] if huellas else None)
-        if cerrada:
-            hilos.enlazar(self.kb, solicitud.id, cerrada)
-            self._auditar(solicitud.id, "p1.registro", "hilo_de_caso_cerrado", {"caso_cerrado": cerrada})
+                return self._ingresar_traslado(destino, solicitud, por_id, mensaje, escrito, propias)
+            reclasificacion = self._reclasificacion_del_mismo_original(solicitud, por_id, escrito, candidatas)
+            if reclasificacion is not None:
+                ingreso = self._ingresar_reclasificado(reclasificacion, solicitud, por_id, mensaje, propias)
+                self._enlazar_cerrada(solicitud.id, cerrada)
+                return ingreso
+        # La reclasificación deja huella en cada tramo del día anterior al PQRD: el correo que llegue después la halla.
+        self.recibir(solicitud, por_id, mensaje, traslado=propias or traslados)
+        self._enlazar_cerrada(solicitud.id, cerrada)
         original = self.duplicado_de(solicitud.id)
         if original is None:
             return Ingreso(TipoIngreso.NUEVA, solicitud.id)
@@ -317,15 +352,49 @@ class ProyectoRecepcion:
                     or not mismo_contenido(previa, documentos(previa), solicitud, propios):
                 continue
             raiz = self.kb.obtener_solicitud(previa.duplicado_de) if previa.duplicado_de else None
-            return raiz or previa
+            # Una reclasificación no recibe anexos de correo: el reenvío se une al correo que ya la enlazó.
+            return raiz if raiz is not None and raiz.canal != Canal.RECLASIFICACION_PQRD else previa
         return None
 
-    def _correos_reclasificados(self, solicitud: Solicitud) -> list[str]:
+    def _reclasificacion_del_mismo_original(self, solicitud: Solicitud, por_id: Mapping[str, bytes],
+                                            escrito: Original | None, candidatas: list[str]) -> Solicitud | None:
+        if escrito is None:
+            return None
+        propios = documentos(solicitud, por_id)
+        for candidata_id in dict.fromkeys(candidatas):
+            previa = self.kb.obtener_solicitud(candidata_id)
+            otro = original_reclasificado(previa) if previa is not None else None
+            if otro is not None and (otro.remitente, otro.asunto) == (escrito.remitente, escrito.asunto) \
+                    and mismo_contenido(previa, frozenset(), solicitud, propios):
+                return previa
+        return None
+
+    def _ingresar_reclasificado(self, reclasificacion: Solicitud, solicitud: Solicitud, por_id: dict[str, bytes],
+                                mensaje: MensajeEntrada | None, huellas: list[str]) -> Ingreso:
+        # El radicador decide en SGDEA si aprueba la reclasificación: el correo no se radica solo.
+        solicitud.reclasificaciones = [*solicitud.reclasificaciones, reclasificacion.id]
+        self.recibir(solicitud, por_id, mensaje, duplicado_de=reclasificacion.id, capa_duplicado=CAPA_TRASLADO,
+                     traslado=huellas)
+        with self._lock_complementos:
+            actual = self.kb.obtener_solicitud(reclasificacion.id)
+            if actual is not None and actual.reclasificacion is not None \
+                    and solicitud.id not in actual.reclasificacion.correos:
+                actual.reclasificacion.correos.append(solicitud.id)
+                self.kb.guardar_solicitud(actual)
+        self._auditar(solicitud.id, "p1.registro", "correo_de_reclasificacion", {"reclasificacion": reclasificacion.id})
+        self._auditar(reclasificacion.id, "p1.registro", "reclasificacion_con_correo", {"correos": [solicitud.id]})
+        return Ingreso(TipoIngreso.DUPLICADO, solicitud.id, asociada_a=reclasificacion.id)
+
+    def recibidas(self, ids_externos: Sequence[str]) -> set[str]:
+        if not ids_externos:
+            return set()
+        return set(self.indice_duplicados.buscar_referencias(
+            {i: huella_referencia(CAPA_RECIBIDA, i) for i in dict.fromkeys(ids_externos)}))
+
+    def _correos_reclasificados(self, solicitud: Solicitud, escrito: Original | None, huellas: list[str]) -> list[str]:
         # Enlace y no duplicado: la reclasificación sigue su análisis y el radicador decide en SGDEA.
-        escrito = original_reclasificado(solicitud)
         if escrito is None:
             return []
-        huellas = huellas_traslado(escrito, self._tolerancia_traslado, _ANTES_DEL_PQRD)
         previas = self.indice_duplicados.buscar_referencias({f"{CAPA_TRASLADO}{i}": h for i, h in enumerate(huellas)})
         enlazadas: list[str] = []
         for candidata_id in dict.fromkeys(s for i in range(len(huellas)) for s in previas.get(f"{CAPA_TRASLADO}{i}", [])):
@@ -337,25 +406,37 @@ class ProyectoRecepcion:
             raiz = previa.duplicado_de or previa.id
             if raiz not in enlazadas:
                 enlazadas.append(raiz)
+        for correo_id in enlazadas:
+            self._enlazar_reclasificacion(correo_id, solicitud.id)
         if enlazadas:
             self._auditar(solicitud.id, "p1.registro", "reclasificacion_con_correo", {"correos": enlazadas})
         return enlazadas
 
+    def _enlazar_reclasificacion(self, correo_id: str, reclasificacion_id: str) -> None:
+        # Si el correo se radica después, P2 lleva el número a la propuesta de la reclasificación.
+        with self._lock_complementos:
+            correo = self.kb.obtener_solicitud(correo_id)
+            if correo is not None and reclasificacion_id not in correo.reclasificaciones:
+                correo.reclasificaciones.append(reclasificacion_id)
+                self.kb.guardar_solicitud(correo)
+
     def _ingresar_traslado(self, destino: Solicitud, solicitud: Solicitud, por_id: dict[str, bytes],
-                           mensaje: MensajeEntrada | None, escrito: Original, huella: str) -> Ingreso:
+                           mensaje: MensajeEntrada | None, escrito: Original,
+                           huellas: list[str]) -> Ingreso:
         existentes = {a.sha256 for a in destino.anexos if a.sha256}
         nuevos = [a for a in solicitud.anexos if a.id in por_id and sha256(por_id[a.id]) not in existentes]
         if nuevos:
             copias = [Anexo(nombre=a.nombre, tipo_mime_declarado=a.tipo_mime_declarado) for a in nuevos]
             self.agregar_anexos(destino.id, copias, {c.id: por_id[a.id] for c, a in zip(copias, nuevos)})
         self.recibir(solicitud, por_id, mensaje, duplicado_de=destino.id, capa_duplicado=CAPA_TRASLADO,
-                     traslado=huella)
+                     traslado=huellas)
         self._auditar(solicitud.id, "p1.registro", "traslado_asociado", {
             "asociada_a": destino.id, "reenvio": escrito.reenvio or "directo", "anexos_unidos": len(nuevos),
             "segundos_entre_llegadas": round(abs((solicitud.recibido_en - destino.recibido_en).total_seconds())),
         })
-        return Ingreso(TipoIngreso.DUPLICADO, solicitud.id, asociada_a=destino.id,
-                       numero_radicado=self.numero_radicado(destino.id))
+        radicado = self.numero_radicado(destino.id)
+        tipo = TipoIngreso.COMPLEMENTO_DE_RADICADO if radicado and nuevos else TipoIngreso.DUPLICADO
+        return Ingreso(tipo, solicitud.id, asociada_a=destino.id, numero_radicado=radicado)
 
     def leer(self, solicitud_id: str) -> None:
         solicitud = self.kb.obtener_solicitud(solicitud_id)
@@ -370,6 +451,9 @@ class ProyectoRecepcion:
         finally:
             self.lector.finalizar(solicitud.id)
         self.kb.marcar_lista(solicitud_id)
+        if solicitud.canal == Canal.RECLASIFICACION_PQRD and solicitud.id_externo:
+            self.indice_duplicados.registrar_referencias(
+                solicitud_id, {CAPA_RECIBIDA: huella_referencia(CAPA_RECIBIDA, solicitud.id_externo)})
 
     def leer_prioritario(self, solicitud: Solicitud, seguido: bool = False) -> None:
         """Primeras páginas de cada anexo (y cuerpo/formulario si faltan). `seguido`: el resto se lee a continuación."""

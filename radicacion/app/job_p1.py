@@ -153,7 +153,7 @@ class ProcesadorRecepcion:
             solicitud_id = ingreso.solicitud_id
             self._avanzar(solicitud_id)
             leida = False
-            if ingreso.tipo in (TipoIngreso.NUEVA, TipoIngreso.DUPLICADO):
+            if ingreso.por_leer:
                 self.p1.leer(solicitud_id)
                 self._avanzar(solicitud_id)
                 leida = True

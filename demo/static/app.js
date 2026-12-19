@@ -516,7 +516,11 @@ function vistaPropuesta(c) {
   const motivo = pe && pe.motivo ? `${esc(pe.motivo)}${pe.confianza ? ` (${pct(pe.confianza)})` : ""}` : "";
   const porque = p.decision === "rechazar_no_ml" ? `${motivo || "No corresponde a un trámite de Medicina Laboral."}${parecidas}`
     : `Corresponde a Medicina Laboral${p.tipo_solicitud ? `: ${esc(p.tipo_solicitud)}` : ""}${p.confianza_tipo != null ? ` (${pct(p.confianza_tipo)})` : ""}.${motivo ? ` ${motivo}` : ""}${parecidas}`;
-  const recibida = yaRecibida(p) ? `<div class="aviso aviso--aviso">${icono("alerta")}<span>Ya hay un radicado de Medicina Laboral o un correo recibido con la misma solicitud. Revíselo antes de aprobar.</span></div>` : "";
+  const bandeja = (estado.general || {}).bandeja || [];
+  const porCorreo = [...new Set([...(p.radicados_por_correo || []),
+    ...p.correos.map(id => (bandeja.find(x => x.id === id) || {}).radicado).filter(Boolean)])];
+  const recibida = porCorreo.length ? `<div class="aviso aviso--alerta">${icono("alerta")}<span><b>Ya radicado por correo: ${porCorreo.map(esc).join(", ")}.</b> Revíselo antes de aprobar.</span></div>`
+    : yaRecibida(p) ? `<div class="aviso aviso--aviso">${icono("alerta")}<span>Ya hay un radicado de Medicina Laboral o un correo recibido con la misma solicitud. Revíselo antes de aprobar.</span></div>` : "";
   const lista = (titulo, cosas, vacio = "") => cosas.length ? `<div class="pqrd__grupo"><span class="rotulo">${titulo}</span><p>${cosas.map(esc).join(", ")}</p></div>` : vacio;
   const relacionados = o.relacionados.filter(x => !p.duplicados.some(d => d.numero === x.numero));
   app.innerHTML = `${c.resultado.analisis ? resumenCaso(c, datos, botonPaso(c.id, "recepcion", "Ver el radicado de PQRD")) : ""}
@@ -1705,8 +1709,8 @@ function panelRadicacion(c, auto, datos) {
   if (r.estado === "cerrado") {
     aviso = ["neutra", "archivar", "Cerrado sin radicar.", ` ${esc(r.cierre || "No corresponde a Medicina Laboral")}. No se envió nada al gestor documental.`];
   } else if (r.estado === "radicado") {
-    aviso = ["ok", "check", `Radicado con el número ${esc(r.numero)}.`, `${cuando}${r.anexos_pendientes ? ` Falta confirmar ${plural(r.anexos_pendientes, "anexo")}.` : ""}${r.sin_mover ? ` El correo no se movió: ${esc(r.sin_mover)}` : ""}`];
-    if (r.anexos_pendientes && encendida) botones = boton("Completar anexos", `enviarCaso('radicar', '${c.id}')`);
+    aviso = ["ok", "check", `Radicado con el número ${esc(r.numero)}.`, `${cuando}${r.anexos_pendientes ? ` Falta subir ${plural(r.anexos_pendientes, "anexo")} al radicado.` : ""}${r.sin_mover ? ` El correo no se movió: ${esc(r.sin_mover)}` : ""}`];
+    if (r.anexos_pendientes) botones = encendida ? boton("Subir anexos", `enviarCaso('radicar', '${c.id}')`) : boton("Encender", "tocarLlave('radicar')", "secundario");
   } else if (r.estado === "enviando") aviso = ["info", "reloj", "Radicando…", ""];
   else if (r.estado === "por_verificar") {
     aviso = ["alerta", "alerta", "El envío quedó sin respuesta.", ` Pudo quedar radicado: búsquelo en el gestor documental antes de intentarlo de nuevo.${cuando}`];

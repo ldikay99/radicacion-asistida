@@ -443,7 +443,7 @@ def razones(d: dict, datos: dict, tipo: dict | None, campos: list[dict] | None =
                 por_dato.setdefault(etiqueta, []).append((prioridad, del_dato[1]))
             continue
         texto = legible(textos[i] if alineados else vista.MOTIVOS.get(codigo, codigo))
-        if codigo == "no_corresponde_al_area":
+        if codigo in ("no_corresponde_al_area", "subtipo_sin_uso"):
             lista.append((-1, {"texto": clasificacion_legible(tipo)["no_corresponde"] or vista.MOTIVOS[codigo],
                                "nivel": "falta", "area": True}))
             continue

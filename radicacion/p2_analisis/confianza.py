@@ -47,6 +47,8 @@ def motivos_radicador(validacion: ResultadoValidacion, sugerencia: SugerenciaIA 
     motivos: list[MotivoRevision] = []
     if no_corresponde_al_area(sugerencia):
         motivos.append(MotivoRevision.NO_CORRESPONDE_AL_AREA)
+    elif subtipo_sin_uso(sugerencia):
+        motivos.append(MotivoRevision.SUBTIPO_SIN_USO)
     if not parametros.asignacion_automatica_activa:
         motivos.append(MotivoRevision.ASIGNACION_AUTOMATICA_DESACTIVADA)
     if hallazgos_seguridad:
@@ -81,7 +83,12 @@ def motivos_radicador(validacion: ResultadoValidacion, sugerencia: SugerenciaIA 
 def no_corresponde_al_area(sugerencia: SugerenciaIA | None) -> bool:
     if sugerencia is None or sugerencia.tipo_gestion == TipoGestion.NO_DETERMINADO:
         return False
-    return sugerencia.tipo_gestion != TipoGestion.MEDICINA_LABORAL or sugerencia.subtipo == SUBTIPO_SIN_USO
+    return sugerencia.tipo_gestion != TipoGestion.MEDICINA_LABORAL
+
+
+def subtipo_sin_uso(sugerencia: SugerenciaIA | None) -> bool:
+    return sugerencia is not None and sugerencia.tipo_gestion == TipoGestion.MEDICINA_LABORAL \
+        and sugerencia.subtipo == SUBTIPO_SIN_USO
 
 
 def causa_documento(validacion: ResultadoValidacion, sugerencia: SugerenciaIA | None, solicitud: Solicitud,

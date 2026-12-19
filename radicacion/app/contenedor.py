@@ -207,25 +207,27 @@ def _ensamblar_p1(cfg: Config, fuente, kb, almacen, auditoria) -> ContenedorP1:
     if cfg.proveedor_ocr == "simulado":
         _solo_local(cfg, "RAD_PROVEEDOR_OCR=simulado", "tesseract o documentai")
     p1 = ProyectoRecepcion(cfg, kb, almacen, construir_ocr(cfg), auditoria, vision=construir_vision(cfg))
-    return ContenedorP1(cfg, fuente, kb, almacen, auditoria, p1, construir_reclasificaciones(cfg))
+    return ContenedorP1(cfg, fuente, kb, almacen, auditoria, p1,
+                        construir_reclasificaciones(cfg, recibidas=p1.recibidas))
 
 
-def construir_reclasificaciones(cfg: Config):
+def construir_reclasificaciones(cfg: Config, recibidas=None):
     if not cfg.replica_sgdea_proyecto:
         return None
     from radicacion.adaptadores.fuente_reclasificaciones import FuenteReclasificacionesSGDEA
     from radicacion.reglas.catalogo import cargar_catalogo
     return FuenteReclasificacionesSGDEA(cfg.replica_sgdea_proyecto, cfg.replica_sgdea_dataset,
                                         cargar_catalogo(cfg.dir_catalogos).esquema, cfg.proyecto_gcp,
-                                        max_bytes_facturados=cfg.bigquery_max_bytes)
+                                        max_bytes_facturados=cfg.bigquery_max_bytes, recibidas=recibidas)
 
 
-def construir_formulario_web(cfg: Config):
+def construir_formulario_web(cfg: Config, job: str = "p1"):
     if not cfg.replica_sgdea_proyecto:
         return None
     from radicacion.adaptadores.fuente_formulario_web import FuenteFormularioWebSGDEA
     return FuenteFormularioWebSGDEA(cfg.replica_sgdea_proyecto, cfg.replica_sgdea_dataset, cfg.proyecto_gcp,
-                                    max_bytes_facturados=cfg.bigquery_max_bytes)
+                                    max_bytes_facturados=cfg.bigquery_max_bytes, job=job,
+                                    usuario_web=cfg.formulario_web_usuario)
 
 
 def _ensamblar_p2(cfg: Config, kb, almacen, auditoria, *, formulario, sgdea, fuente_institucional, conciliacion,
@@ -241,7 +243,8 @@ def _ensamblar_p2(cfg: Config, kb, almacen, auditoria, *, formulario, sgdea, fue
                           leer_radicado_final=cfg.conciliar_automaticas and conciliacion.habilitada,
                           ejemplos=construir_ejemplos(cfg),
                           verificacion=construir_verificacion(cfg, kb),
-                          reclasificaciones=construir_ejemplos_reclasificacion(cfg))
+                          reclasificaciones=construir_ejemplos_reclasificacion(cfg),
+                          radicados_web=construir_formulario_web(cfg, "p2"))
     conciliador = Conciliador(kb, conciliacion, p2.casos, auditoria, parametros, cfg)
     return ContenedorP2(cfg, kb, almacen, auditoria, ia, formulario, sgdea, conciliacion, parametros, p2,
                         conciliador)

@@ -22,6 +22,7 @@ from radicacion.reglas.catalogo import Catalogo
 log = logging.getLogger(__name__)
 
 PARTE_CASO = "caso"
+_CLASIFICACION = frozenset({"tipo_tramite", "tipo_solicitud"})
 
 
 class FormularioNoConfigurado(RuntimeError):
@@ -59,17 +60,23 @@ class FormularioSGDEA:
         """Caso prellenado con los nombres del contrato."""
         tipo = TipoGestion(resumen["tipo_gestion"]["valor"])
         tramite = self._cat.tramite(tipo)
+        # no_corresponde no es un tipo de gestión de SGDEA: viaja sin tipo y con la causa.
+        fuera = tipo == TipoGestion.NO_CORRESPONDE
+        subtipo = resumen["subtipo"]["valor"]
         return {
             "referencia": resumen["referencia"], "solicitudId": caso.solicitud_id, "estado": resumen["estado"],
             "canal": resumen["canal"], "recibidoEn": resumen["recibido_en"], "asunto": resumen["asunto"],
             "descripcion": descripcion,
-            "tipoTramite": tramite.tipo_tramite if tramite else None, "tipoGestion": resumen["tipo_gestion"],
-            "subtipo": {**resumen["subtipo"], "tipoSolicitud": self._codigo_subtipo(tipo, resumen["subtipo"]["valor"])},
+            "tipoTramite": tramite.tipo_tramite if tramite else None,
+            "tipoGestion": None if fuera else resumen["tipo_gestion"],
+            "subtipo": None if fuera else {**resumen["subtipo"], "tipoSolicitud": self._codigo_subtipo(tipo, subtipo)},
+            "noCorresponde": resumen["subtipo"] if fuera else None,
             "sugerenciaIa": resumen["sugerencia_ia"], "confianzaIa": resumen["confianza_ia"],
             "confianzaAjustada": resumen["confianza_ajustada"], "motivos": resumen["motivos_revision"],
             "advertencias": resumen["advertencias"], "camposSenalados": resumen["campos_senalados"],
             "duplicadoDe": resumen["duplicado_de"],
-            "campos": [self._campo(c, tipo, resumen["subtipo"]["valor"]) for c in resumen["campos"]],
+            "campos": [self._campo(c, tipo, subtipo) for c in resumen["campos"]
+                       if not (fuera and c["campo"] in _CLASIFICACION)],
             "datosPendientes": resumen["datos_pendientes"], "observaciones": resumen["observaciones"],
             "anexos": [{"id": a["id"], "nombre": a["nombre"], "tipo": a["tipo"], "tamanoBytes": a["tamano_bytes"],
                         "lectura": a["lectura"], "bloqueado": a["bloqueado"]} for a in resumen["anexos"]],

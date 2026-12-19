@@ -188,6 +188,11 @@ class Original:
     asunto: str
     fecha: datetime
     reenvio: str | None = None
+    otra_lectura: datetime | None = None
+
+    @property
+    def lecturas(self) -> tuple[datetime, ...]:
+        return (self.fecha,) if self.otra_lectura is None else (self.fecha, self.otra_lectura)
 
 
 def original_de(solicitud: Solicitud) -> Original | None:
@@ -195,7 +200,8 @@ def original_de(solicitud: Solicitud) -> Original | None:
         return None
     t = traslado(solicitud.remitente, solicitud.asunto, solicitud.cuerpo)
     if t is not None:
-        return Original(t.remitente, normalizar_asunto(t.asunto), t.fecha, t.origen) if t.fecha else None
+        return Original(t.remitente, normalizar_asunto(t.asunto), t.fecha, t.origen, t.otra_lectura) \
+            if t.fecha else None
     if es_dominio_propio(solicitud.remitente):
         return None
     return Original(solicitud.remitente.lower(), normalizar_asunto(solicitud.asunto),
@@ -204,7 +210,7 @@ def original_de(solicitud: Solicitud) -> Original | None:
 
 def mismo_original(a: Original, b: Original, tolerancia: timedelta) -> bool:
     return (a.reenvio is not None or b.reenvio is not None) and (a.remitente, a.asunto) == (b.remitente, b.asunto) \
-        and abs(a.fecha - b.fecha) <= tolerancia
+        and any(abs(x - y) <= tolerancia for x in a.lecturas for y in b.lecturas)
 
 
 _PALABRA = re.compile(r"[a-z0-9]{3,}")
@@ -235,10 +241,13 @@ def mismo_contenido(a: Solicitud, documentos_a: frozenset[str], b: Solicitud, do
 
 def huellas_traslado(original: Original, tolerancia: timedelta, antes: timedelta = timedelta(0)) -> list[str]:
     paso = max(tolerancia.total_seconds(), 60.0)
-    tramo = int(original.fecha.timestamp() // paso)
-    previos = range(tramo - 2, int((original.fecha - antes).timestamp() // paso) - 1, -1)
+    tramos: dict[int, None] = {}
+    for fecha in original.lecturas:
+        tramo = int(fecha.timestamp() // paso)
+        previos = range(tramo - 2, int((fecha - antes).timestamp() // paso) - 1, -1)
+        tramos.update(dict.fromkeys((tramo, tramo - 1, tramo + 1, *previos)))
     return [huella_referencia(CAPA_TRASLADO, "\x1f".join((original.remitente, original.asunto, str(t))))
-            for t in (tramo, tramo - 1, tramo + 1, *previos)]
+            for t in tramos]
 
 
 def original_reclasificado(solicitud: Solicitud) -> Original | None:

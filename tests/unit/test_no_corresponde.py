@@ -4,8 +4,10 @@ import json
 
 import pytest
 from p2_apoyo import CATALOGO, TEXTO_ML_CONTROVERSIA, entorno, registrar
+from test_p2_pendientes import ML_SIN_AFECTADO, con_anexo
 
 from radicacion.dominio.modelos import (
+    EstadoLecturaAnexo,
     EstadoSolicitud,
     MotivoRevision,
     OrigenDecision,
@@ -80,7 +82,7 @@ def test_un_solo_criterio_con_la_reclasificacion():
     (sug(TipoGestion.NO_CORRESPONDE, None), True),
     (sug(TipoGestion.PQRD), True),
     (sug(TipoGestion.TUTELA), True),
-    (sug(TipoGestion.MEDICINA_LABORAL, "otro"), True),
+    (sug(TipoGestion.MEDICINA_LABORAL, "otro"), False),   # es del área: su motivo es subtipo_sin_uso
     (sug(TipoGestion.MEDICINA_LABORAL, "controversia"), False),
     (sug(TipoGestion.NO_DETERMINADO), False),
     (None, False),
@@ -132,3 +134,17 @@ def test_un_tramite_de_medicina_laboral_sigue_radicandose_solo(tmp_path):
     caso = e.p2.analizar(registrar(e.kb, [TEXTO_ML_CONTROVERSIA]))
     assert caso.origen_decision == OrigenDecision.AUTOMATICA and caso.estado == EstadoSolicitud.RADICADA
     assert NO_ML not in caso.motivos_revision
+
+
+def test_medicina_laboral_sin_tipo_de_solicitud_no_se_radica_pero_espera_el_documento_con_clave(tmp_path):
+    e = entorno(tmp_path)
+    sid = registrar(e.kb, [ML_SIN_AFECTADO])
+    con_anexo(e, sid, "dictamen_con_clave.pdf", EstadoLecturaAnexo.PROTEGIDO)
+    frag = e.kb.fragmentos(sid)[0]
+    e.ia.respuesta_fija = _respuesta("medicina_laboral", "otro", "Presento controversia").replace("{F0}", frag.id)
+    caso = e.p2.analizar(sid)
+    sin_uso = MotivoRevision.SUBTIPO_SIN_USO.value
+    assert caso.motivos_revision[0] == sin_uso and NO_ML not in caso.motivos_revision and sin_uso not in SIN_ESPERA
+    assert caso.origen_decision == OrigenDecision.RADICADOR and e.sgdea.llamadas == 0
+    assert caso.estado == EstadoSolicitud.ESPERANDO_DOCUMENTO
+    assert MotivoRevision.DOCUMENTO_PROTEGIDO.value in caso.motivos_revision

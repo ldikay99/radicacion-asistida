@@ -31,8 +31,8 @@ def _correo(asunto: str, mensaje_id: str | None = None) -> bytes:
     if mensaje_id:
         m["Message-ID"] = mensaje_id
     m["Date"] = "Tue, 01 Dec 2026 10:00:00 -0500"
-    m.set_content("Solicito la calificación de Luisa Rincón, C.C. 1000456123, siniestro 601248753.")
-    m.add_attachment(b"Siniestro 601248753", maintype="text", subtype="plain", filename="soporte.txt")
+    m.set_content("Solicito la calificación de Luisa Sintética Uno, C.C. 1000000012, siniestro 600000012.")
+    m.add_attachment(b"Siniestro 600000012", maintype="text", subtype="plain", filename="soporte.txt")
     return m.as_bytes()
 
 
@@ -565,8 +565,9 @@ def _de_la_junta(remitente: str, asunto: str, fecha: str, cuerpo: str, *adjuntos
 
 def test_el_reenvio_de_otro_buzon_queda_asociado_al_original_con_sus_anexos_y_no_se_radica_aparte(operacion):
     falso, motor, pedir, _ = operacion
-    asunto, texto = "Notificación dictamen caso 2026-77", "Remitimos el dictamen de Luisa Rincón, C.C. 1000456123."
-    dictamen = ("dictamen.txt", b"Dictamen siniestro 601248753")
+    asunto = "Notificación dictamen caso 2026-77"
+    texto = "Remitimos el dictamen de Luisa Sintética Uno, C.C. 1000000012."
+    dictamen = ("dictamen.txt", b"Dictamen siniestro 600000012")
     directo = _de_la_junta("Junta Ficticia <junta@ficticio.example>", asunto, "Thu, 03 Dec 2026 10:00:00 -0500",
                            texto, dictamen)
     reenvio = _de_la_junta(
@@ -574,7 +575,7 @@ def test_el_reenvio_de_otro_buzon_queda_asociado_al_original_con_sus_anexos_y_no
         "REENVIO ELECTRONICO AUTOMATICO CON IA\nComunicacion derivada automaticamente al area de Medicina Laboral.\n\n"
         "From: Junta Ficticia <junta@ficticio.example>\nSent: Thursday, 03 December 2026 15:00:00\n"
         f"To: Servicio al cliente <servicioalcliente@positiva.gov.co>\nSubject: {asunto}\n\n{texto}",
-        dictamen, ("soporte.txt", b"Soporte siniestro 601248753"))
+        dictamen, ("soporte.txt", b"Soporte siniestro 600000012"))
     falso.llega("d", directo, asunto=asunto, fecha="2026-12-03T15:00:05Z", adjuntos=("dictamen.txt",))
     falso.llega("f", reenvio, asunto=f"FW: {asunto}", fecha="2026-12-03T15:04:10Z", adjuntos=("dictamen.txt", "soporte.txt"))
     _hasta(lambda: pedir("/api/estado")["bandeja"][0]["recibido"] == "2026-12-03T15:04:10Z")

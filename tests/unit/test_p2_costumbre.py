@@ -185,3 +185,25 @@ def test_una_entidad_fuera_del_registro_toma_su_ubicacion_de_sus_radicados(tmp_p
     c = _resolver(_fuente(tmp_path, {}, contactos={otro: _radicados(6, **ANTIOQUIA)}),
                   ("nit_remitente", otro, f"NIT {otro}"), texto=f"Empresa Ficticia S.A.S. NIT {otro}. ")
     assert (c["documento_remitente"].valor, c["municipio_remitente"].valor, c["pais_remitente"].valor) == (otro, "05001", "CO")
+
+
+def test_el_contacto_habitual_de_una_entidad_sin_confirmar_se_propone_para_revisar(tmp_path):
+    otro = "900555667"
+    c = _resolver(_fuente(tmp_path, {}, contactos={otro: _radicados(6, **ANTIOQUIA)}),
+                  ("nit_remitente", otro, f"NIT {otro}"), texto=f"Empresa Sintética S.A.S. NIT {otro}. ")
+    for d in ("municipio", "direccion", "telefono"):
+        assert c[f"{d}_remitente"].fuente == "institucional"
+        assert "contacto_de_entidad_no_confirmada" in c[f"{d}_remitente"].advertencias
+    registrada = _de_la_eps(_fuente(tmp_path, {}, contactos={NIT: _radicados(6, **ANTIOQUIA)}))
+    assert not any("contacto_de_entidad_no_confirmada" in registrada[f"{d}_remitente"].advertencias
+                   for d in ("municipio", "direccion", "telefono"))
+
+
+# Con historia dividida el habitual acierta más que el canal (6 contra 3), pero sin historia firme no se radica solo.
+def test_sin_historia_firme_el_correo_habitual_queda_propuesto_y_en_revision(tmp_path):
+    kb, sid, f = _preparar(f"EPS Ficticia 222 S.A. NIT {NIT}. " + CARTA_PROPIA, BUZON, "Correspondencia")
+    s = sugerencia(f.id, cita=CITA, datos=[*_datos_afectado(f), dato("nit_remitente", NIT, f.id, f"NIT {NIT}")])
+    for usos, en_revision in (({HABITUAL: 7, "juridica@eps-ficticia.example": 3}, True), ({HABITUAL: 8, BUZON: 2}, False)):
+        r = validar(kb, sid, s, fuente=_fuente(tmp_path, usos))
+        assert campos(r)["correo_remitente"].valor == HABITUAL
+        assert ("revision:correo_remitente:varios_correos_registrados" in r.observaciones) is en_revision

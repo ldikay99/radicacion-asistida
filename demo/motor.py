@@ -71,6 +71,7 @@ def _momento(corrida_id: str) -> str | None:
 
 
 PERSONAS_A_LA_VEZ = 3
+_ENVIADOS = (RADICADO, ENVIANDO, POR_VERIFICAR)
 INSTITUCIONAL = Path(__file__).with_name("datos") / "institucional.yaml"
 
 
@@ -91,6 +92,7 @@ class Corrida:
     automatica: bool = False
     detenida: bool = False
     asociados: tuple[str, ...] = ()
+    complementa: Corrida | None = field(default=None, repr=False)
 
     @property
     def ruta_auditoria(self) -> Path:
@@ -202,7 +204,8 @@ class Motor:
                 if not (carpeta / "datos" / "conocimiento.db").is_file():
                     continue
                 corrida = Corrida(guardada["id"], caso_id, carpeta, None, estado="terminada", etapa="listo",
-                                  duracion_s=guardada.get("duracion_s"), resultado=guardada["resultado"])
+                                  duracion_s=guardada.get("duracion_s"), resultado=guardada["resultado"],
+                                  asociados=tuple(self.asociados(caso_id)))
                 corrida.terminada_en = guardada.get("terminada_en") or _momento(corrida.id)
                 corrida.contexto = {"solicitud_id": guardada["solicitud_id"], "perezoso": True}
             except (OSError, ValueError, KeyError):
@@ -269,16 +272,19 @@ class Motor:
             caso_id = self.primero(self.original(caso_id))
             vigente = self._vigentes.get(caso_id)
             asociados = tuple(self.asociados(caso_id))
+            base = self._por_complementar(caso_id, asociados)
             al_dia = vigente is None or vigente.asociados == asociados or self.radicaciones.de(caso_id)
-            if vigente is not None and vigente.estado != "en_curso" and vigente.id != despues_de and al_dia:
+            if vigente is not None and vigente.estado != "en_curso" and vigente.id != despues_de and al_dia \
+                    and vigente is not base:
                 return vigente
             trabajo, nuevo = self.gestor.solicitar(caso_id, self._llave(caso_id), prioridad,
                                                    despues_de=self._ultimo_trabajo.get(caso_id))
             if nuevo:
                 marca = datetime.now(UTC).strftime("%Y%m%d-%H%M%S%f")
-                corrida = Corrida(f"{caso_id}-{marca}", caso_id, self.dir / "corridas" / f"{caso_id}-{marca}",
-                                  trabajo_id=trabajo.id, automatica=prioridad == Prioridad.FONDO and
-                                  self.casos[caso_id].origen == ORIGEN, asociados=asociados)
+                carpeta = base.carpeta if base is not None else self.dir / "corridas" / f"{caso_id}-{marca}"
+                corrida = Corrida(f"{caso_id}-{marca}", caso_id, carpeta, trabajo_id=trabajo.id,
+                                  automatica=base is None and prioridad == Prioridad.FONDO and
+                                  self.casos[caso_id].origen == ORIGEN, asociados=asociados, complementa=base)
                 self._ultimo_trabajo[caso_id] = trabajo.id
                 self.corridas[corrida.id] = self._vigentes[caso_id] = self._por_trabajo[trabajo.id] = corrida
             else:
@@ -287,6 +293,12 @@ class Motor:
         if esperar and corrida.trabajo_id:
             self.gestor.esperar(corrida.trabajo_id)
         return corrida
+
+    def _por_complementar(self, caso_id: str, asociados: tuple[str, ...]) -> Corrida | None:
+        base = self.ultimas.get(caso_id)
+        if base is None or not base.resultado or set(asociados) <= set(base.asociados):
+            return None
+        return base if (self.radicaciones.de(caso_id) or {}).get("estado") == RADICADO else None
 
     def _sumar(self, caso: bandeja.CasoBandeja) -> None:
         huella = correo.huella(caso.ruta_mensaje)
@@ -306,7 +318,8 @@ class Motor:
 
     def primero(self, caso_id: str) -> str:
         grupo = self._mismo_original(caso_id)
-        return min(grupo, key=lambda c: (self._escritos[c].llegada, c)) if grupo else caso_id
+        enviados = [c for c in grupo if (self.radicaciones.de(c) or {}).get("estado") in _ENVIADOS]
+        return min(enviados or grupo, key=lambda c: (self._escritos[c].llegada, c)) if grupo else caso_id
 
     def asociados(self, caso_id: str) -> list[str]:
         grupo = self._mismo_original(caso_id)
@@ -359,7 +372,6 @@ class Motor:
             corrida.etapa = "analisis"
 
     def radicar(self, corrida_id: str) -> dict:
-        """Radica de verdad el correo que la persona está viendo. Si «Mover correos» está encendido, además lo mueve."""
         corrida = self.corridas[corrida_id]
         if self.casos[corrida.caso_id].origen != ORIGEN:
             raise NoSeRadica("Este caso es del histórico: ya está radicado.")
@@ -375,12 +387,23 @@ class Motor:
         e = contexto["ensamblado"]
         hecho = self.real.radicar(corrida.caso_id, e, contexto["solicitud_id"], MotorReglas(e.cfg.dir_catalogos).asignar,
                                   self._huellas.get(corrida.caso_id), self.ediciones.de(corrida.caso_id))
-        if hecho["estado"] == RADICADO and self.llaves.activa(MOVER) and self.buzon.movimiento(corrida.caso_id)["se_puede"]:
+        if hecho["estado"] != RADICADO or not self.llaves.activa(MOVER):
+            return hecho
+        for caso_id in self._copias(corrida.caso_id):
+            donde = self.buzon.movimiento(caso_id)
+            if not donde["se_puede"] or donde["movido_a"]:
+                continue
             try:
-                self.buzon.mover(corrida.caso_id)
+                self.buzon.mover(caso_id)
             except (BuzonNoDisponible, RuntimeError) as error:
                 hecho = self.radicaciones.anotar(corrida.caso_id, {**hecho, "sin_mover": str(error)})
         return hecho
+
+    def _copias(self, caso_id: str) -> list[str]:
+        grupo = [caso_id, *self.asociados(caso_id)]
+        with self._candado:
+            huellas = {self._huellas[c] for c in grupo if c in self._huellas}
+            return [*grupo, *(c for c, h in self._huellas.items() if h in huellas and c not in grupo)]
 
     def sugeridos(self, corrida_id: str) -> dict[str, str]:
         from radicacion.p2_analisis.radicador import valores_sugeridos
@@ -471,7 +494,7 @@ class Motor:
             corrida = self._por_trabajo[trabajo.id]
         if trabajo.prioridad == Prioridad.FONDO:
             _bajar_prioridad()
-        if trabajo.intentos > 1:
+        if trabajo.intentos > 1 and corrida.complementa is None:
             corrida.carpeta = corrida.carpeta.with_name(f"{corrida.id}-{trabajo.intentos}")
         corrida.inicio = time.monotonic()
         try:
@@ -479,8 +502,11 @@ class Motor:
                 if corrida.detenida:
                     raise avance.Interrumpido(trabajo.id)
                 corrida.etapa = "recepcion"
-            self._preparar_entrada(corrida)
-            self._recibir_y_analizar(corrida, de_fondo=trabajo.prioridad == Prioridad.FONDO)
+            if corrida.complementa is not None:
+                self._complementar(corrida)
+            else:
+                self._preparar_entrada(corrida)
+                self._recibir_y_analizar(corrida, de_fondo=trabajo.prioridad == Prioridad.FONDO)
         except Exception as error:
             log.error("corrida de demostración fallida caso=%s error=%s", corrida.caso_id, type(error).__name__)
             corrida.duracion_s = round(time.monotonic() - corrida.inicio, 1)
@@ -504,8 +530,47 @@ class Motor:
             if self.externos:
                 _llegada_del_correo(destino)
 
-    def _recibir_y_analizar(self, corrida: Corrida, *, de_fondo: bool) -> None:
+    def _complementar(self, corrida: Corrida) -> None:
+        from radicacion.dominio.modelos import ResultadoRadicacion
+
+        base = corrida.complementa
+        e, sid = (contexto := self._contexto(base))["ensamblado"], contexto["solicitud_id"]
+        corrida.contexto = {"ensamblado": e, "solicitud_id": sid}
+        entrada = corrida.carpeta / "entrada"
+        numero = len(list(entrada.glob("traslado_*.eml")))
+        for asociado in corrida.asociados:
+            if asociado in base.asociados:
+                continue
+            numero += 1
+            destino = entrada / f"traslado_{numero:02d}.eml"
+            shutil.copy(self.casos[asociado].ruta_mensaje, destino)
+            if self.externos:
+                _llegada_del_correo(destino)
+        antes = [a.id for a in e.kb.obtener_solicitud(sid).anexos]
+        self._recepcion(e.cfg)
+        hecho = self.radicaciones.de(corrida.caso_id)
+        r = ResultadoRadicacion.model_validate(hecho["resultado"])
+        # Un radicado sin anexos anotados de esta lectura cubre lo que el caso tenía antes de estas copias.
+        previos = set(r.anexos_incluidos or ()) & set(antes)
+        incluidos = [a for a in antes if a in previos] if previos else antes
+        caso = e.kb.obtener_caso(sid)
+        caso.radicacion = r.model_copy(update={"anexos_incluidos": incluidos})
+        caso = e.p2._registrar_complemento(caso)
+        with self._candado:
+            if (self.radicaciones.de(corrida.caso_id) or {}).get("estado") == RADICADO:
+                resultado = caso.radicacion.model_dump(mode="json")
+                self.radicaciones.anotar(corrida.caso_id, {**hecho, "resultado": resultado})
+        corrida.resultado = self._armar(corrida, e, sid)
+
+    def _armar(self, corrida: Corrida, e: Ensamblado, solicitud_id: str | None) -> dict:
         from demo import vista
+        caso = self.casos[corrida.caso_id]
+        return vista.armar(e, solicitud_id, self.eventos(corrida), vista.datos_caso(caso),
+                           entorno.ia_real(e.cfg, casos_externos=self.externos),
+                           correo.leer(corrida.carpeta / "entrada" / caso.archivo),
+                           verificacion=self.fuentes_verificacion, tiempos=self.tiempos_verificacion(corrida))
+
+    def _recibir_y_analizar(self, corrida: Corrida, *, de_fondo: bool) -> None:
         from radicacion.app.job_p2 import CorridaP2
 
         caso = self.casos[corrida.caso_id]
@@ -519,11 +584,7 @@ class Motor:
         corrida.contexto = {"ensamblado": ensamblado, "solicitud_id": solicitud_id}
         self._pasar_a_la_ia(corrida)
         CorridaP2(ensamblado.p2, ensamblado.kb, ensamblado.conciliador, cfg).analizar()
-        corrida.resultado = vista.armar(ensamblado, solicitud_id, self.eventos(corrida), vista.datos_caso(caso),
-                                        entorno.ia_real(cfg, casos_externos=self.externos),
-                                        correo.leer(corrida.carpeta / "entrada" / caso.archivo),
-                                        verificacion=self.fuentes_verificacion,
-                                        tiempos=self.tiempos_verificacion(corrida))
+        corrida.resultado = self._armar(corrida, ensamblado, solicitud_id)
 
     def _publicar(self, trabajo: Trabajo) -> None:
         corrida = self._por_trabajo[trabajo.id]

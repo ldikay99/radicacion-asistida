@@ -105,7 +105,7 @@ Arriba, en todas las pantallas. Los tres arrancan apagados cada vez que se inici
 - **Proceso automático** deja el caso listo para revisar; no radica ni mueve. La lectura no gasta IA: al apagarlo, el correo que se esté leyendo se detiene antes de llegar a ella. El que una persona haya pedido sigue. Si la IA no responde, hace una pausa y reintenta; después de tres intentos el correo queda señalado para que una persona lo reintente.
 - Cada caso lo radica una persona. Encender el interruptor no radica nada por sí solo.
 - Un correo se radica una sola vez, aunque se pulse varias veces, se reprocese o se reinicie. Si el envío queda sin respuesta, el caso pasa a **por verificar** y no se repite hasta que la persona busque el radicado en el gestor documental y confirme con **Ya lo busqué y no está**.
-- Si un radicado queda con anexos sin confirmar, **Completar anexos** los vuelve a cargar.
+- Si un radicado queda con anexos por subir (sin confirmar, o que llegaron después en otra copia del correo), **Subir anexos** los carga al mismo radicado; con «Radicar» apagado, no sale nada.
 - Los casos guardados son del histórico: nunca se radican. Solo se mueven correos del buzón de la operación.
 
 ## Qué es real y qué no

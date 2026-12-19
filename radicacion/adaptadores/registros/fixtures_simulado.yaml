@@ -14,6 +14,7 @@ personas:
 
 empresas:
   - {nit: "860069804", razon_social: Empresa Sintética A S.A.S., estado: activa}
+  - {nit: "830999990", razon_social: Empresa Sintética E S.A.S., estado: activa}
   - {nit: "900373913", razon_social: Empleador Sintético C S.A.S., estado: activa}
   - {nit: "901234561", razon_social: Empleador Sintético D Ltda., estado: cancelada}
 

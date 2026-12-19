@@ -270,7 +270,7 @@ def digito_verificacion_nit(base: str) -> int:
 
 
 def separar_nit(valor: str) -> tuple[str, str | None]:
-    """'860.069.804-2' → ('860069804', '2'). Sin guion, el DV va pegado si el número entero no es un NIT posible, lo
+    """'830.999.990-5' → ('830999990', '5'). Sin guion, el DV va pegado si el número entero no es un NIT posible, lo
     que queda sí lo es y el último dígito es su DV."""
     _, numero = separar_tipo(valor)
     limpio = _SEPARADORES.sub("", numero).replace("–", "-").replace("'", "").replace("’", "")

@@ -294,6 +294,7 @@ Las rutas las define SGDEA y se configuran en `sgdea.yaml` sin cambiar el códig
   "tipoTramite": "Medicina laboral",
   "tipoGestion": { "valor": "medicina_laboral", "nombre": "Medicina Laboral" },
   "subtipo": { "valor": "controversia", "nombre": "Controversia (PCL u origen)", "tipoSolicitud": "4" },
+  "noCorresponde": null,
   "sugerenciaIa": true,
   "confianzaIa": 0.86,
   "confianzaAjustada": 0.78,
@@ -336,6 +337,8 @@ Las rutas las define SGDEA y se configuran en `sgdea.yaml` sin cambiar el códig
 | Elemento | Contenido |
 |---|---|
 | `descripcion` | La misma `descripcion` que llevaría la radicación por API (3.1): marca de la solicitud al inicio, recepción, constancias, asunto y cuerpo completos, sin recortes |
+| `tipoTramite`, `tipoGestion`, `subtipo` | Clasificación propuesta: `tipoGestion.valor` es `medicina_laboral`, `pqrd`, `tutela` o `no_determinado`; `subtipo.tipoSolicitud` es el código del DTO o null. `tipoTramite` es null si el tipo de gestión no tiene radicación en SGDEA |
+| `noCorresponde` | Solo si la solicitud no es de ninguna gestión del área (motivo `no_corresponde_al_area`): la categoría, p. ej. `{ "valor": "reporte_desplazamiento", "nombre": "Reporte de desplazamiento de trabajadores" }`. Entonces `tipoTramite`, `tipoGestion` y `subtipo` van en null y `campos` no trae `tipo_tramite` ni `tipo_solicitud`: el radicador elige el trámite. En los demás casos, null |
 | `campos[].valor` | Valor con los mismos códigos y formatos del DTO (3.1). `texto` es la forma legible. Pueden venir campos sin nombre DTO (`campoDto: null`), como el NIT de la empresa o de la junta: son informativos |
 | `campos[].evidencia` | Cita textual, anexo y página que soportan el valor. Es nula para los datos de fuente institucional, del canal o derivados |
 | `campos[].fuente` | `formulario`, `canal`, `institucional`, `registro_publico`, `documento`, `clasificacion` o `derivado` |

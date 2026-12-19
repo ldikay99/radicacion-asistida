@@ -62,6 +62,14 @@ empresas:
     pais: CO
     departamento: "11"
     municipio: "11001"
+  - nit: "830999990"
+    razon_social: Empresa Sintética E S.A.S.
+    correo: notificaciones@empresa-sintetica-e.example
+    telefono: "6015550205"
+    direccion: "Carrera 7 # 71-21 Piso 6"
+    pais: CO
+    departamento: "11"
+    municipio: "11001"
   - nit: "800215546"
     razon_social: Empresa Sintética B S.A.
     proveedor: BELISARIO

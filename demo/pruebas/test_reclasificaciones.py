@@ -19,8 +19,8 @@ from radicacion.p1_recepcion.registro import crear_solicitud
 from radicacion.puertos import MensajeEntrada, MensajeNoDisponible
 
 pytestmark = pytest.mark.skipif(shutil.which("tesseract") is None, reason="requiere Tesseract (OCR real)")
-CUERPO = ("Solicito la calificación de pérdida de capacidad laboral de Luisa Rincón, C.C. 1000456123, "
-          "por enfermedad laboral, siniestro 601248753.")
+CUERPO = ("Solicito la calificación de pérdida de capacidad laboral de Luisa Sintética Uno, C.C. 1000000012, "
+          "por enfermedad laboral, siniestro 600000012.")
 
 
 class _Replica:
@@ -29,18 +29,18 @@ class _Replica:
         self.duplicado = False
 
     def pendientes(self, limite=20):
-        yield MensajeEntrada(id_externo(41, "EN_PROCESO"))
-        yield MensajeEntrada(id_externo(42, "EN_PROCESO"))
+        yield MensajeEntrada(id_externo(41))
+        yield MensajeEntrada(id_externo(42))
 
     def descargar(self, mensaje):
         self.descargas += 1
-        if mensaje.id_externo.endswith(":42:EN_PROCESO"):
+        if mensaje.id_externo.endswith(":42"):
             raise MensajeNoDisponible(mensaje.id_externo)
         solicitud, contenidos = crear_solicitud(
             Canal.RECLASIFICACION_PQRD, remitente="ana@ficticio.example", remitente_nombre="Ana Ficticia",
             asunto="Calificación de PCL", cuerpo=CUERPO, id_externo=mensaje.id_externo,
-            campos={"documento_afectado": "1000456123", "tipo_documento_afectado": "CC",
-                    "nombre_afectado": "Luisa Rincón"},
+            campos={"documento_afectado": "1000000012", "tipo_documento_afectado": "CC",
+                    "nombre_afectado": "Luisa Sintética Uno"},
             recibido_en=datetime(2026, 12, 2, tzinfo=UTC), enviado_en=datetime(2026, 12, 1, 15, tzinfo=UTC))
         radicados = [RadicadoRelacionado(numero="ENT-ML-9", fecha="2026-12-01", tipo_solicitud=3, horas=2,
                                          mismo_correo=True)] if self.duplicado else []

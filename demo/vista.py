@@ -48,6 +48,7 @@ VALORES = {
 }
 MOTIVOS = {
     "no_corresponde_al_area": "No corresponde a Medicina Laboral",
+    "subtipo_sin_uso": "Sin tipo de solicitud de Medicina Laboral",
     "asignacion_automatica_desactivada": "Radicación automática apagada",
     "hallazgo_seguridad": "La solicitud tiene un riesgo de seguridad",
     "duplicado": "Es igual a una solicitud ya recibida",
@@ -147,6 +148,7 @@ ADVERTENCIAS = {
     "parece_nit": "Parece un NIT, no una cédula",
     "tipo_documento_inferido": "Tipo deducido del número",
     "varios_correos_registrados": "Tiene otros correos: elija",
+    "contacto_de_entidad_no_confirmada": "De radicados de una entidad sin confirmar: confírmelo",
     "nit_no_corresponde": "El NIT no corresponde",
     "nit_no_corresponde_al_remitente": "El NIT no es de quien envía",
     "nombre_junta_incompleto": "Nombre de la junta incompleto",
@@ -291,6 +293,7 @@ def _reclasificacion(e, caso, solicitud) -> dict:
         salida["propuesta"] = {
             "decision": p.decision.value, "texto": DECISIONES[p.decision.value],
             "duplicados": [radicado(r) for r in p.duplicados], "correos": list(p.correos),
+            "radicados_por_correo": list(p.radicados_por_correo),
             "tipo_solicitud": tramites.get(p.tipo_solicitud), "confianza_tipo": p.confianza_tipo,
             "pertinencia": p.pertinencia.model_dump() if p.pertinencia else None,
             "tipo": e.catalogo.tipos[p.tipo_gestion].nombre if p.tipo_gestion in e.catalogo.tipos else None,
@@ -746,6 +749,10 @@ def _decision(e, caso, solicitud) -> dict:
               "motivos_codigos": list(caso.motivos_revision),
               "incompleto": incompleto(confianza, faltantes, sin_evidencia),
               "asignacion": None, "envio": None, "formulario": None, "detenida": False}
+    web = [o.split(":", 1)[1] for o in (v.observaciones if v else []) if o.startswith("radicado_web:")]
+    if web:
+        salida["motivos"] = [f"Ya se radicó por el formulario web: {', '.join(web)}" if c == "duplicado" else m
+                             for c, m in zip(caso.motivos_revision, salida["motivos"])]
     if salida["incompleto"]:
         salida["motivos"] = [m for m in salida["motivos"] if m != MOTIVOS["confianza_bajo_umbral"]]
     if caso.asignacion:

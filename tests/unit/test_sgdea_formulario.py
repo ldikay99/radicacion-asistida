@@ -8,7 +8,7 @@ from sgdea_apoyo import CATALOGO, SGDEAFalso, almacen, caso, catalogo_con, clien
 
 from radicacion.adaptadores.sgdea_cliente import ErrorSGDEA
 from radicacion.adaptadores.sgdea_formulario import FormularioNoConfigurado, FormularioSGDEA
-from radicacion.dominio.modelos import Anexo, EstadoSolicitud, Evidencia, MotivoRevision
+from radicacion.dominio.modelos import Anexo, EstadoSolicitud, Evidencia, MotivoRevision, TipoGestion
 from radicacion.p2_analisis.radicador import armar_resumen
 from radicacion.puertos import FormularioValidacion
 
@@ -148,3 +148,19 @@ def test_el_formulario_sube_y_lista_los_anexos_con_la_extension_real(tmp_path):
     campos, archivos = partes(servidor.a("PUT", DESTINO)[0])
     assert [n for n, _ in archivos] == ["solicitud.txt", "acta.pdf", "factura.txt"]
     assert [x["nombre"] for x in json.loads(campos["caso"])["anexos"]] == ["acta.pdf", "factura.txt"]
+
+
+def test_lo_que_no_corresponde_va_sin_tipo_de_gestion_y_con_la_causa(tmp_path):
+    servidor = SGDEAFalso()
+    servidor.en("PUT", DESTINO, respuesta(200, {}))
+    adaptador, a = _formulario(servidor, tmp_path)
+    k = caso({"tipo_tramite": "no_corresponde", "tipo_solicitud": "reporte_desplazamiento"},
+             tipo=TipoGestion.NO_CORRESPONDE, subtipo="reporte_desplazamiento")
+    k.estado, k.motivos_revision = EstadoSolicitud.ENVIADA_FORMULARIO, [MotivoRevision.NO_CORRESPONDE_AL_AREA.value]
+    _enviar(adaptador, a, k)
+    cuerpo = json.loads(partes(servidor.a("PUT", DESTINO)[0])[0]["caso"])
+    assert (cuerpo["tipoTramite"], cuerpo["tipoGestion"], cuerpo["subtipo"]) == (None, None, None)
+    assert cuerpo["noCorresponde"] == {"valor": "reporte_desplazamiento",
+                                       "nombre": "Reporte de desplazamiento de trabajadores"}
+    assert cuerpo["motivos"] == ["no_corresponde_al_area"]
+    assert "no_corresponde" not in json.dumps({c["campo"]: c for c in cuerpo["campos"]})

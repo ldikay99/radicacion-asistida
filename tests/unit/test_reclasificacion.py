@@ -15,9 +15,11 @@ from radicacion.campos.esquema import PRELLENADO
 from radicacion.config import Config
 from radicacion.dominio.modelos import (
     Canal,
+    Caso,
     DecisionReclasificacion,
     EstadoSolicitud,
     MotivoRevision,
+    ResultadoRadicacion,
     TipoDocumento,
 )
 from radicacion.p1_recepcion.lectura import NOMBRE_PRELLENADO
@@ -78,13 +80,14 @@ def _filas(estado: str = "EN_PROCESO", radicados: list[dict] | None = None) -> d
 def test_pendientes_de_pqrd_a_ml_con_parametros_tope_y_solo_lectura(monkeypatch):
     fuente, bq = _fuente(monkeypatch, _filas())
     mensajes = list(fuente.pendientes(5))
-    assert [m.id_externo for m in mensajes] == ["sgdea-reclasificacion:77:EN_PROCESO"]
+    assert [(m.id_externo, m.version) for m in mensajes] == [("sgdea-reclasificacion:77", "EN_PROCESO")]
     assert mensajes[0].recibido_en == datetime(2026, 12, 11, tzinfo=timezone.utc)
     (sql, config), = bq.consultas
     assert "`proyecto-replica.replica_sgdea.public_solicitud_reclasificacion`" in sql
     assert not any(p in sql.upper() for p in _ESCRITURA)
     p = parametros(config)
-    assert (p["origen"], p["destino"], p["estados"], p["limite"]) == (8, 12, ["PENDIENTE", "EN_PROCESO"], 5)
+    assert (p["origen"], p["destino"], p["estados"], p["limite"], p["desde"]) == \
+        (8, 12, ["PENDIENTE", "EN_PROCESO"], 100, 0)
     assert config.maximum_bytes_billed == 55_000_000 and config.labels["job"] == "p1"
     assert fuente.reclamar(mensajes[0]) is mensajes[0] and fuente.aplazar(mensajes[0], "x") is True
 
@@ -93,7 +96,7 @@ def test_descarga_traduce_el_prellenado_y_trae_documentos_y_radicados(monkeypatc
     fuente, bq = _fuente(monkeypatch, _filas(radicados=[
         {"id_radicado": "ENT-ML-1", "fecha_radicacion": datetime(2026, 12, 10, 13, tzinfo=timezone.utc),
          "tipo_solicitud_id": 3, "mismo_correo": True}]))
-    solicitud, contenidos = fuente.descargar(MensajeEntrada(id_externo(77, "EN_PROCESO")))
+    solicitud, contenidos = fuente.descargar(MensajeEntrada(id_externo(77)))
     assert solicitud.canal == Canal.RECLASIFICACION_PQRD and contenidos == {} and solicitud.cuerpo == CUERPO
     assert solicitud.remitente == CORREO and solicitud.enviado_en == PQRD
     campos = solicitud.campos
@@ -112,12 +115,13 @@ def test_descarga_traduce_el_prellenado_y_trae_documentos_y_radicados(monkeypatc
     assert all(not any(x in sql.upper() for x in _ESCRITURA) for sql, _ in bq.consultas)
 
 
-@pytest.mark.parametrize("id_ext", ["sgdea-reclasificacion:77:PENDIENTE", "otro:77:EN_PROCESO", "sgdea-reclasificacion:x:y"])
-def test_si_cambio_de_estado_o_no_es_suya_no_esta_disponible(monkeypatch, id_ext):
-    fuente, _ = _fuente(monkeypatch, _filas())
+@pytest.mark.parametrize("id_ext,estado", [("sgdea-reclasificacion:77", "APROBADA"), ("otro:77", "EN_PROCESO"),
+                                           ("sgdea-reclasificacion:x", "EN_PROCESO")])
+def test_si_ya_se_decidio_o_no_es_suya_no_esta_disponible(monkeypatch, id_ext, estado):
+    fuente, _ = _fuente(monkeypatch, _filas(estado))
     with pytest.raises(MensajeNoDisponible):
         fuente.descargar(MensajeEntrada(id_ext))
-    assert de_id_externo("sgdea-reclasificacion:77:EN_PROCESO") == (77, "EN_PROCESO")
+    assert de_id_externo("sgdea-reclasificacion:77") == 77
 
 
 def test_sin_replica_la_fuente_queda_apagada(tmp_path):
@@ -132,7 +136,7 @@ def cfg(tmp_path):
 
 def _reclasificacion(monkeypatch, carpeta, radicados=None, cuerpo: str | None = None) -> FuenteCarpeta:
     fuente, _ = _fuente(monkeypatch, _filas(radicados=radicados))
-    solicitud, _ = fuente.descargar(MensajeEntrada(id_externo(77, "EN_PROCESO")))
+    solicitud, _ = fuente.descargar(MensajeEntrada(id_externo(77)))
     solicitud.cuerpo = cuerpo or solicitud.cuerpo
     carpeta.mkdir(exist_ok=True)
     (carpeta / "reclasificacion.json").write_text(json.dumps(como_json(solicitud)), encoding="utf-8")
@@ -209,3 +213,122 @@ def test_el_documento_confirma_el_prellenado_o_queda_la_diferencia_para_elegir(c
     diferencia, = [d for d in caso.propuesta.diferencias if d.campo == "documento_afectado"]
     assert (diferencia.prellenado, diferencia.sugerido) == ("1000000001", "1000000002")
     assert {c.campo: c for c in caso.validacion.campos}["tipo_remitente"].fuente == PRELLENADO
+
+
+def _correo(carpeta, cuerpo: str = CUERPO) -> FuenteCarpeta:
+    carpeta.mkdir()
+    (carpeta / "correo.json").write_text(json.dumps({
+        "canal": "correo", "remitente": CORREO, "asunto": ASUNTO, "cuerpo": cuerpo, "id_externo": "graph-1",
+        "recibido_en": "2026-12-10T13:50:00+00:00", "enviado_en": "2026-12-10T13:40:00+00:00"}), encoding="utf-8")
+    return FuenteCarpeta(carpeta)
+
+
+@pytest.mark.parametrize("cuerpo", [CUERPO, CUERPO + " Se adjunta además el formato firmado por la afiliada."])
+def test_correo_que_llega_despues_de_la_reclasificacion_queda_duplicado_y_enlazado(cfg, tmp_path, monkeypatch, cuerpo):
+    c2, reclasificada, caso = _analizar(cfg, _reclasificacion(monkeypatch, tmp_path / "r"),
+                                        _correo(tmp_path / "c", cuerpo))
+    correo = next(s for s in (c2.kb.obtener_solicitud(c.solicitud_id) for c in
+                              c2.kb.casos_por_estado(list(EstadoSolicitud), 20)) if s.canal == Canal.CORREO)
+    assert correo.duplicado_de == reclasificada.id and reclasificada.reclasificacion.correos == [correo.id]
+    del_correo = c2.kb.obtener_caso(correo.id)
+    assert MotivoRevision.DUPLICADO.value in del_correo.motivos_revision and del_correo.radicacion is None
+    assert caso.estado == EstadoSolicitud.PROPUESTA
+
+
+def test_correo_ya_radicado_deja_el_aviso_con_su_numero_en_la_propuesta(cfg, tmp_path, monkeypatch):
+    c1 = construir_p1(cfg)
+    job_p1.ejecutar(c1, _correo(tmp_path / "c"), 10)
+    correo_id = c1.p1.reanudar("graph-1").solicitud_id
+    c1.kb.guardar_caso(Caso(solicitud_id=correo_id, estado=EstadoSolicitud.RADICADA,
+                            radicacion=ResultadoRadicacion(exitoso=True, numero_radicado="ENT20260000000091")))
+    job_p1.ejecutar(c1, _reclasificacion(monkeypatch, tmp_path / "r"), 10)
+    c2 = construir_p2(cfg)
+    job_p2.ejecutar(c2)
+    reclasificada = next(s for s in (c2.kb.obtener_solicitud(c.solicitud_id) for c in
+                                     c2.kb.casos_por_estado(list(EstadoSolicitud), 20))
+                         if s.canal == Canal.RECLASIFICACION_PQRD)
+    propuesta = c2.kb.obtener_caso(reclasificada.id).propuesta
+    assert propuesta.correos == [correo_id] and propuesta.radicados_por_correo == ["ENT20260000000091"]
+
+
+class _ReplicaPaginada(_ClienteBQ):
+    def __init__(self, ids: list[int]) -> None:
+        super().__init__({})
+        self.ids, self.estado = ids, "PENDIENTE"
+
+    def query(self, sql, job_config):
+        self.consultas.append((sql, job_config))
+        etiqueta, p = job_config.labels["consulta"], parametros(job_config)
+        if etiqueta == "reclasificaciones_pendientes":
+            filas = [{"id": i, "estado": self.estado, "fecha_solicitud": f"2026-12-{10 + i:02d}T00:00:00"}
+                     for i in self.ids]
+            filas = filas[p.get("desde", 0):p.get("desde", 0) + p["limite"]]
+        elif etiqueta == "reclasificacion":
+            filas = [{**_detalle(self.estado), "id": p["id"], "numero_pqrd": f"ENT-PQRD-{p['id']}",
+                      "texto_pqrd": f"{CUERPO} Caso sintético número {p['id']}.",
+                      "asunto_original": f"{ASUNTO} {p['id']}"}]
+        else:
+            filas = []
+        return SimpleNamespace(result=lambda: list(filas))
+
+
+def _fuente_paginada(monkeypatch, c1, ids):
+    instalar_modulo(monkeypatch)
+    bq = _ReplicaPaginada(ids)
+    esquema = cargar_catalogo(Config().dir_catalogos).esquema
+    return FuenteReclasificacionesSGDEA("proyecto-replica", "replica_sgdea", esquema, "proyecto-p1", bq,
+                                        recibidas=c1.p1.recibidas), bq
+
+
+def _detalles(bq) -> list[int]:
+    return [parametros(c)["id"] for _, c in bq.consultas if c.labels["consulta"] == "reclasificacion"]
+
+
+def test_las_ya_recibidas_se_saltan_y_entran_las_nuevas_aunque_haya_mas_pendientes_que_el_lote(cfg, monkeypatch):
+    c1 = construir_p1(cfg)
+    fuente, bq = _fuente_paginada(monkeypatch, c1, [1, 2, 3])
+    assert job_p1.ejecutar(c1, fuente, 2)["nuevas"] == 2 and _detalles(bq) == [1, 2]
+    bq.consultas.clear()
+    assert job_p1.ejecutar(c1, fuente, 2)["nuevas"] == 1 and _detalles(bq) == [3]
+    bq.consultas.clear()
+    assert job_p1.ejecutar(c1, fuente, 2)["recibidas"] == 0 and _detalles(bq) == []
+
+
+def test_cambio_de_estado_no_es_otra_solicitud_ni_otra_propuesta(cfg, monkeypatch):
+    c1 = construir_p1(cfg)
+    fuente, bq = _fuente_paginada(monkeypatch, c1, [1])
+    job_p1.ejecutar(c1, fuente, 5)
+    job_p2.ejecutar(construir_p2(cfg))
+    bq.estado = "EN_PROCESO"
+    assert job_p1.ejecutar(c1, fuente, 5)["recibidas"] == 0
+    c2 = construir_p2(cfg)
+    job_p2.ejecutar(c2)
+    casos = c2.kb.casos_por_estado(list(EstadoSolicitud), 20)
+    assert len(casos) == 1
+    eventos = c2.auditoria.eventos(casos[0].solicitud_id)
+    assert [e.accion for e in eventos if e.etapa == "p2.reclasificacion" and e.accion == "propuesta"] == ["propuesta"]
+    assert len([e for e in eventos if e.etapa == "p2.sugerencia" and e.accion == "recibida"]) == 1
+
+
+def test_correo_que_se_radica_despues_de_la_propuesta_la_actualiza_con_su_numero(cfg, tmp_path, monkeypatch):
+    c1 = construir_p1(cfg)
+    job_p1.ejecutar(c1, _correo(tmp_path / "c"), 10)
+    job_p1.ejecutar(c1, _reclasificacion(monkeypatch, tmp_path / "r"), 10)
+    c2 = construir_p2(cfg)
+    job_p2.ejecutar(c2)
+    correo_id = c1.p1.reanudar("graph-1").solicitud_id
+    reclasificada = next(s for s in (c2.kb.obtener_solicitud(c.solicitud_id) for c in
+                                     c2.kb.casos_por_estado(list(EstadoSolicitud), 20))
+                         if s.canal == Canal.RECLASIFICACION_PQRD)
+    antes = c2.kb.obtener_caso(reclasificada.id).propuesta
+    assert antes.correos == [correo_id] and antes.radicados_por_correo == []
+    assert c2.kb.obtener_caso(correo_id).radicacion is None
+    caso = c2.p2.casos.reclamar(correo_id)
+    caso = c2.p2._asignar_y_radicar(caso, c2.kb.obtener_solicitud(correo_id))
+    c2.p2.casos.liberar(correo_id)
+    numero = caso.radicacion.numero_radicado
+    assert numero and c2.kb.obtener_caso(correo_id).estado == EstadoSolicitud.RADICADA
+    despues = c2.kb.obtener_caso(reclasificada.id)
+    assert despues.propuesta.radicados_por_correo == [numero] and despues.estado == EstadoSolicitud.PROPUESTA
+    assert despues.reclamado_por is None
+    assert "propuesta_con_radicado_por_correo" in [e.accion for e in c2.auditoria.eventos(reclasificada.id)]

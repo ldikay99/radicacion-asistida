@@ -19,17 +19,17 @@ from radicacion.base_conocimiento.ejemplos import COLECCION, IndiceEjemplos, Seu
 from radicacion.config import Config
 from radicacion.puertos import EjemplosClasificacion
 
-TEXTO = ("De: Rosa Quintanilla Zuluaguita <rosa.q@correo-ejemplo.com>\nEnviado: martes, 4 de agosto de 2026\n"
-         "Para: Solicitudes Medicina Laboral\nAsunto: Entrega de historia clínica - ROSA QUINTANILLA CC 1.012.345.678\n\n"
-         "Buenas tardes, mi nombre es rosa quintanilla y envío mi historia clínica para la calificación de pérdida de "
+TEXTO = ("De: Rosa Sintética Zuluaguita <rosa.q@correo-ejemplo.com>\nEnviado: martes, 4 de agosto de 2026\n"
+         "Para: Solicitudes Medicina Laboral\nAsunto: Entrega de historia clínica - ROSA SINTÉTICA CC 1.012.345.678\n\n"
+         "Buenas tardes, mi nombre es rosa sintética y envío mi historia clínica para la calificación de pérdida de "
          "capacidad laboral de la Junta Regional. Siniestro 501234563. Vivo en la Calle 45 # 12-30, celular "
-         "3001234567, https://enlace.ejemplo.com/rosa.\nCordialmente,\nRosa Quintanilla Peñaranda")
+         "3001234567, https://enlace.ejemplo.com/rosa.\nCordialmente,\nRosa Sintética Peñaranda")
 
 
 def test_seudonimiza_nombres_documentos_correos_telefonos_direcciones_y_encabezados():
-    s = Seudonimizador(["rosa", "quintanilla"])
+    s = Seudonimizador(["rosa", "sintetica"])
     t = s(TEXTO)
-    for dato in ("Rosa", "rosa", "ROSA", "Quintanilla", "QUINTANILLA", "Zuluaguita", "Peñaranda", "1.012.345.678",
+    for dato in ("Rosa", "rosa", "ROSA", "Sintética", "SINTÉTICA", "Zuluaguita", "Peñaranda", "1.012.345.678",
                  "501234563", "3001234567", "Calle 45", "correo-ejemplo", "enlace.ejemplo"):
         assert dato not in t, dato
     assert t.startswith("De: [persona]\n") and "Para: [persona]" in t
@@ -105,7 +105,7 @@ class _Historico:
         self.lista, self.pedidos = radicados, []
 
     def lexico_nombres(self):
-        return {"rosa", "quintanilla", "maria"}
+        return {"rosa", "sintetica", "maria"}
 
     def radicados(self, desde, hasta, excluir=(), excluir_usuarios=(), canales=(1,)):
         self.pedidos.append((desde, hasta, tuple(excluir), tuple(excluir_usuarios), tuple(canales)))
@@ -113,7 +113,7 @@ class _Historico:
 
 
 RADICADOS = [
-    RadicadoHistorico("ENT20260000000001", "2026-08-04", 2, 1, TEXTO, ("Rosa Quintanilla Zuluaguita",)),
+    RadicadoHistorico("ENT20260000000001", "2026-08-04", 2, 1, TEXTO, ("Rosa Sintética Zuluaguita",)),
     RadicadoHistorico("ENT20260000000002", "2026-08-04", 4, 2, "Interpongo recurso de apelación contra el dictamen.",
                       ("Maria Ejemplar",)),
     RadicadoHistorico("ENT20260000000003", "2026-08-04", 99, 3, "Subtipo fuera del catálogo.", ()),
@@ -134,7 +134,7 @@ def test_carga_seudonimiza_antes_de_guardar_y_cuenta_lo_descartado(tmp_path):
     assert (guardado.subtipo, guardado.tipo_remitente) == ("aporte_pruebas", "afectado")
     with destino._lock:
         volcado = "\n".join(str(f) for f in destino._con.execute("SELECT * FROM ejemplos").fetchall())
-    for dato in ("Rosa", "Quintanilla", "Zuluaguita", "1.012.345.678", "3001234567", "ENT2026", "Maria"):
+    for dato in ("Rosa", "Sintética", "Zuluaguita", "1.012.345.678", "3001234567", "ENT2026", "Maria"):
         assert dato not in volcado, dato
     again = cargar(historico, destino, EmbeddingsLocal(), CATALOGO, desde=date(2026, 8, 1), hasta=date(2026, 8, 31))
     assert again["conteo"]["ya_cargados"] == 2 and "cargados" not in again["conteo"]
@@ -144,10 +144,10 @@ def test_la_carga_guarda_el_lexico_con_el_indice_y_el_indice_lo_entrega(tmp_path
     destino = EjemplosSQLite(tmp_path / "ejemplos.db")
     r = cargar(_Historico(RADICADOS), destino, EmbeddingsLocal(), CATALOGO, desde=date(2026, 8, 1),
                hasta=date(2026, 8, 31))
-    assert destino.lexico() == {"rosa", "quintanilla", "maria"} and r["lexico"] == 3
+    assert destino.lexico() == {"rosa", "sintetica", "maria"} and r["lexico"] == 3
     indice = IndiceEjemplos(destino, EmbeddingsLocal())
-    consulta = Seudonimizador(indice.lexico())("Envío los exámenes de María Quintanilla para la junta.")
-    assert "María" not in consulta and "Quintanilla" not in consulta and "junta" in consulta
+    consulta = Seudonimizador(indice.lexico())("Envío los exámenes de María Sintética para la junta.")
+    assert "María" not in consulta and "Sintética" not in consulta and "junta" in consulta
 
 
 def test_sin_lexico_legible_el_indice_sigue(tmp_path):

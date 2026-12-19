@@ -437,20 +437,22 @@ class RadicacionSGDEA:
                 "adjuntos_pendientes": [], "motivo": "adjuntos_incompletos",
                 "observaciones": [*previo.observaciones, f"adjuntos_no_confirmados:{len(previo.adjuntos_pendientes)}"]})
         pendientes = set(previo.adjuntos_pendientes)
-        adjuntos = [d for d in self._documentos(solicitud, _Formulario()).adjuntos if d.clave in pendientes]
+        todos = self._documentos(solicitud, _Formulario()).adjuntos
+        adjuntos = [d for d in todos if d.clave in pendientes]
         desconocidos = len(pendientes - {d.clave for d in adjuntos})
-        sincronia = self._sincronizar(previo.id_sgdea, adjuntos, previo.intentos_adjuntos)
+        sincronia = self._sincronizar(previo.id_sgdea, adjuntos, previo.intentos_adjuntos, esperados=len(todos))
         observaciones = [*previo.observaciones, f"adjuntos_desconocidos:{desconocidos}"] if desconocidos \
             else previo.observaciones
         return previo.model_copy(update={"adjuntos_pendientes": sincronia.pendientes,
                                          "intentos_adjuntos": sincronia.intentos, "observaciones": observaciones,
                                          "motivo": "adjuntos_pendientes" if sincronia.pendientes else None})
 
-    def _sincronizar(self, id_radicado: str, documentos: list[DocumentoAdjunto], intentos: int) -> ResultadoAdjuntos:
+    def _sincronizar(self, id_radicado: str, documentos: list[DocumentoAdjunto], intentos: int, *,
+                     esperados: int | None = None) -> ResultadoAdjuntos:
         """Una pasada: consulta lo que tiene SGDEA, sube lo que falta y vuelve a consultar."""
         if not documentos:
             return ResultadoAdjuntos([], intentos, True)
-        faltantes = self._faltantes(id_radicado, documentos)
+        faltantes = self._faltantes(id_radicado, documentos, esperados)
         if faltantes is None:
             return ResultadoAdjuntos([d.clave for d in documentos], intentos + 1, False, "documentos_no_consultables")
         if not faltantes:
@@ -469,10 +471,11 @@ class RadicacionSGDEA:
             subidos = False
         if not subidos:
             return ResultadoAdjuntos([d.clave for d in faltantes], intentos, True, "adjuntos_no_subidos")
-        restantes = self._faltantes(id_radicado, faltantes)
+        restantes = self._faltantes(id_radicado, faltantes, esperados)
         return ResultadoAdjuntos([d.clave for d in restantes or []], intentos, restantes is not None)
 
-    def _faltantes(self, id_radicado: str, documentos: list[DocumentoAdjunto]) -> list[DocumentoAdjunto] | None:
+    def _faltantes(self, id_radicado: str, documentos: list[DocumentoAdjunto],
+                   esperados: int | None = None) -> list[DocumentoAdjunto] | None:
         """Documentos que SGDEA no reporta por nombre."""
         try:
             en_sgdea = self._cliente.documentos_radicado(id_radicado)
@@ -485,7 +488,8 @@ class RadicacionSGDEA:
         faltan = [d for d in documentos if clave_archivo(d.nombre) not in presentes]
         prefijo = self._cat.sistema.prefijo_documento_generado.upper()
         propios = [d for d in en_sgdea if not d.nombre.upper().startswith(prefijo)]
-        return [] if faltan and len(propios) >= len(documentos) else faltan
+        # SGDEA puede renombrar lo recibido: sin coincidir por nombre, cuenta si tiene tantos como todo el radicado.
+        return [] if faltan and len(propios) >= (esperados or len(documentos)) else faltan
 
     def _documentos(self, solicitud: Solicitud, formulario: _Formulario) -> Documentos:
         documentos = documentos_solicitud(solicitud, self._almacen, self._cat, self._motivos_bloqueo)

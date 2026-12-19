@@ -49,8 +49,7 @@ class Reclasificaciones:
         try:
             vigentes = []
             for mensaje in self._fuente.pendientes(100):
-                clave = de_id_externo(mensaje.id_externo)
-                caso_id = f"reclasificacion-{clave[0]}-{clave[1].lower().replace('_', '-')}"
+                caso_id = f"reclasificacion-{de_id_externo(mensaje.id_externo)}"
                 if caso_id not in self._motor.casos and not self._traer(caso_id, mensaje):
                     continue
                 vigentes.append(caso_id)

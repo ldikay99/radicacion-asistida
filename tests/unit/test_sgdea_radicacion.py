@@ -612,6 +612,22 @@ def test_falla_de_adjuntos_recupera_en_la_siguiente_corrida(tmp_path):
     assert [n for n, _ in subidos] == ["solicitud.txt", "acta.pdf"]
 
 
+def test_el_anexo_que_llega_despues_se_sube_aunque_el_radicado_ya_tenga_documentos(tmp_path):
+    servidor = SGDEAFalso()
+    a = almacen(tmp_path)
+    s = solicitud(a)
+    actual = radicar(caso(), s, radicacion(servidor, a))
+    contenido = b"%PDF-1.4 certificado sintetico"
+    tardio = Anexo(nombre="certificado.pdf", tipo_mime_real="application/pdf", tamano_bytes=len(contenido),
+                   ruta_almacen=a.guardar(s.id, "certificado.pdf", contenido))
+    s.anexos.append(tardio)
+    actual.radicacion = actual.radicacion.model_copy(update={"adjuntos_pendientes": [tardio.id]})
+    final = radicar(actual, s, radicacion(servidor, a))
+    subidos = [n for r in servidor.a("POST", f"/radicados/{ID_RADICADO}/adjuntos") for n, _ in partes(r)[1]]
+    assert subidos == ["certificado.pdf"] and final.radicacion.adjuntos_pendientes == []
+    assert len(servidor.a("POST", RUTA_RADICAR)) == 1
+
+
 def test_anexos_en_cuarentena_no_se_suben_y_quedan_como_constancia(tmp_path):
     servidor = SGDEAFalso()
     a = almacen(tmp_path)

@@ -227,3 +227,11 @@ def test_logs_de_p1_y_p2_sin_nombre_cedula_ni_correo(cfg, registros, tmp_path):
     assert {r["evento"] for r in lineas if r.get("evento", "").endswith("RESUMEN")} == {EVENTO_RESUMEN_P1,
                                                                                          EVENTO_RESUMEN_P2}
     assert all(r["job"] in ("p1", "p2") and r["corrida_id"].startswith(r["job"] + "_") for r in lineas)
+
+
+def test_el_numero_de_radicado_no_se_enmascara_y_el_resto_si(registros):
+    logging.getLogger("radicacion.prueba").info("radicacion: numero recibido", extra={
+        "numero_radicado": "ENT-2026-000123456", "id_sgdea": "9876543210", "dato": "cédula 1012345678"})
+    linea = registros()[-1]
+    assert linea["numero_radicado"] == "ENT-2026-000123456" and linea["id_sgdea"] == "9876543210"
+    assert "1012345678" not in linea["dato"]

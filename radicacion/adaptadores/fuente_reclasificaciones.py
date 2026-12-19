@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Sequence
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
@@ -26,6 +26,8 @@ ESTADOS_PENDIENTES = ("PENDIENTE", "EN_PROCESO")
 ESTADOS_DECIDIDOS = ("APROBADA", "RECHAZADA")
 DIAS_RADICADOS_PREVIOS = 30
 MAX_DOCUMENTOS = 50
+PAGINA_PENDIENTES = 100
+MAX_PAGINAS_PENDIENTES = 10
 
 PRELLENADO = {
     "tipo_remitente": "tipo_remitente_id",
@@ -56,22 +58,24 @@ PRELLENADO = {
 }
 
 
-def id_externo(reclasificacion_id: int, estado: str) -> str:
-    return f"{PREFIJO}:{reclasificacion_id}:{estado}"
+def id_externo(reclasificacion_id: int) -> str:
+    # Sin el estado: pasar de PENDIENTE a EN_PROCESO no es una solicitud nueva.
+    return f"{PREFIJO}:{reclasificacion_id}"
 
 
-def de_id_externo(valor: str) -> tuple[int, str] | None:
-    prefijo, _, resto = valor.partition(":")
-    numero, _, estado = resto.partition(":")
-    return (int(numero), estado) if prefijo == PREFIJO and numero.isdigit() and estado else None
+def de_id_externo(valor: str) -> int | None:
+    prefijo, _, numero = valor.partition(":")
+    return int(numero) if prefijo == PREFIJO and numero.isdigit() else None
 
 
 class FuenteReclasificacionesSGDEA:
 
     def __init__(self, proyecto_replica: str, dataset: str, esquema: Esquema, proyecto_consultas: str | None = None,
-                 cliente: Any | None = None, *, max_bytes_facturados: int = TOPE_BYTES_CONSULTA) -> None:
+                 cliente: Any | None = None, *, max_bytes_facturados: int = TOPE_BYTES_CONSULTA,
+                 recibidas: Callable[[Sequence[str]], set[str]] | None = None) -> None:
         self._tablas = TablasBigQuery(proyecto_replica, dataset)
         self._esquema = esquema
+        self._recibidas = recibidas
         self._bq = EjecutorBigQuery(proyecto_consultas or proyecto_replica, "p1", cliente,
                                     max_bytes_facturados=max_bytes_facturados)
 
@@ -83,7 +87,7 @@ class FuenteReclasificacionesSGDEA:
             "SELECT s.id, s.estado, s.fecha_solicitud "  # nosec B608 - tablas validadas; valores parametrizados
             f"FROM {self._t('public_solicitud_reclasificacion')} s "
             "WHERE s.modulo_origen_tramite_id = @origen AND s.modulo_destino_tramite_id = @destino "
-            "AND s.estado IN UNNEST(@estados) ORDER BY s.fecha_solicitud, s.id LIMIT @limite")
+            "AND s.estado IN UNNEST(@estados) ORDER BY s.fecha_solicitud, s.id LIMIT @limite OFFSET @desde")
 
     def sql_detalle(self) -> str:
         return (
@@ -148,23 +152,36 @@ class FuenteReclasificacionesSGDEA:
         return [escalar("origen", "INT64", TRAMITE_PQRD), escalar("destino", "INT64", TRAMITE_ML)]
 
     def pendientes(self, limite: int = 20) -> Iterator[MensajeEntrada]:
-        filas = self._bq.consultar(self.sql_pendientes(), [
-            *self._filtro(), arreglo("estados", "STRING", ESTADOS_PENDIENTES), escalar("limite", "INT64", limite)],
-            "reclasificaciones_pendientes")
-        for f in filas:
-            yield MensajeEntrada(id_externo(f["id"], f["estado"]), recibido_en=_utc(f["fecha_solicitud"]),
-                                 version=f["estado"])
+        # Siguen pendientes hasta que una persona decide en SGDEA: se saltan las ya recibidas para que entren las nuevas.
+        pagina, entregadas = max(limite, PAGINA_PENDIENTES), 0
+        for numero in range(MAX_PAGINAS_PENDIENTES):
+            filas = self._bq.consultar(self.sql_pendientes(), [
+                *self._filtro(), arreglo("estados", "STRING", ESTADOS_PENDIENTES),
+                escalar("limite", "INT64", pagina), escalar("desde", "INT64", numero * pagina)],
+                "reclasificaciones_pendientes")
+            mensajes = [MensajeEntrada(id_externo(f["id"]), recibido_en=_utc(f["fecha_solicitud"]), version=f["estado"])
+                        for f in filas]
+            recibidas = self._recibidas([m.id_externo for m in mensajes]) if self._recibidas and mensajes else set()
+            for mensaje in mensajes:
+                if mensaje.id_externo in recibidas:
+                    continue
+                yield mensaje
+                entregadas += 1
+                if entregadas >= limite:
+                    return
+            if len(filas) < pagina:
+                return
 
     def reclamar(self, mensaje: MensajeEntrada) -> MensajeEntrada | None:
         return mensaje
 
     def descargar(self, mensaje: MensajeEntrada) -> tuple[Solicitud, dict[str, bytes]]:
-        clave = de_id_externo(mensaje.id_externo)
-        if clave is None:
+        numero = de_id_externo(mensaje.id_externo)
+        if numero is None:
             raise MensajeNoDisponible(mensaje.id_externo)
-        filas = self._bq.consultar(self.sql_detalle(), [*self._filtro(), escalar("id", "INT64", clave[0])],
+        filas = self._bq.consultar(self.sql_detalle(), [*self._filtro(), escalar("id", "INT64", numero)],
                                    "reclasificacion")
-        if not filas or filas[0]["estado"] != clave[1] or clave[1] not in ESTADOS_PENDIENTES:
+        if not filas or filas[0]["estado"] not in ESTADOS_PENDIENTES:
             raise MensajeNoDisponible(mensaje.id_externo)
         f = filas[0]
         crudo = json.loads(f["prellenado"]) if f["prellenado"] else {}

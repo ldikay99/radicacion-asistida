@@ -136,6 +136,24 @@ erDiagram
         TIMESTAMP cargado_en
     }
 
+    ejemplos_lexico {
+        STRING palabra "sin vinculo con personas"
+        TIMESTAMP cargado_en
+    }
+
+    ejemplos_reclasificacion {
+        STRING ejemplo_id PK "seudonimo sha256"
+        STRING texto "seudonimizado"
+        STRING tipo_gestion "aceptada o rechazada"
+        STRING subtipo
+        STRING tipo_remitente
+        DATE fecha_radicacion "dia de la respuesta"
+        STRING respuesta "seudonimizada"
+        FLOAT64[] vector
+        STRING modelo_vector
+        TIMESTAMP cargado_en
+    }
+
     parametros_negocio {
         STRING nombre PK
         TIMESTAMP vigente_desde PK

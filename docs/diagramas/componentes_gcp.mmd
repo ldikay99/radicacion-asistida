@@ -31,6 +31,8 @@ flowchart LR
         KC["Keycloak<br/>token de acceso"]
     end
 
+    REP[("Réplica de SGDEA en BigQuery · opcional<br/>otro proyecto, solo lectura")]
+
     subgraph EXT["Servicios externos · opcional (verificacion_externa)"]
         RP["Registros públicos<br/>personas y empresas"]
     end
@@ -53,6 +55,8 @@ flowchart LR
     VPC -- "HTTPS" --> SG
     VPC -- "HTTPS" --> KC
     J2 -. "HTTPS · identidad: nombres,<br/>tipo y número, razón social" .-> RP
+    J1 -. "reclasificaciones de PQRD" .-> REP
+    J2 -. "historial de la entidad<br/>y radicados web" .-> REP
 
     SM -. "secretos" .-> J1
     SM -.-> J2

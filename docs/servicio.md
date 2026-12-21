@@ -184,12 +184,12 @@ No hay índices compuestos.
 
 ## Herramienta de pantalla (`demo/servidor.py`)
 
-Es la API local de la [interfaz web](../demo/README.md); no es el servicio y no va en la imagen. Solo biblioteca estándar, sin claves: atiende únicamente al propio equipo (el encabezado `Host` debe ser `localhost` o `127.0.0.1`, y las rutas `/api/` rechazan las peticiones que vienen de otro sitio web). Un caso es un correo de la bandeja y una corrida es un proceso de ese caso (lee, analiza y decide, sin radicar salvo `radicar`).
+Es la API local de la [interfaz web](../demo/README.md); no es el servicio y no va en la imagen. Solo biblioteca estándar, sin claves: atiende únicamente al propio equipo (el encabezado `Host` debe ser `localhost` o `127.0.0.1`, y las rutas `/api/` rechazan las peticiones que vienen de otro sitio web). Todo `POST` debe venir de la propia página: mismo origen y el encabezado `X-Sesion` con la sesión que se genera en cada arranque. Solo admite `GET` y `POST`. Un caso es un correo de la bandeja y una corrida es un proceso de ese caso (lee, analiza y decide, sin radicar salvo `radicar`).
 
 | Método y ruta | Para qué | Entrada | Salida |
 |---|---|---|---|
 | `GET /`, `/favicon.ico`, `/static/...` | Pantallas y recursos | | Archivos |
-| `GET /api/estado` | Bandeja y estado general | Consulta: `buscar`, `cantidad` (50), `guardados` | IA activa, umbral, origen, buzón, interruptores, proceso automático, resumen y mensajes |
+| `GET /api/estado` | Bandeja y estado general | Consulta: `buscar`, `cantidad` (50), `guardados` | IA activa, umbral, origen, buzón, interruptores, proceso automático, resumen, mensajes y las pestañas de reclasificaciones de PQRD y de formulario web |
 | `GET /api/llaves` | Interruptores y por qué alguno no se puede encender | | Estado de `automatico`, `radicar` y `mover` |
 | `GET /api/corridas/{id}` | Resultado completo de la corrida | | Pasos, resultado, radicación, mensaje y ediciones |
 | `GET /api/corridas/{id}/eventos` | Avance en vivo | `Last-Event-ID` opcional | Server-Sent Events: lotes de eventos, `estado` y `fin` |
@@ -200,14 +200,17 @@ Es la API local de la [interfaz web](../demo/README.md); no es el servicio y no 
 | `POST /api/procesar/{caso}` | Procesar un caso (o retomar el vigente) | Consulta: `despues_de` | `{"corrida": id}` |
 | `POST /api/corridas/{id}/campo` | Corregir un dato del caso | JSON `{"campo", "valor"}` (`null` vuelve a lo sugerido) | `{"ediciones": ...}` |
 | `POST /api/corridas/{id}/despues` | Simular que el radicador confirma el caso y concilia, y comparar lo sugerido con lo final | | Número, método de conciliación y acierto por campo (`{"aplica": false}` si no hay formulario) |
-| `POST /api/corridas/{id}/{radicar,mover,devolver,liberar}` | Radicar en el gestor documental, mover el correo, devolverlo o liberar uno por verificar | Solo con un buzón conectado; `radicar` y `mover` exigen su interruptor encendido | Estado de la radicación |
+| `POST /api/corridas/{id}/{radicar,cerrar,mover,devolver,liberar}` | Radicar en el gestor documental, cerrar sin radicar, mover el correo, devolverlo o liberar uno por verificar | Solo con un buzón configurado; `radicar` y `mover` exigen su interruptor encendido. `cerrar` acepta la consulta `categoria` (del catálogo `no_corresponde`) | Estado de la radicación |
+| `POST /api/reintentar/{reclasificaciones,formulario_web}` | Volver a consultar la réplica para una pestaña | | Estado de la pestaña |
 | `POST /api/llaves/{llave}` | Encender o apagar un interruptor | Consulta: `activa=si` y, para `automatico`, `desde=hoy` | Estado de los interruptores |
 | `POST /api/buzon/{acción}` | Gestionar los buzones: `agregar`, `otra`, `cancelar`, `ver`, `reconectar`, `desconectar`, `quitar`, `carpeta`, `destino` | Consulta: `id` | Estado del buzón |
 
 | Código | Cuándo |
 |---|---|
 | `400` | Corrección de un dato con cuerpo inválido |
-| `403` | Petición de otro sitio web o con un `Host` que no es el equipo |
+| `403` | Petición de otro sitio web, con un `Host` que no es el equipo o, en un `POST`, sin la sesión de la página |
+| `405` | Método distinto de `GET` y `POST` |
+| `413` | Corrección de un dato con un cuerpo demasiado grande |
 | `404` | Corrida, caso, archivo o ruta inexistente |
 | `409` | Buzón no disponible, interruptor apagado o que no se puede encender, o caso que no se radica |
 | `422` | Valor corregido que no pasa su validador |

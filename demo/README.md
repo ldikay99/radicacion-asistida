@@ -25,7 +25,7 @@ La opción tiene prioridad sobre la variable. No arranca si `RAD_AMBIENTE` no es
 
 ## Pantallas
 
-El recorrido de un caso tiene los pasos **Lectura y análisis**, **Datos**, **Radicar** y **Comparación**. Los correos del buzón no tienen Comparación: no hay radicado con el cual comparar.
+El recorrido de un caso tiene los pasos **Lectura y análisis**, **Datos**, **Radicar** y **Comparación**. Los correos del buzón no tienen Comparación: no hay radicado con el cual comparar. Una reclasificación de PQRD tiene **Lectura y análisis**, **Datos** y **Propuesta** ([pestañas](#pestañas-de-la-bandeja)).
 
 1. **Bandeja de entrada:** los correos y formularios recibidos, con remitente, asunto, adjuntos, estado (sin procesar, en proceso o procesado), lo que falta o queda por confirmar, y cuándo se procesó. Cada solicitud se abre, se procesa o se vuelve a procesar desde aquí.
 2. **Lectura y análisis:** mientras se procesa, la lectura y el análisis en vivo (ver abajo). Al final, el correo, cada anexo con el texto leído de cada página, y la revisión de seguridad.
@@ -35,18 +35,33 @@ El recorrido de un caso tiene los pasos **Lectura y análisis**, **Datos**, **Ra
 
 Los conteos de datos que faltan o están por confirmar son los mismos en todas las pantallas.
 
+### Pestañas de la bandeja
+
+Con casos de una carpeta externa (`--casos`) y la réplica de SGDEA configurada (`RAD_REPLICA_SGDEA_PROYECTO`), la bandeja suma a **Correos** las pestañas de la réplica. Cada una se carga por su cuenta: mientras consulta lo dice, y si el gestor documental tarda o no responde, muestra el aviso con **Reintentar** sin afectar a las demás.
+
+| Pestaña | Qué muestra |
+|---|---|
+| **Correos** | Los correos del buzón o los casos guardados |
+| **Reclasificaciones de PQRD pendientes** | Los radicados que PQRD pidió pasar a Medicina Laboral, con el número de PQRD y si están por aprobar en PQRD o por decidir en Medicina Laboral. Se consultan cada 5 minutos. Cada una se procesa como cualquier solicitud y su recorrido termina en **Propuesta**: aprobar o rechazar, con el motivo, lo que el análisis confirmó o corrigió del prellenado de PQRD, los radicados relacionados y el aviso «ya radicado por correo» si aplica. La decisión se toma en el gestor documental ([`docs/arquitectura.md`](../docs/arquitectura.md#reclasificaciones-de-pqrd)) |
+| **Formulario web** | Los radicados del formulario web de los últimos `RAD_FORMULARIO_WEB_DIAS` días, con lo que les falta, los datos que no cuadran, los posibles repetidos del mismo afectado y los correos del buzón del mismo remitente o afectado (72 horas). Se consultan cada 5 minutos. Solo lectura: ya están radicados ([`docs/arquitectura.md`](../docs/arquitectura.md#formulario-web)) |
+
 ### Editar antes de radicar
 
-En **Radicar**, cada dato del formulario se puede corregir. Los de lista cerrada (tipo de documento, género, tipo de remitente, evento, país, departamento, municipio) se eligen de una lista; el municipio se limita al departamento.
+En **Radicar**, cada dato del formulario se puede corregir: los campos que tienen código en el gestor documental, salvo el trámite y el tipo de solicitud. Los de lista cerrada (tipo de documento, género, tipo de remitente, evento, país, departamento, municipio) se eligen de una lista; el municipio se limita al departamento, y un tipo de documento que el gestor documental no acepta por este medio no se ofrece.
 
-- El valor se valida al escribir: si no sirve, se muestra el motivo y no se guarda; si sirve pero queda por confirmar, se guarda con un aviso.
-- Lo corregido queda marcado «Corregido» y prevalece sobre lo sugerido. **Volver a lo sugerido** lo deshace. Al radicar se usa lo corregido.
+- El valor se valida al escribir con el mismo validador del campo (longitud, formato, dígito de verificación, fecha no futura, municipio del departamento, correo que sea de una persona): si no sirve, se muestra el motivo y no se guarda; si sirve pero queda por confirmar, se guarda con un aviso. Máximo 300 caracteres.
+- Lo corregido queda marcado «Corregido» y prevalece sobre lo sugerido. Un valor vacío deja el dato vacío; **Volver a lo sugerido** lo deshace (escribir el mismo valor sugerido hace lo mismo).
+- Las correcciones se guardan por correo en la carpeta de trabajo. Al radicar reemplazan lo sugerido (origen «persona», confianza 1,0) y, si hubo alguna, el área se asigna de nuevo con los datos corregidos.
 - No se edita un correo ya radicado, en envío o por verificar, ni un caso del histórico.
 - En la ruta de revisión, mientras falte un dato obligatorio el botón **Radicar** no aparece.
 
-**Cerrar sin radicar.** En la ruta de revisión, la persona puede confirmar que el correo no corresponde a Medicina Laboral. Es el botón principal cuando la IA propone que no corresponde. Elige qué es (viene marcada la categoría de la IA) y confirma. El caso queda cerrado: no se envía nada al gestor documental, no se puede radicar ni editar, y la bandeja lo muestra como «Cerrado sin radicar» con la categoría. Los datos, los porcentajes y el análisis siguen a la vista. No depende de ningún interruptor: no se enciende **Radicar** y el correo no se mueve solo; con **Mover correos** encendido, sigue el botón para moverlo a mano.
+### Cerrar sin radicar
 
-Reglas de validación y de guardado en [`docs/operacion.md`](../docs/operacion.md#herramienta-de-pantalla).
+En la ruta de revisión, la persona puede confirmar que el correo no corresponde a Medicina Laboral. Es el botón principal cuando la IA propone que no corresponde. Elige qué es (las categorías del catálogo `no_corresponde`, con la de la IA ya marcada) y confirma; el caso se cierra con la misma operación del producto ([`docs/arquitectura.md`](../docs/arquitectura.md#estados-del-caso)).
+
+- No se envía nada al gestor documental, el caso no se puede radicar ni editar, y la bandeja lo muestra como «Cerrado sin radicar» con la categoría. Los datos, los porcentajes y el análisis siguen a la vista.
+- No depende de ningún interruptor: no se enciende **Radicar** y el correo no se mueve solo; con **Mover correos** encendido, sigue el botón para moverlo a mano.
+- Un correo que va solo, sin motivos de revisión, no se cierra desde aquí.
 
 ## Procesar y reprocesar
 
@@ -121,7 +136,7 @@ Arriba, en todas las pantallas. Los tres arrancan apagados cada vez que se inici
 
 ## IA
 
-Por defecto usa la IA simulada del producto, y la pantalla lo indica («IA apagada (prueba)»). La IA real es Gemini en Vertex AI con la identidad de la máquina (las credenciales por defecto de la aplicación, sin claves de API): se activa con `RAD_PROVEEDOR_IA=gemini`, `RAD_PROYECTO_GCP` y `RAD_REGION_GCP`, con el extra `gcp` instalado ([`docs/configuracion.md`](../docs/configuracion.md#ia-en-vertex-ai)); la pantalla indica entonces «IA activa». Con un proveedor desconocido, sin proyecto o sin biblioteca, la demostración no arranca y dice qué falta. Si la IA falla al analizar una solicitud, el paso de la IA muestra la causa.
+Por defecto usa la IA simulada del producto, y la pantalla lo indica («IA apagada (prueba)»). La IA real corre en Vertex AI con la identidad de la máquina (las credenciales por defecto de la aplicación, sin claves de API): se activa con `RAD_PROVEEDOR_IA=gemini`, `RAD_PROYECTO_GCP` y `RAD_REGION_GCP`, con el extra `gcp` instalado ([`docs/configuracion.md`](../docs/configuracion.md#ia-en-vertex-ai)); la pantalla indica entonces «IA activa». Con un proveedor desconocido, sin proyecto o sin biblioteca, la demostración no arranca y dice qué falta. Si la IA falla al analizar una solicitud, el paso de la IA muestra la causa.
 
 ## Casos de una carpeta externa
 

@@ -12,7 +12,7 @@ Fuente de verdad: `infra/bigquery/esquema.sql`, `infra/bigquery/retencion.sql`, 
 | **SQLite 3**, con FTS5; la versión que trae Python | Relacional, en un archivo | Ambiente local, pruebas, interfaz web y servicio de una sola instancia | No requiere instalación ni nube |
 | **Firestore**, modo nativo | Documentos, no relacional | Servicio con varias instancias | Muchos pedidos a la vez sobre una misma solicitud: cada cambio se escribe solo si el documento sigue como se leyó |
 
-El esquema combina columnas, para filtrar y ordenar, con el modelo completo en una columna JSON (`datos`), y vectores en `fragmentos` y `ejemplos_clasificacion`. Las relaciones son lógicas: ningún motor declara llaves foráneas. La unicidad la garantizan las huellas, los candados y las escrituras condicionadas.
+El esquema combina columnas, para filtrar y ordenar, con el modelo completo en una columna JSON (`datos`), y vectores en `fragmentos`, `ejemplos_clasificacion` y `ejemplos_reclasificacion`. Las relaciones son lógicas: ningún motor declara llaves foráneas. La unicidad la garantizan las huellas, los candados y las escrituras condicionadas.
 
 ## Visión general
 
@@ -33,6 +33,7 @@ El esquema combina columnas, para filtrar y ordenar, con el modelo completo en u
 | **SQLite o Firestore** (servicio, opcional) | Trabajos, avance, solicitudes y entregas ([`servicio.md`](servicio.md#datos-y-retención)) | El servicio | El servicio |
 | **Cloud Storage** (bucket `RAD_BUCKET_DOCUMENTOS`) | Documentos originales de cada anexo, sin modificar | P1 | P1 (lectura) y P2 (radicación, adjuntos y formulario) |
 | **Fuente institucional** (SGDEA, solo lectura) | Personas (con sus siniestros) y empresas por NIT; radicados existentes para la conciliación | — | P2 |
+| **Réplica de SGDEA en BigQuery** (solo lectura, opcional) | Reclasificaciones de PQRD pendientes, radicados del formulario web y radicados anteriores de cada entidad ([`integracion_sgdea.md`](integracion_sgdea.md#6-réplica-de-sgdea-en-bigquery)) | — | P1 (reclasificaciones), P2 (cruce con el formulario web e historial de la entidad), la carga de los índices y la interfaz web |
 | **Registros públicos** (solo lectura, opcional) | Nombres y tipo de documento de personas; razón social y estado de empresas | — | P2 |
 
 ### Cloud Storage
@@ -76,7 +77,7 @@ SQLite usa los mismos nombres de tabla y la misma semántica que BigQuery. Las d
 | `lecturas_completas`, `cola_analisis` | Sin `fecha_recepcion` |
 | `ejemplos_clasificacion` | Archivo aparte (`RAD_RUTA_EJEMPLOS`), con tablas `ejemplos`, `ejemplos_fts`, `vectores` y `meta` |
 | `ejemplos_lexico` | Tabla `lexico` del mismo archivo |
-| `ejemplos_reclasificacion` | Archivo aparte (`RAD_RUTA_EJEMPLOS_RECLASIFICACION`), con las mismas tablas |
+| `ejemplos_reclasificacion` | Archivo aparte (`RAD_RUTA_EJEMPLOS_RECLASIFICACION`), con las mismas tablas y su propio léxico |
 | `referencias_recepcion` | Sin `fecha_registro`; único por `huella, solicitud_id`; orden por `secuencia` |
 | `verificaciones_externas` | Sin `fecha_consulta`; `datos` como texto JSON; orden por `secuencia`. Sin `RAD_LLAVE_SEUDONIMO`, la huella usa una llave fija de desarrollo |
 | `paginas_leidas` | Sin `fecha_recepcion` ni `insertado_en`: una fila por `solicitud_id, documento_id, pagina`, que la lectura nueva reemplaza |
@@ -144,7 +145,7 @@ Las columnas con datos personales llevan policy tags (column-level security) con
 
 | Nivel | Columnas |
 |---|---|
-| `dato_personal_sensible`: contenido de la solicitud, incluida la salud | `solicitudes.datos`; `fragmentos.texto`, `fragmentos.texto_compacto`, `fragmentos.palabras`, `fragmentos.vector`; `datos_extraidos.valor`, `datos_extraidos.cita`; `casos.datos`; `ejemplos_clasificacion.texto`, `ejemplos_clasificacion.vector` (seudonimizados, pero con contenido de salud) |
+| `dato_personal_sensible`: contenido de la solicitud, incluida la salud | `solicitudes.datos`; `fragmentos.texto`, `fragmentos.texto_compacto`, `fragmentos.palabras`, `fragmentos.vector`; `datos_extraidos.valor`, `datos_extraidos.cita`; `casos.datos`; `ejemplos_clasificacion.texto`, `ejemplos_clasificacion.vector`, `ejemplos_reclasificacion.texto`, `ejemplos_reclasificacion.respuesta`, `ejemplos_reclasificacion.vector` (seudonimizados, pero con contenido de salud) |
 | `dato_personal`: nombres de documentos, de funcionarios o de un registro público | `fragmentos.documento_nombre`, `paginas_leidas.documento_nombre`, `datos_extraidos.documento_nombre`, `eventos_auditoria.actor`, `parametros_negocio.usuario`, `verificaciones_externas.datos` |
 | `seudonimo`: huellas sin el valor en claro | `casos.huella_documento` (HMAC con llave), `referencias_recepcion.huella`, `verificaciones_externas.huella` (HMAC con llave) |
 
@@ -165,13 +166,16 @@ Estructura de `datos` (`Solicitud`):
 
 | Campo | Contenido |
 |---|---|
-| `id`, `canal`, `recibido_en`, `estado` | Identidad, canal (`correo`, `formulario_web`, `ventanilla` u `otro`), llegada al buzón o al canal y estado (`recibida`; el avance se lleva en la cola de análisis y en el caso) |
+| `id`, `canal`, `recibido_en`, `estado` | Identidad, canal (`correo`, `formulario_web`, `ventanilla`, `reclasificacion_pqrd`, `hilo_cerrado_sin_radicar` u `otro`), llegada al buzón o al canal y estado (`recibida`; el avance se lleva en la cola de análisis y en el caso) |
+| `enviado_en` | Fecha del encabezado `Date` del correo |
 | `remitente`, `remitente_nombre`, `asunto`, `cuerpo` | Correo o identificador del remitente, su nombre visible en el canal, asunto y texto normalizados, completos |
 | `campos` | Campos estructurados del formulario web (nombre → valor) |
 | `anexos[]` | `id`, `nombre`, `tipo_mime_declarado`, `tipo_mime_real`, `tamano_bytes`, `ruta_almacen`, `sha256`, `bloqueado`, `hallazgo_firma` (firma alterada, con algoritmo débil o revocada: el anexo se lee y se sube, y el caso va a revisión humana), `texto_oculto` (texto invisible con datos u órdenes: no se usa y el caso va a revisión humana), `id_sgdea`, `lectura` (`leido`, `protegido`, `danado`, `ilegible`, `no_soportado`, `incompleto`, `error_lectura`, `bloqueado`), `relectura` (solo con partes sin leer por tiempo: `partes[]` con `documento_id`, `pagina`, `corte`, `hasta` e `intentos`; `lectura_sin_tiempo`, el estado del anexo sin contar esas partes; `pendiente`, si a alguna le quedan intentos), `avisos` (códigos que dejó la lectura del anexo y de los documentos que trae dentro, sin repetir y en el orden en que aparecieron: `pagina_en_blanco`, `baja_calidad`, `texto_omitido`, `campo_ocr_dudoso`, `documento_desbloqueado`, `firma_valida`, `texto_oculto_omitido`, `excedido`, `error_lectura`, …) |
 | `id_externo` | Id del mensaje en el canal |
 | `clave_deduplicacion` | Huella del contenido (sha256) |
 | `duplicado_de` | Solicitud original si es un duplicado |
+| `instruccion_oculta` | La validación de seguridad halló instrucciones dirigidas a la IA: nunca se obedecen y el caso va a revisión |
+| `reclasificacion` | Solo en una reclasificación de PQRD: id y estado en SGDEA, número y fecha del radicado de PQRD, motivo, valores prellenados, asunto y correo originales, documentos del radicado (nombre, formato y tamaño), radicados de Medicina Laboral relacionados y correos ya recibidos del mismo original |
 | `hilo_cerrado` | Caso del mismo hilo de correo cerrado sin radicar: esta solicitud no lo reabre, entra como nueva y va al radicador con el motivo `hilo_cerrado_sin_radicar` |
 | `reclasificaciones` | Reclasificaciones de PQRD del mismo original que este correo: cuando el correo se radica, su número pasa a la propuesta de cada una |
 | `hilo_ajeno` | Caso del mismo hilo de correo que envió otra dirección: esta solicitud no lo modifica, entra como nueva y va al radicador con el motivo `hilo_de_otro_remitente` |
@@ -361,7 +365,8 @@ Estructura de `datos` (`Caso`):
 | `radicacion` | `exitoso`, `numero_radicado`, `desenlace`, `motivo`, `error`, `rechazos[]`, `id_sgdea`, `adjuntos_pendientes[]`, `intentos_adjuntos`, `intentos_verificacion`, `observaciones[]`, `anexos_incluidos[]` |
 | `formulario_enviado_en`, `intentos_formulario`, `proximo_envio_formulario`, `anexos_formulario[]` | Envío al formulario de SGDEA |
 | `conciliacion` | `estado`, `desde`, `proxima_consulta`, `intentos`, `motivo`, `metodo`, `origen`, `numero_radicado`, `expediente`, `estado_final`, `usuario`, `radicado_en`, `valores_finales`, `comparacion`, `conciliada_en` |
-| `cierre` | Solo en `cerrada_sin_radicar`: `causa` (código de `MotivoRevision`; hoy, `no_corresponde_al_area`), `tipo_gestion` y `subtipo` (qué es, si se sabe), `actor` (el radicador que lo confirmó), `cerrado_en` y `estado_previo`. Al cerrar, `conciliacion` y `proximo_envio_formulario` quedan vacíos: el caso sale de los pendientes y de la conciliación |
+| `propuesta` | Solo en `propuesta` (reclasificación de PQRD): `decision` (`aprobar` o `rechazar_no_ml`), `numero_pqrd`, `pertinencia` (si corresponde, confianza, motivo y reclasificaciones parecidas y rechazadas), `tipo_gestion`, `confianza_tipo`, `tipo_solicitud`, radicados relacionados (`duplicados`), correos del mismo original (`correos`) y sus radicados (`radicados_por_correo`), y lo confirmado, corregido, distinto, completado y faltante frente al prellenado (`confirmados`, `cambios`, `diferencias`, `completados`, `faltantes`) |
+| `cierre` | Solo en `cerrada_sin_radicar`: `causa` (código de `MotivoRevision`: `no_corresponde_al_area`), `tipo_gestion` y `subtipo` (trámite y categoría, si se saben), `actor` (el radicador que lo confirmó), `cerrado_en` y `estado_previo`. Al cerrar, `conciliacion` y `proximo_envio_formulario` quedan vacíos: el caso sale de los pendientes y de la conciliación |
 
 **Llave lógica:** `solicitud_id` (con `fecha_recepcion`). Relación 1 a 0..1 con `solicitudes`.
 
@@ -513,6 +518,25 @@ Estructura de `datos` (`Caso`):
 
 **Datos personales:** palabras sueltas sin vínculo con una persona (`interno`).
 
+### `ejemplos_reclasificacion`
+
+**Propósito.** Reclasificaciones de PQRD a Medicina Laboral ya decididas, seudonimizadas, con lo que respondió Medicina Laboral. P2 busca entre ellas las más parecidas a cada reclasificación pendiente para proponer aprobarla o rechazarla ([`arquitectura.md`](arquitectura.md#reclasificaciones-de-pqrd)). La escribe solo la carga (`cli cargar-reclasificaciones`, [`operacion.md`](operacion.md#reclasificaciones-decididas)); solo agregar, con la misma lectura que `ejemplos_clasificacion` y la seudonimización de `ejemplos_lexico`. Sin partición.
+
+| Columna | Tipo | Obligatoria | Descripción |
+|---|---|---|---|
+| `ejemplo_id` | STRING | Sí | Seudónimo estable de la reclasificación (sha256); su número no se guarda |
+| `texto` | STRING | Sí | Asunto, texto y motivo de la reclasificación, seudonimizados |
+| `tipo_gestion` | STRING | Sí | `medicina_laboral` (aceptada) o `no_medicina_laboral` (rechazada) |
+| `subtipo` | STRING | No | Tipo de solicitud |
+| `tipo_remitente` | STRING | No | Tipo de remitente |
+| `fecha_radicacion` | DATE | No | Día de la respuesta de Medicina Laboral |
+| `respuesta` | STRING | No | Motivo del rechazo, seudonimizado |
+| `vector` | ARRAY<FLOAT64> | No | Vector del texto |
+| `modelo_vector` | STRING | Sí | Modelo del vector |
+| `cargado_en` | TIMESTAMP | Sí | Momento de la carga |
+
+**Datos personales:** seudonimizados; el texto y la respuesta pueden conservar contenido de salud (`dato_personal_sensible`).
+
 ## Volumen y costo estimado
 
 ### Supuestos
@@ -548,6 +572,7 @@ Estructura de `datos` (`Caso`):
 | `verificaciones_externas` (solo activa) | hasta unas 720 (dos consultas por caso que la necesita, sin contar la caché) | 0,2 KB | 0,14 MB | 3 MB |
 | `candados_corrida` · `parametros_negocio` | fijas · una por cambio | — | — | — |
 | `ejemplos_clasificacion` (opcional) | fija: unos 24.000 radicados de seis meses; crece solo con una carga nueva | 7,5 KB (6,1 KB son el vector) | — | ≈ 180 MB en total |
+| `ejemplos_lexico` · `ejemplos_reclasificacion` (opcionales) | fijas: crecen solo con una carga nueva | — | — | pequeñas frente a `ejemplos_clasificacion` |
 | **Total BigQuery** | | | **≈ 214 MB** | **≈ 4,5 GB** (≈ 107 GB en 24 meses) |
 | Cloud Storage | 1.368 objetos | 0,66 MB en promedio | 900 MB | 18,9 GB (≈ 454 GB en 24 meses) |
 
@@ -578,7 +603,7 @@ Fijo por día: P1 288 × 3 U ≈ 8,6 GB; P2 720 × 8 U ≈ 57,6 GB (hasta 64,8 G
 | Reclamo, escrituras del caso y liberación | `casos` | 1 lectura y 4 o 5 `MERGE` (el caso escrito se relee de memoria) |
 | Solicitud, fragmentos con su vector, datos extraídos y lectura completa | `solicitudes`, `fragmentos`, `datos_extraidos`, `lecturas_completas` | 1 consulta |
 | Fragmentos citados por los datos de P1 y por la IA, padres y verificación de citas | `fragmentos` | En memoria |
-| Búsqueda híbrida (una consulta por campo y por tipo de gestión, con expansión y respaldo) | `fragmentos` | En memoria |
+| Búsqueda híbrida (una consulta por campo y por trámite, con expansión y respaldo) | `fragmentos` | En memoria |
 | Motivos de anexos en cuarentena (solo con anexos bloqueados) | `eventos_auditoria` (ventana de 400 días) | 0 o 1 |
 | Ejemplos de clasificación, con `RAD_EJEMPLOS_CLASIFICACION=true`: lectura completa del índice la primera vez que la corrida clasifica; las búsquedas siguientes, en memoria | `ejemplos_clasificacion` | 1 por corrida (≈ 180 MB) |
 | Caché de la verificación externa (solo activa y si la fuente institucional no confirmó la identidad) | `verificaciones_externas` (particiones de la vigencia) | 0 o 1, más una inserción por streaming |
@@ -690,6 +715,6 @@ Reglas de coherencia al fijar los plazos:
    bq query --use_legacy_sql=false --location="$REGION" "$(cat esquema_ambiente.sql)"
    ```
 
-   El script crea el dataset, las trece tablas y las filas iniciales de `candados_corrida` (`p1` y `p2`). Se puede repetir: todas las sentencias son `IF NOT EXISTS` y las filas fijas se insertan solo si no existen.
+   El script crea el dataset, las quince tablas y las filas iniciales de `candados_corrida` (`p1` y `p2`). Se puede repetir: todas las sentencias son `IF NOT EXISTS` y las filas fijas se insertan solo si no existen.
 
 3. Aplicar fuera del script: policy tags sobre las columnas de la tabla de niveles de [Tablas](#tablas) (por cada tabla: `bq show --schema --format=prettyjson PROYECTO:DATASET.tabla > tabla.json`, agregar `"policyTags": {"names": ["<id del policy tag>"]}` a cada columna y `bq update PROYECTO:DATASET.tabla tabla.json`), permisos por cuenta de servicio ([`despliegue.md`](despliegue.md#cuentas-de-servicio-permisos-mínimos)), time travel del dataset y, cuando la entidad lo defina, la retención (`infra/bigquery/retencion.sql`).

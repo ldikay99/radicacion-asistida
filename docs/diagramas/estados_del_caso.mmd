@@ -10,6 +10,7 @@ stateDiagram-v2
     state "Esperando documento" as EsperandoDocumento
     state "Error" as Error
     state "Cerrada sin radicar" as CerradaSinRadicar
+    state "Propuesta" as Propuesta
 
     [*] --> EnAnalisis: P2 reclama una solicitud lista
 
@@ -17,6 +18,7 @@ stateDiagram-v2
     EnAnalisis --> EnviadaFormulario: algún motivo de revisión
     EnAnalisis --> EsperandoDocumento: falta un obligatorio<br/>por un documento
     EnAnalisis --> Error: error propio del caso
+    EnAnalisis --> Propuesta: reclasificación de PQRD
 
     Asignada --> Aplazada: marca por verificar<br/>antes de cada envío
 
@@ -43,6 +45,15 @@ stateDiagram-v2
     EnviadaFormulario --> CerradaSinRadicar: el radicador confirma<br/>que no corresponde
     EsperandoDocumento --> CerradaSinRadicar: el radicador confirma<br/>que no corresponde
     CerradaSinRadicar --> [*]
+
+    Propuesta --> Propuesta: lectura nueva o radicado<br/>del mismo correo (se agrega el número)
+    Propuesta --> [*]: el radicador aprueba o rechaza<br/>en SGDEA
+
+    note right of Propuesta
+        No se radica ni se publica en el
+        formulario: el sistema solo propone
+        aprobar o rechazar.
+    end note
 
     note right of CerradaSinRadicar
         Nada va a SGDEA, no se concilia

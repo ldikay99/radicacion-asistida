@@ -48,11 +48,12 @@ Dos excepciones al sentido de las flechas, ambas importaciones directas: `seguri
 | Módulo | Responsabilidad |
 |---|---|
 | `pipeline.py` | Orden de los pasos de P1 |
-| `registro.py` · `correo.py` | Normalizan lo recibido y guardan los originales |
+| `registro.py` · `correo.py` | Normalizan lo recibido, guardan los originales y deduplican por id, contenido y original citado |
+| `hilos.py` · `autenticacion.py` | Quién puede sumar mensajes al hilo de un caso, y resultado de la autenticación del correo |
 | `lectura.py` · `relectura.py` | Qué se lee primero y cómo, y relectura de lo que quedó sin leer por tiempo |
 | `lectores.py` | Un solo grupo de lectores de páginas para todos los anexos |
 | `formatos/` | Un extractor por familia de archivo (PDF, imágenes, Office, hojas, OpenDocument, iWork, RTF, texto, HTML, correos, comprimidos, firmados), en proceso aislado (`aislamiento.py`), más despacho por tipo real y apertura con clave |
-| `ocr/` | Preparación y diagnóstico de la imagen (`preprocesamiento.py`, `diagnostico.py`), cascada de lectura con reintentos y lectura de tarjetas (`cascada.py`), campos críticos (`campos.py`) y calidad del texto (`metricas.py`) |
+| `ocr/` | Preparación y diagnóstico de la imagen (`preprocesamiento.py`, `diagnostico.py`), cascada de lectura con reintentos y lectura de tarjetas (`cascada.py`), campos críticos (`campos.py`), lectura por posición de rótulos y tablas (`disposicion.py`) y calidad del texto (`metricas.py`) |
 | `extraccion.py` · `fragmentacion.py` | Datos por reglas con su cita, y división del texto en fragmentos |
 | `juntas_regionales.yaml` | Catálogo de juntas de calificación y su NIT |
 
@@ -62,7 +63,8 @@ Dos excepciones al sentido de las flechas, ambas importaciones directas: `seguri
 |---|---|
 | `pipeline.py` · `casos.py` | Orden de los pasos de P2 y reclamo de casos con vencimiento y versión |
 | `recuperacion.py` · `herramientas.py` | Mapa de la solicitud que ve la IA y sus dos herramientas de lectura (buscar y leer) |
-| `clasificacion.py` · `sugerencia.py` · `respuesta_ia.py` | Pedidos a la IA (tipo de gestión; datos) y lectura tolerante de su respuesta |
+| `clasificacion.py` · `sugerencia.py` · `respuesta_ia.py` | Pedidos a la IA (trámite y tipo de solicitud; datos) y lectura tolerante de su respuesta |
+| `reclasificacion.py` · `pertinencia.py` | Propuesta de una reclasificación de PQRD y consulta de si corresponde a Medicina Laboral |
 | `capas.py` · `validacion.py` · `confianza.py` | Valor final de cada campo por fuentes, control de citas y nivel de confianza |
 | `repeticiones.py` · `lugares.py` | En cuántos documentos aparece un dato, y municipio escrito junto a una dirección |
 | `fuentes.py` · `verificacion.py` | Datos maestros institucionales y registros públicos |
@@ -72,15 +74,15 @@ Dos excepciones al sentido de las flechas, ambas importaciones directas: `seguri
 
 | Módulo | Responsabilidad |
 |---|---|
-| `base_conocimiento/` | Solicitudes, fragmentos y casos en SQLite (`sqlite_local.py`) o BigQuery (`bigquery.py`, `consultas_bigquery.py`, `vista.py`), búsqueda híbrida (`recuperacion.py`) e índice de ejemplos de clasificación (`ejemplos.py`) |
+| `base_conocimiento/` | Solicitudes, fragmentos y casos en SQLite (`sqlite_local.py`) o BigQuery (`bigquery.py`, `consultas_bigquery.py`, `vista.py`), búsqueda híbrida (`recuperacion.py`) e índice de ejemplos de clasificación y de reclasificaciones (`ejemplos.py`) |
 | `campos/` | Esquema de los campos (`esquemas/campos.yaml`), validadores, personas, contacto, documentos, ubicación (DIVIPOLA), reenvíos y catálogos de SGDEA |
-| `reglas/` | Tipos de gestión, áreas y asignación determinista |
+| `reglas/` | Trámites, tipos de solicitud, áreas y asignación determinista |
 | `seguridad/` | Validación de anexos, contenido activo, instrucciones y texto ocultos, URL y enmascarado de datos personales |
 | `transversal/` | Auditoría, registros, alertas, avance en vivo y resiliencia |
-| `adaptadores/` | Implementaciones de los puertos: locales, Google Cloud, SGDEA, Microsoft Graph, IA, OCR y registros públicos (`registros/`) |
-| `evaluacion/` | Corpus, bancos de prueba (lectura, campos, casos reales) y métricas |
+| `adaptadores/` | Implementaciones de los puertos: locales, Google Cloud, SGDEA y su réplica en BigQuery (reclasificaciones, formulario web e historial de las entidades), Microsoft Graph, IA, OCR y registros públicos (`registros/`) |
+| `evaluacion/` | Corpus, bancos de prueba (lectura, disposición, campos, casos reales) y métricas |
 | `servicio/` | API HTTP (`api.py`), trabajos por turnos (`gestor.py`), procesamiento (`procesador.py`), solicitudes recibidas y entregas |
-| `app/` | `job_p1`, `job_p2`, `ejecutar` (entrada de la imagen), `contenedor` (ensamblado), `exclusion`, `carga_ejemplos` y `cli` |
+| `app/` | `job_p1`, `job_p2`, `ejecutar` (entrada de la imagen), `contenedor` (ensamblado), `exclusion`, `carga_ejemplos`, `carga_reclasificaciones` y `cli` ([comandos](operacion.md#línea-de-comandos)) |
 
 ## Interfaz web `demo`
 
@@ -89,9 +91,10 @@ Dos excepciones al sentido de las flechas, ambas importaciones directas: `seguri
 | `servidor.py` · `static/` | API local ([`servicio.md`](servicio.md#herramienta-de-pantalla-demoservidorpy)) y pantallas |
 | `motor.py` | Corridas de P1 y P2 sobre el gestor de trabajos del servicio, resultados guardados y turnos |
 | `bandeja.py` · `casos.py` · `buzon.py` · `correo.py` | Casos ficticios o de una carpeta, buzones conectados y lectura de correos |
+| `reclasificaciones.py` · `formulario_web.py` · `consulta_periodica.py` | Pestañas de reclasificaciones de PQRD y de formulario web, que se consultan cada cierto tiempo en la réplica |
 | `automatico.py` · `llaves.py` | Proceso automático e interruptores |
 | `radicacion_real.py` · `radicacion_demo.py` | Radicación pedida por una persona, y la simulada que se detiene antes de salir |
-| `edicion.py` | Corrección de datos por la persona, con su validador |
+| `edicion.py` · `cierre.py` | Corrección de datos por la persona, con su validador, y cierre sin radicar |
 | `vista.py` · `presentacion.py` · `paginas.py` · `ubicacion.py` | Resultado en lenguaje de negocio, imágenes de página y ubicación de cada cita |
 | `entorno.py` · `firma_demo.py` · `datos/` | Candado de ambiente local, firma de demostración y datos institucionales ficticios |
 | `pruebas/` | Pruebas de la interfaz |

@@ -35,10 +35,10 @@ Validación al arrancar, fuera de `local`:
 | `RAD_REGION_GCP` | No | `us-east1` | Región de Vertex AI: IA, vectores y visión | `us-east1` |
 | `RAD_DATASET_BIGQUERY` | P1, P2 | — | Dataset de la base de conocimiento | `radicacion_prd` |
 | `RAD_BUCKET_DOCUMENTOS` | P1, P2 | — | Bucket de los documentos originales | `proyecto-prd-radicacion-documentos` |
-| `RAD_REPLICA_SGDEA_PROYECTO` | No | — | Proyecto de la réplica de SGDEA en BigQuery, en solo lectura. Con él, P2 y el servicio saben con qué correos y con qué ubicación, dirección y teléfono se ha radicado a cada entidad ([`arquitectura.md`](arquitectura.md#resolución-de-campos)), y P1 recibe las reclasificaciones de PQRD pendientes ([`arquitectura.md`](arquitectura.md#reclasificaciones-de-pqrd)). Sin él, no se usa esa historia ni se reciben reclasificaciones. También lo usan `cli cargar-ejemplos` y `cli cargar-reclasificaciones`. Permiso: [`despliegue.md`](despliegue.md#cuentas-de-servicio-permisos-mínimos) | `proyecto-replica` |
+| `RAD_REPLICA_SGDEA_PROYECTO` | No | — | Proyecto de la réplica de SGDEA en BigQuery, en solo lectura. Con él, P2 y el servicio saben con qué correos y con qué ubicación, dirección y teléfono se ha radicado a cada entidad ([`arquitectura.md`](arquitectura.md#resolución-de-campos)), P1 recibe las reclasificaciones de PQRD pendientes ([`arquitectura.md`](arquitectura.md#reclasificaciones-de-pqrd)) y P2 cruza cada correo con los radicados del formulario web ([`arquitectura.md`](arquitectura.md#formulario-web)). Sin él, no se usa esa historia, no se reciben reclasificaciones y el cruce no se hace (queda auditado). También lo usan `cli cargar-ejemplos` y `cli cargar-reclasificaciones`. Permiso: [`despliegue.md`](despliegue.md#cuentas-de-servicio-permisos-mínimos) | `proyecto-replica` |
 | `RAD_REPLICA_SGDEA_DATASET` | No | `bronce_gcpprolinktic` | Dataset de la réplica | `bronce_gcpprolinktic` |
-| `RAD_FORMULARIO_WEB_DIAS` | No | `3` | Días hacia atrás de los radicados del formulario web que se revisan ([`arquitectura.md`](arquitectura.md#formulario-web)) | `3` |
-| `RAD_FORMULARIO_WEB_USUARIO` | No | — | Usuario de sistema con que el formulario web crea los radicados en SGDEA. Con él se distingue lo que cargó una persona en el canal web | `1234` |
+| `RAD_FORMULARIO_WEB_DIAS` | No | `3` | Días hacia atrás de los radicados del formulario web que muestra la pestaña «Formulario web» de la interfaz ([`arquitectura.md`](arquitectura.md#formulario-web)) | `3` |
+| `RAD_FORMULARIO_WEB_USUARIO` | No | — | Código del usuario de sistema con que el formulario web crea los radicados en SGDEA. Con él, el cruce de P2 con el correo solo cuenta los radicados del formulario y la interfaz distingue lo que cargó una persona en el canal web | `1234` |
 | `RAD_BIGQUERY_MAX_BYTES` | No | `1073741824` (1 GiB) | Tope de bytes facturables por consulta; la que lo supera falla en lugar de cobrarse | `1073741824` |
 | `RAD_LLAVE_AUDITORIA` | P1, P2 | — | **Secreto.** Llave aleatoria de 32 bytes o más del sello HMAC-SHA256 de cada evento de auditoría | Secret Manager |
 | `RAD_LLAVES_AUDITORIA_ANTERIORES` | P2 | `[]` | **Secreto.** Lista JSON con las llaves de auditoría retiradas (32 bytes o más cada una): lo sellado con ellas se sigue verificando | Secret Manager |
@@ -89,11 +89,11 @@ Validación al arrancar, fuera de `local`:
 | `RAD_PRESUPUESTO_OCR_PAGINA_S` | No | `90` | Plazo de lectura de una página; mínimo 10 | `90` |
 | `RAD_DOCUMENTAI_PROCESADOR` | Con `documentai` | — | Id del procesador Enterprise Document OCR | `0123456789abcdef` |
 | `RAD_DOCUMENTAI_REGION` | No | `us` | `us` o `eu` | `us` |
-| `RAD_VISION_REGIONES` | No | `false` | Visión de IA sobre recortes de baja confianza, siempre para revisión humana | `false` |
-| `RAD_PROVEEDOR_IA` | P2, Servicio | `simulado` (solo local) | `gemini`: Gemini en Vertex AI con la identidad de la máquina ([IA](#ia-en-vertex-ai)); `vertex` es el mismo proveedor | `gemini` |
-| `RAD_MODELO_IA` | No | `gemini-2.5-flash` | Modelo de Gemini en Vertex AI; también la visión | `gemini-2.5-flash` |
-| `RAD_TIMEOUT_IA_S` | No | `30` | Tiempo máximo por llamada a Gemini | `30` |
-| `RAD_EJEMPLOS_CLASIFICACION` | No | `false` | Agrega a la clasificación los radicados históricos parecidos ([`arquitectura.md`](arquitectura.md#base-de-conocimiento)) | `false` |
+| `RAD_VISION_REGIONES` | No | `false` | Visión de la IA sobre recortes de baja confianza, siempre para revisión humana | `false` |
+| `RAD_PROVEEDOR_IA` | P2, Servicio | `simulado` (solo local) | `gemini`: la IA en Vertex AI con la identidad de la máquina ([IA](#ia-en-vertex-ai)); `vertex` es el mismo proveedor | `gemini` |
+| `RAD_MODELO_IA` | No | `gemini-2.5-flash` | Modelo de la IA en Vertex AI; también el de la visión | `gemini-2.5-flash` |
+| `RAD_TIMEOUT_IA_S` | No | `30` | Tiempo máximo por llamada a la IA | `30` |
+| `RAD_EJEMPLOS_CLASIFICACION` | No | `false` | Agrega a la clasificación los radicados históricos parecidos ([`arquitectura.md`](arquitectura.md#resolución-de-campos), «Casos históricos parecidos») | `false` |
 | `RAD_EJEMPLOS_CLASIFICACION_K` | No | `5` | Casos históricos por solicitud | `5` |
 | `RAD_LOTE_ANALISIS` | No | `50` | Solicitudes como máximo por corrida de P2 | `50` |
 | `RAD_LOTE_PENDIENTES` | No | `100` | Casos como máximo por grupo de pendientes | `100` |
@@ -141,7 +141,7 @@ Validación al arrancar, fuera de `local`:
 
 ### IA en Vertex AI
 
-La IA es Gemini en Vertex AI (`RAD_PROVEEDOR_IA=gemini`). Entra con la identidad de la máquina: la cuenta de servicio del job o del servicio en Google Cloud y, en una estación, las credenciales por defecto de la aplicación. No hay claves de API. Usa el proyecto `RAD_PROYECTO_GCP` y la región `RAD_REGION_GCP`; la visión y los vectores van por la misma vía. `python -m radicacion.app.cli probar-ia` le hace una consulta ficticia y muestra si funciona o la causa de la falla.
+La IA corre en Vertex AI (`RAD_PROVEEDOR_IA=gemini`, modelo `RAD_MODELO_IA`). Entra con la identidad de la máquina: la cuenta de servicio del job o del servicio en Google Cloud y, en una estación, las credenciales por defecto de la aplicación. No hay claves de API. Usa el proyecto `RAD_PROYECTO_GCP` y la región `RAD_REGION_GCP`; la visión y los vectores van por la misma vía. `python -m radicacion.app.cli probar-ia` le hace una consulta ficticia y muestra si funciona o la causa de la falla.
 
 ### Solo desarrollo, evaluación y pruebas
 
@@ -181,11 +181,11 @@ Van dentro de la imagen: un cambio requiere una versión nueva y su despliegue.
 
 | Archivo | Contenido |
 |---|---|
-| `radicacion/reglas/catalogos/tipos_gestion.yaml` | Tipos de gestión y subtipos, con descripción, palabras guía y código de SGDEA del subtipo |
-| `radicacion/reglas/catalogos/areas.yaml` | Área responsable por tipo de gestión |
+| `radicacion/reglas/catalogos/tipos_gestion.yaml` | Trámites y tipos de solicitud, con descripción, palabras guía y código de SGDEA del tipo de solicitud; incluye el catálogo `no_corresponde`, con las categorías de lo que no es de Medicina Laboral |
+| `radicacion/reglas/catalogos/areas.yaml` | Área responsable por trámite |
 | `radicacion/reglas/catalogos/reglas_medicina_laboral.yaml` | Oficinas y reglas de asignación de Medicina Laboral, evaluadas en orden (la primera que aplica decide) |
 | `radicacion/reglas/catalogos/empresas_proveedores.csv` | NIT de empresas proveedoras usados por las reglas de asignación |
-| `radicacion/campos/esquemas/campos.yaml` | Campos de cada tipo de gestión: fuentes en orden de prioridad, obligatoriedad, validador y nombre en el DTO de SGDEA |
+| `radicacion/campos/esquemas/campos.yaml` | Campos de cada trámite: fuentes en orden de prioridad, obligatoriedad, validador y nombre en el DTO de SGDEA |
 | `radicacion/campos/catalogos/sgdea.yaml` | Rutas de los servicios de SGDEA, código del canal "Mail - AI" por trámite (`canal_radicacion`), valores fijos de la radicación, campos que se omiten sin dato, carga previa de soportes (`almacenamiento`: módulo, límites y extensiones), regla de constancia y oficina automática, códigos que no se radican por API, clasificación de errores, textos de la trazabilidad, claves de respuesta, paginación y llave de idempotencia ([`integracion_sgdea.md`](integracion_sgdea.md#convenciones-comunes)) |
 | `radicacion/campos/catalogos/valores.yaml` | Valores internos de los campos con catálogo cerrado (género, tipo de remitente, tipo de evento), sus formas de escritura y su código de SGDEA: común (`codigo_sgdea`) o propio de cada trámite (`codigo_sgdea_por_tramite`, p. ej. el tipo de remitente) |
 | `radicacion/campos/catalogos/tipos_documento.yaml` | Tipos de documento, formato (longitud válida y de revisión), sigla de la consulta de personas, código de SGDEA común y por trámite, y longitud máxima del número en SGDEA (`longitud_maxima_sgdea`) |

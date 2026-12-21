@@ -1,5 +1,7 @@
 # Operación
 
+Cómo se opera el sistema en cada ambiente. Los identificadores y documentos de los ejemplos son ficticios.
+
 ## Cómo opera
 
 Dos Cloud Run Jobs programados ([`despliegue.md`](despliegue.md#cloud-run-jobs)); cada uno corre en exclusión, así que una ejecución encimada termina sin trabajar.
@@ -23,6 +25,7 @@ Dos Cloud Run Jobs programados ([`despliegue.md`](despliegue.md#cloud-run-jobs))
 | Caso `aplazada` | Se retoma solo en `pendientes`. Si persiste con `RAD-SGDEA-CONFIGURACION`, corregir la configuración indicada |
 | Radicación por verificar | No se reenvía nunca: se busca el radicado por la referencia de la solicitud ([`arquitectura.md`](arquitectura.md#radicación-sin-duplicados)). Agotadas las verificaciones, el caso va al formulario con advertencia (`RAD-RADICACION-AMBIGUA`) y el radicador comprueba en SGDEA antes de radicar |
 | Caso `esperando_documento` | El radicador pide el documento a la persona; al llegar como complemento, P1 deja lectura nueva y P2 reevalúa |
+| Caso `propuesta` | Reclasificación de PQRD: el radicador la aprueba o la rechaza en SGDEA con la propuesta a la vista. El sistema no hace nada más ([`arquitectura.md`](arquitectura.md#reclasificaciones-de-pqrd)) |
 | Caso que no corresponde a Medicina Laboral | Si el radicador lo confirma: `gcloud run jobs execute JOB_P2 --region="$REGION" --wait --args="python,-m,radicacion.app.cli,cerrar-sin-radicar,SOLICITUD,--por,USUARIO"` (opcional `--categoria`, del catálogo `no_corresponde`). Queda `cerrada_sin_radicar`: no se envía nada a SGDEA ni se concilia. Un correo nuevo del mismo hilo entra como solicitud nueva con el motivo `hilo_cerrado_sin_radicar` |
 | Caso `error` | Error propio del caso (`RAD-P2-ERROR-CASO`): revisar `exception`; se reevalúa con lectura nueva |
 | Motivo `ia_no_disponible` | La IA no respondió; la causa está en el evento de auditoría `falla_ia`. `cli probar-ia` hace una consulta de prueba a la IA configurada |
@@ -83,7 +86,7 @@ Al terminar, cada corrida que trabaja escribe un registro `INFO` con `evento` y 
 | `fases_interrumpidas` | Fases que no pudieron listar o recorrer sus casos |
 | `llamadas_ia` | Llamadas hechas al proveedor de IA, incluidos los reintentos |
 | `duracion_s` | Duración de la corrida |
-| `fases` | Contadores detallados de `analisis`, `pendientes` y `conciliacion`; en `analisis`, `cerradas` cuenta los casos cerrados sin radicar que recibieron lectura nueva y no se reevaluaron |
+| `fases` | Contadores detallados de `analisis`, `pendientes` y `conciliacion`. En `analisis`, `propuestas` cuenta las reclasificaciones de PQRD analizadas, y `cerradas`, los casos cerrados sin radicar que recibieron lectura nueva y no se reevaluaron |
 
 Una fase interrumpida (por ejemplo, BigQuery no responde al listar) no impide las demás fases de la corrida.
 
@@ -93,9 +96,31 @@ Una fase interrumpida (por ejemplo, BigQuery no responde al listar) no impide la
 |---|---|---|
 | `0` | Corrida terminada, o ejecución omitida por el candado | Corrida terminada, o ejecución omitida por el candado |
 | `1` | Falla al arrancar (`RAD-P1-CORRIDA-FALLIDA`), o corrida con errores sin ningún mensaje atendido | Falla al arrancar (`RAD-P2-CORRIDA-FALLIDA`), o corrida cuyos errores igualan o superan los casos atendidos en sus tres fases |
-| `2` | `RAD_JOB` vacío o distinto de `p1`, `p2` y `servicio` (punto de entrada de la imagen) | Igual que P1 |
+| `2` | `RAD_JOB` vacío o distinto de `p1`, `p2` y `servicio`, o `RAD_AMBIENTE` vacía (punto de entrada de la imagen) | Igual que P1 |
 
-Los comandos de la línea de comandos local (`procesar`, `estado`, `bandeja`, `conciliar`, `auditoria`, `recalcular-huellas`, `probar-ia`) están en el [`README.md`](../README.md#arranque-rápido).
+## Línea de comandos
+
+`python -m radicacion.app.cli <comando>`. En Google Cloud se ejecuta con la imagen del job, por ejemplo `gcloud run jobs execute JOB_P2 --region="$REGION" --wait --args="python,-m,radicacion.app.cli,<comando>,..."`.
+
+| Comando | Para qué | Detalle |
+|---|---|---|
+| `procesar [CARPETA]` | Corre P1 y luego P2 en el mismo proceso sobre los mensajes de una carpeta (por defecto, `RAD_DIR_ENTRADA`) | [`README.md`](../README.md#correrlo-localmente) |
+| `estado SOLICITUD` | Muestra el caso completo | — |
+| `bandeja` | Lista los casos enviados al formulario de validación local | — |
+| `conciliar` | Simula la radicación del radicador en local y concilia | [`arquitectura.md`](arquitectura.md#conciliación) |
+| `cerrar-sin-radicar SOLICITUD --por USUARIO [--categoria CATEGORIA]` | Cierra un caso que el radicador confirmó que no corresponde a Medicina Laboral | [Estados que requieren atención](#estados-que-requieren-atención) |
+| `auditoria [--solicitud ID] [--desde FECHA --hasta FECHA] [--resguardo [DATASET] --instantanea FECHA]` | Verifica la integridad del historial de decisiones | [Auditoría de un caso](#auditoría-de-un-caso) |
+| `recalcular-huellas` | Recalcula la huella del documento de los casos con conciliación pendiente tras cambiar `RAD_LLAVE_SEUDONIMO` | [`modelo_datos.md`](modelo_datos.md#casos) |
+| `probar-ia` | Hace una consulta ficticia a la IA configurada y dice si funciona | [`configuracion.md`](configuracion.md#ia-en-vertex-ai) |
+| `cargar-ejemplos --desde FECHA --hasta FECHA` | Carga el índice de radicados históricos para la clasificación | [Índice de ejemplos](#índice-de-ejemplos-de-clasificación) |
+| `cargar-reclasificaciones --desde FECHA --hasta FECHA` | Carga el índice de reclasificaciones de PQRD ya decididas | [Reclasificaciones decididas](#reclasificaciones-decididas) |
+| `evaluar` | Evalúa clasificación, campos y decisión automática | [Evaluación de calidad](#evaluación-de-calidad) |
+| `evaluar-ocr` | Banco de pruebas del OCR | [Banco de pruebas del OCR](#banco-de-pruebas-del-ocr) |
+| `evaluar-disposicion` | Banco de la lectura por posición | [Banco de disposición del OCR](#banco-de-disposición-del-ocr) |
+| `evaluar-campos` | Banco de campos de radicación, de punta a punta | [Banco de campos de radicación](#banco-de-campos-de-radicación) |
+| `evaluar-reales --casos CARPETA` | Evaluación con casos reales contra su radicado final | [Evaluación con casos reales](#evaluación-con-casos-reales) |
+
+Fechas en formato `AAAA-MM-DD`.
 
 ## Catálogo de eventos y alertas
 
@@ -164,7 +189,7 @@ WHERE fecha_evento >= DATE_SUB(CURRENT_DATE(), INTERVAL 30 DAY) AND solicitud_id
 ORDER BY momento;
 ```
 
-Etapas en el orden en que ocurren: `p1.registro`, `p1.seguridad`, `p1.lectura`, `p2.recuperacion`, `p2.sugerencia` (`recibida`, `falla_ia`, `descartada_formato`…), `p2.validacion`, `p2.verificacion` (registros públicos), `p2.confianza` (la acción es la ruta, `automatica` o `radicador`, con el umbral y los motivos), `p2.asignacion`, `p2.radicacion` (`radicado_recibido`, `radicada`, `complemento_registrado`…), `p2.radicador` (`enviado_formulario`, `falla_envio_formulario`), `p2.analisis` (`reevaluacion_omitida`, `error_del_caso`, `caso_reclamado_por_otro`…) y `p2.conciliacion` (`conciliada`, `no_conciliada`, `sin_conciliar`).
+Etapas en el orden en que ocurren: `p1.registro`, `p1.seguridad`, `p1.lectura`, `p2.recuperacion`, `p2.sugerencia` (`recibida`, `falla_ia`, `descartada_formato`, `ejemplos_recuperados`…), `p2.validacion`, `p2.verificacion` (registros públicos), `p2.duplicados` (`formulario_web_consultado`, `formulario_web_no_disponible`, `formulario_web_sin_consultar`), `p2.reclasificacion` (`pertinencia`, `propuesta`, `propuesta_con_radicado_por_correo`), `p2.confianza` (la acción es la ruta, `automatica` o `radicador`, con el umbral y los motivos), `p2.asignacion`, `p2.radicacion` (`radicado_recibido`, `radicada`, `complemento_registrado`…), `p2.radicador` (`enviado_formulario`, `falla_envio_formulario`, `cerrada_sin_radicar`), `p2.analisis` (`reevaluacion_omitida`, `error_del_caso`, `caso_reclamado_por_otro`…) y `p2.conciliacion` (`conciliada`, `no_conciliada`, `sin_conciliar`).
 
 La integridad del historial se verifica con `python -m radicacion.app.cli auditoria`: sin opciones recorre los últimos 30 días (en el ambiente local, toda la cadena); `--solicitud ID` verifica una solicitud y `--desde` y `--hasta` (AAAA-MM-DD) un rango. El informe lista los eventos alterados, los repetidos (copias exactas, que se cuentan una sola vez) y los guardados en una fecha distinta de la suya. `--resguardo [DATASET] --instantanea AAAA-MM-DD` compara además con la instantánea de ese día y lista los eventos que ya no están. Sale con código 1 si encuentra una alteración, un evento fuera de fecha o un faltante. Detección y recuperación en [`despliegue.md`](despliegue.md#protección-de-la-auditoría).
 
@@ -406,7 +431,7 @@ gcloud storage rm --recursive "gs://BUCKET/documentos/sol_0123456789abcdef/"
 
 Mide la calidad de la clasificación, de los campos y de la decisión de radicación automática, fuera de línea.
 
-Con el entorno virtual activo ([`README.md`](../README.md#arranque-rápido)):
+Con el entorno virtual activo ([`README.md`](../README.md#correrlo-localmente)):
 
 ```bash
 python -m radicacion.app.cli evaluar                        # corpus sintético
@@ -419,7 +444,7 @@ python -m radicacion.app.cli evaluar --escaneos --ocr tesseract   # escaneos deg
 |---|---|---|
 | `--umbral` | Umbral de la corrida | `umbral_confianza` vigente (local) |
 | `--tolerancia` | Tasa máxima de radicación automática equivocada aceptada para recomendar el umbral | `0` |
-| `--ia` | `simulado` o `gemini` (Gemini en Vertex AI, con costo; exige `RAD_PROYECTO_GCP`) | `simulado` |
+| `--ia` | `simulado` o `gemini` (la IA en Vertex AI, con costo; exige `RAD_PROYECTO_GCP`) | `simulado` |
 | `--ocr` | `simulado` (textos del corpus) o `tesseract` (OCR local) | `simulado` |
 | `--escaneos` | Sin corpus: genera el corpus sintético de escaneos degradados en lugar del general | — |
 | `--limite` | Casos conciliados como máximo (`--conciliacion`) | `1000` |
@@ -431,11 +456,11 @@ Con un corpus, P1 y P2 corren en local con una base de conocimiento temporal, SG
 
 | Métrica | Definición |
 |---|---|
-| Exactitud de clasificación | Tipo de gestión (y subtipo) sugerido igual al esperado |
+| Exactitud de clasificación | Trámite (y tipo de solicitud) sugerido igual al esperado |
 | Precisión por campo | Valores sugeridos correctos / valores sugeridos |
 | Cobertura por campo | Valores sugeridos correctos / valores esperados |
 | Tasa de radicación automática | Solicitudes radicadas automáticamente / total |
-| **Tasa de radicación automática equivocada** | Radicaciones automáticas con tipo, subtipo o algún campo distinto del esperado, o que debían ir al formulario / radicaciones automáticas. También se informa sobre el total |
+| **Tasa de radicación automática equivocada** | Radicaciones automáticas con trámite, tipo de solicitud o algún campo distinto del esperado, o que debían ir al formulario / radicaciones automáticas. También se informa sobre el total |
 | Motivos de envío al formulario | Conteo por código de motivo de revisión |
 | Curva de umbral | Para cada umbral de 0,80 a 0,99: % de radicación automática y % de radicación automática equivocada |
 | Umbral recomendado | Umbral más bajo de la curva cuya tasa de radicación automática equivocada no supera `--tolerancia` |
@@ -468,7 +493,7 @@ corpus/
 | Campo | Contenido |
 |---|---|
 | `archivo` | Nombre del archivo dentro de `solicitudes/` (obligatorio) |
-| `tipo_gestion` · `subtipo` | Códigos del catálogo de tipos de gestión (opcionales) |
+| `tipo_gestion` · `subtipo` | Códigos del trámite y del tipo de solicitud en `tipos_gestion.yaml` (opcionales) |
 | `destino` | `automatica` o `formulario`: `formulario` cuando debe revisarla una persona (instrucciones ocultas, documento faltante o ilegible, datos inconsistentes o insuficientes) |
 | `campos` | Nombre del esquema de campos → valor esperado en el formato con que se radica: documentos y NIT solo dígitos (NIT sin dígito de verificación), fechas `AAAA-MM-DD`. `null`: el campo no debe sugerirse. Un campo ausente no se evalúa |
 | `dificultad` | Etiquetas libres para agrupar resultados |
@@ -596,7 +621,7 @@ python -m radicacion.app.cli evaluar-campos --ia lectora --fuente vecinos_mismo_
 
 El comando imprime el resumen, escribe el informe y sale con código 1 si algún valor errado se radicaría automáticamente. La prueba `tests/integracion/test_banco_campos_punta_a_punta.py` corre el perfil rápido con Tesseract y falla en ese caso (se omite sin Tesseract o sin las fuentes); otra prueba de la misma carpeta comprueba, con lectura perfecta, que la medición sea coherente.
 
-**Solicitudes.** Todas de medicina laboral, con la verdad de los campos con nombre en SGDEA: tipo, número, nombre, género, país, departamento, municipio, dirección, correo y teléfono del remitente y del afectado, tipo de remitente, tipo de evento, siniestro, fecha del dictamen, constancia de ejecutoria y radicado referenciado (además del tipo y el subtipo).
+**Solicitudes.** Todas de medicina laboral, con la verdad de los campos con nombre en SGDEA: tipo, número, nombre, género, país, departamento, municipio, dirección, correo y teléfono del remitente y del afectado, tipo de remitente, tipo de evento, siniestro, fecha del dictamen, constancia de ejecutoria y radicado referenciado (además del trámite y el tipo de solicitud).
 
 | Canal | Contenido |
 |---|---|
@@ -635,7 +660,7 @@ Las dos clasifican con la IA simulada del proyecto (palabras guía) y ninguna ve
 | Camino | Por cada errado: fuente que dio el valor y origen (lectura del OCR, digitación, extracción, identidad equivocada en la fuente, derivado de otro errado). Si se radicó automáticamente, las defensas que debían atajarlo y no lo hicieron (lectura dudosa, discrepancia entre reglas e IA, persona no encontrada, nombre que no coincide, siniestro que no corresponde, obligatoriedad del campo, umbral) |
 | Defensas que atajaron | Hallazgos de los casos con errados que fueron al formulario |
 
-Se informa por variante, por campo, por canal y por escenario. El tipo y el subtipo los decide la IA simulada: se informan aparte y no cuentan en los errados radicados automáticamente. El informe contiene los valores de los errados (todos sintéticos) para examinar cada camino.
+Se informa por variante, por campo, por canal y por escenario. El trámite y el tipo de solicitud los decide la IA simulada: se informan aparte y no cuentan en los errados radicados automáticamente. El informe contiene los valores de los errados (todos sintéticos) para examinar cada camino.
 
 ### Evaluación con casos reales
 
@@ -700,7 +725,7 @@ Cada caso corre aislado, con su propia base de conocimiento, documentos e histor
 | `fuente_no_confirmo` · `fuente_no_encontro` · `fuente_sin_dato` · `fuente_difiere` | Datos de la fuente institucional: identidad no confirmada, persona o empresa no encontrada, registro sin el dato o con otro valor |
 | `depende_de_documento` | El campo depende del documento del mismo rol, que faltó o quedó errado |
 | `canal_no_es_remitente` | El correo del canal es de quien reenvió dentro de la entidad, no de quien envió |
-| `clasificacion` | Tipo o subtipo de gestión distinto |
+| `clasificacion` | Trámite o tipo de solicitud distinto |
 | `sin_diagnostico` | Ninguna de las anteriores |
 
 **Techo alcanzable.** Además de medir contra el total, el informe clasifica dónde está el valor verdadero de cada campo (`radicacion/evaluacion/reales_techo.py`): escrito en el cuerpo o el asunto (`cuerpo`), en el texto leído de un anexo (`anexo`), en un anexo pero mal leído por el OCR (`anexo_ocr`, a un carácter), solo en la fuente institucional (`fuente`) o en ninguna parte (`ninguna`: lo decidió quien radicó). La sección «Contra lo alcanzable» del resumen mide el acierto sobre lo que sí está: para los datos del texto, cuerpo y anexos; para el contacto, la ubicación y el género, que por diseño salen de la fuente institucional de una persona o empresa identificada, la fuente. El tipo de documento y la calidad del remitente siguen al documento del mismo rol; la clasificación siempre es alcanzable.
@@ -731,16 +756,7 @@ El resumen de texto trae solo conteos: por campo (verdad, correctos, acierto, fa
 
 ## Herramienta de pantalla
 
-Pantallas, buzones, interruptores (Proceso automático, Radicar, Mover correos) y puesta en marcha en [`demo/README.md`](../demo/README.md). Los interruptores no son parámetros de negocio ni afectan a los jobs.
-
-**Edición de datos antes de radicar.** La persona puede corregir los datos del formulario de un correo procesado: los campos del esquema que tienen código en el gestor documental, salvo el trámite y el tipo de solicitud.
-
-- Se valida al escribir con el mismo validador del campo (longitud, formato, dígito de verificación, fecha no futura, municipio del departamento, correo que sea de una persona): un valor inválido se rechaza con su motivo y uno utilizable con reparo se acepta con un aviso. Máximo 300 caracteres. Los datos de lista cerrada solo ofrecen sus opciones, y un tipo de documento que el gestor documental no acepta por este medio no se ofrece ni se acepta.
-- Un valor vacío deja el dato vacío; **Volver a lo sugerido** descarta la corrección (escribir el mismo valor sugerido hace lo mismo).
-- Las correcciones se guardan por correo en la carpeta de trabajo. Al radicar reemplazan lo sugerido (origen «persona», confianza 1,0) y, si hubo alguna, el área se asigna de nuevo con los datos corregidos.
-- Un correo ya enviado al gestor documental (enviando, por verificar o radicado) no se edita, ni los casos guardados del histórico.
-
-**Cerrar sin radicar.** En un correo que va a una persona, el botón **Cerrar sin radicar** confirma que no corresponde a Medicina Laboral; es el principal cuando la IA propone que no corresponde. Pide qué es (las categorías del catálogo `no_corresponde`, con la que propuso la IA ya elegida) y cierra el caso con la misma operación del producto. No depende de ningún interruptor: no llama al gestor documental y no mueve el correo (con «Mover correos» encendido queda el botón para moverlo a mano). Un correo cerrado no se radica ni se edita; en la bandeja dice «Cerrado sin radicar» con la categoría, y el caso conserva los datos, los porcentajes y el análisis. Un correo que va solo (sin motivos) no se cierra desde aquí.
+Pantallas, pestañas, buzones, interruptores (Proceso automático, Radicar, Mover correos), edición de datos y cierre sin radicar en [`demo/README.md`](../demo/README.md). Los interruptores no son parámetros de negocio ni afectan a los jobs.
 
 ## Prueba local de la imagen
 

@@ -83,11 +83,7 @@ Con esta programación y un tiempo máximo de 3.600 s pueden coincidir varias ej
 
 ### Código de salida
 
-| Código | Significado |
-|---|---|
-| 0 | Corrida terminada, o candado tomado por otra ejecución |
-| 1 | La corrida no pudo arrancar (`RAD-P1-CORRIDA-FALLIDA`, `RAD-P2-CORRIDA-FALLIDA`); en P1, hubo errores y ningún mensaje recibido; en P2, los errores igualan o superan los casos atendidos |
-| 2 | `RAD_JOB` vacío o distinto de `p1`, `p2` y `servicio`, o `RAD_AMBIENTE` vacía |
+Significado de cada código en [`operacion.md`](operacion.md#códigos-de-salida-de-los-jobs): 0 es una corrida terminada u omitida por el candado; 1, una falla al arrancar o una corrida con errores; 2, una imagen sin `RAD_JOB` o sin `RAD_AMBIENTE` válidas.
 
 ## Servicio (opcional)
 
@@ -112,7 +108,7 @@ La misma imagen con `RAD_JOB=servicio`, como Cloud Run Service ([`servicio.md`](
 | Registro de contenedores | Repositorio de la imagen que publica el release |
 | Cloud Run Jobs | Los dos jobs de la tabla anterior, con la misma imagen |
 | Cloud Scheduler | Un disparador por job |
-| BigQuery | Un dataset en la región del ambiente con las trece tablas de `infra/bigquery/esquema.sql`, incluida `candados_corrida` con una fila por job ([`modelo_datos.md`](modelo_datos.md#ambiente-nuevo)), y un dataset de resguardo con las instantáneas diarias de `eventos_auditoria` ([Protección de la auditoría](#protección-de-la-auditoría)) |
+| BigQuery | Un dataset en la región del ambiente con las quince tablas de `infra/bigquery/esquema.sql`, incluida `candados_corrida` con una fila por job ([`modelo_datos.md`](modelo_datos.md#ambiente-nuevo)), y un dataset de resguardo con las instantáneas diarias de `eventos_auditoria` ([Protección de la auditoría](#protección-de-la-auditoría)) |
 | BigQuery Data Transfer Service | La consulta programada que crea la instantánea diaria de `eventos_auditoria` |
 | Cloud Storage | Un bucket para los documentos originales, con cifrado, versionado y retención configurables ([Infraestructura como código](#infraestructura-como-código-opcional)) |
 | Secret Manager | Los secretos de la tabla [Secretos](#secretos) |
@@ -156,7 +152,7 @@ En BigQuery los permisos se conceden por tabla con roles personalizados; `roles/
 | Vertex AI: rol personalizado con `aiplatform.endpoints.predict` (o `roles/aiplatform.user`) | Vectores de los fragmentos y, si está activa, visión sobre regiones dudosas | IA y vectores de las consultas |
 | Document AI (`roles/documentai.apiUser`) | Solo con `RAD_PROVEEDOR_OCR=documentai` | — |
 | Secret Manager (`roles/secretmanager.secretAccessor` por secreto) | Solo sus secretos | Solo sus secretos |
-| Réplica de SGDEA (solo con `RAD_REPLICA_SGDEA_PROYECTO`) | Rol de tabla de lectura (`bigquery.tables.get`, `bigquery.tables.getData`) sobre `public_solicitud_reclasificacion`, `public_datos_reclasificacion`, `public_datos_reclasificacion_medicina_laboral`, `public_pqrd`, `public_pqrd_solicitud`, `public_iapqrd_radicados_pqrd`, `public_documento_pqrd`, `public_medicina_laboral`, `public_medicina_laboral_afectado`, `public_medicina_laboral_solicitud` y `public_medicina_laboral_remitente`, para las reclasificaciones de PQRD. Las consultas corren en el proyecto de P1, con su `roles/bigquery.jobUser` | Rol de tabla de lectura (`bigquery.tables.get`, `bigquery.tables.getData`) sobre `public_medicina_laboral`, `public_medicina_laboral_remitente`, `public_departamento` y `public_municipio` del dataset de la réplica. Las consultas corren en el proyecto de P2, con su `roles/bigquery.jobUser`. El servicio, si atiende con la fuente de SGDEA, necesita lo mismo en su cuenta |
+| Réplica de SGDEA (solo con `RAD_REPLICA_SGDEA_PROYECTO`) | Rol de tabla de lectura (`bigquery.tables.get`, `bigquery.tables.getData`) sobre `public_solicitud_reclasificacion`, `public_datos_reclasificacion`, `public_datos_reclasificacion_medicina_laboral`, `public_pqrd`, `public_pqrd_solicitud`, `public_iapqrd_radicados_pqrd`, `public_documento_pqrd`, `public_medicina_laboral`, `public_medicina_laboral_afectado`, `public_medicina_laboral_solicitud` y `public_medicina_laboral_remitente`, para las reclasificaciones de PQRD. Las consultas corren en el proyecto de P1, con su `roles/bigquery.jobUser` | Rol de tabla de lectura (`bigquery.tables.get`, `bigquery.tables.getData`) sobre `public_medicina_laboral`, `public_medicina_laboral_remitente`, `public_medicina_laboral_afectado`, `public_medicina_laboral_solicitud`, `public_departamento` y `public_municipio` del dataset de la réplica, para el historial de las entidades y el cruce con el formulario web. Las consultas corren en el proyecto de P2, con su `roles/bigquery.jobUser`. El servicio, si atiende con la fuente de SGDEA, necesita lo mismo en su cuenta |
 
 Otras identidades:
 

@@ -1,21 +1,26 @@
 %%{init: {"theme": "neutral", "htmlLabels": false, "flowchart": {"htmlLabels": false, "wrappingWidth": 320, "curve": "basis", "nodeSpacing": 40, "rankSpacing": 45}}}%%
 flowchart TD
-    CAN(["Correo y otros canales"])
+    COR(["Correo: buzón de Medicina Laboral"])
+    PQ(["Reclasificaciones de PQRD pendientes<br/>(réplica de SGDEA, solo lectura)"])
+    WEB(["Formulario web: radicado al enviarlo<br/>(réplica de SGDEA, solo lectura)"])
 
     subgraph P1["Job P1 · Recepción y lectura"]
-        R1["Reclamo y registro del mensaje, deduplicación"]
+        R1["Reclamo y registro, deduplicación entre canales"]
         R2["Validación de seguridad de cada anexo"]
         R3["Lectura por página: texto nativo u OCR*"]
         R4["Fragmentos y datos clave con su página de origen"]
     end
 
     KB[("Base de conocimiento · cola de análisis por estados")]
+    CERR(["Cierre sin radicar: el radicador confirma que no<br/>corresponde a Medicina Laboral; nada va a SGDEA"])
 
     subgraph P2["Job P2 · Análisis y radicación"]
         A1["Recuperación del contenido de la misma solicitud"]
         A2["Sugerencia de la IA: cada dato con su cita"]
-        A3["Validación de cada dato y nivel de confianza"]
-        D{"¿Confianza ≥ umbral y sin motivos de revisión?"}
+        A3["Validación de cada dato, cruce con el formulario web y nivel de confianza"]
+        RQ{"¿Reclasificación de PQRD?"}
+        PR(["Propuesta: aprobar o rechazar.<br/>No se radica"])
+        D{"¿Confianza ≥ umbral<br/>y sin motivos de revisión?"}
         AS["Asignación del área por reglas"]
         API(["Radicación automática por servicio (API) de SGDEA"])
         CO["Conciliación con la radicación final, sin IA"]
@@ -25,13 +30,20 @@ flowchart TD
         FV(["Formulario de validación: caso prellenado con resumen, confianza, datos y anexos"])
         RAD["El radicador confirma o corrige y SGDEA radica"]
         REG[("Radicado final")]
+        DEC["El radicador aprueba o rechaza la reclasificación"]
     end
 
-    CAN --> R1 --> R2 --> R3 --> R4 --> KB
-    KB --> A1 --> A2 --> A3 --> D
+    COR --> R1
+    PQ --> R1
+    R1 --> R2 --> R3 --> R4 --> KB
+    KB --> A1 --> A2 --> A3 --> RQ
+    WEB -. "radicados web del mismo afectado<br/>y tipo de solicitud" .-> A3
+    RQ -- Sí --> PR --> DEC
+    RQ -- No --> D
     D -- Sí --> AS --> API
     D -- "No (también si la IA no responde)" --> FV
     FV --> RAD --> REG
+    FV -. "el radicador confirma que no corresponde" .-> CERR
     API --> REG
     API -. "SGDEA rechaza un dato o la radicación<br/>no se puede confirmar" .-> FV
     REG -. "consulta del radicado final" .-> CO

@@ -4,12 +4,13 @@ Contrato con SGDEA: qué servicios llama el sistema de recepción y radicación,
 
 ## 1. Alcance y flujo
 
-- Solo el job P2 llama a SGDEA. P1 (recepción y lectura) no lo usa; solo lee la réplica de SGDEA en BigQuery para recibir las reclasificaciones de PQRD ([sección 6](#6-reclasificaciones-de-pqrd)).
+- Solo el job P2 llama a los servicios de SGDEA. P1 (recepción y lectura) no los usa; solo lee la réplica de SGDEA en BigQuery para recibir las reclasificaciones de PQRD ([sección 6](#6-réplica-de-sgdea-en-bigquery)).
 - Si el caso no tiene ningún motivo de revisión ([motivos](arquitectura.md#motivos-de-revisión); entre ellos, una confianza menor que `umbral_confianza`), el sistema radica por API y registra la trazabilidad y los adjuntos.
 - Si tiene alguno, si SGDEA rechaza un dato o si no se puede confirmar que una radicación por API quedó creada, envía el caso prellenado al **formulario de validación de SGDEA**. Allí el radicador confirma o corrige los datos, y SGDEA radica. Comportamiento sin formulario configurado en la [sección 4](#4-servicios-configurables).
 - La decisión del radicador no vuelve al sistema. Después, el sistema **concilia**: consulta en SGDEA la radicación final y la asocia al caso.
 - La correlación usa la referencia `[RAD-IA:<solicitud_id>]`, que viaja en campos de texto existentes ([sección 5](#5-restricciones)).
-- Durante el análisis, el sistema consulta personas y empresas en SGDEA como fuente institucional (solo lectura).
+- Durante el análisis, el sistema consulta personas y empresas en SGDEA como fuente institucional (solo lectura) y, con la réplica configurada, los radicados anteriores de cada entidad y los del formulario web ([sección 6](#6-réplica-de-sgdea-en-bigquery)).
+- Lo que no corresponde a Medicina Laboral y el radicador confirma como tal se cierra sin radicar: desde ese momento no se llama a SGDEA por ese caso ([4.1](#41-envío-al-formulario-de-validación-pre-radicación)).
 
 ```mermaid
 flowchart LR
@@ -40,7 +41,7 @@ flowchart LR
 | Errores del token | 400, 401, 403, 404, 405, un cuerpo que no es JSON o una respuesta sin `access_token`: error de configuración ([tratamiento](#convenciones-comunes)). Otro código o una falla de red: se reintenta en la siguiente corrida |
 | Transporte | Solo `https`, con certificado verificado. No se siguen redirecciones |
 
-## 3. Servicios que ya consumimos
+## 3. Servicios que se consumen
 
 ### Convenciones comunes
 
@@ -71,7 +72,7 @@ flowchart LR
 | Comportamiento de SGDEA | No es idempotente: cada envío aceptado consume un número nuevo. No es transaccional: el número y el radicado se guardan antes de vincular los soportes, generar el comprobante, abrir el caso y enviar el comprobante por correo a `emailRemitente`; una falla tardía responde 400 con el radicado ya creado |
 | Tiempo máximo | `RAD_SGDEA_TIMEOUT_RADICACION_S` (60 s) |
 | Llave de idempotencia | Opcional: `sistema.cabecera_idempotencia` en `sgdea.yaml` (null por defecto). Con un nombre (p. ej. `Idempotency-Key`), la radicación lleva esa cabecera con el id de la solicitud; el reenvío tras una corrección de formato lleva `<solicitud_id>-2` |
-| Alcance | Solo Medicina Laboral tiene ruta de radicación. Los demás tipos de gestión van siempre al formulario |
+| Alcance | Solo Medicina Laboral tiene ruta de radicación. Los demás trámites van siempre al formulario |
 
 **DTO de radicación: campos de datos (27)**
 
@@ -79,8 +80,8 @@ Obligatorio = el sistema no radica por API sin ese valor: el caso va al formular
 
 | Campo DTO | Contenido | Formato | Obligatorio | Catálogo de origen |
 |---|---|---|---|---|
-| `tipoTramite` | Tipo de gestión | Texto fijo: `Medicina laboral` | Sí | `sgdea.yaml` → `tramites.tipo_tramite` |
-| `tipoSolicitud` | Subtipo | Entero | Sí | `tipos_gestion.yaml`: 1 Determinación de origen, 2 Aporte de pruebas, 3 Pérdida de capacidad laboral, 4 Controversia, 5 Comunicaciones de juntas, 6 Copias de expediente, 7 Adición diagnóstica, 8 Otro. El 8 (Genérica en SGDEA) deja el caso sin completar: no se radica por API y va al formulario (`codigo_no_radicable`, `sgdea.yaml` → `no_radicables`) |
+| `tipoTramite` | Trámite | Texto fijo: `Medicina laboral` | Sí | `sgdea.yaml` → `tramites.tipo_tramite` |
+| `tipoSolicitud` | Tipo de solicitud | Entero | Sí | `tipos_gestion.yaml`: 1 Determinación de origen, 2 Aporte de pruebas, 3 Pérdida de capacidad laboral, 4 Controversia, 5 Comunicaciones de juntas, 6 Copias de expediente, 7 Adición diagnóstica, 8 Otro. El 8 (Genérica en SGDEA) deja el caso sin completar: no se radica por API y va al formulario (`codigo_no_radicable`, `sgdea.yaml` → `no_radicables`) |
 | `tipoEvento` | Evento del siniestro | Entero | Sí | `valores.yaml`: 1 accidente, 2 enfermedad |
 | `fechaDictamen` | Fecha del dictamen | Solo `dd/MM/yyyy` | No. Sin dato: texto `null` (el campo nunca se omite) | — |
 | `radicadoRelacionado` | Radicado al que responde | Texto | No. Sin dato: vacío | — |
@@ -172,7 +173,7 @@ Cada valor pasa su validador (`radicacion/campos/`). El resultado es válido, re
 | 400/422 | Toda falla de la radicación llega como 400, también las que dejan el radicado creado. El sistema lee el código (`code`) y la causa (`message`, sin el prefijo "Error al radicar entrada:") del cuerpo JSON; si el cuerpo no es JSON, busca un código con la forma `LETRAS-LETRAS-NNN` en los primeros 8.000 caracteres. Decide con `sgdea.yaml` → `errores`: |
 | · código de validación previa (`ML-VALIDATION-…`, `GLOBAL-MULTIPART-…`, `GLOBAL-HTTP-…`) | Nada quedó creado. Se buscan en el cuerpo los nombres de los campos del DTO. Aplica **una** corrección de formato y reenvía: teléfono solo con dígitos; con la parte `files`, nombres de archivo de 60 caracteres como máximo. El texto de los campos no se altera nunca (tildes, eñes, mayúsculas). Si no hay corrección o el error persiste, el caso va al formulario con los campos señalados |
 | · `ML-RADICAR-0001`, otro código o sin código | El radicado pudo quedar creado: por verificar (3.1.1). **Nunca se reenvía** |
-| · `ML-RADICAR-0001` con una causa que SGDEA confirme como previa a crear el radicado | Se registra en `errores.causas_de_dato` (el caso va al formulario con esos campos) o en `errores.causas_de_configuracion` (error de configuración). Hoy ambas listas están vacías: el orden interno no está confirmado |
+| · `ML-RADICAR-0001` con una causa que SGDEA confirme como previa a crear el radicado | Se registra en `errores.causas_de_dato` (el caso va al formulario con esos campos) o en `errores.causas_de_configuracion` (error de configuración). Las dos listas vienen vacías: mientras SGDEA no confirme qué causas ocurren antes de crear el radicado, toda causa queda por verificar |
 | 409, o 400/422 con "ya existe", "already exists" o "duplicad…" | Se busca el radicado por la referencia (4.3) y se asocia. Si no se encuentra, queda por verificar |
 | 408, 429 | Aplazado para la siguiente corrida |
 | 404, 405, otros 4xx | Error de configuración (ruta, permisos): aplazado ([tratamiento](#convenciones-comunes)) |
@@ -257,7 +258,7 @@ Límites (`sgdea.yaml` → `almacenamiento`): 50 MB por archivo, 50 MB y 30 arch
 |---|---|
 | Método y ruta | `GET` `/medicina/juntas-eps-arl/numero-identificacion/{nit}` (`rutas.empresas`, URL de empresas), `{nit}` sin dígito de verificación |
 | Campos leídos | `numeroDocumento` / `nit`, `razonSocial` / `nombre` / `nombreRemitente`, `correo` / `email` / `correoElectronico`, `telefono`, `direccion` / `direccionRemitente`, y la ubicación como en 3.5 |
-| No encontrado y errores | Igual que en 3.5. La consulta por NIT no se guarda en caché |
+| No encontrado y errores | Igual que en 3.5, también la caché de 5 minutos |
 | Registro completo (opcional) | `GET` de la ruta `rutas.empresas_listado` (en null por defecto): lista de las mismas empresas, con los mismos campos. Con ella P2 identifica por su razón social citada a una entidad remitente que no escribió su NIT ([Resolución de campos](arquitectura.md#resolución-de-campos)); se guarda en la caché como las demás consultas. Sin ella, esa identificación no se hace |
 
 ## 4. Servicios configurables
@@ -279,7 +280,7 @@ Las rutas las define SGDEA y se configuran en `sgdea.yaml` sin cambiar el códig
 - `PUT /formulario-validacion/{solicitud_id}` (`rutas.formulario_validacion` en `sgdea.yaml`; null por defecto): `multipart/form-data` con la parte `caso` (JSON, `application/json`) y la parte `files` repetida con el soporte de la solicitud y los anexos, con los mismos nombres y límites de extensión que 3.1.2. Los bytes viajan aquí: no pasan por la carga previa.
 - Tiempo máximo: `RAD_SGDEA_TIMEOUT_RADICACION_S`.
 - Cuándo se envía: al decidir el envío, y de nuevo si llega lectura nueva (complemento o documento faltante), si SGDEA rechaza un dato o si una radicación no se pudo confirmar. Cada uno de estos reenvíos reinicia el conteo de intentos.
-- Un caso con `tipoGestion` `no_corresponde` lleva `tipoTramite: null` (no tiene código en SGDEA). Si el radicador confirma que no corresponde, el caso se cierra sin radicar ([`arquitectura.md`](arquitectura.md#estados-del-caso)): desde ese momento no se reenvía, no se radica ni se concilia, y no se llama a SGDEA.
+- Un caso que la IA clasifica como «no corresponde» viaja con `tipoTramite`, `tipoGestion` y `subtipo` en null y la categoría en `noCorresponde` (no tiene código en SGDEA). Si el radicador confirma que no corresponde, el caso se cierra sin radicar ([`arquitectura.md`](arquitectura.md#estados-del-caso)): desde ese momento no se reenvía, no se radica ni se concilia, y no se llama a SGDEA.
 - Los valores van en los códigos y formatos del DTO, con los mismos catálogos y conversiones que la radicación (3.1); `texto` lleva la forma legible (valor interno o nombre del tipo de documento, departamento o municipio). Un valor sin código va con `valor: null` y el motivo (`sin_codigo_sgdea`) en `advertencias`.
 
 ```json
@@ -337,8 +338,8 @@ Las rutas las define SGDEA y se configuran en `sgdea.yaml` sin cambiar el códig
 | Elemento | Contenido |
 |---|---|
 | `descripcion` | La misma `descripcion` que llevaría la radicación por API (3.1): marca de la solicitud al inicio, recepción, constancias, asunto y cuerpo completos, sin recortes |
-| `tipoTramite`, `tipoGestion`, `subtipo` | Clasificación propuesta: `tipoGestion.valor` es `medicina_laboral`, `pqrd`, `tutela` o `no_determinado`; `subtipo.tipoSolicitud` es el código del DTO o null. `tipoTramite` es null si el tipo de gestión no tiene radicación en SGDEA |
-| `noCorresponde` | Solo si la solicitud no es de ninguna gestión del área (motivo `no_corresponde_al_area`): la categoría, p. ej. `{ "valor": "reporte_desplazamiento", "nombre": "Reporte de desplazamiento de trabajadores" }`. Entonces `tipoTramite`, `tipoGestion` y `subtipo` van en null y `campos` no trae `tipo_tramite` ni `tipo_solicitud`: el radicador elige el trámite. En los demás casos, null |
+| `tipoTramite`, `tipoGestion`, `subtipo` | Clasificación propuesta: trámite y tipo de solicitud. `tipoGestion.valor` es `medicina_laboral`, `pqrd`, `tutela`, `ente_control`, `notificacion_judicial`, `denuncia` o `no_determinado`; `subtipo.tipoSolicitud` es el código del DTO o null. `tipoTramite` es null si el trámite no tiene radicación en SGDEA |
+| `noCorresponde` | Solo si la IA clasificó la solicitud como «no corresponde a Medicina Laboral»: la categoría, p. ej. `{ "valor": "reporte_desplazamiento", "nombre": "Reporte de desplazamiento de trabajadores" }`. Entonces `tipoTramite`, `tipoGestion` y `subtipo` van en null y `campos` no trae `tipo_tramite` ni `tipo_solicitud`: el radicador elige el trámite. En los demás casos, null |
 | `campos[].valor` | Valor con los mismos códigos y formatos del DTO (3.1). `texto` es la forma legible. Pueden venir campos sin nombre DTO (`campoDto: null`), como el NIT de la empresa o de la junta: son informativos |
 | `campos[].evidencia` | Cita textual, anexo y página que soportan el valor. Es nula para los datos de fuente institucional, del canal o derivados |
 | `campos[].fuente` | `formulario`, `canal`, `institucional`, `registro_publico`, `documento`, `clasificacion` o `derivado` |
@@ -455,9 +456,21 @@ La ruta puede incluir parámetros de consulta. **Paginación:** si la ruta de b�
 
 - **Tiempos de espera y reintentos:** en [Convenciones comunes](#convenciones-comunes) y en cada servicio.
 
-## 6. Reclasificaciones de PQRD
+## 6. Réplica de SGDEA en BigQuery
 
-Solo lectura en la réplica de SGDEA en BigQuery, con `RAD_REPLICA_SGDEA_PROYECTO`. Nada se escribe en SGDEA: la reclasificación se aprueba o se rechaza en SGDEA, y el sistema solo entrega la propuesta ([`arquitectura.md`](arquitectura.md#reclasificaciones-de-pqrd)).
+Con `RAD_REPLICA_SGDEA_PROYECTO` (y `RAD_REPLICA_SGDEA_DATASET`), el sistema lee la réplica de SGDEA en BigQuery. Solo lectura: cada consulta es un `SELECT` parametrizado, con un cliente que rechaza cualquier otra sentencia y el tope de bytes de `RAD_BIGQUERY_MAX_BYTES`. Nada se escribe en SGDEA por esta vía.
+
+| Uso | Quién consulta | Tablas | Detalle |
+|---|---|---|---|
+| Reclasificaciones de PQRD pendientes | P1 | Las de la tabla siguiente | [`arquitectura.md`](arquitectura.md#reclasificaciones-de-pqrd) |
+| Radicados del formulario web del mismo afectado (cruce con el correo) | P2 | `public_medicina_laboral`, `public_medicina_laboral_afectado`, `public_medicina_laboral_remitente`, `public_medicina_laboral_solicitud` | [`arquitectura.md`](arquitectura.md#formulario-web) |
+| Correos, ubicación, dirección y teléfono con que se ha radicado a cada entidad | P2 y el servicio | `public_medicina_laboral`, `public_medicina_laboral_remitente`, `public_departamento`, `public_municipio` | [`arquitectura.md`](arquitectura.md#resolución-de-campos) |
+| Pestaña «Formulario web» de la interfaz | Interfaz web | Las del cruce, más `public_medicina_laboral_tipo_solicitud` | [`demo/README.md`](../demo/README.md#pestañas-de-la-bandeja) |
+| Índices de ejemplos y de reclasificaciones decididas | `cli cargar-ejemplos`, `cli cargar-reclasificaciones` | Las del cruce; las de reclasificaciones | [`operacion.md`](operacion.md#índice-de-ejemplos-de-clasificación) |
+
+### 6.1 Reclasificaciones de PQRD
+
+La reclasificación se aprueba o se rechaza en SGDEA; el sistema solo entrega la propuesta.
 
 | Tabla de la réplica | Uso |
 |---|---|
@@ -468,4 +481,4 @@ Solo lectura en la réplica de SGDEA en BigQuery, con `RAD_REPLICA_SGDEA_PROYECT
 | `public_documento_pqrd` | Nombre, formato y tamaño de los documentos del radicado (`DISPONIBLE`, de radicación o anexo). El contenido no está en la réplica |
 | `public_medicina_laboral` · `public_medicina_laboral_afectado` · `public_medicina_laboral_solicitud` · `public_medicina_laboral_remitente` | Radicados de Medicina Laboral del mismo afectado, su trámite y si llegaron del mismo remitente |
 
-Cada consulta es un `SELECT` parametrizado con el tope de bytes de `RAD_BIGQUERY_MAX_BYTES` y se etiqueta con `job=p1`. Hay una por corrida para la lista de pendientes y tres por cada reclasificación nueva (detalle, documentos y radicados relacionados). Todas corren en el proyecto de P1. La carga del índice de reclasificaciones parecidas (`cli cargar-reclasificaciones --desde --hasta`) hace una consulta más, sobre las mismas tablas, de las reclasificaciones aprobadas o rechazadas con su respuesta (`fecha_respuesta`, `motivo_rechazo`).
+Las consultas se etiquetan con `job=p1`. Hay una por corrida para la lista de pendientes y tres por cada reclasificación nueva (detalle, documentos y radicados relacionados). Todas corren en el proyecto de P1. La carga del índice de reclasificaciones parecidas (`cli cargar-reclasificaciones --desde --hasta`) hace una consulta más, sobre las mismas tablas, de las reclasificaciones aprobadas o rechazadas con su respuesta (`fecha_respuesta`, `motivo_rechazo`).

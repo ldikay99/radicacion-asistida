@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <b>Recibe, lee, clasifica y radica en SGDEA las solicitudes que llegan por correo y otros canales.</b><br>
+  <b>Recibe, lee, clasifica y radica en SGDEA las solicitudes de Medicina Laboral.</b><br>
   Automática cuando hay confianza suficiente; prellenada para que una persona la confirme cuando no.
 </p>
 
@@ -19,20 +19,51 @@
 
 ## Qué es
 
-Cada día llegan solicitudes con anexos de toda calidad: PDF, escaneos, fotos de celular, formularios y correos reenviados. **Radicación asistida** hace el trabajo de punta a punta y deja trazabilidad de cada decisión:
+**Radicación asistida** atiende las solicitudes que llegan a Medicina Laboral con anexos de toda calidad: PDF, escaneos, fotos de celular, formularios y correos reenviados. Hace el trabajo de punta a punta y deja trazabilidad de cada decisión.
 
 | | |
 |---|---|
 | **Recibe** | Toma cada solicitud de su canal y **valida la seguridad de cada anexo antes de abrirlo**. |
 | **Lee** | Lee el cuerpo y los anexos página por página: texto nativo y, donde no lo hay o es malo, OCR local con el filtro que cada página necesita. |
-| **Entiende** | Clasifica el tipo de gestión y extrae cada dato **con la cita literal y la página de donde sale**. |
+| **Entiende** | Clasifica el trámite y el tipo de solicitud, y extrae cada dato **con la cita literal y la página de donde sale**. |
 | **Valida** | Revisa formato, dígito de verificación y coherencia con las fuentes institucionales de SGDEA, y calcula un **nivel de confianza**. |
 | **Decide** | Si el caso alcanza el umbral y no tiene motivos de revisión, lo **radica por la API de SGDEA**. Si no, lo **envía prellenado** al formulario del radicador. |
-| **Aprende** | Concilia cada caso con su radicación final y mide qué datos se confirmaron y cuáles se corrigieron. |
+| **Concilia** | Asocia cada caso con su radicado final y mide qué datos se confirmaron y cuáles se corrigieron. |
 
-> **Principio:** la IA sugiere; el nivel de confianza o la persona confirma; las reglas asignan. Ningún dato entra sin evidencia.
+## Canales de entrada
 
-Pantallas de la [demostración](#demostración), con datos ficticios:
+| Canal | Qué hace el sistema |
+|---|---|
+| **Correo** del buzón de Medicina Laboral | Lo lee, lo analiza y lo radica por API o lo envía al formulario de validación. |
+| **Reclasificaciones de PQRD** pendientes | Las toma de la réplica de SGDEA, en solo lectura, las analiza como cualquier solicitud y **propone aprobarlas o rechazarlas**. La decisión la toma el radicador en SGDEA. |
+| **Formulario web** | Llega ya radicado. El sistema lo consulta en la réplica para que un correo con el mismo pedido no se radique otra vez, y la interfaz muestra lo que les falta o no cuadra. |
+
+Otros sistemas pueden usar la misma lectura y el mismo análisis por un servicio HTTP opcional, que entrega la propuesta y no radica ([`docs/servicio.md`](docs/servicio.md)).
+
+## Cómo funciona
+
+![Flujo general](docs/diagramas/flujo_general.svg)
+
+Una sola imagen ejecuta tres procesos, elegidos con `RAD_JOB`:
+
+| `RAD_JOB` | Proceso |
+|---|---|
+| `p1` | **Recepción y lectura** (Cloud Run Job): reclama los mensajes y las reclasificaciones, deduplica, valida la seguridad de los anexos, lee y extrae datos por reglas con su cita. No consulta a la IA ni radica. |
+| `p2` | **Análisis y radicación** (Cloud Run Job): pide a la IA la clasificación y los datos, valida, calcula la confianza, asigna el área por reglas y radica por API, envía al formulario de validación o deja la propuesta de la reclasificación. También atiende pendientes y concilia. |
+| `servicio` | **Servicio HTTP** opcional: lectura y análisis para otros sistemas, con avance en vivo. |
+
+P1 y P2 son independientes y se coordinan por los estados de la base de conocimiento. Detalle en [`docs/arquitectura.md`](docs/arquitectura.md).
+
+## Garantías
+
+- **Nunca radica dos veces.** Un mismo pedido no queda con dos radicados aunque llegue repetido, reenviado desde otro buzón, como reclasificación de PQRD o por el formulario web, en cualquier orden. Una radicación cuya respuesta no llegó no se reenvía: se verifica por la referencia de la solicitud ([Un pedido, un radicado](docs/arquitectura.md#un-pedido-un-radicado)).
+- **Lo que no es del área no se radica solo.** Lo que la IA clasifica en otro trámite va siempre al radicador. Si el radicador confirma que no corresponde a Medicina Laboral, el caso se cierra sin radicar y no se envía nada a SGDEA ([Estados del caso](docs/arquitectura.md#estados-del-caso)).
+- **La IA solo sugiere.** Cada dato debe citar el texto de donde sale; el nivel de confianza o una persona confirma, y las reglas asignan. Ningún dato entra sin evidencia ([Responsabilidad por tipo de decisión](docs/arquitectura.md#responsabilidad-por-tipo-de-decisión)).
+- **Seguridad.** Cada anexo se valida antes de abrirlo y se lee en un proceso aislado y sin credenciales. Las instrucciones ocultas para la IA se marcan y nunca se obedecen. Un correo no cambia la identidad de un caso ya radicado ni basta para suplantar a una entidad, y los datos personales se enmascaran en registros y auditoría ([`docs/seguridad.md`](docs/seguridad.md)).
+
+## Interfaz web
+
+Una herramienta de pantalla local recorre el flujo real sobre una bandeja de solicitudes y **se detiene antes de radicar**, salvo que una persona encienda el interruptor **Radicar** con un buzón conectado ([`demo/README.md`](demo/README.md)). Pantallas con datos ficticios:
 
 <table>
   <tr>
@@ -45,104 +76,54 @@ Pantallas de la [demostración](#demostración), con datos ficticios:
   </tr>
 </table>
 
-## Cómo funciona
+## Correrlo localmente
 
-![Flujo general](docs/diagramas/flujo_general.svg)
-
-Una sola imagen ejecuta tres procesos, elegidos con `RAD_JOB`:
-
-| `RAD_JOB` | Proceso |
-|---|---|
-| `p1` | **Recepción y lectura** (Cloud Run Job): reclama los mensajes, valida la seguridad de los anexos, lee, fragmenta y extrae datos por reglas con su cita. No consulta a la IA ni radica. |
-| `p2` | **Análisis y radicación** (Cloud Run Job): pide a la IA la clasificación y los datos, valida, calcula la confianza, asigna por reglas y radica por API o envía al formulario de validación. También atiende pendientes y concilia. |
-| `servicio` | **Servicio HTTP** opcional: la misma lectura y el mismo análisis para otros sistemas, con avance en vivo. Entrega la propuesta y no radica ([`docs/servicio.md`](docs/servicio.md)). |
-
-P1 y P2 son independientes y se coordinan por los estados de la base de conocimiento. Cada job corre en exclusión y cada caso se reclama con vencimiento y versión, así que dos corridas no trabajan el mismo caso. Una radicación cuya respuesta no llegó no se reenvía: se verifica por la referencia de la solicitud y, si no se puede confirmar, el caso va al radicador con la advertencia de posible duplicado ([`docs/arquitectura.md`](docs/arquitectura.md#radicación-sin-duplicados)).
-
-Capacidades, formatos de lectura y motivos de revisión en [`docs/arquitectura.md`](docs/arquitectura.md); amenazas y controles en [`docs/seguridad.md`](docs/seguridad.md).
-
-## Arranque rápido
-
-**Requisitos:** Python 3.12, [uv](https://docs.astral.sh/uv/) y, para el OCR local, Tesseract con el idioma español (o `RAD_PROVEEDOR_OCR=simulado`).
+**Requisitos:** Python 3.12, [uv](https://docs.astral.sh/uv/) y, para el OCR local, Tesseract con el idioma español (o `RAD_PROVEEDOR_OCR=simulado`). La interfaz web pide además las fuentes DejaVu.
 
 ```bash
 uv venv --python 3.12 .venv
-uv pip install --python .venv -e ".[dev,gcp,ia]"
+uv pip install --python .venv -e ".[dev,gcp]"
 source .venv/bin/activate          # Windows (PowerShell): .venv\Scripts\Activate.ps1
 ```
 
-La ejecución local (`RAD_AMBIENTE=local`, por defecto) usa SQLite, disco y servicios de SGDEA e IA simulados.
+Con `RAD_AMBIENTE=local` (por defecto) se usan SQLite, disco y servicios de SGDEA e IA simulados.
 
 ```bash
 python muestras/generar_muestras.py                 # solicitudes sintéticas en muestras/
-python -m radicacion.app.cli procesar [carpeta]     # job P1 y luego job P2 (por defecto, sobre muestras/)
+python -m radicacion.app.cli procesar               # job P1 y luego job P2 sobre muestras/
 python -m radicacion.app.cli bandeja                # casos enviados al formulario de validación
-python -m radicacion.app.cli conciliar              # simula la radicación en SGDEA y concilia
 python -m radicacion.app.cli estado <solicitud_id>  # caso completo
-python -m radicacion.app.job_p1                     # una corrida del job P1
-python -m radicacion.app.job_p2                     # una corrida del job P2
-RAD_JOB=servicio python -m radicacion.app.ejecutar  # servicio HTTP en el puerto de PORT (8080)
+RAD_AMBIENTE=local python -m demo                   # interfaz web en http://localhost:8080
 ```
 
-Los demás comandos de `python -m radicacion.app.cli` (`auditoria`, `evaluar`, `evaluar-ocr`, `evaluar-campos`, `evaluar-reales`, `cargar-ejemplos`, `probar-ia`, `recalcular-huellas`) se describen en [`docs/operacion.md`](docs/operacion.md#evaluación-de-calidad) y [`docs/configuracion.md`](docs/configuracion.md). Las versiones exactas de las dependencias, verificadas por hash, están en `requirements/imagen.txt` (imagen) y `requirements/ci.txt` (pipeline).
+Todos los comandos de `python -m radicacion.app.cli` están en [`docs/operacion.md`](docs/operacion.md#línea-de-comandos). La IA real corre en Vertex AI con la identidad de la máquina y sin claves de API; se configura con `RAD_PROVEEDOR_IA`, `RAD_PROYECTO_GCP`, `RAD_REGION_GCP` y `RAD_MODELO_IA` ([`docs/configuracion.md`](docs/configuracion.md#ia-en-vertex-ai)).
 
-La IA real es Gemini en Vertex AI, con la identidad de la máquina y sin claves de API. Se configura por variables de entorno (o un archivo `.env`, que no se sube al repositorio): `RAD_PROVEEDOR_IA=gemini`, `RAD_PROYECTO_GCP`, `RAD_REGION_GCP` y `RAD_MODELO_IA`. Detalle en [`docs/configuracion.md`](docs/configuracion.md#ia-en-vertex-ai); `cli probar-ia` la comprueba con una consulta ficticia.
-
-### Pruebas
-
-Se ejecuta lo que se tocó y lo que influye, no la colección completa (la corre el pipeline):
+**Pruebas.** Se ejecuta lo que se tocó y lo que influye; la colección completa la corre el pipeline.
 
 ```bash
-python -m pytest tests/unit/test_p2_confianza.py -q           # un archivo
-python -m pytest tests/unit/test_p2_confianza.py -q -k umbral # un caso por nombre
-python -m pytest tests/unit/test_servicio_api.py tests/unit/test_servicio_trabajos.py -q  # un módulo
-python -m pytest -m seguridad -q                              # pruebas de seguridad
-python -m pytest tests/seguridad/ataques -q                   # banco de ataques
-python -m pytest demo/pruebas -q                              # demostración
+python -m pytest tests/unit/test_p2_confianza.py -q    # un archivo
+python -m pytest -m seguridad -q                       # pruebas de seguridad
+python -m pytest demo/pruebas -q                       # interfaz web
 ```
 
-El banco de ataques escribe un informe con una línea por ataque si `BANCO_ATAQUES_INFORME` apunta a un archivo `.jsonl`. Carpetas de pruebas en [`docs/estructura.md`](docs/estructura.md#pruebas).
-
-## Demostración
-
-Una demostración local recorre el flujo real (recepción, lectura, análisis y decisión) sobre una bandeja de solicitudes ficticias y **se detiene justo antes de radicar**.
-
-```bash
-RAD_AMBIENTE=local python -m demo        # abre http://localhost:8080
-```
-
-Requiere Tesseract en español y las fuentes DejaVu. Más detalle en [`demo/README.md`](demo/README.md). No forma parte de la imagen ni del paquete.
+Carpetas de pruebas en [`docs/estructura.md`](docs/estructura.md#pruebas) y banco de ataques en [`docs/seguridad.md`](docs/seguridad.md#11-pruebas-de-seguridad).
 
 ## Documentación
 
-Índice, orden de lectura y diagramas en [`docs/README.md`](docs/README.md).
+Índice completo, orden de lectura y diagramas en [`docs/README.md`](docs/README.md).
 
 | Documento | Contenido |
 |---|---|
+| [Arquitectura](docs/arquitectura.md) | Canales, lectura, estados del caso, deduplicación, resolución de campos y conciliación |
 | [Estructura](docs/estructura.md) | Carpetas, capas, módulos y dónde va un cambio |
-| [Arquitectura](docs/arquitectura.md) | Componentes, flujo, estados del caso, resolución de campos y conciliación |
-| [Servicio](docs/servicio.md) | Endpoints HTTP del servicio y de la herramienta de pantalla |
-| [Modelo de datos](docs/modelo_datos.md) | Motores, tablas, datos personales, volumen, costo, retención y creación del esquema |
-| [Integración con SGDEA](docs/integracion_sgdea.md) | Servicios que se consumen, contratos y restricciones |
+| [Servicio](docs/servicio.md) | Endpoints HTTP del servicio y de la interfaz web |
+| [Modelo de datos](docs/modelo_datos.md) | Tablas, datos personales, volumen, costo, retención y esquema |
+| [Integración con SGDEA](docs/integracion_sgdea.md) | Servicios de SGDEA, contratos, restricciones y réplica en BigQuery |
 | [Seguridad](docs/seguridad.md) | Amenazas, validación de anexos, firmas, defensa de la IA y auditoría |
 | [Configuración](docs/configuracion.md) | Variables de entorno, parámetros de negocio y catálogos |
 | [Despliegue](docs/despliegue.md) | Integración continua, recursos de Google Cloud, permisos, secretos y red |
-| [Operación](docs/operacion.md) | Registros, alertas, métricas, consultas y evaluación de calidad |
-| [Interfaz web](demo/README.md) | Arranque, pantallas, buzones e interruptores |
-
-## Estructura del repositorio
-
-```text
-radicacion/        código del producto: jobs P1 y P2, servicio y CLI
-demo/              interfaz web local (fuera de la imagen)
-docs/              documentación, diagramas e imágenes
-infra/             esquema y retención de BigQuery, Terraform y emuladores
-muestras/          generador de solicitudes sintéticas
-requirements/      dependencias exactas por hash (imagen y pipeline)
-tests/             pruebas unitarias, de integración y de seguridad
-```
-
-Módulos y capas en [`docs/estructura.md`](docs/estructura.md).
+| [Operación](docs/operacion.md) | Línea de comandos, registros, alertas, consultas y evaluación de calidad |
+| [Interfaz web](demo/README.md) | Arranque, pantallas, pestañas, buzones e interruptores |
 
 ## Datos de terceros
 

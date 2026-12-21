@@ -446,7 +446,7 @@ class PropuestaReclasificacion(Modelo):
 
 
 class CierreSinRadicar(Modelo):
-    causa: str                             # código de MotivoRevision (hoy, no_corresponde_al_area)
+    causa: str                             # código de MotivoRevision (no_corresponde_al_area)
     tipo_gestion: TipoGestion | None = None    # lo que es, si se sabe (no_corresponde, pqrd...)
     subtipo: str | None = None
     actor: str = "radicador"

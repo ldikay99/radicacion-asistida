@@ -16,7 +16,7 @@ from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError, field_validator
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from radicacion.config import Config
@@ -47,6 +47,10 @@ _CABECERAS = ((b"x-content-type-options", b"nosniff"), (b"cache-control", b"no-s
 _TRANSPORTE_SEGURO = (b"strict-transport-security", b"max-age=31536000; includeSubDomains")
 
 
+# Los canales internos los asigna el propio sistema; quien llama no puede declararlos.
+_CANALES_EXTERNOS = frozenset({Canal.CORREO, Canal.FORMULARIO_WEB, Canal.VENTANILLA, Canal.OTRO})
+
+
 class ServicioMalConfigurado(RuntimeError):
     pass
 
@@ -60,6 +64,13 @@ class DatosSolicitud(BaseModel):
     cuerpo: str = Field(default="", max_length=2_000_000)
     campos: dict[str, str] = Field(default_factory=dict, max_length=200)
     recibido_en: AwareDatetime | None = None
+
+    @field_validator("canal")
+    @classmethod
+    def _canal_externo(cls, canal: Canal) -> Canal:
+        if canal not in _CANALES_EXTERNOS:
+            raise ValueError("canal no admitido")
+        return canal
 
 
 class EstadoTrabajo(BaseModel):

@@ -145,6 +145,9 @@ def test_lo_que_no_se_puede_procesar_se_rechaza_con_su_motivo(api):
     assert _enviar(cliente, data=datos).status_code == 422
     malo = cliente.post("/v1/solicitudes", data={"datos": json.dumps({"canal": "fax", "secreto": "123456"})})
     assert malo.status_code == 422 and "123456" not in malo.text
+    for interno in ("reclasificacion_pqrd", "hilo_cerrado_sin_radicar"):
+        datos_internos = {"datos": json.dumps({"canal": interno, "asunto": "x", "cuerpo": "Solicito calificación."})}
+        assert cliente.post("/v1/solicitudes", data=datos_internos).status_code == 422
     assert cliente.post("/v1/solicitudes", data={**datos, "destino": "http://169.254.169.254/"}).status_code == 422
     assert not falso.veces
 

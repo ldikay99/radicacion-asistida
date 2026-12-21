@@ -262,7 +262,11 @@ class Config(BaseSettings):
 
 def variables_desconocidas(entorno: Mapping[str, str]) -> list[str]:
     return sorted(n for n in entorno if n.upper().startswith(PREFIJO) and n.upper() not in VARIABLES_FUERA_DE_CONFIG
-                  and n[len(PREFIJO):].lower() not in Config.model_fields)
+                  and n[len(PREFIJO):].lower() not in _CAMPOS_POR_PREFIJO)
+
+
+# Un campo con alias propio (DATOS_GOV_CO_APP_TOKEN) no se lee como RAD_<campo>.
+_CAMPOS_POR_PREFIJO = frozenset(n for n, f in Config.model_fields.items() if f.validation_alias is None)
 
 
 def cargar() -> Config:

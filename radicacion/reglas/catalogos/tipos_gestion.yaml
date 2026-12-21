@@ -124,7 +124,7 @@ tipos:
       corrupcion: {nombre: Posible corrupción, palabras_guia: [corrupción, soborno, dádiva]}
 
 # Lo que llega al buzón de Medicina Laboral y no es suyo. No se radica ni se redirige: lo revisa el radicador.
-# Categorías medidas en el buzón y en las reclasificaciones de SGDEA. Solo las usa la clasificación (no la extracción).
+# Lo que llega al buzón de Medicina Laboral y no es de su área. Solo las usa la clasificación (no la extracción).
 no_corresponde:
   nombre: No corresponde a Medicina Laboral
   descripcion: >-

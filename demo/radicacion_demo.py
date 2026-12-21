@@ -18,9 +18,9 @@ from radicacion.adaptadores.sgdea_radicacion import (
 )
 from radicacion.dominio.modelos import Caso, Desenlace, ResultadoRadicacion, Solicitud
 from radicacion.puertos import AlmacenDocumentos, RegistroAuditoria
+from radicacion.pantalla.vista import MOTIVO_DEMO
 from radicacion.reglas.catalogo import Catalogo
 
-MOTIVO_DEMO = "demostracion_envio_desactivado"
 URL_FICTICIA = "https://sgdea.demostracion.invalid/api"
 URL_TOKEN_FICTICIA = "https://sgdea.demostracion.invalid/token"
 USUARIO_CREADOR_DEMO = 1

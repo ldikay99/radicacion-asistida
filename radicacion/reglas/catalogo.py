@@ -18,6 +18,7 @@ class DefSubtipo(_Base):
     codigo_sgdea: int | None = None
     palabras_guia: list[str] = Field(default_factory=list)
     descripcion: str = ""
+    por_regla: bool = False   # lo asigna una regla del sistema, no la IA: no se ofrece en la clasificación
 
 
 class DefTipo(_Base):

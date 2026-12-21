@@ -4,6 +4,7 @@ from datetime import datetime
 from pathlib import Path
 
 from demo import motor, presentacion
+from demo.servidor import ESTATICOS
 
 
 def _campo(campo, valor=None, *, fuente="documento", metodo="ia", obligatorio=True, **extra):
@@ -173,11 +174,11 @@ def test_la_copia_del_correo_conserva_su_fecha_de_llegada(tmp_path):
 
 def test_ninguna_animacion_esconde_contenido():
     import re
-    css = (Path(__file__).resolve().parents[1] / "static" / "estilos.css").read_text(encoding="utf-8")
+    css = (ESTATICOS / "estilos.css").read_text(encoding="utf-8")
     for nombre, cuerpo in re.findall(r"@keyframes\s+([\w-]+)\s*\{((?:[^{}]|\{[^{}]*\})*)\}", css):
         assert not re.search(r"opacity:\s*0(\.0*)?\s*[;}]", cuerpo), nombre
         assert not re.search(r"scale[XY]?\(\s*0(\.0*)?\s*\)", cuerpo), nombre
-    js = (Path(__file__).resolve().parents[1] / "static" / "app.js").read_text(encoding="utf-8")
+    js = (ESTATICOS / "app.js").read_text(encoding="utf-8")
     assert "strokeDashoffset" not in js
 
 

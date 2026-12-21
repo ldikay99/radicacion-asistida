@@ -136,6 +136,44 @@ def test_un_tramite_de_medicina_laboral_sigue_radicandose_solo(tmp_path):
     assert NO_ML not in caso.motivos_revision
 
 
+def _crudo(encabezados: str = "", remitente: str = "notificaciones@junta.example.co",
+           tipo: str = "text/plain; charset=utf-8", cuerpo: str = TEXTO_ML_CONTROVERSIA) -> bytes:
+    return f"From: {remitente}\r\nSubject: Dictamen\r\n{encabezados}Content-Type: {tipo}\r\n\r\n{cuerpo}\r\n".encode()
+
+
+@pytest.mark.parametrize("crudo, motivo", [
+    (_crudo("Auto-Submitted: auto-replied\r\n"), "auto_submitted"),
+    (_crudo("X-Auto-Response-Suppress: All\r\n"), "x_auto_response_suppress"),
+    (_crudo("Precedence: bulk\r\n"), "precedence"),
+    (_crudo("X-Autoreply: yes\r\n"), "x_autoreply"),
+    (_crudo(tipo='multipart/report; report-type=delivery-status; boundary="b"',
+            cuerpo=f"--b\r\nContent-Type: text/plain\r\n\r\n{TEXTO_ML_CONTROVERSIA}\r\n--b--"), "informe_de_entrega"),
+    (_crudo(remitente="MAILER-DAEMON@correo.example.co"), "remitente_de_sistema"),
+    (_crudo("Auto-Submitted: no\r\nPrecedence: list\r\n"), None),
+    (_crudo(), None),
+])
+def test_una_respuesta_automatica_por_sus_encabezados_nunca_se_radica_sola(tmp_path, crudo, motivo):
+    from radicacion.p1_recepcion.correo import parsear_correo
+    from radicacion.p1_recepcion.registro import crear_solicitud
+
+    correo = parsear_correo(crudo)
+    assert correo.respuesta_automatica == motivo
+    e = entorno(tmp_path)
+    sid = registrar(e.kb, [TEXTO_ML_CONTROVERSIA])
+    marcada = crear_solicitud("correo", cuerpo=correo.cuerpo, respuesta_automatica=correo.respuesta_automatica)[0]
+    e.kb.guardar_solicitud(e.kb.obtener_solicitud(sid).model_copy(
+        update={"respuesta_automatica": marcada.respuesta_automatica}))
+    caso = e.p2.analizar(sid)
+    if motivo is None:
+        assert caso.estado == EstadoSolicitud.RADICADA and caso.sugerencia.tipo_gestion == TipoGestion.MEDICINA_LABORAL
+        return
+    assert (caso.sugerencia.tipo_gestion, caso.sugerencia.subtipo) == (TipoGestion.NO_CORRESPONDE, "respuesta_automatica")
+    assert caso.origen_decision == OrigenDecision.RADICADOR and caso.motivos_revision[0] == NO_ML
+    assert e.sgdea.llamadas == 0 and "respuesta_automatica" not in prompt_clasificacion(CATALOGO)
+    resumen = armar_resumen(caso, e.kb.obtener_solicitud(sid), CATALOGO, "ref")
+    assert resumen["subtipo"]["nombre"] == "Respuesta automática"
+
+
 def test_medicina_laboral_sin_tipo_de_solicitud_no_se_radica_pero_espera_el_documento_con_clave(tmp_path):
     e = entorno(tmp_path)
     sid = registrar(e.kb, [ML_SIN_AFECTADO])

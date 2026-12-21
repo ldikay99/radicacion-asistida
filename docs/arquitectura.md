@@ -292,7 +292,7 @@ Cada caso guarda sus motivos con un código estable (`MotivoRevision`); el formu
 
 | Código | Significado |
 |---|---|
-| `no_corresponde_al_area` | La clasificación propone otro trámite o «no corresponde»: va primero, el caso nunca se radica solo ni espera documentos. Si el radicador lo confirma, el caso se cierra sin radicar (estado `cerrada_sin_radicar`) |
+| `no_corresponde_al_area` | La clasificación propone otro trámite o «no corresponde»: va primero, el caso nunca se radica solo ni espera documentos. Un correo que sus encabezados marcan como respuesta automática, rebote o acuse (`Auto-Submitted` distinto de `no`, `X-Auto-Response-Suppress`, `Precedence` `bulk`, `auto_reply` o `junk`, `X-Autoreply`, `X-Autorespond`, `multipart/report`, remitente `postmaster` o `mailer-daemon`) se analiza igual y queda como «no corresponde: respuesta automática»; la IA no elige esa categoría. Si el radicador lo confirma, el caso se cierra sin radicar (estado `cerrada_sin_radicar`) |
 | `hilo_cerrado_sin_radicar` | El correo llega en el hilo de un caso cerrado sin radicar: no lo reabre y lo revisa el radicador |
 | `hilo_de_otro_remitente` | El correo llega en el hilo de un caso que envió otra dirección: no se suma a ese caso (ni su texto ni sus anexos), entra como solicitud nueva enlazada (`hilo_ajeno`) y lo revisa el radicador |
 | `remitente_no_autenticado` | El servidor de correo no pudo comprobar el dominio de quien envía (SPF, DKIM y DMARC), o el mensaje dice venir de un buzón propio sin serlo: la dirección no se usa como prueba de nada ([`seguridad.md`](seguridad.md#identidad-de-quien-envía)) |

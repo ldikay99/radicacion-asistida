@@ -142,9 +142,9 @@ class ProyectoRecepcion:
         registrada.clave_deduplicacion = clave
         validaciones: dict = {}
         resultado = validar_solicitud(registrada, por_id, self.cfg, html_cuerpo=registrada.cuerpo_html,
-                                      validaciones=validaciones)
+                                      validaciones=validaciones, texto_plano=registrada.cuerpo_texto_plano)
         self.lector.recordar_validaciones(registrada.id, validaciones)
-        registrada.cuerpo_html = None
+        registrada.cuerpo_html = registrada.cuerpo_texto_plano = None
         registrada.instruccion_oculta = _con_instrucciones(resultado)
         en_cuarentena = set(resultado.anexos_bloqueados) | set(resultado.anexos_en_cuarentena)
         for anexo in registrada.anexos:
@@ -252,9 +252,11 @@ class ProyectoRecepcion:
         return None
 
     def agregar_anexos(self, solicitud_id: str, anexos: Iterable[Anexo], contenidos: Mapping[str, bytes], *,
-                       cuerpo: str | None = None, cuerpo_html: str | None = None) -> ResultadoSeguridad:
+                       cuerpo: str | None = None, cuerpo_html: str | None = None,
+                       cuerpo_texto_plano: str | None = None) -> ResultadoSeguridad:
         with self._lock_complementos:
-            resultado, registrada, bloqueados = self._anexar(solicitud_id, anexos, contenidos, cuerpo, cuerpo_html)
+            resultado, registrada, bloqueados = self._anexar(solicitud_id, anexos, contenidos, cuerpo, cuerpo_html,
+                                                             cuerpo_texto_plano)
         if registrada is None:
             return resultado
         ids = {a.id for a in registrada.anexos}
@@ -269,7 +271,8 @@ class ProyectoRecepcion:
         return resultado
 
     def _anexar(self, solicitud_id: str, anexos: Iterable[Anexo], contenidos: Mapping[str, bytes],
-                cuerpo: str | None, cuerpo_html: str | None) -> tuple[ResultadoSeguridad, Solicitud | None, set[str]]:
+                cuerpo: str | None, cuerpo_html: str | None,
+                cuerpo_texto_plano: str | None = None) -> tuple[ResultadoSeguridad, Solicitud | None, set[str]]:
         destino = self.kb.obtener_solicitud(solicitud_id)
         if destino is None:
             raise KeyError(f"solicitud no registrada: {solicitud_id}")
@@ -293,10 +296,12 @@ class ProyectoRecepcion:
             self._auditar(solicitud_id, "p1.registro", "complemento_sin_novedad", {})
             return ResultadoSeguridad(), None, set()
 
-        parcial = destino.model_copy(update={"anexos": nuevos, "cuerpo": propio, "campos": {}, "cuerpo_html": None})
+        parcial = destino.model_copy(update={"anexos": nuevos, "cuerpo": propio, "campos": {}, "cuerpo_html": None,
+                                             "cuerpo_texto_plano": None})
         registrada, por_id = registrar(parcial, por_id, self.almacen)
         validaciones: dict = {}
-        resultado = validar_solicitud(registrada, por_id, self.cfg, html_cuerpo=cuerpo_html, validaciones=validaciones)
+        resultado = validar_solicitud(registrada, por_id, self.cfg, html_cuerpo=cuerpo_html, validaciones=validaciones,
+                                      texto_plano=cuerpo_texto_plano)
         self.lector.recordar_validaciones(solicitud_id, validaciones)
         bloqueados = set(resultado.anexos_bloqueados)
         for anexo in registrada.anexos:
@@ -336,7 +341,8 @@ class ProyectoRecepcion:
             return Ingreso(TipoIngreso.DUPLICADO, solicitud.id, asociada_a=original,
                            numero_radicado=self.numero_radicado(original))
         self.agregar_anexos(destino.id, nuevos, por_id, cuerpo=None if radicado else solicitud.cuerpo,
-                            cuerpo_html=None if radicado else solicitud.cuerpo_html)
+                            cuerpo_html=None if radicado else solicitud.cuerpo_html,
+                            cuerpo_texto_plano=None if radicado else solicitud.cuerpo_texto_plano)
         self.indice_duplicados.registrar_referencias(
             destino.id, {c: referencias[c] for c in (CAPA_ID_EXTERNO, CAPA_CONTENIDO) if c in referencias})
         tipo = TipoIngreso.COMPLEMENTO_DE_RADICADO if radicado else TipoIngreso.COMPLEMENTO

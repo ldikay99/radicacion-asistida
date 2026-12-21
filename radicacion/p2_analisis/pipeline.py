@@ -42,6 +42,7 @@ from radicacion.p2_analisis.casos import ConflictoVersion, RegistroCasos, transi
 from radicacion.p2_analisis.confianza import (
     SIN_ESPERA,
     causa_documento,
+    como_respuesta_automatica,
     motivos_radicador,
     no_corresponde_al_area,
     subtipo_sin_uso,
@@ -286,6 +287,10 @@ class ProyectoAnalisis:
             sugerencia, ia_no_disponible = self._sugerir(solicitud, contexto)
         finally:
             hilo.shutdown(wait=False)
+        if solicitud.respuesta_automatica and not solicitud.duplicado_de:
+            sugerencia = como_respuesta_automatica(sugerencia, solicitud.respuesta_automatica)
+            self._auditar(solicitud_id, "p2.sugerencia", "respuesta_automatica",
+                          encabezado=solicitud.respuesta_automatica)
         wait([precarga], timeout=ESPERA_PRECARGA_S)
         validacion = self._validador.validar(EntradaValidacion(
             solicitud_id=solicitud_id, sugerencia=sugerencia, datos_p1=contexto.datos_p1,

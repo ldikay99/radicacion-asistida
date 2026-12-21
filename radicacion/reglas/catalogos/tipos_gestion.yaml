@@ -187,6 +187,11 @@ no_corresponde:
       descripcion: >-
         Acuses de recibo, confirmaciones automáticas, avisos de entrega o de lectura, respuestas a comunicaciones que
         envió la aseguradora, publicidad o comunicaciones internas, sin una solicitud ni un documento que actuar.
+    respuesta_automatica:
+      nombre: Respuesta automática
+      descripcion: >-
+        Respuesta automática, rebote o acuse que el servidor de correo marca como tal en sus encabezados.
+      por_regla: true
     otra_area:
       nombre: Asunto de otra área
       descripcion: >-

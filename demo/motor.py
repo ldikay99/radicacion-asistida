@@ -54,7 +54,7 @@ def _huella_codigo() -> str:
     for carpeta, patrones in _CODIGO:
         archivos = sorted(a for patron in patrones for a in (_RAIZ / carpeta).rglob(patron)
                           if not {"evaluacion", "pruebas", "__pycache__"} & set(a.relative_to(_RAIZ).parts)
-                          and not (carpeta == "demo" and a.name in _SOLO_AL_SERVIR))
+                          and not (a.parent.name in ("demo", "pantalla") and a.name in _SOLO_AL_SERVIR))
         for archivo in archivos:
             h.update(archivo.relative_to(_RAIZ).as_posix().encode())
             h.update(archivo.read_bytes())

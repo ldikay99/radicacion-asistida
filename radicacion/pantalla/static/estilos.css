@@ -913,3 +913,14 @@ details.lista-tarjeta > summary { cursor: pointer; font-weight: 600; color: var(
 .aviso-area > span { display: flex; flex-direction: column; gap: 0.25rem; }
 .aviso-area__porque { font-weight: 400; }
 .aviso-area__nota { font-size: 0.8125rem; font-weight: 400; opacity: 0.85; }
+
+.ingreso-op { max-width: 28rem; margin: 3rem auto; display: grid; gap: 1rem; }
+.ingreso-op h1 { margin: 0; }
+.ingreso-op__campo { display: grid; gap: .35rem; font-weight: 500; }
+.ingreso-op__entrada { appearance: none; font: inherit; padding: .6rem .8rem; border: 1px solid #d6d6d6; border-radius: .6rem; background: #fff; color: inherit; }
+.ingreso-op__entrada:focus { outline: 2px solid #C45500; outline-offset: 1px; border-color: #C45500; }
+.ingreso-op__botones { display: flex; justify-content: flex-end; }
+.sesion-op { display: flex; align-items: center; gap: .6rem; color: #fff; font-size: .85rem; }
+.sesion-op__salir { appearance: none; font: inherit; background: transparent; color: #fff; border: 1px solid rgba(255,255,255,.6); border-radius: 999px; padding: .2rem .7rem; cursor: pointer; }
+.sesion-op__salir:hover { background: rgba(255,255,255,.15); }
+.llave:disabled { cursor: not-allowed; opacity: .7; }

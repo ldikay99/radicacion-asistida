@@ -58,3 +58,4 @@ include = ["radicacion*"]
 # Catálogos, esquemas y reglas: sin esto la imagen se construye sin ellos y el job falla al arrancar.
 [tool.setuptools.package-data]
 "*" = ["*.yaml", "*.csv", "*.json"]
+"radicacion.pantalla" = ["static/*.*", "static/*/*.*"]

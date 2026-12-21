@@ -344,6 +344,8 @@ class FuenteGraph:
         return crear_solicitud(Canal.CORREO, remitente=correo.remitente, remitente_nombre=correo.remitente_nombre,
                                asunto=correo.asunto, cuerpo=correo.cuerpo,
                                cuerpo_html=correo.cuerpo_html, anexos=anexos, id_externo=f"{PREFIJO_ID}{mensaje_id}",
+                               cuerpo_texto_plano=correo.texto_plano_omitido,
+                               respuesta_automatica=correo.respuesta_automatica,
                                recibido_en=recibido_en, enviado_en=fecha_de_encabezado(correo.fecha),
                                autenticacion_remitente=correo.autenticacion)
 

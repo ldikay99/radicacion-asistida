@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import re
 import struct
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -34,6 +35,8 @@ class CorreoParseado:
     adjuntos: list[AdjuntoCorreo] = field(default_factory=list)
     incrustados: list[tuple[str, CorreoParseado]] = field(default_factory=list)
     omitidos: list[tuple[str, str]] = field(default_factory=list)
+    texto_plano_omitido: str | None = None
+    respuesta_automatica: str | None = None
 
 
 MAX_PROFUNDIDAD_MIME = 50
@@ -56,12 +59,17 @@ def parsear_correo(contenido: bytes, max_profundidad: int = MAX_PROFUNDIDAD_MIME
     if _profundidad_excede(msg, max_profundidad):
         raise CorreoNoProcesable("mime_demasiado_profundo")
     nombre, direccion = parseaddr(str(msg.get("From", "")))
+    parte_texto = msg.get_body(preferencelist=("plain",))
+    html = _html(msg)
+    cuerpo, omitido = elegir_cuerpo(_texto_parte(parte_texto) if parte_texto is not None else None, html)
     return CorreoParseado(
         remitente=direccion or None,
         remitente_nombre=nombre_visible(nombre, direccion),
         asunto=reparar_codificacion(str(msg.get("Subject", "") or "")),
-        cuerpo=_cuerpo(msg),
-        cuerpo_html=_html(msg),
+        cuerpo=cuerpo,
+        cuerpo_html=html,
+        texto_plano_omitido=omitido,
+        respuesta_automatica=respuesta_automatica(msg, direccion),
         fecha=str(msg.get("Date")) if msg.get("Date") else None,
         autenticacion=autenticacion_del_remitente(msg),
         adjuntos=_adjuntos(msg),
@@ -87,14 +95,54 @@ def _profundidad_excede(msg: Message, maximo: int) -> bool:
     return False
 
 
-def _cuerpo(msg: EmailMessage) -> str:
-    parte = msg.get_body(preferencelist=("plain", "html"))
-    if parte is None:
-        return ""
-    texto = _texto_parte(parte)
-    if parte.get_content_subtype() == "html":
-        texto = html_a_texto(texto)
-    return texto.replace("\r\n", "\n").strip()
+_PROPORCION_MINIMA = 0.5
+_URL = re.compile(r"<?\b(?:https?|mailto):[^\s<>]*>?", re.IGNORECASE)
+_PALABRA = re.compile(r"[^\W\d_]{3,}")
+_RELLENO = re.compile(
+    r"visor\b.{0,40}\bhtml|compatible con html|requiere.{0,40}\bhtml|\bhtml\b.{0,30}\b(?:viewer|required|requires)"
+    r"|(?:view|open|ver|abrir)\b.{0,40}\b(?:browser|navegador)"
+    r"|(?:correo|mensaje|notificaci[oó]n)\s+(?:electr[oó]nic[oa]\s+)?certificad[oa]",
+    re.IGNORECASE | re.DOTALL)
+_PRECEDENCIA_AUTOMATICA = frozenset({"bulk", "auto_reply", "junk"})
+_REMITENTES_DE_SISTEMA = frozenset({"postmaster", "mailer-daemon"})
+_NEGATIVOS = frozenset({"", "no", "false"})
+
+
+def _palabras(texto: str) -> int:
+    return len(_PALABRA.findall(_URL.sub(" ", texto)))
+
+
+def elegir_cuerpo(plano: str | None, html: str | None) -> tuple[str, str | None]:
+    plano = (plano or "").replace("\r\n", "\n").strip()
+    visible = html_a_texto(html).replace("\r\n", "\n").strip() if html else ""
+    if not visible:
+        return plano, None
+    palabras_plano, palabras_html = _palabras(plano), _palabras(visible)
+    # Algunos remitentes ponen en la parte de texto solo un relleno («use un visor HTML», un aviso de entrega).
+    pobre = palabras_plano < _PROPORCION_MINIMA * palabras_html or bool(_RELLENO.search(plano))
+    if not plano or (pobre and palabras_html > palabras_plano):
+        return visible, plano or None
+    return plano, None
+
+
+def respuesta_automatica(msg: Message, direccion: str | None = None) -> str | None:
+    if _encabezado(msg, "Auto-Submitted").split(";")[0].strip().lower() not in _NEGATIVOS:
+        return "auto_submitted"
+    if _encabezado(msg, "X-Auto-Response-Suppress"):
+        return "x_auto_response_suppress"
+    if _encabezado(msg, "Precedence").lower() in _PRECEDENCIA_AUTOMATICA:
+        return "precedence"
+    if any(_encabezado(msg, h).lower() not in _NEGATIVOS for h in ("X-Autoreply", "X-Autorespond")):
+        return "x_autoreply"
+    if msg.get_content_type() == "multipart/report":
+        return "informe_de_entrega"
+    if (direccion or "").rpartition("@")[0].strip().lower() in _REMITENTES_DE_SISTEMA:
+        return "remitente_de_sistema"
+    return None
+
+
+def _encabezado(msg: Message, nombre: str) -> str:
+    return str(msg.get(nombre, "") or "").strip()
 
 
 def _html(msg: EmailMessage) -> str | None:
@@ -173,14 +221,15 @@ def parsear_msg(contenido: bytes) -> CorreoParseado:
 
 def _mensaje(ole, raiz: list[str], nivel: int) -> CorreoParseado:
     html_crudo = _valor(ole, raiz, "1013")
-    cuerpo = _valor(ole, raiz, "1000") or (html_a_texto(html_crudo) if html_crudo else "")
+    cuerpo, omitido = elegir_cuerpo(_valor(ole, raiz, "1000"), html_crudo or None)
     correo = CorreoParseado(
         remitente=_valor(ole, raiz, "0C1F") or _valor(ole, raiz, "5D01") or _valor(ole, raiz, "0065") or None,
         remitente_nombre=nombre_visible(_valor(ole, raiz, "0C1A") or _valor(ole, raiz, "0042"), None),
         asunto=_valor(ole, raiz, "0037"),
-        cuerpo=cuerpo.replace("\r\n", "\n").strip(),
+        cuerpo=cuerpo,
         fecha=_fecha(ole, raiz, nivel),
         cuerpo_html=html_crudo or None,
+        texto_plano_omitido=omitido,
     )
     almacenes = sorted({e[len(raiz)] for e in ole.listdir(streams=True, storages=True)
                         if len(e) > len(raiz) and e[:len(raiz)] == raiz and e[len(raiz)].startswith(_ADJUNTO)})

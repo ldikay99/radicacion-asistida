@@ -180,8 +180,9 @@ Estructura de `datos` (`Solicitud`):
 | `reclasificaciones` | Reclasificaciones de PQRD del mismo original que este correo: cuando el correo se radica, su número pasa a la propuesta de cada una |
 | `hilo_ajeno` | Caso del mismo hilo de correo que envió otra dirección: esta solicitud no lo modifica, entra como nueva y va al radicador con el motivo `hilo_de_otro_remitente` |
 | `autenticacion_remitente` | Lo que el servidor que recibió el correo verificó del remitente: `pasa`, `interna` (buzón de la propia organización), `falla` o `dudosa` (hay resultados y ninguno prueba el dominio). Vacío si el canal no lo informa |
+| `respuesta_automatica` | Encabezado del correo que lo marca como respuesta automática, rebote o acuse (`auto_submitted`, `x_auto_response_suppress`, `precedence`, `x_autoreply`, `informe_de_entrega`, `remitente_de_sistema`): se analiza igual, queda como «no corresponde: respuesta automática» y nunca se radica solo. Vacío si no lo trae |
 
-El HTML original del cuerpo (`cuerpo_html`) solo sirve a la validación de seguridad de P1 y no se guarda: después de validar se descarta. Ningún paso posterior lo usa (la lectura, P2, la radicación y el formulario trabajan con `cuerpo`), y una solicitud retomada no se vuelve a validar.
+El HTML original del cuerpo (`cuerpo_html`) solo sirve a la validación de seguridad de P1 y no se guarda: después de validar se descarta. `cuerpo` es la parte de texto del correo, salvo que sea pobre frente al HTML (menos de la mitad de sus palabras, o un relleno conocido como «use un visor HTML»): entonces es el texto visible del HTML, y la parte de texto apartada (`cuerpo_texto_plano`) sigue en la validación de seguridad y tampoco se guarda. Ningún paso posterior lo usa (la lectura, P2, la radicación y el formulario trabajan con `cuerpo`), y una solicitud retomada no se vuelve a validar.
 
 **Llave lógica:** `solicitud_id` (con `fecha_recepcion`). Es el padre de todas las tablas de contenido y del caso.
 

@@ -20,3 +20,4 @@ muestras/*
 *.out
 *.prof
 *.pstats
+*.egg-info/

@@ -178,6 +178,8 @@ class FuenteCarpeta:
         return crear_solicitud(Canal.CORREO, remitente=correo.remitente, remitente_nombre=correo.remitente_nombre,
                                asunto=correo.asunto,
                                cuerpo=correo.cuerpo, cuerpo_html=correo.cuerpo_html, anexos=anexos,
+                               cuerpo_texto_plano=correo.texto_plano_omitido,
+                               respuesta_automatica=correo.respuesta_automatica,
                                id_externo=f"archivo:{archivo.name}", recibido_en=_llegada(archivo),
                                enviado_en=fecha_de_encabezado(correo.fecha),
                                autenticacion_remitente=correo.autenticacion)

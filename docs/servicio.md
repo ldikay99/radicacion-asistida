@@ -4,6 +4,7 @@ Un solo proceso, `RAD_JOB=servicio`, que hace todo el trabajo de radicación asi
 
 - **Flujo del buzón (`RAD_FLUJO=true`):** lee el buzón cada `RAD_RECEPCION_INTERVALO_S` segundos y, por cada correo, lo recibe, valida su seguridad, lo lee (con OCR aislado cuando hace falta), lo analiza con la IA y, según el umbral de confianza y la radicación automática, lo radica en el gestor documental o lo envía al formulario de validación. Cada `RAD_PENDIENTES_INTERVALO_S` segundos atiende los pendientes: radicaciones aplazadas, verificación en la réplica, anexos por subir, reenvíos al formulario, conciliación, reclasificaciones de PQRD y radicados del formulario web.
 - **Operaciones sobre los casos del flujo:** consultarlos, procesar ya un correo, reprocesar un caso, cerrarlo sin radicar, radicar lo que una persona confirmó, los interruptores y las consultas a la réplica ([Casos del flujo](#casos-del-flujo)).
+- **Pantalla de operación:** la bandeja y cada caso, para trabajar desde el navegador ([Pantalla de operación](#pantalla-de-operación)).
 - **Solicitudes de otros sistemas:** reciben una solicitud por HTTP, la siguen en vivo y obtienen la propuesta. **Estas no se radican**: quien la recibe decide ([Solicitudes de otros sistemas](#solicitudes-de-otros-sistemas)).
 
 ```bash
@@ -28,6 +29,26 @@ Toda operación, salvo `/salud` y `/listo`, lleva `Authorization: Bearer <clave>
 Las operaciones que cambian algo llevan además `X-Persona`: quién la hace en el sistema que llama (hasta 120 letras, dígitos o `. @ + - _`). En la auditoría queda como `<sistema>/<persona>`.
 
 El servicio no tiene ingreso público ([despliegue](despliegue.md#acceso)): además de la clave, quien llama necesita el permiso de invocación de Cloud Run y estar en la red interna.
+
+## Pantalla de operación
+
+El servicio sirve su propia pantalla en `/operacion` (la raíz `/` lleva allí). Muestra la bandeja, cada caso con sus pasos «Lectura y análisis», «Datos» y «Radicar», los porcentajes, el análisis de la IA, los documentos a la vista, el avance en vivo y los interruptores.
+
+**Entrar.** La pantalla pide la clave de acceso y el usuario de la persona. La clave es una de `RAD_SERVICIO_CLAVES` y define lo que se puede hacer; el usuario queda en la auditoría de cada acción como `<sistema>/<usuario>`. La clave se guarda solo en la pestaña: se olvida al cerrarla o con «Cerrar sesión». Para una persona que solo consulta basta `casos.leer`; para operar, `casos.leer`, `casos.procesar`, `casos.cerrar` y, si corresponde, `casos.radicar` e `interruptores`.
+
+**Lo que se ve según la clave.** Sin `casos.procesar` no aparecen Procesar ni Reprocesar. Sin `casos.radicar` o `casos.cerrar`, esos botones se ven deshabilitados con la razón. Sin `interruptores`, los interruptores se ven pero no se pueden mover. La bandeja muestra «Correos» y, con la réplica del gestor documental configurada, «Formulario web». «Reclasificaciones de PQRD» solo aparece si `pqrd` está en `RAD_FLUJOS_ACTIVOS`: la pantalla muestra las consultas que `GET /v1/sesion` informa activas.
+
+**Seguridad.** La página solo ejecuta sus propios archivos, sin código en línea. Todo lo que llega en un correo se muestra como texto. Ninguna respuesta se guarda en caché. El navegador solo puede pedir algo a la API desde la propia pantalla: una petición de otro sitio web recibe `403`. Los anexos no se entregan al navegador: cada página se muestra como imagen.
+
+La pantalla usa, además de las rutas de los casos, estas consultas:
+
+| Método y ruta | Permiso | Salida |
+|---|---|---|
+| `GET /v1/sesion` | Cualquier clave válida | `permisos` de la clave y `consultas` a la réplica activas |
+| `GET /v1/pantalla/bandeja` | `casos.leer` | Consulta: `cantidad` (1 a 500, 50) y `buscar`. Correos sin procesar y casos, con su resultado y su avance |
+| `GET /v1/casos/{id}/vista` | `casos.leer` | El caso como lo muestra la pantalla: lectura, análisis, datos con su respaldo, porcentajes y radicación |
+| `GET /v1/casos/{id}/imagenes/{pagina}` | `casos.leer` | Imagen de una página de un anexo (`<documento>-<número>.png`, o `-mini.png` para la miniatura); `204` si ese formato solo se lee como texto |
+| `GET /v1/casos/{id}/avance` | `casos.leer` | Avance en vivo del último proceso del caso (Server-Sent Events) |
 
 ## Casos del flujo
 

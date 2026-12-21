@@ -157,10 +157,10 @@ def test_la_sesion_solo_la_recibe_la_pagina_y_cambia_en_cada_arranque(demo):
 
 def test_la_ruta_de_un_estatico_no_sale_de_su_carpeta(demo):
     _, servidor = demo
-    assert (ESTATICOS.parent / "servidor.py").is_file()
-    for ruta in ("/static/../servidor.py", "/static/../llaves.py", "/static/marca/../app.js", "/static/..",
-                 "/static/marca/..", "/static/.%2e/servidor.py", "/static/..%2Fservidor.py", "/static/%2e%2e/servidor.py",
-                 "/static/..\\servidor.py", "/static/index.html", "/static/marca", "/static/marca/"):
+    assert (ESTATICOS.parent / "vista.py").is_file()
+    for ruta in ("/static/../vista.py", "/static/../paginas.py", "/static/marca/../app.js", "/static/..",
+                 "/static/marca/..", "/static/.%2e/vista.py", "/static/..%2Fvista.py", "/static/%2e%2e/vista.py",
+                 "/static/..\\vista.py", "/static/index.html", "/static/marca", "/static/marca/"):
         estado, _, cuerpo = _pedir(servidor, "GET", ruta)
         assert estado == 404 and b"import" not in cuerpo, ruta
     assert _pedir(servidor, "GET", "/static/marca/icono.svg")[0] == 200

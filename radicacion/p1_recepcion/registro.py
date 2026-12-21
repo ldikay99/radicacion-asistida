@@ -55,6 +55,8 @@ def crear_solicitud(
     asunto: str | None = None,
     cuerpo: str = "",
     cuerpo_html: str | None = None,
+    cuerpo_texto_plano: str | None = None,
+    respuesta_automatica: str | None = None,
     campos: Mapping[str, object] | None = None,
     anexos: Iterable[tuple[str, bytes, str | None]] = (),
     id_externo: str | None = None,
@@ -71,6 +73,7 @@ def crear_solicitud(
         contenidos[anexo.id] = contenido
     solicitud = Solicitud(
         canal=canal_ok, remitente=remitente, remitente_nombre=remitente_nombre or None, asunto=asunto, cuerpo=cuerpo or "", cuerpo_html=cuerpo_html,
+        cuerpo_texto_plano=cuerpo_texto_plano, respuesta_automatica=respuesta_automatica,
         campos={str(k): "" if v is None else str(v) for k, v in (campos or {}).items()},
         anexos=lista, id_externo=id_externo, enviado_en=enviado_en, autenticacion_remitente=autenticacion_remitente,
         **({"recibido_en": recibido_en} if recibido_en else {}),

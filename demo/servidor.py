@@ -22,7 +22,7 @@ from radicacion.adaptadores.buzon_lectura import BuzonNoDisponible
 from radicacion.texto import plegar
 
 log = logging.getLogger(__name__)
-ESTATICOS = Path(__file__).with_name("static")
+ESTATICOS = Path(__file__).resolve().parents[1] / "radicacion" / "pantalla" / "static"
 _TIPOS = {".woff2": "font/woff2", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".webmanifest": "application/manifest+json"}
 _NOMBRE_SEGURO = re.compile(r"^[A-Za-z0-9_.-]{1,120}$")
 _ID_CORRIDA = re.compile(r"^[a-z0-9-]{1,80}$")

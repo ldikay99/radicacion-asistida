@@ -219,6 +219,8 @@ class Solicitud(Modelo):
     asunto: str | None = None
     cuerpo: str = ""
     cuerpo_html: str | None = None         # original HTML del canal: solo para la validación de seguridad; no se guarda
+    cuerpo_texto_plano: str | None = None  # parte de texto apartada por pobre frente al HTML: solo para la validación; no se guarda
+    respuesta_automatica: str | None = None   # encabezado de respuesta automática, rebote o acuse: nunca se radica solo
     campos: dict[str, str] = Field(default_factory=dict)
     anexos: list[Anexo] = Field(default_factory=list)
     id_externo: str | None = None          # id del mensaje en el canal (para deduplicar)

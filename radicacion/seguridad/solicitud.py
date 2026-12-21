@@ -21,13 +21,13 @@ _RE_PARECE_HTML = re.compile(r"<\s*(html|body|div|span|p|table|font|style|a\s)[^
 
 def validar_solicitud(solicitud: Solicitud, contenidos: dict[str, bytes], cfg: Config,
                       html_cuerpo: str | None = None,
-                      validaciones: dict[tuple[str, str], list[HallazgoSeguridad]] | None = None) -> ResultadoSeguridad:
-    """contenidos: id de anexo -> bytes. html_cuerpo: versión HTML del cuerpo, si el canal la entrega."""
+                      validaciones: dict[tuple[str, str], list[HallazgoSeguridad]] | None = None,
+                      texto_plano: str | None = None) -> ResultadoSeguridad:
     hallazgos: list[HallazgoSeguridad] = []
     bloqueados, cuarentena = _validar_anexos(solicitud, contenidos, cfg, hallazgos, validaciones)
     htmls = [(o, h) for o, h in (("html_cuerpo", html_cuerpo), ("cuerpo_html", _html_en_cuerpo(solicitud.cuerpo))) if h]
     lecturas = {origen: _leer_html(origen, html, cfg, hallazgos) for origen, html in htmls}
-    textos = _textos_a_revisar(solicitud)
+    textos = _textos_a_revisar(solicitud) + ([("cuerpo_texto_plano", texto_plano)] if texto_plano else [])
     for origen, texto in textos:
         hallazgos.extend(_hallazgos_instrucciones(origen, [d.codigo for d in analizar_instrucciones(texto)]))
     for origen, lectura in lecturas.items():
@@ -35,7 +35,7 @@ def validar_solicitud(solicitud: Solicitud, contenidos: dict[str, bytes], cfg: C
             hallazgos.extend(_hallazgos_instrucciones(origen, lectura[0]))
     hallazgos.extend(_hallazgos_en_uniones(solicitud, contenidos, bloqueados))
     visible = lecturas.get("html_cuerpo")
-    hallazgos.extend(_hallazgos_texto_plano(solicitud.cuerpo, visible[1] if visible else None))
+    hallazgos.extend(_hallazgos_texto_plano(texto_plano or solicitud.cuerpo, visible[1] if visible else None))
     urls = [u for _, texto in textos for u in extraer_urls(texto)]
     urls += [u for lectura in lecturas.values() if lectura for u in lectura[2]]
     urls += [u for lectura in lecturas.values() if lectura for u in lectura[3]]

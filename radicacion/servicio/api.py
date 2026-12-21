@@ -292,6 +292,22 @@ class Cabeceras:
         await self._app(scope, receive, enviar)
 
 
+class MismoOrigen:
+
+    def __init__(self, app: ASGIApp) -> None:
+        self._app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and (scope["method"] not in ("GET", "HEAD") or scope["path"].startswith("/v1/")):
+            cabeceras = dict(scope["headers"])
+            sitio, origen = cabeceras.get(b"sec-fetch-site"), cabeceras.get(b"origin")
+            ajeno = origen is not None and origen.split(b"://", 1)[-1] != cabeceras.get(b"host", b"")
+            if sitio not in (None, b"same-origin", b"none") or ajeno:
+                await JSONResponse({"detail": "solo desde la propia pantalla"}, 403)(scope, receive, send)
+                return
+        await self._app(scope, receive, send)
+
+
 class LimiteDeTamano:
 
     def __init__(self, app: ASGIApp, maximo: int) -> None:
@@ -337,6 +353,7 @@ def crear_api(cfg: Config, servicio: Servicio | None = None) -> FastAPI:
                   redoc_url=None, openapi_url="/openapi.json" if local else None,
                   description="Recibe solicitudes, las lee y analiza, y entrega una propuesta.")
     api.add_middleware(LimiteDeTamano, maximo=cfg.tamano_maximo_total_mb * 1024 * 1024)
+    api.add_middleware(MismoOrigen)
     api.add_middleware(Cabeceras, fijas=_CABECERAS if local else (*_CABECERAS, _TRANSPORTE_SEGURO))
 
     @api.exception_handler(Exception)
@@ -510,6 +527,9 @@ def crear_api(cfg: Config, servicio: Servicio | None = None) -> FastAPI:
     if servicio.casos is not None:
         from radicacion.servicio.rutas_casos import agregar_rutas
         agregar_rutas(api, servicio, autorizado, envios, consultas)
+        from radicacion.servicio.pantalla import agregar_pantalla
+        agregar_pantalla(api, servicio, autorizado, cliente, consultas,
+                         lambda quien: PERMISOS if quien == "local" else servicio.permisos.get(quien, ()))
     return api
 
 

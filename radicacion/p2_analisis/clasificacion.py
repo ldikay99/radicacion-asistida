@@ -124,7 +124,7 @@ def texto_tipos(catalogo: Catalogo) -> str:
         d = catalogo.no_corresponde
         lineas.append(f"- {TipoGestion.NO_CORRESPONDE.value}: {d.nombre}. {d.descripcion}")
         lineas.append("  subtipos (qué es):")
-        lineas += [f"    · {clave}: {s.descripcion or s.nombre}" for clave, s in d.subtipos.items()]
+        lineas += [f"    · {clave}: {s.descripcion or s.nombre}" for clave, s in d.subtipos.items() if not s.por_regla]
     lineas.append(f"- {TipoGestion.NO_DETERMINADO.value}: no hay evidencia suficiente para clasificar.")
     return "\n".join(lineas)
 

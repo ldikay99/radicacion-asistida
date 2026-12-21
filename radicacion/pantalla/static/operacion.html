@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Radicación asistida</title>
+  <meta name="description" content="Recepción, lectura y análisis de solicitudes">
+  <meta name="theme-color" content="#C45500">
+  <link rel="icon" href="/static/marca/icono.svg" type="image/svg+xml">
+  <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
+  <link rel="apple-touch-icon" href="/static/marca/icono-180.png">
+  <link rel="stylesheet" href="/static/estilos.css">
+</head>
+<body>
+  <header class="barra">
+    <div class="barra__marca">
+      <img src="/static/marca/imagotipo-blanco.svg" alt="Positiva Compañía de Seguros" class="barra__logo">
+      <span class="barra__separador"></span>
+      <div>
+        <div class="barra__titulo">Radicación asistida</div>
+      </div>
+    </div>
+    <div class="barra__estado">
+      <div class="llaves" id="llaves"></div>
+      <span class="barra__ia" id="modo-ia"></span>
+      <div class="sesion-op" id="sesion" hidden><span class="sesion-op__persona" id="sesion-persona"></span><button type="button" class="sesion-op__salir" id="salir">Cerrar sesión</button></div>
+    </div>
+  </header>
+  <nav class="pasos" id="pasos" hidden></nav>
+  <main id="app" class="contenido"></main>
+  <div class="visor" id="visor" hidden></div>
+  <div class="aviso-modal" id="modal" hidden></div>
+  <script src="/static/operacion.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>

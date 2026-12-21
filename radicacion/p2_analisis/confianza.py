@@ -27,6 +27,7 @@ _LEGIBLES = frozenset({EstadoLecturaAnexo.LEIDO, EstadoLecturaAnexo.INCOMPLETO})
 SIN_ESPERA = frozenset({MotivoRevision.HALLAZGO_SEGURIDAD.value, MotivoRevision.DUPLICADO.value,
                         MotivoRevision.NO_CORRESPONDE_AL_AREA.value})
 SUBTIPO_SIN_USO = "otro"
+SUBTIPO_RESPUESTA_AUTOMATICA = "respuesta_automatica"
 SOLO_MEDICINA_LABORAL = frozenset({TipoGestion.MEDICINA_LABORAL})
 _OBLIGAN_REVISION = (
     ("fuente:identidad_no_confirmada", MotivoRevision.IDENTIDAD_NO_CONFIRMADA),
@@ -87,6 +88,16 @@ def no_corresponde_al_area(sugerencia: SugerenciaIA | None,
     if sugerencia is None or sugerencia.tipo_gestion == TipoGestion.NO_DETERMINADO:
         return False
     return sugerencia.tipo_gestion not in activos
+
+
+def como_respuesta_automatica(sugerencia: SugerenciaIA | None, motivo: str) -> SugerenciaIA:
+    justificacion = f"El correo se marca como respuesta automática, rebote o acuse en sus encabezados ({motivo})."
+    if sugerencia is None:
+        return SugerenciaIA(tipo_gestion=TipoGestion.NO_CORRESPONDE, subtipo=SUBTIPO_RESPUESTA_AUTOMATICA,
+                            confianza=1.0, justificacion=justificacion)
+    return sugerencia.model_copy(update={
+        "tipo_gestion": TipoGestion.NO_CORRESPONDE, "subtipo": SUBTIPO_RESPUESTA_AUTOMATICA, "confianza": 1.0,
+        "justificacion": f"{justificacion} {sugerencia.justificacion}"[:600]})
 
 
 def subtipo_sin_uso(sugerencia: SugerenciaIA | None) -> bool:

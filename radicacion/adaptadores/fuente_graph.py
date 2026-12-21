@@ -215,6 +215,13 @@ class FuenteGraph:
             raise MensajeNoDisponible(mensaje.id_externo)
         return self._solicitud(mensaje_id, respuesta.content, mensaje.recibido_en)
 
+    def releer_mensaje(self, id_externo: str) -> tuple[Solicitud, dict[str, bytes]] | None:
+        mensaje_id = self._id(id_externo)
+        respuesta = self._pedir("GET", f"{self._ruta(mensaje_id)}/$value", aceptar=frozenset({404}))
+        if respuesta.status_code == 404:
+            return None
+        return self._solicitud(mensaje_id, respuesta.content, None)
+
     def aplazar(self, mensaje: MensajeEntrada, motivo: str) -> bool:
         """Libera el reclamo y suma un reintento. Al superar el máximo pasa a revisión y devuelve False."""
         mensaje_id = self._id(mensaje.id_externo)

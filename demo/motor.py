@@ -28,6 +28,7 @@ from demo.radicacion_real import ENVIANDO, POR_VERIFICAR, RADICADO, NoSeRadica, 
 from radicacion.adaptadores.buzon_lectura import BuzonNoDisponible
 from radicacion.adaptadores.registro_sqlite import TrabajosSQLite
 from radicacion.dominio.modelos import Canal, Solicitud
+from radicacion.puertos import OriginalNoDisponible
 from radicacion.p1_recepcion.registro import (
     Original,
     crear_solicitud,
@@ -107,7 +108,7 @@ class Corrida:
 class Ensamblado:
     cfg: object
     kb: object
-    almacen: object
+    originales: object
     auditoria: object
     p2: object
     conciliador: object
@@ -371,7 +372,7 @@ class Motor:
                 raise avance.Interrumpido(corrida.trabajo_id)
             corrida.etapa = "analisis"
 
-    def radicar(self, corrida_id: str) -> dict:
+    def radicar(self, corrida_id: str, tipo_solicitud: str | None = None) -> dict:
         corrida = self.corridas[corrida_id]
         if self.casos[corrida.caso_id].origen != ORIGEN:
             raise NoSeRadica("Este caso es del histórico: ya está radicado.")
@@ -386,7 +387,7 @@ class Motor:
         contexto = self._contexto(corrida)
         e = contexto["ensamblado"]
         hecho = self.real.radicar(corrida.caso_id, e, contexto["solicitud_id"], MotorReglas(e.cfg.dir_catalogos).asignar,
-                                  self._huellas.get(corrida.caso_id), self.ediciones.de(corrida.caso_id))
+                                  self._huellas.get(corrida.caso_id), self.ediciones.de(corrida.caso_id), tipo_solicitud)
         if hecho["estado"] != RADICADO or not self.llaves.activa(MOVER):
             return hecho
         for caso_id in self._copias(corrida.caso_id):
@@ -628,10 +629,14 @@ class Motor:
                 contexto = self._contexto(corrida)
                 e, sid = contexto["ensamblado"], contexto["solicitud_id"]
                 anexo = next((a for a in solicitud.anexos if a.id == documento.split(":")[0]), None) if solicitud else None
-                if anexo is None or anexo.bloqueado or not anexo.ruta_almacen:
+                if anexo is None or anexo.bloqueado:
+                    return b"", None
+                try:
+                    original = e.originales.obtener(sid, anexo)
+                except OriginalNoDisponible:
                     return b"", None
                 self._abiertos[llave] = paginas.por_mostrar(
-                    e.almacen.leer(anexo.ruta_almacen), anexo.tipo_mime_real or anexo.tipo_mime_declarado,
+                    original, anexo.tipo_mime_real or anexo.tipo_mime_declarado,
                     documento.partition(":")[2], vista.claves_de(solicitud, e.kb.fragmentos(sid), e.cfg),
                     vista.MAXIMO_INTERNO)
                 while len(self._abiertos) > 4:
@@ -849,7 +854,7 @@ class VerificacionCronometrada:
 def ensamblar_p2(cfg, *, radicacion: RadicacionDemostracion | None = None, origen: str | None = None,
                  verificacion=None) -> Ensamblado:
     """P2 local como en `radicacion.app.contenedor`."""
-    from radicacion.adaptadores.almacen_local import AlmacenDocumentosLocal
+    from radicacion.app.contenedor import originales_locales
     from radicacion.adaptadores.conciliacion_local import ConciliacionSimulada
     from radicacion.adaptadores.embeddings_local import EmbeddingsLocal
     from radicacion.adaptadores.formulario_local import FormularioLocal
@@ -867,7 +872,7 @@ def ensamblar_p2(cfg, *, radicacion: RadicacionDemostracion | None = None, orige
     entorno.exigir_local(cfg)
     cfg.dir_datos.mkdir(parents=True, exist_ok=True)
     kb = BaseConocimientoSQLite(cfg.dir_datos / "conocimiento.db", EmbeddingsLocal())
-    almacen = AlmacenDocumentosLocal(cfg.dir_datos)
+    originales = originales_locales(cfg)
     auditoria = AuditoriaJSONL(cfg.dir_datos / "auditoria.jsonl")
     catalogo = cargar_catalogo(cfg.dir_catalogos)
     parametros = Parametros(ParametrosFijos())
@@ -876,7 +881,7 @@ def ensamblar_p2(cfg, *, radicacion: RadicacionDemostracion | None = None, orige
         return CortaCircuitos(cfg.fallas_para_abrir_circuito, cfg.segundos_reapertura_circuito, nombre=nombre)
 
     ia = construir_ia(cfg)
-    radicacion = radicacion or RadicacionDemostracion(almacen, catalogo, auditoria)
+    radicacion = radicacion or RadicacionDemostracion(originales, catalogo, auditoria)
     formulario = FormularioLocal(cfg.dir_datos)
     fuente = fuente_institucional(origen)
     conciliacion = ConciliacionSimulada(cfg.dir_datos / "sgdea_radicados.json")
@@ -884,7 +889,7 @@ def ensamblar_p2(cfg, *, radicacion: RadicacionDemostracion | None = None, orige
                           auditoria, MotorReglas(cfg.dir_catalogos), catalogo, parametros=parametros,
                           verificacion=verificacion)
     conciliador = Conciliador(kb, conciliacion, p2.casos, auditoria, parametros, cfg)
-    return Ensamblado(cfg, kb, almacen, auditoria, p2, conciliador, formulario, radicacion, conciliacion, catalogo,
+    return Ensamblado(cfg, kb, originales, auditoria, p2, conciliador, formulario, radicacion, conciliacion, catalogo,
                       fuente, parametros)
 
 

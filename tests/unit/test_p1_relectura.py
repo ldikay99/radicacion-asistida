@@ -10,13 +10,20 @@ from graph_falso import BuzonGraph
 
 from muestras import generar_muestras as gm
 from radicacion.adaptadores.conciliacion_local import ConciliacionSimulada
+from radicacion.adaptadores.fuente_graph import PREFIJO_ID
 from radicacion.adaptadores.ocr_simulado import resultado_sintetico
+from radicacion.adaptadores.originales import OriginalesEfimeros
 from radicacion.adaptadores.sgdea_simulado import SGDEASimulado
 from radicacion.app import job_p2
 from radicacion.app.contenedor import construir_p1, construir_p2
 from radicacion.app.job_p1 import ProcesadorRecepcion
 from radicacion.config import Config
-from radicacion.dominio.modelos import EstadoLecturaAnexo, EstadoSolicitud, MotivoRevision, ParteSinLeer
+from radicacion.dominio.modelos import (
+    EstadoLecturaAnexo,
+    EstadoSolicitud,
+    MotivoRevision,
+    ParteSinLeer,
+)
 from radicacion.p1_recepcion import relectura
 from radicacion.p1_recepcion.lectura import Tramo
 from radicacion.p1_recepcion.pipeline import ProyectoRecepcion
@@ -59,9 +66,11 @@ class Entorno:
         c1 = construir_p1(self.cfg)
         self.kb, self.auditoria = c1.kb, c1.auditoria
         self.ocr = OCRConTiempo()
-        self.p1 = ProyectoRecepcion(self.cfg, c1.kb, c1.almacen, self.ocr, c1.auditoria)
+        self.buzon = BuzonGraph(ids_inmutables=True)
+        # La relectura vuelve a pedir el original al mismo buzón del que llegó.
+        originales = OriginalesEfimeros([(PREFIJO_ID, self.buzon.fuente())], dir_temporal=tmp_path / "temporal")
+        self.p1 = ProyectoRecepcion(self.cfg, c1.kb, originales, self.ocr, c1.auditoria)
         self.c2 = construir_p2(self.cfg, sgdea=SGDEASimulado(), conciliacion=ConciliacionSimulada())
-        self.buzon = BuzonGraph()
 
     def corrida(self) -> dict[str, int]:
         """Una corrida del job P1 y, después, una del job P2."""

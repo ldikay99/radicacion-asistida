@@ -9,6 +9,7 @@ from functools import lru_cache
 from radicacion.pantalla import ubicacion, vista
 from radicacion.dominio.modelos import TipoGestion
 from radicacion.p2_analisis.confianza import SUBTIPO_SIN_USO
+from radicacion.p2_analisis.radicador import radicable
 
 ESTADOS = {
     "leido": ("En la solicitud", "leido"),
@@ -98,6 +99,22 @@ def opciones_cierre(t: dict | None) -> dict:
     sugerida = t.get("subtipo_codigo") if t.get("codigo") == TipoGestion.NO_CORRESPONDE.value else None
     return {"opciones": [list(c) for c in categorias],
             "sugerida": sugerida if any(k == sugerida for k, _ in categorias) else None}
+
+
+@lru_cache(maxsize=1)
+def _tipos_solicitud() -> tuple[tuple[str, str], ...]:
+    d = _catalogo().tipos.get(TipoGestion.MEDICINA_LABORAL)
+    return tuple((k, s.nombre) for k, s in d.subtipos.items() if s.codigo_sgdea is not None) if d else ()
+
+
+def eleccion_tipo_solicitud(t: dict | None) -> dict:
+    t = t or {}
+    try:
+        tipo = TipoGestion(t.get("codigo") or TipoGestion.NO_DETERMINADO.value)
+    except ValueError:
+        tipo = TipoGestion.NO_DETERMINADO
+    return {"pedir": not radicable(_catalogo(), tipo, t.get("subtipo_codigo")),
+            "opciones": [list(o) for o in _tipos_solicitud()]}
 
 
 def texto_cierre(categoria: str | None, t: dict | None) -> str:
@@ -559,6 +576,7 @@ def corrida(datos: dict) -> dict:
         "lectura": lectura(r),
         "clasificacion": clasificacion(a),
         "cierre": opciones_cierre(t),
+        "tipo_solicitud": eleccion_tipo_solicitud(t),
         "asunto": correo.get("asunto") or (r.get("mensaje") or {}).get("asunto") or "",
         "recibido": correo.get("fecha") or (r.get("mensaje") or {}).get("recibido_en"),
     }

@@ -7,7 +7,7 @@ import time
 import pytest
 
 from muestras import generar_muestras as gm
-from radicacion.adaptadores.almacen_local import AlmacenDocumentosLocal
+from originales_apoyo import OriginalesPrueba
 from radicacion.adaptadores.ocr_simulado import resultado_sintetico
 from radicacion.config import Config
 from radicacion.dominio.modelos import Canal
@@ -36,7 +36,7 @@ class OCRQueCuenta:
 
 
 def _solicitud(tmp_path, anexos):
-    almacen = AlmacenDocumentosLocal(tmp_path)
+    almacen = OriginalesPrueba(tmp_path)
     s, contenidos = crear_solicitud(Canal.CORREO, asunto="Asunto", cuerpo="Cuerpo", anexos=anexos)
     return registrar(s, contenidos, almacen)[0], almacen
 

@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from bq_falso import BigQueryRespaldado, instalar_modulo
 
-from radicacion.adaptadores.almacen_local import AlmacenDocumentosLocal
+from originales_apoyo import OriginalesPrueba
 from radicacion.adaptadores.embeddings_local import EmbeddingsLocal
 from radicacion.adaptadores.formulario_local import FormularioLocal
 from radicacion.adaptadores.fuente_institucional_local import FuenteInstitucionalLocal
@@ -43,7 +43,7 @@ def _sistema(tmp_path: Path, modo: str) -> tuple[ProyectoAnalisis, BaseConocimie
     cfg = Config(dir_datos=tmp_path)
     embeddings = EmbeddingsLocal(dimension=64)
     sqlite = BaseConocimientoSQLite(":memory:", embeddings)
-    p1 = ProyectoRecepcion(cfg, sqlite, AlmacenDocumentosLocal(tmp_path / "docs"), OCRSimulado(), AuditoriaMemoria())
+    p1 = ProyectoRecepcion(cfg, sqlite, OriginalesPrueba(tmp_path / "docs"), OCRSimulado(), AuditoriaMemoria())
     for cuerpo in CUERPOS:
         solicitud = Solicitud(canal=Canal.CORREO, remitente="remitente@empresa.example", asunto="Solicitud",
                               cuerpo=cuerpo)

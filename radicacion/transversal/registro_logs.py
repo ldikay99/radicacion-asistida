@@ -20,7 +20,7 @@ _CONTEXTO: dict[str, str] = {}
 _CONTEXTO_TAREA: ContextVar[dict[str, str] | None] = ContextVar("contexto_tarea", default=None)
 # Identificadores de operación, no datos personales: sin ellos no se recupera un radicado recibido y no guardado.
 _SIN_ENMASCARAR = frozenset({"numero_radicado", "id_sgdea", "solicitud_id", "anexo_id", "corrida_id", "job", "evento",
-                             "alerta", "fase"})
+                             "alerta", "fase", "resultado", "actor", "metodo"})
 # Sus registros de depuración llevan URL completas con parámetros y cuerpos de respuesta.
 _TERCEROS = ("httpx", "httpcore", "urllib3", "requests", "google", "google_genai", "grpc", "msal", "hpack", "h2",
              "asyncio", "PIL", "pikepdf", "charset_normalizer")

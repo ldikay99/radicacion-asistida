@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+from radicacion.campos.sgdea import cargar_catalogo_sgdea
 from radicacion.dominio.modelos import (
     MOTIVOS_DOCUMENTO,
     Caso,
+    DecisionPersona,
     Desenlace,
     EstadoCampo,
     EstadoLecturaAnexo,
@@ -10,18 +12,58 @@ from radicacion.dominio.modelos import (
     Solicitud,
     TipoGestion,
 )
+from radicacion.p2_analisis.confianza import SUBTIPO_SIN_USO
 from radicacion.reglas.catalogo import Catalogo
 from radicacion.seguridad import nombre_con_extension_real
 
 ADVERTENCIA_POSIBLE_DUPLICADO = "posible_duplicado"
+FALTA_TIPO_SOLICITUD = "falta_tipo_solicitud"
+TIPO_SOLICITUD_DESCONOCIDO = "tipo_solicitud_desconocido"
+TRAMITE_SIN_RADICACION = "tramite_sin_radicacion_sgdea"
 _LECTURA_EN_ESPERA = frozenset({EstadoLecturaAnexo.PROTEGIDO, EstadoLecturaAnexo.DANADO, EstadoLecturaAnexo.ILEGIBLE,
                                 EstadoLecturaAnexo.NO_SOPORTADO})
 
 
+class EleccionNoValida(ValueError):
+    pass
+
+
 def clasificacion_final(caso: Caso) -> tuple[TipoGestion, str | None]:
+    if caso.decision_persona is not None:
+        return caso.decision_persona.tipo_gestion, caso.decision_persona.subtipo
     if caso.sugerencia is not None:
         return caso.sugerencia.tipo_gestion, caso.sugerencia.subtipo
     return TipoGestion.NO_DETERMINADO, None
+
+
+def radicable(catalogo: Catalogo, tipo: TipoGestion, subtipo: str | None) -> bool:
+    definicion = catalogo.tipos.get(tipo)
+    if definicion is None or subtipo not in definicion.subtipos or definicion.subtipos[subtipo].codigo_sgdea is None:
+        return False
+    return not (tipo == TipoGestion.MEDICINA_LABORAL and subtipo == SUBTIPO_SIN_USO)
+
+
+def decision_persona(caso: Caso, actor: str, catalogo: Catalogo, tipo_solicitud: str | None = None,
+                     tipo_gestion: TipoGestion | None = None) -> DecisionPersona:
+    ia = caso.sugerencia
+    if tipo_solicitud is None and tipo_gestion is None:
+        tipo, subtipo = (ia.tipo_gestion, ia.subtipo) if ia else (TipoGestion.NO_DETERMINADO, None)
+        if not radicable(catalogo, tipo, subtipo):
+            raise EleccionNoValida(FALTA_TIPO_SOLICITUD)
+    else:
+        tipo, subtipo = tipo_gestion or TipoGestion.MEDICINA_LABORAL, tipo_solicitud
+        definicion = catalogo.tipos.get(tipo)
+        if definicion is None or subtipo not in definicion.subtipos:
+            raise EleccionNoValida(TIPO_SOLICITUD_DESCONOCIDO)
+    if cargar_catalogo_sgdea().tramite(tipo) is None:
+        raise EleccionNoValida(TRAMITE_SIN_RADICACION)
+    return DecisionPersona(actor=actor, tipo_gestion=tipo, subtipo=subtipo,
+                           ia_tipo_gestion=ia.tipo_gestion if ia else None, ia_subtipo=ia.subtipo if ia else None)
+
+
+def ia_no_corresponde(caso: Caso, activos: frozenset[TipoGestion]) -> bool:
+    ia = caso.sugerencia
+    return ia is not None and ia.tipo_gestion not in activos and ia.tipo_gestion != TipoGestion.NO_DETERMINADO
 
 
 def datos_finales(caso: Caso) -> dict[str, str]:

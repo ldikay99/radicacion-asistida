@@ -187,7 +187,6 @@ class Config(BaseSettings):
     verificacion_ip_salida: str | None = None
     token_datos_abiertos: SecretStr | None = Field(default=None, validation_alias="DATOS_GOV_CO_APP_TOKEN")
 
-    bucket_documentos: str | None = None
     dataset_bigquery: str | None = None
     llave_auditoria: SecretStr | None = None
     llaves_auditoria_anteriores: tuple[SecretStr, ...] = ()

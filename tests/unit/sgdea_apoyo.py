@@ -8,7 +8,7 @@ from pathlib import Path
 
 import httpx
 
-from radicacion.adaptadores.almacen_local import AlmacenDocumentosLocal
+from originales_apoyo import OriginalesPrueba
 from radicacion.adaptadores.sgdea_cliente import ClienteSGDEA, ConfigSGDEA
 from radicacion.adaptadores.sgdea_radicacion import ParametrosRadicacion, RadicacionSGDEA
 from radicacion.campos.sgdea import CatalogoSGDEA, cargar_catalogo_sgdea
@@ -195,7 +195,7 @@ def cliente(servidor: SGDEAFalso, catalogo: CatalogoSGDEA | None = None, reloj: 
                         catalogo=catalogo, reloj=reloj or Reloj())
 
 
-def radicacion(servidor: SGDEAFalso, almacen: AlmacenDocumentosLocal, catalogo: CatalogoSGDEA | None = None,
+def radicacion(servidor: SGDEAFalso, almacen: OriginalesPrueba, catalogo: CatalogoSGDEA | None = None,
                motivos_bloqueo=None, activos=frozenset({TipoGestion.MEDICINA_LABORAL}),
                **parametros) -> RadicacionSGDEA:
     p = ParametrosRadicacion(**{"usuario_creador": 77, **parametros})
@@ -213,17 +213,17 @@ def caso(valores: dict[str, str | None] | None = None, tipo: TipoGestion = TipoG
                 asignacion=Asignacion(area="Medicina Laboral", codigo_oficina="13", regla_aplicada="regla_sintetica"))
 
 
-def solicitud(almacen: AlmacenDocumentosLocal, anexos: list[tuple[str, bytes]] | None = None,
+def solicitud(almacen: OriginalesPrueba, anexos: list[tuple[str, bytes]] | None = None,
               solicitud_id: str = "sol_sintetica0001", **extra) -> Solicitud:
     lista = []
     for nombre, contenido in anexos if anexos is not None else [("acta.pdf", b"%PDF-1.4 sintetico")]:
         mime = "text/plain" if nombre.endswith(".txt") else "application/pdf"
         lista.append(Anexo(nombre=nombre, tamano_bytes=len(contenido), tipo_mime_real=mime,
-                           ruta_almacen=almacen.guardar(solicitud_id, nombre, contenido)))
+                           **almacen.guardar(solicitud_id, nombre, contenido)))
     datos = {"asunto": "Controversia dictamen", "cuerpo": "Solicito controversia. Cédula 1012345678.", **extra}
     return Solicitud(id=solicitud_id, canal=Canal.CORREO, remitente="ana.perez@correo.test",
                      anexos=[*lista, *datos.pop("anexos_extra", [])], **datos)
 
 
-def almacen(tmp_path: Path) -> AlmacenDocumentosLocal:
-    return AlmacenDocumentosLocal(tmp_path)
+def almacen(tmp_path: Path) -> OriginalesPrueba:
+    return OriginalesPrueba(tmp_path)

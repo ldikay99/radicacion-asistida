@@ -15,6 +15,7 @@ from fastapi.responses import RedirectResponse, StreamingResponse
 
 from radicacion.dominio.modelos import EstadoSolicitud, Solicitud
 from radicacion.p2_analisis.radicacion import cerrado_sin_radicar, por_verificar, ya_radicado
+from radicacion.puertos import OriginalNoDisponible
 from radicacion.servicio.casos import CASO
 
 ESTATICOS = Path(__file__).resolve().parents[1] / "pantalla" / "static"
@@ -69,7 +70,7 @@ class Pantalla:
         flujo = casos.flujo
         self.cfg = flujo.cfg
         self.kb = flujo.p2.kb
-        self.e = SimpleNamespace(cfg=flujo.cfg, kb=flujo.p2.kb, almacen=flujo.p2.almacen, catalogo=casos._catalogo,
+        self.e = SimpleNamespace(cfg=flujo.cfg, kb=flujo.p2.kb, originales=flujo.p2.originales, catalogo=casos._catalogo,
                                  parametros=flujo.parametros, formulario=_Sin(getattr(flujo.p2, "formulario", None)),
                                  radicacion=_Sin())
         self.ia = {"real": bool(self.cfg.ia_configurada),
@@ -273,11 +274,15 @@ class Pantalla:
         documentos = {a.id for a in solicitud.anexos} | {f.documento_id for f in fragmentos}
         documento = next((d for d in documentos if d.replace(":", "_") == nombre), None)
         anexo = next((a for a in solicitud.anexos if documento and a.id == documento.split(":")[0]), None)
-        if anexo is None or anexo.bloqueado or not anexo.ruta_almacen:
+        if anexo is None or anexo.bloqueado:
             return None
 
         def abrir() -> tuple[bytes, str | None]:
-            return paginas.por_mostrar(self.e.almacen.leer(anexo.ruta_almacen),
+            try:
+                original = self.e.originales.obtener(sid, anexo)
+            except OriginalNoDisponible:
+                return b"", None
+            return paginas.por_mostrar(original,
                                        anexo.tipo_mime_real or anexo.tipo_mime_declarado, documento.partition(":")[2],
                                        self.vista.claves_de(solicitud, fragmentos, self.cfg), self.vista.MAXIMO_INTERNO)
         contenido, mime = self._documentos.tomar((sid, documento), abrir)

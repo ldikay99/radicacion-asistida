@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import threading
 from collections.abc import Iterator
@@ -15,6 +16,21 @@ from radicacion.seguridad.pii import enmascarar, enmascarar_dict
 
 HASH_INICIAL = "0" * 64
 _COLA_BYTES = 1024 * 1024
+_CLAVES_RESULTADO = ("desenlace", "motivo", "decision", "estado", "tipo_gestion")
+log_eventos = logging.getLogger("radicacion.eventos")
+
+
+def registrar_en_log(evento: EventoAuditoria) -> None:
+    resultado = next((v for k in _CLAVES_RESULTADO if isinstance(v := evento.detalle.get(k), str) and v), evento.accion)
+    log_eventos.info("evento %s.%s", evento.etapa, evento.accion,
+                     extra={"solicitud_id": evento.solicitud_id, "evento": f"{evento.etapa}.{evento.accion}",
+                            "resultado": resultado,
+                            "actor": evento.actor if evento.actor in ("sistema", "ia") else "persona"})
+
+
+def registrar_evento(auditoria, evento: EventoAuditoria) -> None:
+    auditoria.registrar(evento)
+    registrar_en_log(evento)
 
 
 @contextmanager

@@ -7,9 +7,9 @@ erDiagram
         BOOL relectura_pendiente
     }
 
-    documento_original["documento_original (objeto de Cloud Storage, no es tabla)"] {
-        STRING ruta PK "documentos/solicitud/sha256_anexo"
-        BYTES contenido "original sin modificar"
+    mensaje_buzon["mensaje del buzón (no se copia, no es tabla)"] {
+        STRING id_externo PK "id inmutable del mensaje"
+        INT64 posicion "orden del adjunto"
     }
 
     fragmentos {
@@ -162,7 +162,7 @@ erDiagram
         STRING motivo
     }
 
-    solicitudes ||--o{ documento_original : "anexos[].ruta_almacen"
+    solicitudes }o--|| mensaje_buzon : "anexos[].procedencia"
     solicitudes ||--o{ fragmentos : "contiene"
     fragmentos |o--o{ fragmentos : "padre_id"
     solicitudes ||--o{ paginas_leidas : "lectura por pagina"

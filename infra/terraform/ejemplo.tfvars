@@ -27,13 +27,10 @@ canales_notificacion = [
   "projects/proyecto-ejemplo-dev/notificationChannels/0000000000000000000",
 ]
 
-# Cloud Storage
-bucket_documentos             = "proyecto-ejemplo-dev-radicacion-documentos"
-dias_retencion_documentos     = 0
-bloquear_retencion_documentos = false
-dias_versiones_anteriores     = 0
-llave_kms_documentos          = ""
-auditoria_storage             = null
+# Registros (bucket existente) y bucket del servicio
+bucket_registros   = "proyecto-ejemplo-dev-radicacion-registros"
+llave_kms_servicio = ""
+auditoria_storage  = null
 
 # Secretos
 sgdea_grant                 = "client_credentials"

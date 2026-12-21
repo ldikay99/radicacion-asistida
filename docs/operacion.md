@@ -34,7 +34,7 @@ Un Cloud Run Service siempre encendido ([`despliegue.md`](despliegue.md#cloud-ru
 
 ## Registros
 
-El servicio escribe una línea JSON por registro en la salida de errores; Cloud Logging la recibe como `jsonPayload`. Los controles de enmascarado están en [`seguridad.md`](seguridad.md#7-datos-personales).
+El servicio escribe una línea JSON por registro; Cloud Logging la recibe como `jsonPayload` y un sumidero la guarda en el bucket de registros ([Registros en el bucket](#registros-en-el-bucket)). Los controles de enmascarado están en [`seguridad.md`](seguridad.md#7-datos-personales).
 
 | Campo | Contenido |
 |---|---|
@@ -48,6 +48,8 @@ El servicio escribe una línea JSON por registro en la salida de errores; Cloud 
 | `evento` | Código estable del catálogo, cuando el registro lo tiene |
 | `alerta` | Mismo código que `evento` cuando el registro requiere atención |
 | `solicitud_id` | Solicitud (y su caso) a la que se refiere el registro, cuando aplica |
+| `resultado` | Resultado de la etapa (por ejemplo `radicado`, `leido`, el motivo de una revisión o el código de un error) |
+| `anexo_id` · `metodo` · `paginas` | En la lectura de cada anexo: el anexo, cómo se leyó y cuántas páginas |
 | `exception` | Traza enmascarada, en errores |
 | `stack` | Pila de llamadas enmascarada, cuando el registro la incluye |
 
@@ -134,12 +136,12 @@ Definido en `radicacion/transversal/observabilidad.py` (`CATALOGO`); `RAD-P1-ORI
 | `RAD-P1-FUENTE` | P1 | ERROR | Se interrumpió el listado del buzón | Revisar credenciales y permisos de Microsoft Graph y la salida a internet |
 | `RAD-P1-CIERRE` | P1 | ERROR | No se pudo escribir el desenlace de un mensaje | Ninguna inmediata: el reclamo vence a los 30 minutos y otra corrida lo retoma; si se repite, revisar permisos sobre el buzón |
 | `RAD-P1-PRESUPUESTO-EXCEDIDO` | P1 | WARNING | Un mensaje tardó más que el tiempo reservado | Si se repite, aumentar `RAD_PRESUPUESTO_SOLICITUD_S` o revisar el tamaño de los anexos |
-| `RAD-P1-DETENIDA` | P1 | ERROR | Fallas transitorias seguidas detuvieron la corrida | Revisar Microsoft Graph, BigQuery y Cloud Storage |
+| `RAD-P1-DETENIDA` | P1 | ERROR | Fallas transitorias seguidas detuvieron la corrida | Revisar Microsoft Graph y BigQuery |
 | `RAD-P1-SIN-TIEMPO` | P1 | WARNING | Quedaron mensajes sin reclamar, o solicitudes sin releer, por tiempo | Si se repite, aumentar la frecuencia o `RAD_CONCURRENCIA_RECEPCION` |
 | `RAD-P1-CANDADO-PERDIDO` | P1 | WARNING | La corrida perdió el candado de exclusión y dejó de tomar trabajo | Si se repite, aumentar `RAD_CANDADO_CORRIDA_S` |
 | `RAD-P1-OMITIDA` | P1 | INFO | Otra ejecución tenía el candado; esta terminó sin trabajar | Ninguna; si es frecuente, la programación es más corta que las corridas |
 | `RAD-P1-REVISION` | P1 | WARNING | Mensajes marcados para revisión humana | Atender la categoría de revisión en el buzón |
-| `RAD-P1-ORIGINAL-ALTERADO` | P1 | ERROR | El original de un anexo en el almacén no coincide con el sha256 registrado al recibirlo: no se lee (campos `solicitud_id`, `anexo_id`) | Incidente de seguridad: revisar quién escribió en el bucket (registros de auditoría de Cloud Storage); el original recibido sigue en el buzón |
+| `RAD-P1-ORIGINAL-ALTERADO` | P1 | ERROR | El original que devuelve el buzón no coincide con el sha256 registrado al recibirlo: no se lee (campos `solicitud_id`, `anexo_id`) | Incidente de seguridad: revisar quién modificó el mensaje en el buzón. El caso no se radica sin ese anexo: va a una persona |
 | `RAD-P2-CORRIDA-FALLIDA` | P2 | CRITICAL | La corrida terminó antes de procesar | Revisar `exception`; con `ConfiguracionIncompleta`, completar la variable indicada |
 | `RAD-P2-FASE-INTERRUMPIDA` | P2 | ERROR | Una fase no pudo listar o recorrer sus casos (campo `fase`); las demás siguen | Revisar BigQuery; los casos quedan para la siguiente corrida |
 | `RAD-P2-ERROR` | P2 | ERROR | Un caso no se pudo atender en el análisis o en los pendientes | Ninguna inmediata; si se repite para el mismo caso, revisarlo |
@@ -178,6 +180,34 @@ resource.type="cloud_run_revision" AND jsonPayload.corrida_id="p2_0123456789abcd
 
 # Historia de un caso en los registros
 resource.type="cloud_run_revision" AND jsonPayload.solicitud_id="sol_0123456789abcdef"
+```
+
+### Registros en el bucket
+
+El sumidero de Cloud Logging guarda los registros del servicio en el bucket de registros (`<bucket de registros>`), en archivos JSON por hora: `run.googleapis.com/stdout/AAAA/MM/DD/HH:00:00_HH:59:59_S0.json`. Cada línea es una entrada de Cloud Logging con el registro del servicio en `jsonPayload`. La retención propuesta es de 400 días ([`despliegue.md`](despliegue.md#registros-del-servicio)).
+
+Cada etapa del caso deja una línea con `solicitud_id`, `evento` (etapa y acción, por ejemplo `p1.registro.registrada`, `p1.lectura.anexo`, `p2.sugerencia.recibida`, `p2.validacion.validada`, `p2.asignacion.asignada`, `p2.radicacion.radicada`) y `resultado`; la lectura de cada anexo agrega `anexo_id`, `metodo` (`nativo`, `ocr`, `vision`) y `paginas`. Sin datos personales: el detalle de cada decisión está en la auditoría.
+
+**Con BigQuery, como tabla externa:**
+
+```sql
+CREATE OR REPLACE EXTERNAL TABLE `PROYECTO.DATASET_OPERACION.registros_servicio`
+OPTIONS (format = 'NEWLINE_DELIMITED_JSON', uris = ['gs://BUCKET_REGISTROS/run.googleapis.com/stdout/*'],
+         ignore_unknown_values = TRUE);
+
+SELECT timestamp, JSON_VALUE(jsonPayload.evento) AS evento, JSON_VALUE(jsonPayload.resultado) AS resultado
+FROM `PROYECTO.DATASET_OPERACION.registros_servicio`
+WHERE JSON_VALUE(jsonPayload.solicitud_id) = 'sol_0123456789abcdef'
+ORDER BY timestamp;
+```
+
+La tabla externa se crea en un dataset de operación, no en el de la base de conocimiento, y con la detección del esquema de BigQuery (`jsonPayload` como `JSON` si se define el esquema a mano).
+
+**Por descarga:**
+
+```bash
+gcloud storage cp -r "gs://BUCKET_REGISTROS/run.googleapis.com/stdout/2026/12/21/" ./registros/
+grep -h '"solicitud_id": "sol_0123456789abcdef"' registros/*.json
 ```
 
 ## Auditoría de un caso
@@ -353,7 +383,7 @@ ORDER BY documento_id, pagina;
 
 ## Supresión de los datos de una persona
 
-La hace una persona autorizada por la entidad, con una cuenta con permiso de borrado (DML) en el dataset y de borrado de objetos en el bucket; la cuenta del servicio no lo tiene. Se registra la solicitud de supresión y su resultado por fuera del sistema.
+La hace una persona autorizada por la entidad, con una cuenta con permiso de borrado (DML) en el dataset; la cuenta del servicio no lo tiene. Los anexos originales no se guardan: están en el buzón y, si se radicó, en SGDEA. Se registra la solicitud de supresión y su resultado por fuera del sistema.
 
 **1. Encontrar las solicitudes de la persona por su documento o NIT.** `documento` va sin separadores (letras y dígitos, en mayúsculas; un NIT, sin dígito de verificación). La consulta busca el número en los datos que extraen las reglas de P1 (`datos_extraidos`, con los nombres de regla `documento_identidad`, `nit`, `nit_sin_rotulo` y `nit_junta`), en los campos del caso (`casos.datos`: sugerencia de la IA, datos verificados, campos de radicación y valores finales de la conciliación, con los nombres del esquema de campos `documento_afectado`, `documento_remitente`, `nit_remitente` y `nit_junta`) y en el texto leído (`fragmentos`, que incluye el cuerpo y los campos del formulario web). Recorre las tablas completas (consulta de una vez, con costo):
 
@@ -405,9 +435,6 @@ DECLARE fecha DATE DEFAULT (
 IF fecha IS NULL THEN
   RAISE USING MESSAGE = 'solicitud no encontrada';
 END IF;
-SELECT JSON_VALUE(a.ruta_almacen) AS objeto
-FROM `PROYECTO.DATASET.solicitudes`, UNNEST(JSON_QUERY_ARRAY(datos.anexos)) AS a
-WHERE fecha_recepcion = fecha AND solicitud_id = solicitud;
 DELETE FROM `PROYECTO.DATASET.fragmentos` WHERE fecha_recepcion = fecha AND solicitud_id = solicitud;
 DELETE FROM `PROYECTO.DATASET.paginas_leidas` WHERE fecha_recepcion = fecha AND solicitud_id = solicitud;
 DELETE FROM `PROYECTO.DATASET.datos_extraidos` WHERE fecha_recepcion = fecha AND solicitud_id = solicitud;
@@ -418,18 +445,12 @@ DELETE FROM `PROYECTO.DATASET.referencias_recepcion` WHERE fecha_registro >= fec
 DELETE FROM `PROYECTO.DATASET.solicitudes` WHERE fecha_recepcion = fecha AND solicitud_id = solicitud;
 ```
 
-Luego se borran los originales del bucket (la consulta anterior lista sus rutas):
-
-```bash
-gcloud storage rm --recursive "gs://BUCKET/documentos/sol_0123456789abcdef/"
-```
-
 - Una fila insertada hace menos de unos 90 minutos puede seguir en el búfer de streaming, y BigQuery no permite borrarla todavía: el `DELETE` falla y se repite más tarde.
 - Si la solicitud tenía un radicado o un envío al formulario, el expediente en SGDEA se gestiona en SGDEA.
 - `verificaciones_externas` (caché de registros públicos) no lleva `solicitud_id`: cada fila se identifica por un HMAC del documento y vence con la retención de la tabla ([`modelo_datos.md`](modelo_datos.md#retención)).
 - `eventos_auditoria` no tiene datos personales en claro (el detalle está enmascarado) y conserva el historial de decisiones: se mantiene salvo que la entidad decida lo contrario; en ese caso se borra con `DELETE … WHERE fecha_evento >= fecha AND solicitud_id = solicitud`.
-- Lo borrado se puede recuperar durante la ventana de time travel del dataset y el período a prueba de fallos; pasado ese tiempo desaparece. Las versiones anteriores de los objetos siguen en el bucket si tiene versionado.
-- En el ambiente local, los datos están en `.datos/` (base SQLite, documentos y auditoría).
+- Lo borrado se puede recuperar durante la ventana de time travel del dataset y el período a prueba de fallos; pasado ese tiempo desaparece. Los registros del bucket de registros no llevan datos personales y vencen con su retención.
+- En el ambiente local, los datos están en `.datos/` (base SQLite y auditoría).
 
 ## Evaluación de calidad
 

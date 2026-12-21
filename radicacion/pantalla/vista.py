@@ -8,6 +8,7 @@ from radicacion.pantalla import paginas
 from radicacion.campos.esquema import cargar_esquema
 from radicacion.dominio.modelos import TipoDocumento, TipoGestion
 from radicacion.p1_recepcion.lectura import MAX_CLAVES_CANDIDATAS, claves_candidatas
+from radicacion.puertos import ORIGINALES_NO_DISPONIBLES, OriginalNoDisponible
 
 MOTIVO_DEMO = "demostracion_envio_desactivado"
 CANALES = {"correo": "Correo electrónico", "formulario_web": "Formulario web", "ventanilla": "Ventanilla",
@@ -66,6 +67,7 @@ MOTIVOS = {
     "documento_protegido": "Un anexo tiene clave", "documento_danado": "Un anexo está dañado",
     "documento_ilegible": "Un anexo no se puede leer", "documento_faltante": "Falta el documento soporte",
     "rechazo_dato_sgdea": "El gestor documental no acepta un dato", "radicacion_ambigua": "Posible radicado duplicado",
+    "anexo_original_no_disponible": "Anexo original no disponible en el buzón",
     "error_analisis": "No se pudo terminar el análisis",
     "documentos_solo_por_enlace": "Los documentos vienen solo por enlace: pídalos",
     "identidad_no_confirmada": "Documento: no está en radicados anteriores",
@@ -444,6 +446,15 @@ def _hallazgos(eventos: list[dict]) -> list[dict]:
 MAXIMO_INTERNO = 100 * 1024 * 1024
 
 
+def _original(e, solicitud_id: str, anexo) -> bytes:
+    if anexo.bloqueado:
+        return b""
+    try:
+        return e.originales.obtener(solicitud_id, anexo)
+    except OriginalNoDisponible:
+        return b""
+
+
 def _documentos(e, solicitud, fragmentos, eventos) -> dict:
     avisos = _avisos_por_anexo(eventos)
     por_doc: dict[str, list] = defaultdict(list)
@@ -458,8 +469,10 @@ def _documentos(e, solicitud, fragmentos, eventos) -> dict:
                                           "metodo": "Texto del mensaje", "calidad": None, "revision": False,
                                           "es_imagen": False}]}
     claves = claves_de(solicitud, fragmentos, e.cfg)
+    with e.originales.en_uso(solicitud.id):
+        originales = {a.id: _original(e, solicitud.id, a) for a in solicitud.anexos}
     for anexo in solicitud.anexos:
-        original = e.almacen.leer(anexo.ruta_almacen) if anexo.ruta_almacen and not anexo.bloqueado else b""
+        original = originales[anexo.id]
         mime = anexo.tipo_mime_real or anexo.tipo_mime_declarado
         contenido, _ = paginas.por_mostrar(original, mime, "", claves, MAXIMO_INTERNO)
         salida[anexo.id] = {
@@ -779,7 +792,11 @@ def _decision(e, caso, solicitud) -> dict:
                         "valor": val, "significado": significado(k, val)} for k, val in carga.campos.items()],
             "archivos": carga.archivos,
         }
-    if not automatica and r and r.rechazos:
+    if not automatica and r and r.rechazos and all(x.motivo in ORIGINALES_NO_DISPONIBLES for x in r.rechazos):
+        if "anexo_original_no_disponible" not in salida["motivos_codigos"]:
+            salida["motivos"].append(MOTIVOS["anexo_original_no_disponible"])
+            salida["motivos_codigos"].append("anexo_original_no_disponible")
+    elif not automatica and r and r.rechazos:
         sin_servicio = any(x.motivo == "tramite_sin_radicacion_sgdea" for x in r.rechazos)
         salida["motivos"].append("Este trámite se radica a mano" if sin_servicio
                                  else "Un dato no existe en el gestor documental")

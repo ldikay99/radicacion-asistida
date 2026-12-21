@@ -226,7 +226,7 @@ def test_anexo_con_texto_oculto_es_hallazgo_de_seguridad():
 
 def _complemento(e, sid, nombre, texto, numero):
     solicitud = e.kb.obtener_solicitud(sid)
-    anexo = Anexo(nombre=nombre, tipo_mime_real="application/pdf", ruta_almacen=f"x/{nombre}",
+    anexo = Anexo(nombre=nombre, tipo_mime_real="application/pdf",
                   lectura=EstadoLecturaAnexo.LEIDO)
     solicitud.anexos.append(anexo)
     e.kb.guardar_solicitud(solicitud)

@@ -17,7 +17,7 @@ from radicacion.adaptadores.sgdea_radicacion import (
     motivos_bloqueo_desde_auditoria,
 )
 from radicacion.dominio.modelos import Caso, Desenlace, ResultadoRadicacion, Solicitud
-from radicacion.puertos import AlmacenDocumentos, RegistroAuditoria
+from radicacion.puertos import OriginalesAnexos, RegistroAuditoria
 from radicacion.pantalla.vista import MOTIVO_DEMO
 from radicacion.reglas.catalogo import Catalogo
 
@@ -51,7 +51,7 @@ class Carga:
 @dataclass
 class RadicacionDemostracion:
     """Implementa `SistemaRadicacion` sin red."""
-    almacen: AlmacenDocumentos
+    originales: OriginalesAnexos
     catalogo: Catalogo
     auditoria: RegistroAuditoria | None = None
     cargas: list[Carga] = field(default_factory=list)
@@ -66,7 +66,7 @@ class RadicacionDemostracion:
             http=httpx.Client(transport=self.transporte, follow_redirects=False))
         parametros = ParametrosRadicacion(usuario_creador=USUARIO_CREADOR_DEMO)
         motivos = motivos_bloqueo_desde_auditoria(self.auditoria) if self.auditoria else None
-        self._real = RadicacionSGDEA(cliente, self.almacen, self.catalogo, parametros, motivos_bloqueo=motivos)
+        self._real = RadicacionSGDEA(cliente, self.originales, self.catalogo, parametros, motivos_bloqueo=motivos)
         self._solicitud_actual: str | None = None
         self._soportes: dict[str, dict] = {}
         rutas = cliente.catalogo.rutas

@@ -38,6 +38,7 @@ from radicacion.puertos import (
 )
 from radicacion.seguridad import nombre_con_extension_real
 from radicacion.texto import colapsar_espacios, plegar, solo_digitos
+from radicacion.transversal.auditoria import registrar_evento
 from radicacion.transversal.resiliencia import Presupuesto
 
 log = logging.getLogger(__name__)
@@ -412,5 +413,5 @@ class Conciliador:
         return _RESULTADO_POR_MOTIVO.get(motivo, "no_encontradas")
 
     def _auditar(self, solicitud_id: str, accion: str, **detalle: object) -> None:
-        self._auditoria.registrar(EventoAuditoria(solicitud_id=solicitud_id, etapa="p2.conciliacion", accion=accion,
+        registrar_evento(self._auditoria, EventoAuditoria(solicitud_id=solicitud_id, etapa="p2.conciliacion", accion=accion,
                                                   detalle=detalle))

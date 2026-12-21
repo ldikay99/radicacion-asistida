@@ -48,7 +48,7 @@ ACCIONES_BUZON = {"agregar": lambda b, _: b.agregar(), "otra": lambda b, _: b.ot
                   "quitar": lambda b, i: b.quitar(i), "carpeta": lambda b, i: b.elegir(i),
                   "destino": lambda b, i: b.destino(i)}
 _MAX_CUERPO = 4096
-ACCIONES_CASO = {"radicar": lambda m, c, _: m.radicar(c.id), "cerrar": lambda m, c, q: cierre.cerrar(m, c.id, q or None),
+ACCIONES_CASO = {"radicar": lambda m, c, q: m.radicar(c.id, q or None), "cerrar": lambda m, c, q: cierre.cerrar(m, c.id, q or None),
                  "mover": lambda m, c, _: m.buzon.mover(c.caso_id),
                  "devolver": lambda m, c, _: m.buzon.devolver(c.caso_id),
                  "liberar": lambda m, c, _: m.radicaciones.liberar(c.caso_id)}
@@ -375,8 +375,8 @@ def crear_manejador(motor: Motor, umbral: float, ia_real: bool, aviso: str | Non
                     self._json(motor.llaves.estado())
                 elif len(partes) == 4 and partes[:2] == ["api", "corridas"] and partes[3] in ACCIONES_CASO and motor.buzon \
                         and (corrida := self._corrida(partes[2])):
-                    categoria = parse_qs(url.query).get("categoria", [""])[0][:60]
-                    ACCIONES_CASO[partes[3]](motor, corrida, categoria)
+                    eleccion = parse_qs(url.query).get("tipo_solicitud" if partes[3] == "radicar" else "categoria", [""])
+                    ACCIONES_CASO[partes[3]](motor, corrida, eleccion[0][:60])
                     self._json(radicacion(motor, corrida.caso_id))
                 elif len(partes) == 4 and partes[:2] == ["api", "corridas"] and partes[3] == "campo" \
                         and (corrida := self._corrida(partes[2])):

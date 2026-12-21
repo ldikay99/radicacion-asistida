@@ -8,6 +8,7 @@ from radicacion.app.contenedor import construir_reclasificaciones
 from radicacion.config import Config
 from radicacion.dominio.modelos import (
     Canal,
+    DecisionPersona,
     Desenlace,
     EstadoSolicitud,
     MotivoRevision,
@@ -93,6 +94,27 @@ def test_los_reintentos_no_radican_un_tipo_no_activo(tmp_path):
     assert sin_compuerta.p2.continuar(otra).estado == EstadoSolicitud.RADICADA and sin_compuerta.sgdea.llamadas == 1
 
 
+def test_lo_automatico_no_hereda_la_decision_de_una_persona(tmp_path):
+    e = entorno(tmp_path)
+    sid = registrar(e.kb, [TEXTO_PQRD])
+    e.p2.analizar(sid)
+    _decidido_antes_de_la_compuerta(e, sid)
+    previo = e.kb.obtener_caso(sid)
+    previo.decision_persona = DecisionPersona(actor="otro", tipo_gestion=TipoGestion.PQRD, subtipo="peticion")
+    e.p2.casos.guardar(previo)
+    assert e.p2.continuar(sid).estado == EstadoSolicitud.ENVIADA_FORMULARIO and e.sgdea.llamadas == 0
+
+    otra = registrar(e.kb, [TEXTO_PQRD])
+    e.p2.analizar(otra)
+    previo = e.kb.obtener_caso(otra)
+    previo.decision_persona = DecisionPersona(actor="otro", tipo_gestion=TipoGestion.MEDICINA_LABORAL,
+                                              subtipo="controversia")
+    e.p2.casos.guardar(previo)
+    reevaluado = e.p2.reanalizar(otra, "radicador")
+    assert reevaluado.decision_persona is None and reevaluado.motivos_revision[0] == NO_ML
+    assert reevaluado.estado == EstadoSolicitud.ENVIADA_FORMULARIO and e.sgdea.llamadas == 0
+
+
 def test_el_formulario_solo_ofrece_los_tipos_activos(tmp_path):
     e = entorno(tmp_path)
     sid = registrar(e.kb, [TEXTO_PQRD])
@@ -108,6 +130,27 @@ def test_el_gestor_documental_no_recibe_un_tipo_no_activo(tmp_path):
     resultado = radicacion(servidor, a).radicar(caso(tipo=TipoGestion.PQRD, subtipo="peticion"), solicitud(a))
     assert resultado.desenlace == Desenlace.RECHAZO_DATO and servidor.llamadas == []
     assert [(c.campo, c.motivo) for c in resultado.rechazos] == [("tipo_tramite", "flujo_no_activo")]
+
+
+def test_la_ultima_barrera_deja_pasar_solo_lo_que_confirmo_una_persona(tmp_path):
+    a = almacen(tmp_path)
+    sin_persona, con_persona = caso(tipo=TipoGestion.NO_CORRESPONDE, subtipo="atencion_salud"), \
+        caso(tipo=TipoGestion.NO_CORRESPONDE, subtipo="atencion_salud")
+    con_persona.decision_persona = DecisionPersona(actor="operador/persona", tipo_gestion=TipoGestion.MEDICINA_LABORAL,
+                                                   subtipo="controversia", ia_tipo_gestion=TipoGestion.NO_CORRESPONDE)
+    servidor = SGDEAFalso()
+    rechazado = radicacion(servidor, a).radicar(sin_persona, solicitud(a))
+    assert [(c.campo, c.motivo) for c in rechazado.rechazos] == [("tipo_tramite", "flujo_no_activo")]
+    assert servidor.llamadas == []
+    radicado = radicacion(servidor, a).radicar(con_persona, solicitud(a))
+    assert radicado.desenlace == Desenlace.RADICADO and radicado.numero_radicado
+
+    servidor = SGDEAFalso()
+    pqrd = caso(tipo=TipoGestion.PQRD, subtipo="peticion")
+    pqrd.decision_persona = DecisionPersona(actor="operador/persona", tipo_gestion=TipoGestion.PQRD, subtipo="peticion")
+    sin_servicio = radicacion(servidor, a).radicar(pqrd, solicitud(a))
+    assert [(c.campo, c.motivo) for c in sin_servicio.rechazos] == [("tipo_tramite", "tramite_sin_radicacion_sgdea")]
+    assert servidor.llamadas == []
 
 
 def test_solo_medicina_laboral_muestra_la_revision_web_y_oculta_las_reclasificaciones():

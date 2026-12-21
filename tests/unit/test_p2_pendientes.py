@@ -36,7 +36,7 @@ def acciones(e, sid, etapa=None):
 
 def con_anexo(e, sid, nombre="auto.pdf", lectura=EstadoLecturaAnexo.LEIDO, bloqueado=False) -> Anexo:
     solicitud = e.kb.obtener_solicitud(sid)
-    anexo = Anexo(nombre=nombre, tipo_mime_real="application/pdf", ruta_almacen=f"x/{nombre}", lectura=lectura,
+    anexo = Anexo(nombre=nombre, tipo_mime_real="application/pdf", lectura=lectura,
                   bloqueado=bloqueado)
     solicitud.anexos.append(anexo)
     e.kb.guardar_solicitud(solicitud)

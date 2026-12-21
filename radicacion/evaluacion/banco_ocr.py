@@ -97,21 +97,20 @@ def generar_documento(tarea: Tarea) -> DocumentoBanco:
 
 
 def leer_documento(contenido: bytes, nombre: str, cfg: Config):
-    """Lectura de un anexo con el lector de P1 (validación, extracción y cascada de OCR) sobre un almacén temporal."""
-    from radicacion.adaptadores.almacen_local import AlmacenDocumentosLocal
     from radicacion.adaptadores.ocr_fabrica import construir_ocr
+    from radicacion.adaptadores.originales import OriginalesEfimeros
     from radicacion.dominio.modelos import Anexo, Canal, Solicitud
     from radicacion.p1_recepcion.lectura import Lector, decidir_lectura
     from radicacion.seguridad import detectar_mime
 
     with tempfile.TemporaryDirectory(prefix="banco_ocr_") as carpeta:
-        almacen = AlmacenDocumentosLocal(carpeta)
+        originales = OriginalesEfimeros(dir_temporal=carpeta)
         solicitud = Solicitud(canal=Canal.CORREO)
         anexo = Anexo(nombre=nombre, tipo_mime_real=detectar_mime(contenido, nombre), tamano_bytes=len(contenido),
                       sha256=hashlib.sha256(contenido).hexdigest())
-        anexo.ruta_almacen = almacen.guardar(solicitud.id, anexo.id, contenido)
         solicitud.anexos.append(anexo)
-        lector = Lector(cfg, almacen, construir_ocr(cfg))
+        originales.retener(solicitud.id, [contenido])
+        lector = Lector(cfg, originales, construir_ocr(cfg))
         lector.iniciar(solicitud.id)
         try:
             return lector.ejecutar(solicitud, decidir_lectura(solicitud, cfg))

@@ -16,9 +16,9 @@ output "dataset_resguardo" {
   value       = var.resguardo_auditoria ? google_bigquery_dataset.resguardo[0].dataset_id : null
 }
 
-output "bucket_documentos" {
-  description = "Bucket de los documentos originales (RAD_BUCKET_DOCUMENTOS)."
-  value       = google_storage_bucket.documentos.name
+output "sumidero_registros" {
+  description = "Sumidero de Cloud Logging hacia el bucket de registros y la identidad con la que escribe."
+  value       = { nombre = google_logging_project_sink.registros.name, identidad = google_logging_project_sink.registros.writer_identity }
 }
 
 output "secretos" {

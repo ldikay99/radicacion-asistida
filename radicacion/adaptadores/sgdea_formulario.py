@@ -16,7 +16,7 @@ from radicacion.campos.documentos import catalogo_tipos
 from radicacion.campos.sgdea import Codigos, codificar
 from radicacion.campos.validadores import codigo_sgdea
 from radicacion.dominio.modelos import Caso, Solicitud, TipoGestion
-from radicacion.puertos import AlmacenDocumentos
+from radicacion.puertos import OriginalesAnexos
 from radicacion.reglas.catalogo import Catalogo
 
 log = logging.getLogger(__name__)
@@ -30,10 +30,10 @@ class FormularioNoConfigurado(RuntimeError):
 
 
 class FormularioSGDEA:
-    def __init__(self, cliente: ClienteSGDEA, almacen: AlmacenDocumentos, catalogo: Catalogo, *,
+    def __init__(self, cliente: ClienteSGDEA, originales: OriginalesAnexos, catalogo: Catalogo, *,
                  codigos: Codigos = codigo_sgdea, motivos_bloqueo: MotivosBloqueo | None = None) -> None:
         self._cliente = cliente
-        self._almacen = almacen
+        self._originales = originales
         self._catalogo = catalogo
         self._cat = cliente.catalogo
         self._codigos = codigos
@@ -43,7 +43,8 @@ class FormularioSGDEA:
     def enviar(self, caso: Caso, solicitud: Solicitud, resumen: dict) -> None:
         if not self.configurado:
             raise FormularioNoConfigurado("ruta del formulario de validación no configurada")
-        documentos = documentos_solicitud(solicitud, self._almacen, self._cat, self._motivos_bloqueo)
+        with self._originales.en_uso(solicitud.id):
+            documentos = documentos_solicitud(solicitud, self._originales, self._cat, self._motivos_bloqueo)
         descripcion = "\n".join((resumen["referencia"], descripcion_radicado(solicitud, documentos)))
         cuerpo = json.dumps(self.cuerpo(caso, resumen, descripcion), ensure_ascii=False).encode("utf-8")
         url = self._cliente.url("api", self._cat.rutas.formulario_validacion, solicitud_id=caso.solicitud_id)

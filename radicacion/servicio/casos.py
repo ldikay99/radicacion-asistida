@@ -8,17 +8,26 @@ from dataclasses import asdict
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
-from radicacion.dominio.modelos import Canal, Caso, EstadoSolicitud, EventoAuditoria, Solicitud, referencia_solicitud
+from radicacion.dominio.modelos import (
+    Canal,
+    Caso,
+    EstadoSolicitud,
+    EventoAuditoria,
+    Solicitud,
+    TipoGestion,
+    referencia_solicitud,
+)
 from radicacion.p2_analisis.pipeline import NoPermitido
 from radicacion.p2_analisis.radicacion import cerrado_sin_radicar, por_verificar, ya_radicado
 from radicacion.p2_analisis.radicador import armar_resumen
 from radicacion.parametros import INTERRUPTORES
-from radicacion.puertos import MensajeEntrada
+from radicacion.puertos import MensajeEntrada, OriginalNoDisponible
 from radicacion.reglas.catalogo import cargar_catalogo
 from radicacion.seguridad import enmascarar
 from radicacion.servicio.flujo import Flujo
 from radicacion.servicio.procesador import SolicitudSinProcesar, _ruta_resultado
 from radicacion.servicio.trabajos import Archivos, Trabajo
+from radicacion.transversal.auditoria import registrar_evento
 
 CORREO, CASO, REPLICA = "correo:", "caso:", "replica:"
 RECLASIFICACIONES, FORMULARIO_WEB = "reclasificaciones", "formulario_web"
@@ -103,9 +112,12 @@ class Casos:
     def original(self, solicitud_id: str, anexo_id: str) -> tuple[bytes, str] | None:
         solicitud = self.flujo.p2.kb.obtener_solicitud(solicitud_id)
         anexo = next((a for a in (solicitud.anexos if solicitud else []) if a.id == anexo_id), None)
-        if anexo is None or anexo.bloqueado or not anexo.ruta_almacen:
+        if anexo is None or anexo.bloqueado:
             return None
-        return self.flujo.p2.almacen.leer(anexo.ruta_almacen), anexo.nombre
+        try:
+            return self.flujo.p2.originales.obtener(solicitud_id, anexo), anexo.nombre
+        except OriginalNoDisponible:
+            return None
 
     def correos(self, limite: int) -> list[dict[str, Any]]:
         return [{"id": m.id_externo, "recibido_en": m.recibido_en, "remitente": m.remitente, "asunto": m.asunto,
@@ -130,7 +142,8 @@ class Casos:
                                                        enmascarar(motivo) if motivo else None)
         return _resumen_corto(caso)
 
-    def radicar(self, solicitud_id: str, actor: str, correcciones: dict[str, str | None]) -> dict[str, Any]:
+    def radicar(self, solicitud_id: str, actor: str, correcciones: dict[str, str | None],
+                tipo_solicitud: str | None = None, tipo_gestion: TipoGestion | None = None) -> dict[str, Any]:
         c = self.flujo.p2
         with self._decision(solicitud_id):
             self._olvidar(solicitud_id)
@@ -143,7 +156,7 @@ class Casos:
                     raise NoPermitido("ya_radicado_en_el_gestor")
                 if hallado in ("errores", "ambiguas"):
                     raise NoPermitido("gestor_sin_confirmar")
-            caso = c.p2.radicar_confirmado(solicitud_id, actor, correcciones)
+            caso = c.p2.radicar_confirmado(solicitud_id, actor, correcciones, tipo_solicitud, tipo_gestion)
         return _resumen_corto(caso)
 
     def _decision(self, solicitud_id: str) -> threading.Lock:
@@ -160,7 +173,7 @@ class Casos:
         return self.interruptores()
 
     def auditar(self, solicitud_id: str, accion: str, actor: str, **detalle: Any) -> None:
-        self.flujo.p2.auditoria.registrar(EventoAuditoria(solicitud_id=solicitud_id, etapa="servicio.casos",
+        registrar_evento(self.flujo.p2.auditoria, EventoAuditoria(solicitud_id=solicitud_id, etapa="servicio.casos",
                                                           accion=accion, actor=actor, detalle=detalle))
 
     # ------------------------------------------------------------------ trabajos del flujo
@@ -306,7 +319,7 @@ def _documentos(solicitud: Solicitud, paginas: list) -> list[dict[str, Any]]:
     return [{"id": a.id, "nombre": a.nombre, "tipo": a.tipo_mime_real or a.tipo_mime_declarado,
              "tamano_bytes": a.tamano_bytes, "lectura": a.lectura.value if a.lectura else None,
              "paginas_leidas": por_documento.get(a.id, 0), "bloqueado": a.bloqueado,
-             "original": bool(a.ruta_almacen) and not a.bloqueado} for a in solicitud.anexos]
+             "original": bool(a.sha256) and not a.bloqueado} for a in solicitud.anexos]
 
 
 def _plano(datos: dict[str, Any]) -> dict[str, Any]:

@@ -20,8 +20,17 @@ from radicacion.adaptadores.sgdea_radicacion import (
     motivos_bloqueo_desde_auditoria,
 )
 from radicacion.campos.sgdea import cargar_catalogo_sgdea
-from radicacion.dominio.modelos import Desenlace, EstadoSolicitud, ResultadoRadicacion, TipoGestion
-from radicacion.p2_analisis.radicador import clasificacion_final, datos_finales
+from radicacion.dominio.modelos import DecisionPersona, Desenlace, EstadoSolicitud, ResultadoRadicacion, TipoGestion
+from radicacion.p2_analisis.radicador import (
+    FALTA_TIPO_SOLICITUD,
+    TIPO_SOLICITUD_DESCONOCIDO,
+    TRAMITE_SIN_RADICACION,
+    EleccionNoValida,
+    clasificacion_final,
+    datos_finales,
+    decision_persona,
+    ia_no_corresponde,
+)
 
 ENVIANDO, RADICADO, POR_VERIFICAR, SIN_RADICAR = "enviando", "radicado", "por_verificar", "sin_radicar"
 CERRADO = "cerrado"
@@ -30,6 +39,10 @@ _PASADAS_ADJUNTOS = 3
 
 
 _SOPORTES, _COMPLETA = "soportes", "completa"
+_ELECCION = {FALTA_TIPO_SOLICITUD: "Elija el tipo de solicitud de Medicina Laboral para radicarlo.",
+             TIPO_SOLICITUD_DESCONOCIDO: "Ese tipo de solicitud no existe en el catálogo.",
+             TRAMITE_SIN_RADICACION: "El gestor documental no tiene servicio de radicación para ese trámite: elija un "
+                                     "tipo de solicitud de Medicina Laboral."}
 
 
 class NoSeRadica(RuntimeError):
@@ -91,19 +104,27 @@ class Registro:
     def apartar(self, caso_id: str, huella: str | None = None) -> dict[str, Any] | None:
         """Falla si ya se envía o puede estar radicado, también por otra copia del mismo correo (`huella`)."""
         with self._candado:
-            previo = self._datos.get(caso_id)
-            self._sin_copia_decidida(caso_id, huella)
-            if previo and previo["estado"] == CERRADO:
-                raise NoSeRadica("Este correo se cerró sin radicar: no corresponde a Medicina Laboral.")
-            if previo and previo["estado"] == ENVIANDO:
-                raise NoSeRadica("Este correo ya se está radicando.")
-            if previo and previo["estado"] == POR_VERIFICAR:
-                raise NoSeRadica("El envío anterior quedó sin respuesta y el caso pudo quedar radicado: búsquelo en el "
-                                 "gestor documental antes de radicarlo de nuevo.")
-            if previo and previo["estado"] == RADICADO and not previo["resultado"].get("adjuntos_pendientes"):
-                raise NoSeRadica(f"Este correo ya se radicó con el número {previo['numero']}.")
+            previo = self._libre(caso_id, huella)
             self._guardar(caso_id, {**(previo or {}), "estado": ENVIANDO, "momento": _ahora(), "huella": huella})
             return previo
+
+    def exigir_libre(self, caso_id: str, huella: str | None = None) -> None:
+        with self._candado:
+            self._libre(caso_id, huella)
+
+    def _libre(self, caso_id: str, huella: str | None) -> dict[str, Any] | None:
+        previo = self._datos.get(caso_id)
+        self._sin_copia_decidida(caso_id, huella)
+        if previo and previo["estado"] == CERRADO:
+            raise NoSeRadica("Este correo se cerró sin radicar: no corresponde a Medicina Laboral.")
+        if previo and previo["estado"] == ENVIANDO:
+            raise NoSeRadica("Este correo ya se está radicando.")
+        if previo and previo["estado"] == POR_VERIFICAR:
+            raise NoSeRadica("El envío anterior quedó sin respuesta y el caso pudo quedar radicado: búsquelo en el "
+                             "gestor documental antes de radicarlo de nuevo.")
+        if previo and previo["estado"] == RADICADO and not previo["resultado"].get("adjuntos_pendientes"):
+            raise NoSeRadica(f"Este correo ya se radicó con el número {previo['numero']}.")
+        return previo
 
     def cerrar(self, caso_id: str, huella: str | None, cierre: dict[str, Any]) -> dict[str, Any] | None:
         with self._candado:
@@ -189,7 +210,8 @@ class RadicacionReal:
             transport=self._salida, timeout=config.timeout_s, follow_redirects=False))
 
     def radicar(self, caso_id: str, ensamblado, solicitud_id: str, asignar: Callable[..., Any],
-                huella: str | None = None, ediciones: dict[str, str] | None = None) -> dict[str, Any]:
+                huella: str | None = None, ediciones: dict[str, str] | None = None,
+                tipo_solicitud: str | None = None, persona: str = "radicador") -> dict[str, Any]:
         e = ensamblado
         caso, solicitud = e.kb.obtener_caso(solicitud_id), e.kb.obtener_solicitud(solicitud_id)
         if caso is None or solicitud is None:
@@ -198,15 +220,20 @@ class RadicacionReal:
             raise NoSeRadica("Este correo se cerró sin radicar: no corresponde a Medicina Laboral.")
         caso = caso.model_copy(deep=True)
         corregidos = aplicar(caso, ediciones or {})
-        if clasificacion_final(caso)[0] not in self._activos:
-            raise NoSeRadica("Flujo no activo: este correo no es de Medicina Laboral y no se radica.")
-        if caso.asignacion is None or corregidos:
+        self.registro.exigir_libre(caso_id, huella)
+        try:
+            decision = decision_persona(caso, persona, e.catalogo, tipo_solicitud)
+        except EleccionNoValida as error:
+            raise NoSeRadica(_ELECCION.get(str(error), str(error))) from None
+        elegido = (decision.tipo_gestion, decision.subtipo) != clasificacion_final(caso)
+        caso.decision_persona = decision
+        if caso.asignacion is None or corregidos or elegido:
             tipo, subtipo = clasificacion_final(caso)
             texto = "\n".join(f.texto for f in e.kb.fragmentos(solicitud_id) if not f.sospechoso)
             datos = {**datos_finales(caso), **{c.campo: c.valor for c in caso.validacion.campos
                                                if c.campo in corregidos and c.valor}}
             caso.asignacion = asignar(tipo, subtipo, datos, texto)
-        conector = RadicacionSGDEA(self._cliente, e.almacen, e.catalogo, ParametrosRadicacion(self._usuario),
+        conector = RadicacionSGDEA(self._cliente, e.originales, e.catalogo, ParametrosRadicacion(self._usuario),
                                    motivos_bloqueo=motivos_bloqueo_desde_auditoria(e.auditoria), activos=self._activos)
         self._salida.empezar()
         previo = self.registro.apartar(caso_id, huella)
@@ -231,7 +258,14 @@ class RadicacionReal:
             self._salida.terminar()
         if caso.radicacion.exitoso and caso.radicacion.anexos_incluidos is None:
             caso.radicacion = caso.radicacion.model_copy(update={"anexos_incluidos": [a.id for a in solicitud.anexos]})
-        return self.registro.anotar(caso_id, {**_anotacion(caso.radicacion), "corregidos": corregidos})
+        return self.registro.anotar(caso_id, {**_anotacion(caso.radicacion), "corregidos": corregidos,
+                                              "decision": _decision(decision, ia_no_corresponde(caso, self._activos))})
+
+
+def _decision(d: DecisionPersona, no_corresponde: bool) -> dict[str, Any]:
+    return {"persona": d.actor, "decision": "radicar", "tipo_gestion": d.tipo_gestion.value, "subtipo": d.subtipo,
+            "ia_tipo_gestion": d.ia_tipo_gestion.value if d.ia_tipo_gestion else None, "ia_subtipo": d.ia_subtipo,
+            "ia_no_corresponde": no_corresponde}
 
 
 def _anotacion(r: ResultadoRadicacion) -> dict[str, Any]:

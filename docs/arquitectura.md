@@ -7,7 +7,7 @@ Cómo está construido el sistema y cómo decide cada caso. Los nombres, documen
 | Componente | Responsabilidad |
 |---|---|
 | **Recepción y lectura (P1)** | Reclamo de los mensajes, registro, validación de seguridad, decisión de lectura, fragmentación, extracción de datos con evidencia e indexación. Deja cada solicitud lista para análisis. No pide la sugerencia de la IA ni radica; solo usa vectores de búsqueda y, con `RAD_VISION_REGIONES=true`, la visión sobre recortes dudosos |
-| **Base de conocimiento** | Solicitudes, fragmentos indexados, datos extraídos, cola de análisis, casos y coordinación entre instancias. Los originales van al almacén de documentos y el historial de decisiones al registro de auditoría ([Base de conocimiento](#base-de-conocimiento)) |
+| **Base de conocimiento** | Solicitudes, fragmentos indexados, datos extraídos, cola de análisis, casos y coordinación entre instancias. Los originales de los anexos no se guardan: se vuelven a pedir al buzón cuando hacen falta. El historial de decisiones va al registro de auditoría ([Base de conocimiento](#base-de-conocimiento)) |
 | **Análisis y radicación (P2)** | Recuperación del contenido de la solicitud, sugerencia de la IA, validación, nivel de confianza, asignación por reglas, radicación por API o envío al formulario de validación de SGDEA, propuesta de las reclasificaciones de PQRD, pendientes y conciliación con la radicación final |
 | **API** | Operaciones de las personas sobre los casos (consultar, procesar ya, reprocesar, cerrar sin radicar, radicar lo confirmado, interruptores) y solicitudes de otros sistemas, que reciben la propuesta sin radicar ([`servicio.md`](servicio.md)) |
 
@@ -24,7 +24,7 @@ Todo corre en un solo microservicio (Cloud Run Service): P1 y P2 son dos tareas 
 | Formulario web | Réplica de SGDEA en BigQuery, solo lectura | Llega ya radicado: no se analiza ni se radica. Sirve para que un correo con el mismo pedido no se radique otra vez ([Formulario web](#formulario-web)) |
 | Servicio HTTP | Otros sistemas | Lectura y análisis con avance en vivo; entrega la propuesta y no radica ([`servicio.md`](servicio.md)) |
 
-`RAD_FLUJOS_ACTIVOS` decide qué tipos de gestión se radican y qué canales entran; por defecto, solo Medicina Laboral y el correo ([`configuracion.md`](configuracion.md#variables-de-entorno)).
+`RAD_FLUJOS_ACTIVOS` decide qué tipos de gestión se radican solos y qué canales entran; por defecto, solo Medicina Laboral y el correo ([`configuracion.md`](configuracion.md#variables-de-entorno)). Lo automático no radica lo que no es del área; la persona decide: con el permiso de radicar, puede radicar un caso que la IA marcó como «no corresponde», eligiendo el tipo de solicitud.
 
 Las reglas que impiden radicar dos veces un mismo pedido, dentro de un canal y entre canales, están en [Un pedido, un radicado](#un-pedido-un-radicado).
 
@@ -292,7 +292,7 @@ Cada caso guarda sus motivos con un código estable (`MotivoRevision`); el formu
 
 | Código | Significado |
 |---|---|
-| `no_corresponde_al_area` | La clasificación propone otro trámite o «no corresponde»: va primero, el caso nunca se radica solo ni espera documentos. Un correo que sus encabezados marcan como respuesta automática, rebote o acuse (`Auto-Submitted` distinto de `no`, `X-Auto-Response-Suppress`, `Precedence` `bulk`, `auto_reply` o `junk`, `X-Autoreply`, `X-Autorespond`, `multipart/report`, remitente `postmaster` o `mailer-daemon`) se analiza igual y queda como «no corresponde: respuesta automática»; la IA no elige esa categoría. Si el radicador lo confirma, el caso se cierra sin radicar (estado `cerrada_sin_radicar`) |
+| `no_corresponde_al_area` | La clasificación propone otro trámite o «no corresponde»: va primero, el caso nunca se radica solo ni espera documentos. Un correo que sus encabezados marcan como respuesta automática, rebote o acuse (`Auto-Submitted` distinto de `no`, `X-Auto-Response-Suppress`, `Precedence` `bulk`, `auto_reply` o `junk`, `X-Autoreply`, `X-Autorespond`, `multipart/report`, remitente `postmaster` o `mailer-daemon`) se analiza igual y queda como «no corresponde: respuesta automática»; la IA no elige esa categoría. El radicador decide: lo cierra sin radicar (estado `cerrada_sin_radicar`) o lo radica eligiendo el tipo de solicitud |
 | `hilo_cerrado_sin_radicar` | El correo llega en el hilo de un caso cerrado sin radicar: no lo reabre y lo revisa el radicador |
 | `hilo_de_otro_remitente` | El correo llega en el hilo de un caso que envió otra dirección: no se suma a ese caso (ni su texto ni sus anexos), entra como solicitud nueva enlazada (`hilo_ajeno`) y lo revisa el radicador |
 | `remitente_no_autenticado` | El servidor de correo no pudo comprobar el dominio de quien envía (SPF, DKIM y DMARC), o el mensaje dice venir de un buzón propio sin serlo: la dirección no se usa como prueba de nada ([`seguridad.md`](seguridad.md#identidad-de-quien-envía)) |
@@ -582,7 +582,16 @@ Antes de los pasos 2 y 3 se descartan los radicados con la marca de otra solicit
 | Candados de corrida | Un candado por etapa ([Exclusión de corridas](#exclusión-de-corridas)) |
 | Verificaciones externas | Caché de los registros públicos por huella del documento o NIT (escrita por P2, solo con la verificación externa activa) |
 
-Los documentos originales se guardan sin modificar en el almacén de documentos (`AlmacenDocumentos`), y el historial de decisiones (sugerencias, validaciones, envíos al formulario, radicaciones y conciliaciones) en el registro de auditoría (`RegistroAuditoria`, de solo inserción); los dos son puertos aparte de la base de conocimiento. Los catálogos de trámites, áreas, reglas y campos van en la imagen ([`configuracion.md`](configuracion.md#catálogos)). Tablas, columnas y volumen en [`modelo_datos.md`](modelo_datos.md).
+El historial de decisiones (sugerencias, validaciones, envíos al formulario, radicaciones y conciliaciones) va al registro de auditoría (`RegistroAuditoria`, de solo inserción), un puerto aparte de la base de conocimiento.
+
+**Originales de los anexos.** No se guardan; el gestor documental es su único repositorio y los recibe al radicar. El puerto `OriginalesAnexos` los entrega con su `sha256` verificado:
+
+- Al recibir, el original se valida y se lee en memoria o en un temporal efímero de la instancia, y se descarta al terminar. En la solicitud quedan su huella, nombre, tipo, tamaño y `procedencia` (id inmutable del mensaje y posición del adjunto).
+- Para radicar cuando una persona confirma, subir adjuntos pendientes, releer o mostrar el original, el mensaje se vuelve a pedir a Microsoft Graph, en solo lectura, por su id inmutable (no cambia al mover el mensaje de carpeta). Un mensaje se baja una vez por operación, aunque traiga varios anexos.
+- Un documento dentro de un comprimido o de un correo adjunto se extrae del contenedor raíz recuperado, igual que en la lectura.
+- Si el mensaje ya no está en el buzón o el contenido no coincide con la huella, el original no se usa: el caso va a una persona con el motivo `anexo_original_no_disponible` y nunca se radica sin los anexos que debe llevar. Una falla pasajera del buzón aplaza la radicación.
+- Los anexos bloqueados o en cuarentena nunca se suben ni se muestran; su constancia es la huella y la auditoría.
+- La API de solicitudes de otros sistemas trabaja con los anexos de cada envío; para reprocesar, el sistema que llama vuelve a enviarlos. Los catálogos de trámites, áreas, reglas y campos van en la imagen ([`configuracion.md`](configuracion.md#catálogos)). Tablas, columnas y volumen en [`modelo_datos.md`](modelo_datos.md).
 
 **Contexto de la IA: el caso completo, sin recortes de relevancia.** P1 lee el asunto, el cuerpo y cada página de cada anexo, dentro de los límites de [Lectura](#lectura); lo que no alcanza a leer queda marcado `incompleto` para el radicador. La IA recibe siempre el **mapa** de la solicitud (`radicacion/p2_analisis/recuperacion.py`), todo delimitado como datos:
 
@@ -623,7 +632,7 @@ El valor no tiene tope al leer la respuesta: lo decide el validador del campo.
 | Radicados del formulario web (sin puerto propio) | — | Con `RAD_REPLICA_SGDEA_PROYECTO`, `FuenteFormularioWebSGDEA` (réplica de SGDEA, solo lectura): cruce de P2 con el correo y pestaña «Formulario web» de la interfaz |
 | `RegistroTrabajos` · `RegistroSolicitudes` · `RegistroEntregas` (en `servicio/trabajos.py`; solo el servicio) | SQLite | Firestore (se elige con `RAD_SERVICIO_REGISTRO`, no con el ambiente) |
 | `Archivos` (contenido y resultados del servicio) | `ArchivosDisco` | `ArchivosGCS` (con `RAD_SERVICIO_BUCKET`) |
-| `AlmacenDocumentos` | `AlmacenDocumentosLocal` | `AlmacenDocumentosGCS` |
+| `OriginalesAnexos` | `OriginalesEfimeros` (temporal del proceso; vuelve a leer la carpeta de entrada) | `OriginalesEfimeros` (temporal de la instancia; vuelve a pedir el mensaje a `FuenteGraph`) |
 | `BaseConocimiento` | SQLite (FTS5 + vectores) | BigQuery: el contenido de la solicitud se lee en una consulta y la búsqueda se resuelve en memoria |
 | `Embeddings` | Hashing de n-gramas | Vertex AI |
 | `RegistroReferencias` · `RelecturasPendientes` · `CandadoCorridas` · `BaseConocimientoConciliacion` | SQLite | BigQuery (los implementa la base de conocimiento) |

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import hashlib
 
-from radicacion.adaptadores.almacen_local import AlmacenDocumentosLocal
+from originales_apoyo import OriginalesPrueba
 from radicacion.dominio.modelos import Anexo, Canal, Solicitud
 from radicacion.p1_recepcion.registro import (
     IndiceDeduplicacion,
@@ -92,8 +92,8 @@ def test_la_clave_de_un_correo_sin_campos_no_cambia():
     assert clave_deduplicacion(s, c) == hashlib.sha256("".join(partes).encode("utf-8")).hexdigest()
 
 
-def test_registrar_guarda_originales_con_sha_tamano_y_tipo_real(tmp_path):
-    almacen = AlmacenDocumentosLocal(tmp_path)
+def test_registrar_retiene_originales_con_sha_tamano_y_tipo_real(tmp_path):
+    almacen = OriginalesPrueba(tmp_path)
     s, contenidos = _solicitud(anexos=[("informe.pdf", PDF_MINIMO, "application/octet-stream"),
                                        ("nota.txt", "texto plano".encode(), "text/plain")])
     registrada, por_id = registrar(s, contenidos, almacen)
@@ -103,7 +103,7 @@ def test_registrar_guarda_originales_con_sha_tamano_y_tipo_real(tmp_path):
     assert pdf.tipo_mime_real == "application/pdf"
     assert pdf.tipo_mime_declarado == "application/octet-stream"
     assert txt.tipo_mime_real == "text/plain"
-    assert almacen.leer(pdf.ruta_almacen) == PDF_MINIMO
+    assert almacen.obtener(registrada.id, pdf) == PDF_MINIMO
     assert por_id == contenidos
 
 

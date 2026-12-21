@@ -36,6 +36,8 @@ El servicio sirve su propia pantalla en `/operacion` (la raíz `/` lleva allí).
 
 **Entrar.** La pantalla pide la clave de acceso y el usuario de la persona. La clave es una de `RAD_SERVICIO_CLAVES` y define lo que se puede hacer; el usuario queda en la auditoría de cada acción como `<sistema>/<usuario>`. La clave se guarda solo en la pestaña: se olvida al cerrarla o con «Cerrar sesión». Para una persona que solo consulta basta `casos.leer`; para operar, `casos.leer`, `casos.procesar`, `casos.cerrar` y, si corresponde, `casos.radicar` e `interruptores`.
 
+**No corresponde.** Si la IA indica que un caso no corresponde a Medicina Laboral, la pantalla lo muestra como aviso, con lo que es. La persona lo cierra sin radicar o, si decide radicarlo, elige el tipo de solicitud en el formulario y radica.
+
 **Lo que se ve según la clave.** Sin `casos.procesar` no aparecen Procesar ni Reprocesar. Sin `casos.radicar` o `casos.cerrar`, esos botones se ven deshabilitados con la razón. Sin `interruptores`, los interruptores se ven pero no se pueden mover. La bandeja muestra «Correos» y, con la réplica del gestor documental configurada, «Formulario web». «Reclasificaciones de PQRD» solo aparece si `pqrd` está en `RAD_FLUJOS_ACTIVOS`: la pantalla muestra las consultas que `GET /v1/sesion` informa activas.
 
 **Seguridad.** La página solo ejecuta sus propios archivos, sin código en línea. Todo lo que llega en un correo se muestra como texto. Ninguna respuesta se guarda en caché. El navegador solo puede pedir algo a la API desde la propia pantalla: una petición de otro sitio web recibe `403`. Los anexos no se entregan al navegador: cada página se muestra como imagen.
@@ -59,10 +61,10 @@ Un caso es un correo del buzón, una reclasificación de PQRD o, en el servicio,
 | `GET /v1/casos` | `casos.leer` | Consulta: `estado` (repetible, por defecto todos) y `limite` (1 a 500, 100) | Lista de [resúmenes](#resumen-de-un-caso), los que llevan más tiempo sin cambios primero |
 | `GET /v1/casos/{id}` | `casos.leer` | | [Detalle](#detalle-de-un-caso) |
 | `GET /v1/casos/{id}/documentos/{documento}` | `casos.leer` | `documento`: `cuerpo`, `campos` o el id del anexo | Cada página leída: `documento`, `pagina`, `lectura` (origen del texto, estado, confianza, si requiere revisión, giro), `texto` y `sospechoso` |
-| `GET /v1/casos/{id}/documentos/{anexo}/original` | `casos.leer` | | El archivo tal como llegó, como descarga (`application/octet-stream`). Los anexos en cuarentena no se entregan. Cada entrega queda en la auditoría |
+| `GET /v1/casos/{id}/documentos/{anexo}/original` | `casos.leer` | | El archivo tal como llegó, como descarga (`application/octet-stream`): se vuelve a pedir al buzón por el id inmutable del mensaje y se entrega solo si su sha256 es el registrado; si ya no está en el buzón, `404`. Los anexos en cuarentena no se entregan. Cada entrega queda en la auditoría |
 | `POST /v1/casos/{id}/reprocesar` | `casos.procesar` | JSON `{"despues_de": "<último trabajo conocido>"}` (opcional) y `X-Persona` | `202` o `200` con el [trabajo](#respuestas) y `nuevo` |
 | `POST /v1/casos/{id}/cerrar-sin-radicar` | `casos.cerrar` | JSON `{"motivo": "...", "categoria": "..."}` y `X-Persona` | Resumen del caso |
-| `POST /v1/casos/{id}/radicar` | `casos.radicar` | JSON `{"correcciones": {"campo": "valor" o null}}` y `X-Persona` | Resumen del caso, con `numero_radicado` |
+| `POST /v1/casos/{id}/radicar` | `casos.radicar` | JSON `{"correcciones": {"campo": "valor" o null}, "tipo_solicitud": "..."}` y `X-Persona`; `tipo_solicitud` solo si el caso no trae uno radicable | Resumen del caso, con `numero_radicado` |
 | `GET /v1/correos` | `casos.leer` | Consulta: `limite` (1 a 500, 50) | Correos del buzón sin procesar: `id`, `recibido_en`, `remitente`, `asunto` y `reintentos` |
 | `POST /v1/correos/procesar` | `casos.procesar` | JSON `{"correo": "<id>"}` y `X-Persona` | `202` o `200` con el trabajo y `nuevo` |
 | `GET /v1/interruptores` | `casos.leer` | | `{"automatico": bool, "radicar": bool, "mover": bool}` |
@@ -89,7 +91,8 @@ Una persona confirma un caso de revisión (en el formulario de validación) y, s
 1. Cada corrección se valida con el validador del campo (formato, longitud, dígito de verificación, fecha no futura, municipio del departamento, códigos que el gestor documental acepta). Solo se corrigen los campos con código en el gestor documental, salvo el trámite y el tipo de solicitud. Un valor inválido responde `422` con el campo y el motivo; `null` deja el dato vacío.
 2. Antes de enviar, se busca en el gestor documental el radicado final del caso (conciliación): si una persona ya lo radicó allí, responde `409 ya_radicado_en_el_gestor`; si la consulta no responde o es ambigua, `409 gestor_sin_confirmar`.
 3. Con el interruptor `radicar` apagado no sale nada: `409 radicacion_apagada`.
-4. Lo corregido reemplaza lo sugerido (origen `persona`, confianza 1), el área se asigna con los datos finales y el caso se radica con la misma marca de referencia, la marca de envío en curso y la verificación en la réplica que la radicación automática. Si falta un dato obligatorio, `409 faltan_datos:<campos>`.
+4. La persona decide aunque la IA indique que el caso no corresponde a Medicina Laboral o que su tipo no está en `RAD_FLUJOS_ACTIVOS`. Si el caso no trae un tipo de solicitud radicable («no corresponde», otro trámite o «Otro»), la persona lo elige en `tipo_solicitud`, del catálogo de Medicina Laboral; sin él, `409 falta_tipo_solicitud`, y uno que no existe, `409 tipo_solicitud_desconocido`. `tipo_gestion`, opcional, indica otro trámite del catálogo: si el gestor documental no tiene servicio de radicación para él, `409 tramite_sin_radicacion_sgdea`. El evento `radicacion_confirmada` registra la persona, el tipo elegido, lo que había dicho la IA (`ia_tipo_gestion`, `ia_no_corresponde`) y la decisión de radicar.
+5. Lo corregido reemplaza lo sugerido (origen `persona`, confianza 1), el área se asigna con los datos finales y el caso se radica con la misma marca de referencia, la marca de envío en curso y la verificación en la réplica que la radicación automática. Si falta un dato obligatorio, `409 faltan_datos:<campos>`.
 
 Repetir el pedido devuelve el mismo número de radicado, sin otro envío. Pedidos simultáneos sobre el mismo caso: uno radica y los demás responden `409 caso_en_proceso` o el mismo número.
 
@@ -140,8 +143,8 @@ El flujo las pide cada `RAD_PENDIENTES_INTERVALO_S`; `reintentar` las pide ya. C
 | Código | Cuándo |
 |---|---|
 | `403` | La clave no tiene el permiso de la operación |
-| `404` | El caso, el documento o el interruptor no existe; el original está en cuarentena; la réplica no está configurada |
-| `409` | La operación no aplica al estado del caso. `detail` es un código: `estado_<estado>`, `caso_en_proceso`, `por_verificar`, `ya_conciliado`, `ya_radicado_en_el_gestor`, `gestor_sin_confirmar`, `radicacion_apagada`, `faltan_datos:<campos>`, `categoria_desconocida` |
+| `404` | El caso, el documento o el interruptor no existe; el original está en cuarentena o ya no está en el buzón; la réplica no está configurada |
+| `409` | La operación no aplica al estado del caso. `detail` es un código: `estado_<estado>`, `caso_en_proceso`, `por_verificar`, `ya_conciliado`, `ya_radicado_en_el_gestor`, `gestor_sin_confirmar`, `radicacion_apagada`, `faltan_datos:<campos>`, `categoria_desconocida`, `falta_tipo_solicitud`, `tipo_solicitud_desconocido`, `tramite_sin_radicacion_sgdea` |
 | `422` | Falta `X-Persona` o no es válida, falta `motivo`, una corrección no es válida (`detail` con `campo` y `motivo`) o el cuerpo tiene campos desconocidos |
 
 Las demás respuestas (`401`, `413`, `429`, `500`) son las de la [tabla general](#respuestas).
@@ -337,7 +340,7 @@ En disco, dentro de `RAD_DIR_DATOS/servicio/archivos/`; en Cloud Storage, con la
 
 | Ruta | Contenido |
 |---|---|
-| `entradas/{solicitud}/{huella}.tar` | Lo recibido: `mensaje.eml`, o `solicitud.json` y `anexos/` |
+| `entradas/{solicitud}/{huella}.tar` | Lo recibido: `mensaje.eml`, o `solicitud.json` y `anexos/`. Vive lo que dura el registro del servicio: para reprocesar después, el sistema que llama vuelve a enviar los anexos |
 | `resultados/{trabajo}-{intento}.json` | La propuesta o el resultado del trabajo del flujo |
 
 ### Tablas en SQLite
@@ -380,7 +383,7 @@ Es la API local de la [interfaz web](../demo/README.md); no es el servicio y no 
 | `POST /api/procesar/{caso}` | Procesar un caso (o retomar el vigente) | Consulta: `despues_de` | `{"corrida": id}` |
 | `POST /api/corridas/{id}/campo` | Corregir un dato del caso | JSON `{"campo", "valor"}` (`null` vuelve a lo sugerido) | `{"ediciones": ...}` |
 | `POST /api/corridas/{id}/despues` | Simular que el radicador confirma el caso y concilia, y comparar lo sugerido con lo final | | Número, método de conciliación y acierto por campo (`{"aplica": false}` si no hay formulario) |
-| `POST /api/corridas/{id}/{radicar,cerrar,mover,devolver,liberar}` | Radicar en el gestor documental, cerrar sin radicar, mover el correo, devolverlo o liberar uno por verificar | Solo con un buzón configurado; `radicar` y `mover` exigen su interruptor encendido. `cerrar` acepta la consulta `categoria` (del catálogo `no_corresponde`) | Estado de la radicación |
+| `POST /api/corridas/{id}/{radicar,cerrar,mover,devolver,liberar}` | Radicar en el gestor documental, cerrar sin radicar, mover el correo, devolverlo o liberar uno por verificar | Solo con un buzón configurado; `radicar` y `mover` exigen su interruptor encendido. `cerrar` acepta la consulta `categoria` (del catálogo `no_corresponde`) y `radicar`, la consulta `tipo_solicitud` (del catálogo de Medicina Laboral) cuando el caso no trae uno radicable | Estado de la radicación |
 | `POST /api/reintentar/{reclasificaciones,formulario_web}` | Volver a consultar la réplica para una pestaña | | Estado de la pestaña |
 | `POST /api/llaves/{llave}` | Encender o apagar un interruptor | Consulta: `activa=si` y, para `automatico`, `desde=hoy` | Estado de los interruptores |
 | `POST /api/buzon/{acción}` | Gestionar los buzones: `agregar`, `otra`, `cancelar`, `ver`, `reconectar`, `desconectar`, `quitar`, `carpeta`, `destino` | Consulta: `id` | Estado del buzón |

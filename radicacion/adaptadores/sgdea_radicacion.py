@@ -47,7 +47,7 @@ from radicacion.dominio.modelos import (
     referencia_solicitud,
 )
 from radicacion.p2_analisis.radicador import clasificacion_final
-from radicacion.puertos import AlmacenDocumentos, RegistroAuditoria, VerificacionRadicacion
+from radicacion.puertos import OriginalesAnexos, OriginalNoDisponible, RegistroAuditoria, VerificacionRadicacion
 from radicacion.seguridad import nombre_con_extension_real
 from radicacion.reglas.catalogo import Catalogo
 from radicacion.texto import solo_digitos
@@ -114,7 +114,7 @@ class Documentos:
     adjuntos: list[DocumentoAdjunto]
     cuarentena: list[tuple[str, str]]
     en_sgdea: list[str]
-    sin_original: list[str] = field(default_factory=list)
+    sin_original: list[tuple[str, str]] = field(default_factory=list)   # (anexo, motivo): no se radica sin ellos
 
 
 @dataclass(frozen=True)
@@ -143,14 +143,14 @@ def motivos_bloqueo_desde_auditoria(auditoria: RegistroAuditoria) -> MotivosBloq
 
 
 class RadicacionSGDEA:
-    def __init__(self, cliente: ClienteSGDEA, almacen: AlmacenDocumentos, catalogo: Catalogo,
+    def __init__(self, cliente: ClienteSGDEA, originales: OriginalesAnexos, catalogo: Catalogo,
                  parametros: ParametrosRadicacion, *, codigos: Codigos = codigo_sgdea,
                  motivos_bloqueo: MotivosBloqueo | None = None, verificacion: VerificacionRadicacion | None = None,
                  reloj: Callable[[], datetime] = ahora,
                  activos: frozenset[TipoGestion] = frozenset({TipoGestion.MEDICINA_LABORAL})) -> None:
         self._cliente = cliente
         self._activos = activos
-        self._almacen = almacen
+        self._originales = originales
         self._catalogo = catalogo
         self._cat: CatalogoSGDEA = cliente.catalogo
         self._p = parametros
@@ -161,6 +161,10 @@ class RadicacionSGDEA:
         self._por_sgdea = {d.sgdea: n for n, d in catalogo.campos.items() if d.sgdea}
 
     def radicar(self, caso: Caso, solicitud: Solicitud) -> ResultadoRadicacion:
+        with self._originales.en_uso(solicitud.id):
+            return self._radicar_o_continuar(caso, solicitud)
+
+    def _radicar_o_continuar(self, caso: Caso, solicitud: Solicitud) -> ResultadoRadicacion:
         previo = caso.radicacion
         try:
             if previo and previo.exitoso and previo.numero_radicado:
@@ -205,7 +209,7 @@ class RadicacionSGDEA:
 
     def _radicar(self, caso: Caso, solicitud: Solicitud) -> ResultadoRadicacion:
         tipo, subtipo = clasificacion_final(caso)
-        if tipo not in self._activos:
+        if tipo not in self._activos and caso.decision_persona is None:
             return _rechazo([CampoRechazado(campo="tipo_tramite", motivo="flujo_no_activo")], [])
         tramite = self._cat.tramite(tipo)
         if tramite is None:
@@ -475,12 +479,16 @@ class RadicacionSGDEA:
                 "adjuntos_pendientes": [], "motivo": "adjuntos_incompletos",
                 "observaciones": [*previo.observaciones, f"adjuntos_no_confirmados:{len(previo.adjuntos_pendientes)}"]})
         pendientes = set(previo.adjuntos_pendientes)
-        todos = self._documentos(solicitud, _Formulario()).adjuntos
+        documentos = self._documentos(solicitud, _Formulario())
+        todos = documentos.adjuntos
         adjuntos = [d for d in todos if d.clave in pendientes]
-        desconocidos = len(pendientes - {d.clave for d in adjuntos})
+        sin_original = [a for a, _ in documentos.sin_original if a in pendientes]
+        desconocidos = len(pendientes - {d.clave for d in adjuntos}) - len(sin_original)
         sincronia = self._sincronizar(previo.id_sgdea, adjuntos, previo.intentos_adjuntos, esperados=len(todos))
         observaciones = [*previo.observaciones, f"adjuntos_desconocidos:{desconocidos}"] if desconocidos \
             else previo.observaciones
+        if sin_original:
+            observaciones = [*observaciones, f"anexo_original_no_disponible:{len(sin_original)}"]
         return previo.model_copy(update={"adjuntos_pendientes": sincronia.pendientes,
                                          "intentos_adjuntos": sincronia.intentos, "observaciones": observaciones,
                                          "motivo": "adjuntos_pendientes" if sincronia.pendientes else None})
@@ -530,9 +538,8 @@ class RadicacionSGDEA:
         return [] if faltan and len(propios) >= (esperados or len(documentos)) else faltan
 
     def _documentos(self, solicitud: Solicitud, formulario: _Formulario) -> Documentos:
-        documentos = documentos_solicitud(solicitud, self._almacen, self._cat, self._motivos_bloqueo)
-        formulario.rechazos.extend(CampoRechazado(campo="anexos", motivo="anexo_sin_original")
-                                   for _ in documentos.sin_original)
+        documentos = documentos_solicitud(solicitud, self._originales, self._cat, self._motivos_bloqueo)
+        formulario.rechazos.extend(CampoRechazado(campo="anexos", motivo=motivo) for _, motivo in documentos.sin_original)
         if documentos.cuarentena:
             formulario.observaciones.append(f"anexos_en_cuarentena:{len(documentos.cuarentena)}")
         return documentos
@@ -709,14 +716,14 @@ def _rechazo(rechazos: list[CampoRechazado], observaciones: list[str]) -> Result
                                desenlace=Desenlace.RECHAZO_DATO, rechazos=rechazos, observaciones=list(observaciones))
 
 
-def documentos_solicitud(solicitud: Solicitud, almacen: AlmacenDocumentos, cat: CatalogoSGDEA,
+def documentos_solicitud(solicitud: Solicitud, originales: OriginalesAnexos, cat: CatalogoSGDEA,
                          motivos_bloqueo: MotivosBloqueo | None = None) -> Documentos:
     motivos = motivos_bloqueo(solicitud.id) if motivos_bloqueo and any(a.bloqueado for a in solicitud.anexos) else {}
     candidatos = [DocumentoAdjunto(cat.sistema.nombre_soporte, _soporte(solicitud), "text/plain",
                                    SOPORTE)]
     cuarentena: list[tuple[str, str]] = []
     en_sgdea: list[str] = []
-    sin_original: list[str] = []
+    sin_original: list[tuple[str, str]] = []
     admitidas = {e.casefold() for e in cat.almacenamiento.extensiones} \
         if cat.rutas.presign and cat.almacenamiento else None
     for anexo in solicitud.anexos:
@@ -724,11 +731,13 @@ def documentos_solicitud(solicitud: Solicitud, almacen: AlmacenDocumentos, cat: 
             en_sgdea.append(anexo.id_sgdea)
         elif anexo.bloqueado:
             cuarentena.append((anexo.nombre, motivos.get(anexo.id, "bloqueado_por_seguridad")))
-        elif not anexo.ruta_almacen:
-            sin_original.append(anexo.id)
         else:
             nombre = nombre_con_extension_real(anexo.nombre, anexo.tipo_mime_real)
-            contenido = almacen.leer(anexo.ruta_almacen)
+            try:
+                contenido = originales.obtener(solicitud.id, anexo)
+            except OriginalNoDisponible as error:
+                sin_original.append((anexo.id, error.motivo))
+                continue
             if not contenido:
                 cuarentena.append((anexo.nombre, "sin_contenido"))
             elif admitidas is not None and nombre.rpartition(".")[2].casefold() not in admitidas:
@@ -746,6 +755,9 @@ def descripcion_radicado(solicitud: Solicitud, documentos: Documentos) -> str:
     lineas = [f"Recibido: {solicitud.recibido_en.isoformat()}"]
     if documentos.cuarentena:
         lineas.append("Anexos no enviados: " + "; ".join(f"{n} ({m})" for n, m in documentos.cuarentena))
+    if documentos.sin_original:
+        nombres = {a.id: a.nombre for a in solicitud.anexos}
+        lineas.append("Anexos no disponibles en el buzón: " + "; ".join(nombres.get(a, a) for a, _ in documentos.sin_original))
     if documentos.en_sgdea:
         lineas.append("Documentos en SGDEA: " + ", ".join(documentos.en_sgdea))
     lineas += [f"Asunto: {solicitud.asunto or ''}", solicitud.cuerpo or ""]

@@ -106,7 +106,7 @@ Cada tarea del flujo toma su candado (`p1` recepción, `p2` análisis) en `canda
 | Firestore | Opcional, solo para escalar a varias instancias: el registro de trabajos de la API (no guarda casos: la base de conocimiento es BigQuery) |
 | BigQuery | La base de conocimiento: un dataset en la región del ambiente con las quince tablas de `infra/bigquery/esquema.sql`, incluida `candados_corrida` con una fila por etapa ([`modelo_datos.md`](modelo_datos.md#ambiente-nuevo)), y un dataset de resguardo con las instantáneas diarias de `eventos_auditoria` ([Protección de la auditoría](#protección-de-la-auditoría)). No hay otra base de datos |
 | BigQuery Data Transfer Service | La consulta programada que crea la instantánea diaria de `eventos_auditoria` |
-| Cloud Storage | Un bucket para los documentos originales, con cifrado, versionado y retención configurables (y, con Firestore, otro para las solicitudes y resultados de la API) |
+| Cloud Storage | El bucket de registros, existente, que recibe los registros del servicio por un sumidero de Cloud Logging ([Registros del servicio](#registros-del-servicio)); con Firestore, otro bucket para las solicitudes y resultados de la API. Los anexos originales no se guardan |
 | Secret Manager | Los secretos de la tabla [Secretos](#secretos) |
 | Vertex AI | Modelo de IA y vectores de búsqueda por significado, en `RAD_REGION_GCP`; la IA, en `RAD_UBICACION_IA` si se fija |
 | Cloud Monitoring | Métrica basada en registros y alerta `RAD-AUDITORIA-MODIFICADA` |
@@ -138,7 +138,6 @@ En BigQuery los permisos se conceden por tabla con roles personalizados; `roles/
 
 | Permiso | Servicio |
 |---|---|
-| Bucket de documentos | Creación y lectura de objetos (`roles/storage.objectCreator` y `roles/storage.objectViewer`): no borra ni sobrescribe |
 | Bucket del servicio (con Firestore) | `roles/storage.objectUser` |
 | Firestore (opcional) | `roles/datastore.user` en el proyecto |
 | `roles/bigquery.jobUser` en el proyecto y permisos de tabla | Sí |
@@ -212,7 +211,7 @@ El servicio recibe su configuración como variables de entorno de su definición
 | Grupo | Variables |
 |---|---|
 | Proceso | `RAD_AMBIENTE` (`RAD_JOB=servicio` y `RAD_FLUJO=true` vienen en la imagen y Terraform los fija) |
-| Google Cloud | `RAD_PROYECTO_GCP`, `RAD_REGION_GCP`, `RAD_DATASET_BIGQUERY` (la base de conocimiento), `RAD_BUCKET_DOCUMENTOS` |
+| Google Cloud | `RAD_PROYECTO_GCP`, `RAD_REGION_GCP`, `RAD_DATASET_BIGQUERY` (la base de conocimiento) |
 | Buzón | `RAD_GRAPH_TENANT_ID`, `RAD_GRAPH_CLIENT_ID`, `RAD_BUZON` |
 | IA | `RAD_PROVEEDOR_IA=gemini` |
 | SGDEA | `RAD_SGDEA_URL`, `RAD_SGDEA_TOKEN_URL`, `RAD_SGDEA_CLIENT_ID`, `RAD_SGDEA_USUARIO_CREADOR` (y `RAD_SGDEA_USUARIO` con `RAD_SGDEA_GRANT=password`) |
@@ -266,12 +265,14 @@ La IA no tiene secreto: entra a Vertex AI con la cuenta de servicio. Cada secret
 | Roles personalizados | Lectura y escritura de tabla; invocación de modelos de Vertex AI, salvo que `rol_vertex` indique otro rol; los de la instantánea de auditoría |
 | BigQuery | Dataset con time travel (`horas_time_travel`), tablas y filas iniciales de `infra/bigquery/esquema.sql` y permisos por tabla. CMEK opcional (`llave_kms_bigquery`) |
 | Auditoría | Dataset de resguardo, consulta programada de la instantánea diaria (`programacion_instantaneas`, vigencia `dias_vigencia_instantaneas`), métrica y alerta `RAD-AUDITORIA-MODIFICADA` (`canales_notificacion`) |
-| Cloud Storage | Bucket de documentos con acceso uniforme, prevención de acceso público y versionado. Opcionales: política de retención (`dias_retencion_documentos`; `bloquear_retencion_documentos` la bloquea de forma irreversible), borrado de versiones anteriores (`dias_versiones_anteriores`), CMEK (`llave_kms_documentos`) y configuración de los registros de auditoría de Cloud Storage del proyecto (`auditoria_storage`, desactivada por defecto; ver la advertencia más abajo). Con Firestore, bucket del servicio (`bucket_servicio`) |
+| Cloud Storage | Sumidero de Cloud Logging hacia el bucket de registros existente (`bucket_registros`) y su permiso de escritura sobre ese bucket. Opcionales: CMEK del bucket del servicio (`llave_kms_servicio`) y configuración de los registros de auditoría de Cloud Storage del proyecto (`auditoria_storage`, desactivada por defecto; ver la advertencia más abajo). Con Firestore, bucket del servicio (`bucket_servicio`) |
 | Firestore | Solo con `registro_trabajos = "firestore"`: base del registro de trabajos (`base_firestore`), con protección contra borrado. `crear_firestore = false` usa una existente |
 | Secret Manager | Los secretos de [Secretos](#secretos) (por ejemplo, `<prefijo>-<ambiente>-llave-auditoria` para `RAD_LLAVE_AUDITORIA`), sin versiones, y su acceso para la cuenta del servicio. El de SGDEA depende de `sgdea_grant` |
 | Cloud Run Service | El de [Cloud Run Service](#cloud-run-service), con `RAD_JOB=servicio`, `RAD_FLUJO=true`, las variables comunes, las de `variables_servicio`, los secretos, las sondas, el ingreso interno, la salida de red (`red`: sin VPC, conector o Direct VPC egress) y `roles/run.invoker` para `invocadores`. Fija `RAD_PROVEEDOR_IA=gemini`, `RAD_SGDEA_GRANT`, `RAD_VERIFICACION_EXTERNA`, `RAD_HILOS_OCR=4`, `RAD_PROCESOS_LECTURA=5`, `RAD_CONCURRENCIA_RECEPCION=2`, `RAD_SERVICIO_TRABAJOS_A_LA_VEZ=2`, `RAD_SERVICIO_REGISTRO` (con `sqlite`, `RAD_SERVICIO_RETENCION_DIAS=1`; con `firestore`, `RAD_SERVICIO_BASE_FIRESTORE` y `RAD_SERVICIO_BUCKET`) y `RAD_CANDADO_CORRIDA_S=600`; prevalecen sobre `variables_servicio`. La imagen la actualiza el despliegue y Terraform no la revierte |
 
-Con `llave_kms_bigquery` o `llave_kms_documentos`, Terraform concede `roles/cloudkms.cryptoKeyEncrypterDecrypter` sobre la llave a la cuenta de servicio de BigQuery o de Cloud Storage del proyecto.
+Con `llave_kms_bigquery` o `llave_kms_servicio`, Terraform concede `roles/cloudkms.cryptoKeyEncrypterDecrypter` sobre la llave a la cuenta de servicio de BigQuery o de Cloud Storage del proyecto.
+
+**Sumidero de registros.** `bucket_registros` (obligatoria) es el bucket de registros ya existente. Terraform crea el sumidero `<prefijo>-<ambiente>-registros` y concede a su identidad `roles/storage.objectCreator` sobre ese bucket ([Registros del servicio](#registros-del-servicio)).
 
 Otras variables (`infra/terraform/variables.tf`):
 
@@ -284,7 +285,7 @@ Otras variables (`infra/terraform/variables.tf`):
 | `alerta_auditoria` | Crea la métrica y la alerta `RAD-AUDITORIA-MODIFICADA` | `true` |
 | `llaves_auditoria_anteriores` | Crea el secreto de `RAD_LLAVES_AUDITORIA_ANTERIORES`. Se activa al rotar la llave de auditoría, con el valor ya cargado | `false` |
 | `auditoria_secretos` | Configuración de los registros de auditoría de Secret Manager del proyecto (por ejemplo `{ DATA_READ = [] }`: quién lee el valor de un secreto). Autoritativa, con las mismas reglas que `auditoria_storage` | `null`: no se toca |
-| `ubicacion_bucket` | Ubicación de los buckets | La región del ambiente |
+| `ubicacion_bucket` | Ubicación del bucket del servicio | La región del ambiente |
 | `region_secretos` | Región de réplica de los secretos | La región del ambiente |
 | `region_vertex` | Región de Vertex AI (valor de `RAD_REGION_GCP`) | La región del ambiente |
 | `ocr_documentai` | Concede `roles/documentai.apiUser` al servicio (`RAD_PROVEEDOR_OCR=documentai`) | `false` |
@@ -297,7 +298,7 @@ Otras variables (`infra/terraform/variables.tf`):
 | `variables_servicio` | Variables `RAD_*` no secretas | `{}` |
 | `firma_entregas` | Crea el secreto de `RAD_SERVICIO_LLAVE_FIRMA` | `false` |
 | `registro_trabajos` | `sqlite` (exige `instancias_maximas = 1`) o `firestore` | `sqlite` |
-| `crear_firestore`, `base_firestore`, `bucket_servicio` | Con `firestore`: crear la base, su nombre y el bucket | `true`, `<prefijo>-<ambiente>-servicio` y `<bucket_documentos>-servicio` |
+| `crear_firestore`, `base_firestore`, `bucket_servicio` | Con `firestore`: crear la base, su nombre y el bucket | `true`, `<prefijo>-<ambiente>-servicio` y `<proyecto>-<prefijo>-<ambiente>-servicio` |
 | `proteccion_borrado_servicio` | Protección contra borrado del servicio | `true` |
 | `cuentas_despliegue` | Miembros que despliegan el servicio: reciben `roles/iam.serviceAccountUser` sobre su cuenta | `[]` |
 
@@ -330,7 +331,18 @@ Otras variables (`infra/terraform/variables.tf`):
 
 **Bloqueo del proveedor.** `infra/terraform/.terraform.lock.hcl` fija la versión del proveedor `hashicorp/google` del registro de OpenTofu y sus hashes para `linux_amd64` (agente del pipeline y estaciones Linux) y `windows_amd64`. Para actualizarlo o agregar una plataforma: `tofu providers lock -platform=linux_amd64 -platform=windows_amd64 [-platform=...]`, y se versiona el archivo resultante. Terraform usa otro registro: su `terraform init` agrega al mismo archivo las entradas de `registry.terraform.io`, que también se versionan.
 
-El dataset, el dataset de resguardo y el bucket de documentos llevan `prevent_destroy`: `destroy` falla mientras existan. La identidad que ejecuta Terraform necesita administrar APIs, IAM del proyecto, roles personalizados, cuentas de servicio (y `iam.serviceAccountUser` sobre ellas), BigQuery, Data Transfer, Cloud Storage, Firestore, Secret Manager, Cloud Run, Logging y Monitoring.
+El dataset y el dataset de resguardo llevan `prevent_destroy`: `destroy` falla mientras existan. La identidad que ejecuta Terraform necesita administrar APIs, IAM del proyecto, roles personalizados, cuentas de servicio (y `iam.serviceAccountUser` sobre ellas), BigQuery, Data Transfer, Cloud Storage, Firestore, Secret Manager, Cloud Run, Logging y Monitoring.
+
+## Registros del servicio
+
+Los anexos originales no se guardan en ningún bucket: el gestor documental es su único repositorio. El bucket del ambiente es **de registros**: allí queda el rastro de lo que pasa en el servicio (recepción, lectura y OCR por anexo, IA, validación, decisión, radicación y errores).
+
+- El servicio escribe sus registros en JSON por la salida estándar, con los datos personales enmascarados ([`operacion.md`](operacion.md#registros)). Cloud Run los entrega a Cloud Logging.
+- Un sumidero de Cloud Logging (`google_logging_project_sink`), filtrado por `resource.type="cloud_run_revision"` y el nombre del servicio, los escribe en el bucket de registros, en archivos JSON por hora.
+- El bucket existe antes del despliegue (lo administra la plataforma) y se indica en `bucket_registros`, por ejemplo `<bucket de registros>`. Terraform no lo crea: agrega el sumidero y concede a su identidad `roles/storage.objectCreator` solo sobre ese bucket.
+- El bucket lleva acceso uniforme y bloqueo del acceso público. Versionado opcional.
+- **Retención propuesta:** 400 días en el bucket (igual a la ventana de lectura de la auditoría), con una regla de ciclo de vida que borra los objetos de más edad. La política de retención y su bloqueo los fija la plataforma según la tabla de retención documental de la entidad.
+- El servicio no necesita variables `RAD_*` para los registros.
 
 ## Verificación después de desplegar
 

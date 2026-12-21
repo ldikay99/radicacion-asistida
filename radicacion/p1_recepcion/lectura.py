@@ -47,7 +47,7 @@ from radicacion.p1_recepcion.ocr.cascada import (
     tiempo_agotado,
 )
 from radicacion.p1_recepcion.registro import sha256
-from radicacion.puertos import OCR, AlmacenDocumentos, LectorRegiones
+from radicacion.puertos import OCR, ORIGINAL_DISTINTO, LectorRegiones, OriginalesAnexos, OriginalNoDisponible
 from radicacion.seguridad import detectar_mime, validar_anexo
 from radicacion.texto import solo_digitos
 from radicacion.transversal import avance
@@ -172,7 +172,7 @@ class AnexoBloqueado(Exception):
 
 
 class OriginalAlterado(Exception):
-    """El original del almacén no coincide con el sha256 registrado al recibirlo: no se lee."""
+    """El original que devuelve el canal no coincide con el sha256 registrado al recibirlo: no se lee."""
 
 
 CON_CLAVE = frozenset({"pdf_con_clave_usuario", "comprimido_con_clave", "office_con_clave"})
@@ -218,14 +218,13 @@ def _mime(anexo: Anexo) -> str | None:
 
 
 class Lector:
-    """Ejecuta los pasos de lectura. Lee los originales desde el almacén; nunca desde el canal."""
 
-    def __init__(self, cfg: Config, almacen: AlmacenDocumentos, ocr: OCR, vision: LectorRegiones | None = None,
+    def __init__(self, cfg: Config, originales: OriginalesAnexos, ocr: OCR, vision: LectorRegiones | None = None,
                  aislador: aislamiento.Aislador | None = None, lectores: Lectores | None = None) -> None:
         self.cfg = cfg
         hilos, procesos = capacidad(cfg.hilos_ocr, cfg.procesos_lectura, cfg.memoria_maxima_lectura_mb)
         self.lectores = lectores or compartidos(hilos)
-        self.almacen = almacen
+        self.originales = originales
         self.ocr = ocr
         if aislador is None and cfg.aislar_lectura:
             aislador = aislamiento.compartido(procesos, cfg.memoria_maxima_lectura_mb)
@@ -385,7 +384,7 @@ class Lector:
             resultado.errores.append(ErrorLectura(anexo.id, "bloqueado", str(e)))
             return
         except OriginalAlterado:
-            log.error("Anexo %s no se lee: el original del almacén no coincide con el recibido", anexo.id,
+            log.error("Anexo %s no se lee: el original del canal no coincide con el recibido", anexo.id,
                       extra={"alerta": ALERTA_P1_ORIGINAL_ALTERADO, "solicitud_id": solicitud.id, "anexo_id": anexo.id})
             resultado.errores.append(ErrorLectura(anexo.id, "error_lectura", "integridad_sha256"))
             return
@@ -653,13 +652,13 @@ class Lector:
         return self.aislador.ejecutar(funcion, *argumentos, tiempo_maximo=limite - time.monotonic())
 
     def _contenido_verificado(self, anexo: Anexo, solicitud_id: str) -> bytes:
-        """Lee el original y repite los controles: integridad (sha256) y tipo/tamaño permitidos."""
-        if not anexo.ruta_almacen:
-            raise FileNotFoundError("anexo_sin_ruta")
-        contenido = self.almacen.leer(anexo.ruta_almacen)
+        try:
+            contenido = self.originales.obtener(solicitud_id, anexo)
+        except OriginalNoDisponible as error:
+            if error.motivo == ORIGINAL_DISTINTO:
+                raise OriginalAlterado(anexo.id) from None
+            raise
         huella = sha256(contenido)
-        if anexo.sha256 and huella != anexo.sha256:
-            raise OriginalAlterado(anexo.id)
         codigos = [h.codigo for h in self._hallazgos(solicitud_id, anexo, contenido, huella)
                    if h.severidad == "bloqueante"]
         if codigos:

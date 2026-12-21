@@ -139,6 +139,7 @@ class MotivoRevision(str, Enum):
     HILO_DE_OTRO_REMITENTE = "hilo_de_otro_remitente"       # responde al hilo de un caso quien no lo envió: no lo cambia
     REMITENTE_NO_AUTENTICADO = "remitente_no_autenticado"   # el servidor de correo no pudo probar quién lo envió
     IDENTIDAD_CAMBIADA = "identidad_cambiada"   # una evaluación posterior del caso trae otro documento
+    ANEXO_ORIGINAL_NO_DISPONIBLE = "anexo_original_no_disponible"   # el original ya no está en el buzón o cambió
 
 
 MOTIVOS_DOCUMENTO = frozenset({MotivoRevision.DOCUMENTO_PROTEGIDO, MotivoRevision.DOCUMENTO_DANADO,
@@ -160,13 +161,18 @@ class RelecturaAnexo(Modelo):
     pendiente: bool = False                # alguna parte con intentos disponibles: la siguiente corrida de P1 la relee
 
 
+class ProcedenciaAnexo(Modelo):
+    id_externo: str                        # mensaje del canal que lo trajo (en el correo, el id inmutable)
+    posicion: int | None = None            # orden del adjunto en el mensaje; None: el texto propio del mensaje
+
+
 class Anexo(Modelo):
     id: str = Field(default_factory=lambda: nuevo_id("anx"))
     nombre: str
     tipo_mime_declarado: str | None = None
     tipo_mime_real: str | None = None      # detectado por bytes mágicos
     tamano_bytes: int = 0
-    ruta_almacen: str | None = None        # referencia en el almacén de documentos (no el contenido)
+    procedencia: ProcedenciaAnexo | None = None   # de dónde se vuelve a pedir el original (no se guarda)
     sha256: str | None = None
     bloqueado: bool = False                # en cuarentena por seguridad: el original no se sube y el radicador lo ve;
     id_sgdea: str | None = None            # documento que ya existe en SGDEA: se referencia, no se vuelve a subir
@@ -175,6 +181,14 @@ class Anexo(Modelo):
     texto_oculto: bool = False             # texto invisible con datos o instrucciones: no se lee; revisión humana
     relectura: RelecturaAnexo | None = None  # partes sin leer por tiempo; None: ninguna
     avisos: list[str] = Field(default_factory=list)   # códigos que informó la lectura del anexo y de lo que trae dentro
+
+    @model_validator(mode="before")
+    @classmethod
+    def _sin_ruta_almacen(cls, datos: Any) -> Any:
+        # Registros anteriores traen la ruta del bucket que ya no existe.
+        if isinstance(datos, dict) and "ruta_almacen" in datos:
+            datos = {k: v for k, v in datos.items() if k != "ruta_almacen"}
+        return datos
 
 
 class RadicadoRelacionado(Modelo):
@@ -457,6 +471,15 @@ class CierreSinRadicar(Modelo):
     estado_previo: EstadoSolicitud | None = None
 
 
+class DecisionPersona(Modelo):
+    actor: str
+    tipo_gestion: TipoGestion
+    subtipo: str | None = None
+    ia_tipo_gestion: TipoGestion | None = None
+    ia_subtipo: str | None = None
+    decidido_en: datetime = Field(default_factory=ahora)
+
+
 class Caso(Modelo):
     """Estado completo de una solicitud a lo largo de P2. Solo P2 lo escribe."""
     solicitud_id: str
@@ -480,6 +503,7 @@ class Caso(Modelo):
     conciliacion: Conciliacion | None = None
     propuesta: PropuestaReclasificacion | None = None
     cierre: CierreSinRadicar | None = None
+    decision_persona: DecisionPersona | None = None
 
 
 class EventoAuditoria(Modelo):

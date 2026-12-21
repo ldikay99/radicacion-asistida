@@ -305,7 +305,7 @@ def test_falla_al_preparar_el_envio_aplaza_sin_enviar(tmp_path):
     servidor = SGDEAFalso()
     a = almacen(tmp_path)
     s = solicitud(a)
-    a.leer = lambda ruta: (_ for _ in ()).throw(OSError("almacén no disponible"))
+    a.canal.releer_mensaje = lambda id_externo: (_ for _ in ()).throw(OSError("buzón no disponible"))
     final = radicar(caso(), s, radicacion(servidor, a))
     assert final.radicacion.desenlace == Desenlace.APLAZADO and final.estado == EstadoSolicitud.APLAZADA
     assert final.radicacion.motivo == "preparacion:OSError" and servidor.a("POST", RUTA_RADICAR) == []
@@ -620,7 +620,7 @@ def test_el_anexo_que_llega_despues_se_sube_aunque_el_radicado_ya_tenga_document
     actual = radicar(caso(), s, radicacion(servidor, a))
     contenido = b"%PDF-1.4 certificado sintetico"
     tardio = Anexo(nombre="certificado.pdf", tipo_mime_real="application/pdf", tamano_bytes=len(contenido),
-                   ruta_almacen=a.guardar(s.id, "certificado.pdf", contenido))
+                   **a.guardar(s.id, "certificado.pdf", contenido))
     s.anexos.append(tardio)
     actual.radicacion = actual.radicacion.model_copy(update={"adjuntos_pendientes": [tardio.id]})
     final = radicar(actual, s, radicacion(servidor, a))
@@ -633,7 +633,7 @@ def test_anexos_en_cuarentena_no_se_suben_y_quedan_como_constancia(tmp_path):
     servidor = SGDEAFalso()
     a = almacen(tmp_path)
     s = solicitud(a, anexos_extra=[
-        Anexo(id="anx_peligroso", nombre="macro.docm", bloqueado=True, ruta_almacen=a.guardar("s", "macro", b"x")),
+        Anexo(id="anx_peligroso", nombre="macro.docm", bloqueado=True, **a.guardar("s", "macro", b"x")),
         Anexo(id="anx_en_sgdea", nombre="formulario.pdf", id_sgdea="doc-777")])
     auditoria = AuditoriaJSONL(tmp_path / "auditoria.jsonl")
     auditoria.registrar(EventoAuditoria(solicitud_id=s.id, etapa="p1.seguridad", accion="aprobada", detalle={
@@ -701,7 +701,7 @@ def test_rechazo_de_dato_va_al_formulario_y_no_se_reintenta_por_api(tmp_path):
 def test_anexo_con_extension_corregida_se_sube_con_la_extension_real(tmp_path):
     servidor = SGDEAFalso()
     a = almacen(tmp_path)
-    corregidos = [Anexo(nombre=n, tipo_mime_real=m, ruta_almacen=a.guardar("s", n, b"contenido"))
+    corregidos = [Anexo(nombre=n, tipo_mime_real=m, **a.guardar("s", n, b"contenido"))
                   for n, m in (("factura.pdf", "text/plain"), ("soportes.docx", "application/zip"),
                                ("carta.doc", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"))]
     radicacion(servidor, a).radicar(caso(), solicitud(a, anexos_extra=corregidos))
@@ -787,7 +787,7 @@ def test_soportes_por_encima_del_limite_no_se_radican(tmp_path):
 def test_formato_no_admitido_no_se_envia_y_queda_como_constancia(tmp_path):
     servidor = SGDEAFalso()
     a = almacen(tmp_path)
-    firma = Anexo(nombre="firma.htm", tipo_mime_real="text/html", ruta_almacen=a.guardar("s", "firma", b"<p>x</p>"))
+    firma = Anexo(nombre="firma.htm", tipo_mime_real="text/html", **a.guardar("s", "firma", b"<p>x</p>"))
     radicacion(servidor, a).radicar(caso(), solicitud(a, anexos_extra=[firma]))
     campos, _ = partes(servidor.a("POST", RUTA_RADICAR)[0])
     assert reservados(servidor) == ["solicitud.txt", "acta.pdf"]

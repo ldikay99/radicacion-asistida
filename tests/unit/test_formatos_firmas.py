@@ -22,7 +22,7 @@ from cryptography.x509 import ocsp
 from cryptography.x509.oid import AuthorityInformationAccessOID, ExtendedKeyUsageOID, NameOID, ObjectIdentifier
 
 from muestras import generar_muestras as gm
-from radicacion.adaptadores.almacen_local import AlmacenDocumentosLocal
+from originales_apoyo import OriginalesPrueba
 from radicacion.adaptadores.ocr_simulado import resultado_sintetico
 from radicacion.config import Config
 from radicacion.dominio.modelos import Canal, MotivoRevision, OrigenDecision
@@ -746,7 +746,7 @@ class _OCR:
 
 
 def _leer(tmp_path, cfg, anexos):
-    almacen = AlmacenDocumentosLocal(tmp_path / "almacen")
+    almacen = OriginalesPrueba(tmp_path / "almacen")
     s, contenidos = crear_solicitud(Canal.CORREO, asunto="Asunto", cuerpo="Cuerpo", anexos=anexos)
     registrada, _ = registrar(s, contenidos, almacen)
     pasos = decidir_lectura(registrada, cfg)
@@ -839,7 +839,7 @@ def test_lectura_aislada_verifica_en_el_trabajador(tmp_path, pki):
     aislador = aislamiento.Aislador(procesos=1)
     try:
         cfg = Config(firma_raices=(_raiz(tmp_path, pki.ca),))
-        almacen = AlmacenDocumentosLocal(tmp_path / "almacen")
+        almacen = OriginalesPrueba(tmp_path / "almacen")
         s, contenidos = crear_solicitud(Canal.CORREO, asunto="Asunto", cuerpo="Cuerpo", anexos=[
             ("acta.txt.p7m", firmar(b"Acta de entrega firmada con texto suficiente.", pki.llave, pki.hoja), None)])
         registrada, _ = registrar(s, contenidos, almacen)

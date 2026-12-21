@@ -13,7 +13,7 @@ locals {
     ],
     var.ocr_documentai ? ["documentai.googleapis.com"] : [],
     var.registro_trabajos == "firestore" ? ["firestore.googleapis.com"] : [],
-    var.llave_kms_documentos != "" || var.llave_kms_bigquery != "" ? ["cloudkms.googleapis.com"] : [],
+    var.llave_kms_servicio != "" || var.llave_kms_bigquery != "" ? ["cloudkms.googleapis.com"] : [],
   ))
 }
 

@@ -31,25 +31,22 @@ El esquema combina columnas, para filtrar y ordenar, con el modelo completo en u
 | | Reclasificaciones decididas: `ejemplos_reclasificacion` (opcional; mismo esquema más `respuesta`, la de Medicina Laboral seudonimizada) | La carga (`cli cargar-reclasificaciones`) | P2 |
 | **BigQuery** (dataset de resguardo) | Instantáneas diarias de `eventos_auditoria` | La consulta programada del resguardo | Operación |
 | **SQLite o Firestore** (servicio, opcional) | Trabajos, avance, solicitudes y entregas ([`servicio.md`](servicio.md#datos-y-retención)) | El servicio | El servicio |
-| **Cloud Storage** (bucket `RAD_BUCKET_DOCUMENTOS`) | Documentos originales de cada anexo, sin modificar | P1 | P1 (lectura) y P2 (radicación, adjuntos y formulario) |
+| **Buzón de correo** (Microsoft Graph, solo lectura) | Originales de los anexos: no se copian; se vuelven a pedir por el id inmutable del mensaje | — | P1 (lectura y relectura) y P2 (radicación, adjuntos y formulario) |
 | **Fuente institucional** (SGDEA, solo lectura) | Personas (con sus siniestros) y empresas por NIT; radicados existentes para la conciliación | — | P2 |
 | **Réplica de SGDEA en BigQuery** (solo lectura, opcional) | Reclasificaciones de PQRD pendientes, radicados del formulario web y radicados anteriores de cada entidad ([`integracion_sgdea.md`](integracion_sgdea.md#6-réplica-de-sgdea-en-bigquery)) | — | P1 (reclasificaciones), P2 (cruce con el formulario web e historial de la entidad), la carga de los índices y la interfaz web |
 | **Registros públicos** (solo lectura, opcional) | Nombres y tipo de documento de personas; razón social y estado de empresas | — | P2 |
 
-### Cloud Storage
+### Originales de los anexos
 
-Adaptador: `radicacion/adaptadores/almacen_gcs.py`.
+Los originales no se guardan. El gestor documental es su único repositorio: la radicación los adjunta.
 
-- Ruta de cada objeto: `documentos/<solicitud_id>/<sha256>_<anexo_id>`. Solo lleva identificadores: el nombre original del anexo vive en `solicitudes.datos.anexos[].nombre`, con la protección de esa columna.
-  - `<solicitud_id>`: identificador de la solicitud (`sol_` + 16 caracteres hexadecimales), saneado y de máximo 80 caracteres.
-  - `<sha256>`: huella del contenido del anexo.
-  - `<anexo_id>`: identificador del anexo (`anx_` + 16 caracteres hexadecimales), saneado.
-- Un objeto se escribe una sola vez: si ya existe no se sube; la subida usa `if_generation_match=0` (falla si otro proceso lo creó antes) y `content_type=application/octet-stream`.
-- La lectura usa la ruta guardada en `ruta_almacen` y acepta solo rutas de tres partes que empiecen por `documentos/` y sin `..`.
-- Se guardan solo originales. El texto leído (incluido el OCR) no se guarda como objeto: queda en `fragmentos`. Los documentos internos de un comprimido, correo o PDF portafolio no se guardan por separado: se leen desde el original del contenedor. El único objeto generado por el sistema es el texto propio de un mensaje complemento del mismo hilo, que se registra como un anexo de texto (`mensaje_<n>.txt`) de la solicitud original.
-- El cuerpo del correo no es un objeto: queda en `solicitudes.datos`.
-- La ruta queda en `solicitudes.datos.anexos[].ruta_almacen`, con `sha256`, `tamano_bytes` y `tipo_mime_real`.
-- Cifrado, versionado y retención del bucket los define la entidad; el código no los configura.
+- Al recibir, cada original se valida y se lee en memoria o en un temporal efímero de la instancia, y se descarta al terminar la lectura. Queda su constancia en `solicitudes.datos.anexos[]`: `sha256`, `nombre`, `tipo_mime_real`, `tamano_bytes` y `procedencia`.
+- `procedencia` ubica el original en su canal: `id_externo` (en el correo, el id inmutable del mensaje en Microsoft Graph, que no cambia al moverlo de carpeta) y `posicion` (orden del adjunto en el mensaje; vacío para el texto propio de un mensaje complemento, `mensaje_<n>.txt`).
+- Cuando hace falta otra vez (radicar cuando una persona confirma, subir adjuntos pendientes, releer o mostrar el original), se vuelve a pedir el mensaje al buzón, en solo lectura, y se toma la misma parte. Se usa solo si su `sha256` es el registrado.
+- Los documentos internos de un comprimido, un correo adjunto o un PDF portafolio se extraen del contenedor raíz recuperado, igual que en la lectura.
+- Si el mensaje ya no está en el buzón o su contenido cambió, el caso no se radica: va a una persona con el motivo `anexo_original_no_disponible`.
+- Los anexos bloqueados o en cuarentena no se suben ni se muestran; su constancia es la huella y la auditoría.
+- Canales sin buzón: la API de solicitudes de otros sistemas trabaja sobre lo que el sistema que llama envía en cada solicitud; para reprocesar, ese sistema vuelve a enviar los anexos.
 
 ### Fuente institucional
 
@@ -62,7 +59,7 @@ Con `RAD_AMBIENTE=local` el modelo lógico es el mismo, sobre archivos en `.dato
 | Componente | Local |
 |---|---|
 | Base de conocimiento, cola, casos, referencias y candados | SQLite en `.datos/conocimiento.db` (FTS5 para palabras y vectores `float32` en BLOB) |
-| Documentos originales | `.datos/documentos/<solicitud_id>/<sha256>_<anexo_id>`, escritura atómica |
+| Originales de los anexos | Temporal efímero del proceso mientras se procesan; después se vuelven a leer de la carpeta de entrada |
 | Auditoría | `.datos/auditoria.jsonl`, solo agregar, con hash encadenado |
 | Parámetros de negocio | `.datos/parametros.json` |
 
@@ -105,19 +102,19 @@ Fuente: [`diagramas/ciclo_de_datos.mmd`](diagramas/ciclo_de_datos.mmd).
 | Paso | Job | Tabla u objeto | Operación |
 |---|---|---|---|
 | 1. Llegada y reanudación | P1 | `referencias_recepcion` | Consulta la huella del id externo; si existe, continúa la solicitud registrada (lee `solicitudes`) |
-| 2. Registro | P1 | Cloud Storage · `solicitudes` | Un objeto por anexo · `MERGE` de la solicitud |
+| 2. Registro | P1 | `solicitudes` | Huella y procedencia de cada anexo, sin el original · `MERGE` de la solicitud |
 | 3. Deduplicación | P1 | `referencias_recepcion` · `solicitudes` | Inserta las huellas (id externo, contenido, hilo) y consulta las anteriores · `MERGE` con `duplicado_de` |
 | 3b. Complemento del mismo hilo | P1 | `solicitudes` · `referencias_recepcion` | `MERGE` con los anexos nuevos · inserta las huellas del mensaje en la solicitud original |
-| 4. Lectura prioritaria y completa | P1 | Cloud Storage · `fragmentos` · `paginas_leidas` · `datos_extraidos` · `solicitudes` | Lee el contenido ya registrado (una consulta) y los originales · inserta fragmentos, la lectura de cada página y datos · `MERGE` con el estado de lectura y los avisos de cada anexo |
+| 4. Lectura prioritaria y completa | P1 | `fragmentos` · `paginas_leidas` · `datos_extraidos` · `solicitudes` | Lee el contenido ya registrado (una consulta) y los originales retenidos en memoria · inserta fragmentos, la lectura de cada página y datos · `MERGE` con el estado de lectura y los avisos de cada anexo |
 | 5. Lectura completa | P1 | `lecturas_completas` | Inserta la marca |
 | 6. Cola de análisis | P1 | `cola_analisis` | `MERGE`: inserta la solicitud o sube `lectura_version` (lectura nueva de un complemento) |
 | 6b. Reclasificación recibida | P1 | `referencias_recepcion` | Inserta la huella `recibida` del id externo; al listar las pendientes, una consulta por página con las huellas de los ids listados |
-| 6b. Relectura | P1 | `solicitudes` · Cloud Storage · `fragmentos` · `paginas_leidas` · `datos_extraidos` · `cola_analisis` | Lista las que tienen `relectura_pendiente`, lee solo lo que quedó sin leer por tiempo y marca la cola si hay lectura nueva |
+| 6b. Relectura | P1 | `solicitudes` · buzón (solo lectura) · `fragmentos` · `paginas_leidas` · `datos_extraidos` · `cola_analisis` | Lista las que tienen `relectura_pendiente`, lee solo lo que quedó sin leer por tiempo y marca la cola si hay lectura nueva |
 | 7. Solicitudes por analizar | P2 | `cola_analisis` · `casos` | Sin caso o con `lectura_version` mayor que `casos.lectura_evaluada` |
 | 8. Reclamo del caso | P2 | `casos` | `MERGE` condicionado por versión (`reclamado_por`, `reclamado_hasta`) |
 | 9. Análisis | P2 | `solicitudes` · `fragmentos` · `datos_extraidos` · `lecturas_completas` · `parametros_negocio` · `ejemplos_clasificacion` y `ejemplos_lexico` (opcionales) · SGDEA | Una consulta trae la solicitud y su contenido; búsqueda, citas y validación en memoria |
 | 9b. Verificación externa (opcional) | P2 | `verificaciones_externas` · registros públicos | Una consulta por caso con las huellas que necesita; consulta los registros de lo que no está vigente; inserta las respuestas definitivas |
-| 10. Radicación o formulario | P2 | Cloud Storage · `casos` · SGDEA | Lee los originales · `MERGE` condicionado por versión |
+| 10. Radicación o formulario | P2 | buzón (solo lectura) · `casos` · SGDEA | Vuelve a pedir los originales y verifica su `sha256` · `MERGE` condicionado por versión |
 | 11. Pendientes | P2 | `casos` | Lista por estado y escribe con `MERGE` condicionado por versión |
 | 12. Conciliación | P2 | `casos` · SGDEA | Lista los vencidos; consulta SGDEA; `MERGE` condicionado por versión |
 | Transversal | P1 y P2 | `eventos_auditoria` | Inserta un evento por decisión |
@@ -151,7 +148,7 @@ Las columnas con datos personales llevan policy tags (column-level security) con
 
 ### `solicitudes`
 
-**Propósito.** Una fila por solicitud: lo recibido por cualquier canal, normalizado, con la referencia a sus originales. Es la unidad de trabajo.
+**Propósito.** Una fila por solicitud: lo recibido por cualquier canal, normalizado, con la huella y la procedencia de sus originales. Es la unidad de trabajo.
 
 **Escribe:** P1. **Lee:** P1 (reanudación, hilo, lectura, complementos) y P2 (análisis, validación, radicación, formulario y conciliación).
 
@@ -170,7 +167,7 @@ Estructura de `datos` (`Solicitud`):
 | `enviado_en` | Fecha del encabezado `Date` del correo |
 | `remitente`, `remitente_nombre`, `asunto`, `cuerpo` | Correo o identificador del remitente, su nombre visible en el canal, asunto y texto normalizados, completos |
 | `campos` | Campos estructurados del formulario web (nombre → valor) |
-| `anexos[]` | `id`, `nombre`, `tipo_mime_declarado`, `tipo_mime_real`, `tamano_bytes`, `ruta_almacen`, `sha256`, `bloqueado`, `hallazgo_firma` (firma alterada, con algoritmo débil o revocada: el anexo se lee y se sube, y el caso va a revisión humana), `texto_oculto` (texto invisible con datos u órdenes: no se usa y el caso va a revisión humana), `id_sgdea`, `lectura` (`leido`, `protegido`, `danado`, `ilegible`, `no_soportado`, `incompleto`, `error_lectura`, `bloqueado`), `relectura` (solo con partes sin leer por tiempo: `partes[]` con `documento_id`, `pagina`, `corte`, `hasta` e `intentos`; `lectura_sin_tiempo`, el estado del anexo sin contar esas partes; `pendiente`, si a alguna le quedan intentos), `avisos` (códigos que dejó la lectura del anexo y de los documentos que trae dentro, sin repetir y en el orden en que aparecieron: `pagina_en_blanco`, `baja_calidad`, `texto_omitido`, `campo_ocr_dudoso`, `documento_desbloqueado`, `firma_valida`, `texto_oculto_omitido`, `excedido`, `error_lectura`, …) |
+| `anexos[]` | `id`, `nombre`, `tipo_mime_declarado`, `tipo_mime_real`, `tamano_bytes`, `procedencia` (`id_externo`, `posicion`), `sha256`, `bloqueado`, `hallazgo_firma` (firma alterada, con algoritmo débil o revocada: el anexo se lee y se sube, y el caso va a revisión humana), `texto_oculto` (texto invisible con datos u órdenes: no se usa y el caso va a revisión humana), `id_sgdea`, `lectura` (`leido`, `protegido`, `danado`, `ilegible`, `no_soportado`, `incompleto`, `error_lectura`, `bloqueado`), `relectura` (solo con partes sin leer por tiempo: `partes[]` con `documento_id`, `pagina`, `corte`, `hasta` e `intentos`; `lectura_sin_tiempo`, el estado del anexo sin contar esas partes; `pendiente`, si a alguna le quedan intentos), `avisos` (códigos que dejó la lectura del anexo y de los documentos que trae dentro, sin repetir y en el orden en que aparecieron: `pagina_en_blanco`, `baja_calidad`, `texto_omitido`, `campo_ocr_dudoso`, `documento_desbloqueado`, `firma_valida`, `texto_oculto_omitido`, `excedido`, `error_lectura`, …) |
 | `id_externo` | Id del mensaje en el canal |
 | `clave_deduplicacion` | Huella del contenido (sha256) |
 | `duplicado_de` | Solicitud original si es un duplicado |
@@ -575,7 +572,6 @@ Estructura de `datos` (`Caso`):
 | `ejemplos_clasificacion` (opcional) | fija: unos 24.000 radicados de seis meses; crece solo con una carga nueva | 7,5 KB (6,1 KB son el vector) | — | ≈ 180 MB en total |
 | `ejemplos_lexico` · `ejemplos_reclasificacion` (opcionales) | fijas: crecen solo con una carga nueva | — | — | pequeñas frente a `ejemplos_clasificacion` |
 | **Total BigQuery** | | | **≈ 214 MB** | **≈ 4,5 GB** (≈ 107 GB en 24 meses) |
-| Cloud Storage | 1.368 objetos | 0,66 MB en promedio | 900 MB | 18,9 GB (≈ 454 GB en 24 meses) |
 
 `solicitudes`, `cola_analisis` y `casos` no crecen con las actualizaciones (`MERGE`): una fila por solicitud. El volumen de BigQuery lo domina el vector de `fragmentos`.
 
@@ -659,8 +655,6 @@ Bytes facturados por día  = Σ consultas y DML  max(bytes leídos, 10 MB × tab
 Costo de consultas        = Bytes facturados (TiB) × precio en demanda por TiB de la región
 Costo de almacenamiento   = Σ tablas  bytes almacenados (GiB) × precio por GiB-mes (activo o de largo plazo)
 Costo de inserción        = bytes insertados por streaming (GiB) × precio de inserción por streaming
-Costo de Cloud Storage    = GB-mes almacenados × precio de la clase + operaciones
-                            (por anexo: una consulta de existencia y una subida; lecturas de P1 y P2)
 ```
 
 Con capacidad reservada (slots) el costo de consultas no depende de los bytes sino de la capacidad contratada. El costo de Vertex AI (vectores, IA y visión) se calcula aparte. El tope por consulta está en [Convenciones comunes](#convenciones-comunes): una consulta que fuera a facturar más falla en lugar de cobrarse.
@@ -695,7 +689,7 @@ Reglas de coherencia al fijar los plazos:
 - Un plazo menor que 730 días acorta la deduplicación y los listados; uno menor que 400 días en `eventos_auditoria` acorta la lectura de los motivos de cuarentena.
 - `referencias_recepcion` (por fecha de registro) y `eventos_auditoria` (por fecha del evento) se particionan por otra fecha: su plazo se cuenta desde esa fecha.
 - `verificaciones_externas` se particiona por fecha de consulta: un plazo menor que `RAD_VERIFICACION_VIGENCIA_DIAS` acorta la caché.
-- El bucket de documentos lleva su propia política de retención y ciclo de vida; los objetos de una solicitud están bajo `documentos/<solicitud_id>/`.
+- Los originales de los anexos no se guardan: su retención es la del gestor documental, que los recibe al radicar.
 - La ventana de time travel del dataset (2 a 7 días) y el período a prueba de fallos (7 días) conservan lo borrado o vencido durante ese tiempo; para la auditoría, además, la instantánea diaria del dataset de resguardo conserva el historial más allá de esa ventana.
 
 **Supresión de los datos de una persona.** Procedimiento con consultas preparadas por documento o por solicitud en [`operacion.md`](operacion.md#supresión-de-los-datos-de-una-persona).

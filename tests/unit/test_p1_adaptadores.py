@@ -1,4 +1,3 @@
-"""P1 · Adaptadores locales: almacén, fuente de carpeta y OCR simulado."""
 from __future__ import annotations
 
 import hashlib
@@ -9,72 +8,36 @@ from email.message import EmailMessage
 
 import pytest
 
-from radicacion.adaptadores.almacen_local import AlmacenDocumentosLocal, sanear_nombre
 from radicacion.adaptadores.fuente_carpeta import FuenteCarpeta
+from radicacion.adaptadores.originales import OriginalesEfimeros
 from radicacion.adaptadores.ocr_simulado import OCRSimulado
-from radicacion.dominio.modelos import Anexo, Canal, Solicitud
-from radicacion.p1_recepcion.registro import registrar
-from radicacion.puertos import OCR, AlmacenDocumentos, Cierre, FuenteRecepcion, TipoIngreso
+from radicacion.dominio.modelos import Canal
+from radicacion.p1_recepcion.registro import crear_solicitud, registrar
+from radicacion.puertos import OCR, Cierre, FuenteRecepcion, OriginalesAnexos, RelecturaMensajes, TipoIngreso
 
 
 def test_adaptadores_cumplen_sus_puertos(tmp_path):
-    assert isinstance(AlmacenDocumentosLocal(tmp_path), AlmacenDocumentos)
+    assert isinstance(OriginalesEfimeros(dir_temporal=tmp_path), OriginalesAnexos)
     assert isinstance(FuenteCarpeta(tmp_path), FuenteRecepcion)
+    assert isinstance(FuenteCarpeta(tmp_path), RelecturaMensajes)
     assert isinstance(OCRSimulado(tmp_path), OCR)
 
 
-@pytest.mark.parametrize("nombre,esperado", [
-    ("../../etc/passwd", "passwd"), ("..\\..\\windows\\evil.exe", "evil.exe"), ("a..b.pdf", "a_b.pdf"),
-    ("CON.txt", "_CON.txt"), ("", "anexo"), ("..", "anexo"), ("factura<>:\"|?*.pdf", "factura_______.pdf"),
-    ("Cédula Ana.pdf", "Cédula Ana.pdf"),
-])
-def test_sanear_nombre(nombre, esperado):
-    assert sanear_nombre(nombre) == esperado
-
-
-def test_sanear_nombre_largo_conserva_extension():
-    s = sanear_nombre("x" * 300 + ".pdf")
-    assert len(s) == 120 and s.endswith(".pdf")
-
-
-def test_almacen_guarda_por_identificadores_y_lee(tmp_path):
-    almacen = AlmacenDocumentosLocal(tmp_path)
-    ruta = almacen.guardar("sol_1", "anx_0123456789abcdef", b"contenido")
-    huella = hashlib.sha256(b"contenido").hexdigest()
-    assert ruta == f"documentos/sol_1/{huella}_anx_0123456789abcdef"
-    assert (tmp_path / ruta).is_file()
-    assert almacen.leer(ruta) == b"contenido"
-    assert almacen.guardar("sol_1", "anx_0123456789abcdef", b"contenido") == ruta
-
-
-def test_registro_no_lleva_el_nombre_del_anexo_a_la_ruta(tmp_path):
-    solicitud = Solicitud(canal=Canal.CORREO, anexos=[Anexo(nombre="Historia clínica Laura Sintética.pdf")])
-    registrada, _ = registrar(solicitud, {solicitud.anexos[0].id: b"%PDF-1.4"}, AlmacenDocumentosLocal(tmp_path))
+def test_registro_guarda_huella_y_procedencia_sin_ruta(tmp_path):
+    solicitud, contenidos = crear_solicitud(Canal.CORREO, anexos=[("Historia clínica Laura Sintética.pdf", b"%PDF-1.4",
+                                                                    None)], id_externo="graph:AAMk-inmutable")
+    registrada, _ = registrar(solicitud, contenidos, OriginalesEfimeros(dir_temporal=tmp_path))
     anexo = registrada.anexos[0]
-    assert anexo.ruta_almacen.endswith(f"_{anexo.id}") and "Laura" not in anexo.ruta_almacen
-    assert anexo.nombre == "Historia clínica Laura Sintética.pdf"
+    assert anexo.sha256 == hashlib.sha256(b"%PDF-1.4").hexdigest()
+    assert anexo.procedencia.id_externo == "graph:AAMk-inmutable" and anexo.procedencia.posicion == 0
+    assert "ruta_almacen" not in anexo.model_dump()
 
 
-def test_almacen_lee_rutas_escritas_con_el_nombre_del_anexo(tmp_path):
-    anterior = tmp_path / "documentos" / "sol_1" / ("0" * 64 + "_informe final.pdf")
-    anterior.parent.mkdir(parents=True)
-    anterior.write_bytes(b"original")
-    assert AlmacenDocumentosLocal(tmp_path).leer(f"documentos/sol_1/{'0' * 64}_informe final.pdf") == b"original"
-
-
-@pytest.mark.parametrize("ruta", ["../fuera.txt", "documentos/../../fuera.txt", "/etc/passwd", "C:/Windows/win.ini",
-                                  "."])
-def test_almacen_bloquea_path_traversal(tmp_path, ruta):
-    (tmp_path / "fuera.txt").write_bytes(b"secreto")
-    almacen = AlmacenDocumentosLocal(tmp_path / "base")
-    with pytest.raises(PermissionError):
-        almacen.leer(ruta)
-
-
-def test_almacen_solicitud_id_malicioso_no_escapa(tmp_path):
-    almacen = AlmacenDocumentosLocal(tmp_path / "base")
-    ruta = almacen.guardar("../../otra", "a.txt", b"x")
-    assert (tmp_path / "base" / ruta).resolve().is_relative_to((tmp_path / "base").resolve())
+def test_temporal_de_solicitud_maliciosa_no_escapa(tmp_path):
+    originales = OriginalesEfimeros(dir_temporal=tmp_path / "base")
+    originales.retener("../../otra", [b"x"])
+    assert not (tmp_path / "otra").exists()
+    assert all(p.resolve().is_relative_to((tmp_path / "base").resolve()) for p in (tmp_path / "base").rglob("*"))
 
 
 def _eml() -> bytes:

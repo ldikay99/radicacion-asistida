@@ -70,12 +70,12 @@ def test_sin_formulario_configurado_queda_pendiente_sin_consumir_intentos_y_aler
 
 
 def test_contenedor_en_la_nube_arranca_sin_ruta_del_formulario(tmp_path, monkeypatch):
-    from radicacion.adaptadores.almacen_local import AlmacenDocumentosLocal
-    monkeypatch.setattr(contenedor, "_gcp", lambda cfg, job: (KBMemoria(), AlmacenDocumentosLocal(tmp_path),
+    from radicacion.adaptadores.originales import OriginalesEfimeros
+    monkeypatch.setattr(contenedor, "_gcp", lambda cfg, job: (KBMemoria(), OriginalesEfimeros(dir_temporal=tmp_path),
                                                          AuditoriaMemoria()))
     monkeypatch.setattr("radicacion.adaptadores.ia_gemini.IAGemini", lambda **kw: SimpleNamespace(nombre="gemini-sintetico"))
     cfg = Config(ambiente="dev", proveedor_ia="gemini", dir_datos=tmp_path, proyecto_gcp="proyecto-sintetico", dataset_bigquery="kb",
-                 bucket_documentos="bucket-sintetico", llave_auditoria="x" * 32, llave_seudonimo="s" * 32,
+                 llave_auditoria="x" * 32, llave_seudonimo="s" * 32,
                  sgdea_url="https://sgdea.ejemplo.test", sgdea_token_url="https://auth.ejemplo.test/token",
                  sgdea_client_id="radicacion-sintetico", sgdea_client_secret="secreto-sintetico",
                  sgdea_usuario_creador=77)

@@ -145,11 +145,11 @@ def _cfg(tmp_path, **cambios) -> Config:
 
 
 def test_contenedor_construye_los_adaptadores_sgdea(tmp_path):
-    from radicacion.adaptadores.almacen_local import AlmacenDocumentosLocal
+    from radicacion.adaptadores.originales import OriginalesEfimeros
     from radicacion.p2_analisis.fuentes import FuenteInstitucional
     from radicacion.puertos import ConciliacionRadicacion, FormularioValidacion, SistemaRadicacion
     radicacion, fuente, conciliacion, formulario = construir_sgdea(
-        _cfg(tmp_path), AlmacenDocumentosLocal(tmp_path), http=httpx.Client(transport=httpx.MockTransport(SGDEAFalso())))
+        _cfg(tmp_path), OriginalesEfimeros(dir_temporal=tmp_path), http=httpx.Client(transport=httpx.MockTransport(SGDEAFalso())))
     assert isinstance(radicacion, SistemaRadicacion) and isinstance(fuente, FuenteInstitucional)
     assert isinstance(conciliacion, ConciliacionRadicacion) and conciliacion.habilitada is False
     assert isinstance(formulario, FormularioValidacion) and formulario.configurado is False

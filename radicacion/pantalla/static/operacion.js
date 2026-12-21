@@ -10,6 +10,9 @@
     caso_inexistente: "El caso no existe.",
     ya_radicado_en_el_gestor: "Este caso ya está radicado en el gestor documental.",
     gestor_sin_confirmar: "No se pudo confirmar en el gestor documental si ya está radicado. Intente de nuevo en unos minutos.",
+    falta_tipo_solicitud: "Elija el tipo de solicitud de Medicina Laboral para radicarlo.",
+    tipo_solicitud_desconocido: "Ese tipo de solicitud no existe en el catálogo.",
+    tramite_sin_radicacion_sgdea: "El gestor documental no tiene servicio de radicación para ese trámite: elija un tipo de solicitud de Medicina Laboral.",
   };
   const FUERA = "Esta acción no está disponible en esta pantalla.";
   let sesion = null, ultima = {};
@@ -41,7 +44,6 @@
     if (r.ok) return r.json();
     let detalle = "";
     try { detalle = (await r.json()).detail; } catch (e) { detalle = ""; }
-    if (r.status === 403 && /flujo no activo/i.test(String(detalle))) throw new Error("Este tipo de solicitud no se radica desde aquí: su flujo no está activo.");
     if (r.status === 403) throw new Error("Su clave no permite esta acción.");
     throw new Error([409, 422].includes(r.status) && texto(detalle) ? texto(detalle) : `respuesta ${r.status}`);
   }
@@ -101,7 +103,7 @@
     if (p[1] === "corridas") {
       const id = p[2], accion = p[3];
       if (!accion) return json(`${caso(id)}/vista`);
-      if (accion === "radicar") { await enviar(`${caso(id)}/radicar`, { correcciones: {} }); return (await json(`${caso(id)}/vista`)).radicacion; }
+      if (accion === "radicar") { await enviar(`${caso(id)}/radicar`, { correcciones: {}, tipo_solicitud: q.get("tipo_solicitud") || null }); return (await json(`${caso(id)}/vista`)).radicacion; }
       if (accion === "cerrar") {
         await enviar(`${caso(id)}/cerrar-sin-radicar`, { motivo: "No corresponde a Medicina Laboral", categoria: q.get("categoria") || null });
         return (await json(`${caso(id)}/vista`)).radicacion;

@@ -1,76 +1,33 @@
 data "google_storage_project_service_account" "gcs" {
-  count = var.llave_kms_documentos != "" ? 1 : 0
+  count = var.llave_kms_servicio != "" ? 1 : 0
 
   project = var.proyecto
 }
 
 resource "google_kms_crypto_key_iam_member" "gcs" {
-  count = var.llave_kms_documentos != "" ? 1 : 0
+  count = var.llave_kms_servicio != "" ? 1 : 0
 
-  crypto_key_id = var.llave_kms_documentos
+  crypto_key_id = var.llave_kms_servicio
   role          = "roles/cloudkms.cryptoKeyEncrypterDecrypter"
   member        = "serviceAccount:${data.google_storage_project_service_account.gcs[0].email_address}"
 }
 
-resource "google_storage_bucket" "documentos" {
-  project                     = var.proyecto
-  name                        = var.bucket_documentos
-  location                    = local.ubicacion_bucket
-  storage_class               = "STANDARD"
-  uniform_bucket_level_access = true
-  public_access_prevention    = "enforced"
-  force_destroy               = false
+# Los anexos originales no se guardan en ningún bucket: el gestor documental es su único repositorio. El bucket de
+# registros ya existe (lo administra la plataforma); aquí solo se envían a él los registros del servicio.
+resource "google_logging_project_sink" "registros" {
+  project                = var.proyecto
+  name                   = "${local.base}-registros"
+  destination            = "storage.googleapis.com/${var.bucket_registros}"
+  filter                 = "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"${local.nombre_servicio}\""
+  unique_writer_identity = true
 
-  versioning {
-    enabled = true
-  }
-
-  dynamic "retention_policy" {
-    for_each = var.dias_retencion_documentos > 0 ? [var.dias_retencion_documentos] : []
-    content {
-      retention_period = retention_policy.value * 86400
-      is_locked        = var.bloquear_retencion_documentos
-    }
-  }
-
-  dynamic "lifecycle_rule" {
-    for_each = var.dias_versiones_anteriores > 0 ? [var.dias_versiones_anteriores] : []
-    content {
-      condition {
-        days_since_noncurrent_time = lifecycle_rule.value
-        with_state                 = "ARCHIVED"
-      }
-      action {
-        type = "Delete"
-      }
-    }
-  }
-
-  dynamic "encryption" {
-    for_each = var.llave_kms_documentos != "" ? [var.llave_kms_documentos] : []
-    content {
-      default_kms_key_name = encryption.value
-    }
-  }
-
-  lifecycle {
-    prevent_destroy = true
-  }
-
-  depends_on = [google_project_service.apis, google_kms_crypto_key_iam_member.gcs]
+  depends_on = [google_project_service.apis]
 }
 
-# El servicio crea y lee objetos, sin borrar ni sobrescribir (la escritura usa if_generation_match=0).
-resource "google_storage_bucket_iam_member" "creacion" {
-  bucket = google_storage_bucket.documentos.name
+resource "google_storage_bucket_iam_member" "registros" {
+  bucket = var.bucket_registros
   role   = "roles/storage.objectCreator"
-  member = google_service_account.servicio.member
-}
-
-resource "google_storage_bucket_iam_member" "lectura" {
-  bucket = google_storage_bucket.documentos.name
-  role   = "roles/storage.objectViewer"
-  member = google_service_account.servicio.member
+  member = google_logging_project_sink.registros.writer_identity
 }
 
 # Autoritativo para storage.googleapis.com en el proyecto: reemplaza la configuración existente de ese servicio con

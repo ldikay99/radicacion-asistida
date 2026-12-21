@@ -16,6 +16,7 @@ from radicacion.dominio.modelos import (
     EstadoLecturaAnexo,
     EventoAuditoria,
     Fragmento,
+    ProcedenciaAnexo,
     RelecturaAnexo,
     ResultadoSeguridad,
     Solicitud,
@@ -59,10 +60,10 @@ from radicacion.p1_recepcion.registro import (
 )
 from radicacion.puertos import (
     OCR,
-    AlmacenDocumentos,
     BaseConocimiento,
     LectorRegiones,
     MensajeEntrada,
+    OriginalesAnexos,
     PaginasLeidas,
     RegistroAuditoria,
     RegistroReferencias,
@@ -71,6 +72,7 @@ from radicacion.puertos import (
 )
 from radicacion.seguridad import enmascarar, validar_solicitud
 from radicacion.transversal import avance
+from radicacion.transversal.auditoria import registrar_en_log
 
 log = logging.getLogger(__name__)
 _PRECEDENCIA = (CAPA_ID_EXTERNO, CAPA_CONTENIDO)
@@ -103,6 +105,26 @@ def _con_instrucciones(resultado: ResultadoSeguridad) -> bool:
     return any(h.codigo == "instruccion_oculta" for h in resultado.hallazgos)
 
 
+def registrar_lectura_anexos(solicitud_id: str, fase: str, lectura: ResultadoLectura) -> None:
+    paginas: dict[str, set] = {}
+    metodos: dict[str, set[str]] = {}
+    for t in lectura.textos:
+        if t.tipo_documento in (TipoDocumento.CUERPO, TipoDocumento.CAMPOS_FORMULARIO):
+            continue
+        raiz = t.documento_id.split(":", 1)[0]
+        paginas.setdefault(raiz, set()).add((t.documento_id, t.pagina))
+        metodos.setdefault(raiz, set()).add(t.origen)
+    errores: dict[str, list[str]] = {}
+    for e in lectura.errores:
+        errores.setdefault(e.documento_id.split(":", 1)[0], []).append(e.codigo)
+    for anexo_id in sorted(set(paginas) | set(errores)):
+        resultado = ",".join(sorted(set(errores[anexo_id]))) if anexo_id in errores else "leido"
+        log.info("lectura de anexo", extra={"solicitud_id": solicitud_id, "evento": "p1.lectura.anexo",
+                                            "anexo_id": anexo_id, "fase": fase, "resultado": resultado,
+                                            "metodo": "+".join(sorted(metodos.get(anexo_id, ()))) or "sin_texto",
+                                            "paginas": len(paginas.get(anexo_id, ()))})
+
+
 @dataclass(frozen=True)
 class _Partes:
     por_anexo: dict[str, list]
@@ -116,14 +138,14 @@ _ANTES_DEL_PQRD = timedelta(hours=24)
 class ProyectoRecepcion:
     """Orquesta P1. Solo depende de puertos; los adaptadores se inyectan."""
 
-    def __init__(self, cfg: Config, kb: BaseConocimiento, almacen: AlmacenDocumentos, ocr: OCR,
+    def __init__(self, cfg: Config, kb: BaseConocimiento, originales: OriginalesAnexos, ocr: OCR,
                  auditoria: RegistroAuditoria, indice_duplicados: RegistroReferencias | None = None,
                  vision: LectorRegiones | None = None) -> None:
         self.cfg = cfg
         self.kb = kb
-        self.almacen = almacen
+        self.originales = originales
         self.auditoria = auditoria
-        self.lector = Lector(cfg, almacen, ocr, vision)
+        self.lector = Lector(cfg, originales, ocr, vision)
         if indice_duplicados is None:
             indice_duplicados = kb if isinstance(kb, RegistroReferencias) else IndiceDeduplicacion()
         self.indice_duplicados = indice_duplicados
@@ -137,7 +159,7 @@ class ProyectoRecepcion:
                 *, duplicado_de: str | None = None, capa_duplicado: str = CAPA_HILO,
                 traslado: str | Sequence[str] | None = None) -> ResultadoSeguridad:
         huellas = [traslado] if isinstance(traslado, str) else list(traslado or ())
-        registrada, por_id = registrar(solicitud, contenidos, self.almacen)
+        registrada, por_id = registrar(solicitud, contenidos, self.originales)
         clave = clave_deduplicacion(registrada, por_id, CAMPOS_VOLATILES_FORMULARIO)
         registrada.clave_deduplicacion = clave
         validaciones: dict = {}
@@ -253,26 +275,28 @@ class ProyectoRecepcion:
 
     def agregar_anexos(self, solicitud_id: str, anexos: Iterable[Anexo], contenidos: Mapping[str, bytes], *,
                        cuerpo: str | None = None, cuerpo_html: str | None = None,
-                       cuerpo_texto_plano: str | None = None) -> ResultadoSeguridad:
-        with self._lock_complementos:
-            resultado, registrada, bloqueados = self._anexar(solicitud_id, anexos, contenidos, cuerpo, cuerpo_html,
-                                                             cuerpo_texto_plano)
-        if registrada is None:
-            return resultado
-        ids = {a.id for a in registrada.anexos}
-        pasos = [p for p in decidir_lectura(registrada, self.cfg, frozenset(bloqueados)) if p.documento_id in ids]
-        try:
-            if pasos:
-                self.lector.iniciar(solicitud_id)
-                self._fase(registrada, pasos, "complemento")
-        finally:
-            self.lector.finalizar(solicitud_id)
+                       cuerpo_texto_plano: str | None = None, id_externo: str | None = None) -> ResultadoSeguridad:
+        with self.originales.en_uso(solicitud_id):
+            with self._lock_complementos:
+                resultado, registrada, bloqueados = self._anexar(solicitud_id, anexos, contenidos, cuerpo,
+                                                                 cuerpo_html, cuerpo_texto_plano, id_externo)
+            if registrada is None:
+                return resultado
+            ids = {a.id for a in registrada.anexos}
+            pasos = [p for p in decidir_lectura(registrada, self.cfg, frozenset(bloqueados)) if p.documento_id in ids]
+            try:
+                if pasos:
+                    self.lector.iniciar(solicitud_id)
+                    self._fase(registrada, pasos, "complemento")
+            finally:
+                self.lector.finalizar(solicitud_id)
         self.kb.marcar_lectura_nueva(solicitud_id)
         return resultado
 
     def _anexar(self, solicitud_id: str, anexos: Iterable[Anexo], contenidos: Mapping[str, bytes],
                 cuerpo: str | None, cuerpo_html: str | None,
-                cuerpo_texto_plano: str | None = None) -> tuple[ResultadoSeguridad, Solicitud | None, set[str]]:
+                cuerpo_texto_plano: str | None = None,
+                id_externo: str | None = None) -> tuple[ResultadoSeguridad, Solicitud | None, set[str]]:
         destino = self.kb.obtener_solicitud(solicitud_id)
         if destino is None:
             raise KeyError(f"solicitud no registrada: {solicitud_id}")
@@ -289,7 +313,8 @@ class ProyectoRecepcion:
             por_id[copia.id] = contenido
         propio = texto_propio(cuerpo)
         if propio:
-            texto = Anexo(nombre=f"mensaje_{len(destino.anexos) + len(nuevos) + 1}.txt", tipo_mime_declarado="text/plain")
+            texto = Anexo(nombre=f"mensaje_{len(destino.anexos) + len(nuevos) + 1}.txt", tipo_mime_declarado="text/plain",
+                          procedencia=ProcedenciaAnexo(id_externo=id_externo) if id_externo else None)
             nuevos.append(texto)
             por_id[texto.id] = propio.encode("utf-8")
         if not nuevos:
@@ -298,7 +323,7 @@ class ProyectoRecepcion:
 
         parcial = destino.model_copy(update={"anexos": nuevos, "cuerpo": propio, "campos": {}, "cuerpo_html": None,
                                              "cuerpo_texto_plano": None})
-        registrada, por_id = registrar(parcial, por_id, self.almacen)
+        registrada, por_id = registrar(parcial, por_id, self.originales)
         validaciones: dict = {}
         resultado = validar_solicitud(registrada, por_id, self.cfg, html_cuerpo=cuerpo_html, validaciones=validaciones,
                                       texto_plano=cuerpo_texto_plano)
@@ -342,7 +367,8 @@ class ProyectoRecepcion:
                            numero_radicado=self.numero_radicado(original))
         self.agregar_anexos(destino.id, nuevos, por_id, cuerpo=None if radicado else solicitud.cuerpo,
                             cuerpo_html=None if radicado else solicitud.cuerpo_html,
-                            cuerpo_texto_plano=None if radicado else solicitud.cuerpo_texto_plano)
+                            cuerpo_texto_plano=None if radicado else solicitud.cuerpo_texto_plano,
+                            id_externo=solicitud.id_externo)
         self.indice_duplicados.registrar_referencias(
             destino.id, {c: referencias[c] for c in (CAPA_ID_EXTERNO, CAPA_CONTENIDO) if c in referencias})
         tipo = TipoIngreso.COMPLEMENTO_DE_RADICADO if radicado else TipoIngreso.COMPLEMENTO
@@ -440,7 +466,8 @@ class ProyectoRecepcion:
         existentes = {a.sha256 for a in destino.anexos if a.sha256}
         nuevos = [a for a in solicitud.anexos if a.id in por_id and sha256(por_id[a.id]) not in existentes]
         if nuevos:
-            copias = [Anexo(nombre=a.nombre, tipo_mime_declarado=a.tipo_mime_declarado) for a in nuevos]
+            copias = [Anexo(nombre=a.nombre, tipo_mime_declarado=a.tipo_mime_declarado, procedencia=a.procedencia)
+                      for a in nuevos]
             self.agregar_anexos(destino.id, copias, {c.id: por_id[a.id] for c, a in zip(copias, nuevos)})
         self.recibir(solicitud, por_id, mensaje, duplicado_de=destino.id, capa_duplicado=CAPA_TRASLADO,
                      traslado=huellas)
@@ -460,10 +487,12 @@ class ProyectoRecepcion:
             if not self.kb.lectura_completa(solicitud_id):
                 self._reiniciar_partes(solicitud_id)
                 self.lector.iniciar(solicitud.id)
-                self.leer_prioritario(solicitud, seguido=True)
-                self.leer_resto(solicitud)
+                with self.originales.en_uso(solicitud_id):
+                    self.leer_prioritario(solicitud, seguido=True)
+                    self.leer_resto(solicitud)
         finally:
             self.lector.finalizar(solicitud.id)
+            self.originales.descartar(solicitud_id)
         self.kb.marcar_lista(solicitud_id)
         if solicitud.canal == Canal.RECLASIFICACION_PQRD and solicitud.id_externo:
             self.indice_duplicados.registrar_referencias(
@@ -511,7 +540,8 @@ class ProyectoRecepcion:
             return RELECTURA_OMITIDA
         try:
             self.lector.iniciar(solicitud_id)
-            nueva = self._fase(solicitud, pasos, "relectura", intentadas)
+            with self.originales.en_uso(solicitud_id):
+                nueva = self._fase(solicitud, pasos, "relectura", intentadas)
         finally:
             self.lector.finalizar(solicitud_id)
         if not nueva:
@@ -652,8 +682,9 @@ class ProyectoRecepcion:
         return extraer_datos(fragmentos, vistos)
 
     def _auditar(self, solicitud_id: str, etapa: str, accion: str, detalle: dict) -> None:
-        self.auditoria.registrar(EventoAuditoria(solicitud_id=solicitud_id, etapa=etapa, accion=accion,
-                                                 detalle=detalle))
+        evento = EventoAuditoria(solicitud_id=solicitud_id, etapa=etapa, accion=accion, detalle=detalle)
+        self.auditoria.registrar(evento)
+        registrar_en_log(evento)
         avance.emitir("paso", solicitud_id=solicitud_id, etapa=etapa, accion=accion, detalle=detalle)
 
     def _auditar_registro(self, s: Solicitud, clave: str, duplicado_de: str | None, capa: str | None) -> None:
@@ -689,3 +720,4 @@ class ProyectoRecepcion:
         self._auditar(solicitud_id, "p1.lectura", f"fase_{fase}", detalle)
         for e in lectura.errores:
             log.info("Lectura %s: documento %s con %s", fase, e.documento_id, e.codigo)
+        registrar_lectura_anexos(solicitud_id, fase, lectura)

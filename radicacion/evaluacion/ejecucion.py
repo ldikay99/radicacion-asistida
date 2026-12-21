@@ -124,7 +124,7 @@ def ejecutar_corpus(corpus: Path, trabajo: Path, *, umbral: float, proveedor_ia:
 
     c1 = construir_p1(cfg)
     ocr = OCRMedido(OCRCorpus(entrada) if proveedor_ocr == "simulado" else construir_ocr(cfg))
-    p1 = ProyectoRecepcion(cfg, c1.kb, c1.almacen, ocr, c1.auditoria, vision=construir_vision(cfg))
+    p1 = ProyectoRecepcion(cfg, c1.kb, c1.originales, ocr, c1.auditoria, vision=construir_vision(cfg))
     fuente = FuenteCarpeta(entrada)
     resumen_p1 = ProcesadorRecepcion(p1, fuente, max_fallas_seguidas=cfg.fallas_para_abrir_circuito).ejecutar(lote)
     c2 = construir_p2(cfg, Parametros(ParametrosFijos({"umbral_confianza": umbral})))

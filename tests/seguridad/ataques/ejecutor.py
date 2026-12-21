@@ -52,14 +52,14 @@ def _solicitud(entrada: tuple):
 
 def _procesar(entrada: tuple, carpeta: Path, motor: tuple) -> dict:
     """Como el job: un correo que no se puede procesar de forma segura pasa completo a revisión con su motivo."""
-    from radicacion.adaptadores.almacen_local import AlmacenDocumentosLocal
+    from radicacion.adaptadores.originales import OriginalesEfimeros
     from radicacion.p1_recepcion.correo import CorreoNoProcesable
     from radicacion.p1_recepcion.pipeline import ProyectoRecepcion
 
     from .conftest import AuditoriaMemoria, KBMemoria, config_banco
 
     kb, auditoria = KBMemoria(), AuditoriaMemoria()
-    p1 = ProyectoRecepcion(config_banco(carpeta / "datos", motor), kb, AlmacenDocumentosLocal(carpeta / "almacen"),
+    p1 = ProyectoRecepcion(config_banco(carpeta / "datos", motor), kb, OriginalesEfimeros(dir_temporal=carpeta / "almacen"),
                            motor[0], auditoria)
     try:
         solicitud, contenidos = _solicitud(entrada)

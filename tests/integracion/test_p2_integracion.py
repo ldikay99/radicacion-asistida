@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from radicacion.adaptadores.almacen_local import AlmacenDocumentosLocal
+from radicacion.adaptadores.originales import OriginalesEfimeros
 from radicacion.adaptadores.embeddings_local import EmbeddingsLocal
 from radicacion.adaptadores.formulario_local import FormularioLocal
 from radicacion.adaptadores.fuente_institucional_local import FuenteInstitucionalLocal
@@ -32,7 +32,7 @@ def sistema(tmp_path: Path):
     cfg = Config(dir_datos=tmp_path)
     kb = BaseConocimientoSQLite(tmp_path / "kb.sqlite", EmbeddingsLocal())
     auditoria = AuditoriaMemoria()
-    p1 = ProyectoRecepcion(cfg, kb, AlmacenDocumentosLocal(tmp_path / "docs"), OCRSimulado(), auditoria)
+    p1 = ProyectoRecepcion(cfg, kb, OriginalesEfimeros(dir_temporal=tmp_path / "docs"), OCRSimulado(), auditoria)
     catalogo = cargar_catalogo(cfg.dir_catalogos)
 
     def p2(modo: str = "normal") -> tuple[ProyectoAnalisis, SGDEASimulado]:

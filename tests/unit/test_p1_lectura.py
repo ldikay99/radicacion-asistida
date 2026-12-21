@@ -10,7 +10,7 @@ from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
 
 from muestras import generar_muestras as gm
-from radicacion.adaptadores.almacen_local import AlmacenDocumentosLocal
+from originales_apoyo import OriginalesPrueba
 from radicacion.adaptadores.ocr_simulado import resultado_sintetico
 from radicacion.campos.contacto import propios
 from radicacion.campos.documentos import digito_verificacion_nit
@@ -53,7 +53,7 @@ def cfg() -> Config:
 
 
 def _registrada(tmp_path, anexos, cuerpo: str = "Cuerpo", asunto: str = "Asunto"):
-    almacen = AlmacenDocumentosLocal(tmp_path)
+    almacen = OriginalesPrueba(tmp_path)
     s, contenidos = crear_solicitud(Canal.CORREO, asunto=asunto, cuerpo=cuerpo, anexos=anexos)
     registrada, _ = registrar(s, contenidos, almacen)
     return registrada, almacen
@@ -203,8 +203,11 @@ def test_lector_falla_del_ocr_no_detiene_los_demas(tmp_path, cfg):
 
 
 def test_lector_detecta_original_alterado(tmp_path, cfg):
-    s, almacen = _registrada(tmp_path, [("nota.txt", b"original", None)])
-    (tmp_path / s.anexos[0].ruta_almacen).write_bytes(b"alterado")
+    almacen = OriginalesPrueba(tmp_path)
+    s, contenidos = crear_solicitud(Canal.CORREO, anexos=[("nota.txt", b"original", None)], id_externo="prueba:m1")
+    s, _ = registrar(s, contenidos, almacen)
+    almacen.descartar(s.id)
+    almacen.canal.mensajes["prueba:m1"] = [("nota.txt", b"alterado")]
     r = Lector(cfg, almacen, OCRFalso()).ejecutar(s, decidir_lectura(s, cfg))
     assert [(e.documento_id, e.codigo, e.detalle) for e in r.errores] == [(s.anexos[0].id, "error_lectura",
                                                                             "integridad_sha256")]
@@ -214,7 +217,7 @@ def test_lector_detecta_original_alterado(tmp_path, cfg):
 def test_lector_cuerpo_incluye_asunto_y_campos_uno_por_uno(tmp_path, cfg):
     s, _ = crear_solicitud(Canal.FORMULARIO_WEB, asunto="Queja", cuerpo="Detalle",
                            campos={"nombre": "Ana", "vacio": " ", "correo": "ana@correo-ejemplo.co"})
-    r = Lector(cfg, AlmacenDocumentosLocal(tmp_path), OCRFalso()).ejecutar(s, decidir_lectura(s, cfg))
+    r = Lector(cfg, OriginalesPrueba(tmp_path), OCRFalso()).ejecutar(s, decidir_lectura(s, cfg))
     campos = [t for t in r.textos if t.tipo_documento == TipoDocumento.CAMPOS_FORMULARIO]
     assert [(t.campo, t.texto) for t in campos] == [("nombre", "Ana"), ("correo", "ana@correo-ejemplo.co")]
     cuerpo = next(t for t in r.textos if t.documento_id == DOC_CUERPO)

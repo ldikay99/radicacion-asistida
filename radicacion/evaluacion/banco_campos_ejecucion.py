@@ -117,7 +117,7 @@ def _p1(cfg: Config, entrada: Path, inyeccion: Path, corpus: CorpusCampos):
             continue
         cfg_pasada = cfg.model_copy(update={"aislar_lectura": cfg.aislar_lectura and not simulado})
         ocr = OCRCorpus(carpeta) if simulado else construir_ocr(cfg_pasada)
-        p1 = ProyectoRecepcion(cfg_pasada, c1.kb, c1.almacen, ocr, c1.auditoria, vision=construir_vision(cfg))
+        p1 = ProyectoRecepcion(cfg_pasada, c1.kb, c1.originales, ocr, c1.auditoria, vision=construir_vision(cfg))
         fuente = FuenteCarpeta(carpeta)
         resumen.update(ProcesadorRecepcion(p1, fuente, concurrencia=cfg.concurrencia_recepcion,
                                            max_fallas_seguidas=cfg.fallas_para_abrir_circuito).ejecutar(len(propias) + 1))

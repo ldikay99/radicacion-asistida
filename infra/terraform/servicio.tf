@@ -9,7 +9,6 @@ locals {
     RAD_PROYECTO_GCP               = var.proyecto
     RAD_REGION_GCP                 = local.region_vertex
     RAD_DATASET_BIGQUERY           = var.dataset
-    RAD_BUCKET_DOCUMENTOS          = var.bucket_documentos
     RAD_PROVEEDOR_IA               = "gemini"
     RAD_SGDEA_GRANT                = var.sgdea_grant
     RAD_VERIFICACION_EXTERNA       = var.verificacion_externa ? "true" : "false"
@@ -55,7 +54,7 @@ resource "google_storage_bucket" "servicio" {
   force_destroy               = false
 
   dynamic "encryption" {
-    for_each = var.llave_kms_documentos != "" ? [var.llave_kms_documentos] : []
+    for_each = var.llave_kms_servicio != "" ? [var.llave_kms_servicio] : []
     content {
       default_kms_key_name = encryption.value
     }

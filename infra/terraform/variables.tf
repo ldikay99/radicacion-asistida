@@ -135,47 +135,19 @@ variable "canales_notificacion" {
 
 # ----------------------------------------------------------------------------- Cloud Storage
 
-variable "bucket_documentos" {
-  description = "Nombre del bucket de los documentos originales (valor de RAD_BUCKET_DOCUMENTOS)."
+variable "bucket_registros" {
+  description = "Bucket de registros ya existente: el sumidero de Cloud Logging escribe allí los registros del servicio. Los anexos originales no se guardan."
   type        = string
 }
 
 variable "ubicacion_bucket" {
-  description = "Ubicación del bucket. Vacío: la región del ambiente."
+  description = "Ubicación del bucket del servicio. Vacío: la región del ambiente."
   type        = string
   default     = ""
 }
 
-variable "dias_retencion_documentos" {
-  description = "Política de retención del bucket, en días. 0: sin política de retención."
-  type        = number
-  default     = 0
-
-  validation {
-    condition     = var.dias_retencion_documentos >= 0
-    error_message = "dias_retencion_documentos no puede ser negativo."
-  }
-}
-
-variable "bloquear_retencion_documentos" {
-  description = "Bloquea la política de retención del bucket. Irreversible: el plazo no se puede reducir ni quitar."
-  type        = bool
-  default     = false
-}
-
-variable "dias_versiones_anteriores" {
-  description = "Días tras los cuales se borran las versiones no actuales de los objetos. 0: se conservan."
-  type        = number
-  default     = 0
-
-  validation {
-    condition     = var.dias_versiones_anteriores >= 0
-    error_message = "dias_versiones_anteriores no puede ser negativo."
-  }
-}
-
-variable "llave_kms_documentos" {
-  description = "Llave de Cloud KMS (projects/.../cryptoKeys/...) para el cifrado del bucket. Vacío: cifrado administrado por Google."
+variable "llave_kms_servicio" {
+  description = "Llave de Cloud KMS (projects/.../cryptoKeys/...) para el cifrado del bucket del servicio. Vacío: cifrado administrado por Google."
   type        = string
   default     = ""
 }
@@ -383,7 +355,7 @@ variable "base_firestore" {
 }
 
 variable "bucket_servicio" {
-  description = "Bucket de las solicitudes y resultados de la API (RAD_SERVICIO_BUCKET). Vacío: <bucket_documentos>-servicio."
+  description = "Bucket de las solicitudes y resultados de la API (RAD_SERVICIO_BUCKET). Vacío: <proyecto>-<prefijo>-<ambiente>-servicio."
   type        = string
   default     = ""
 }

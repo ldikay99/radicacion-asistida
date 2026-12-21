@@ -1,13 +1,15 @@
 """Contratos (puertos) entre la lógica y la infraestructura."""
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from enum import Enum
 from typing import Protocol, runtime_checkable
 
 from radicacion.dominio.modelos import (
+    Anexo,
     Caso,
     DatoExtraido,
     EstadoSolicitud,
@@ -91,11 +93,30 @@ class PaginasLeidas(Protocol):
     def paginas_leidas(self, solicitud_id: str) -> list[LecturaPagina]: ...
 
 
+ORIGINAL_NO_DISPONIBLE = "anexo_original_no_disponible"   # el mensaje ya no está en el canal
+ORIGINAL_DISTINTO = "anexo_original_distinto"             # el canal devuelve otro contenido (sha256 distinto)
+ORIGINALES_NO_DISPONIBLES = frozenset({ORIGINAL_NO_DISPONIBLE, ORIGINAL_DISTINTO})
+
+
+class OriginalNoDisponible(LookupError):
+
+    def __init__(self, anexo_id: str, motivo: str = ORIGINAL_NO_DISPONIBLE) -> None:
+        super().__init__(motivo)
+        self.anexo_id = anexo_id
+        self.motivo = motivo
+
+
 @runtime_checkable
-class AlmacenDocumentos(Protocol):
-    """Documentos originales, sin modificar (local: disco; real: Cloud Storage). La ruta solo lleva identificadores."""
-    def guardar(self, solicitud_id: str, anexo_id: str, contenido: bytes) -> str: ...
-    def leer(self, ruta: str) -> bytes: ...
+class RelecturaMensajes(Protocol):
+    def releer_mensaje(self, id_externo: str) -> tuple[Solicitud, dict[str, bytes]] | None: ...
+
+
+@runtime_checkable
+class OriginalesAnexos(Protocol):
+    def retener(self, solicitud_id: str, contenidos: Iterable[bytes]) -> None: ...
+    def obtener(self, solicitud_id: str, anexo: Anexo) -> bytes: ...     # sha256 verificado; si no, OriginalNoDisponible
+    def en_uso(self, solicitud_id: str) -> AbstractContextManager[None]: ...
+    def descartar(self, solicitud_id: str) -> None: ...
 
 
 @runtime_checkable

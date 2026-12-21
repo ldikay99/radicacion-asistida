@@ -413,7 +413,7 @@ def test_anexo_posterior_al_formulario_queda_pendiente_como_adjunto(tmp_path):
     assert caso.estado == EstadoSolicitud.ENVIADA_FORMULARIO
     enviado = e.kb.obtener_solicitud(sid).anexos[0]
     solicitud = e.kb.obtener_solicitud(sid)
-    solicitud.anexos.append(Anexo(nombre="complemento.pdf", tipo_mime_real="application/pdf", ruta_almacen="x/c"))
+    solicitud.anexos.append(Anexo(nombre="complemento.pdf", tipo_mime_real="application/pdf"))
     e.kb.guardar_solicitud(solicitud)
     posterior = solicitud.anexos[-1]
     e.conciliacion.registrar(RadicadoExistente(numero_radicado="R-FINAL", id_sgdea="55", documento=DOCUMENTO,
@@ -457,7 +457,7 @@ def test_asociado_por_claves_no_sube_anexos_nuevos_al_radicado(tmp_path, caplog)
     e.kb.guardar_solicitud(solicitud)
     caso = e.p2.analizar(sid, 1)
     solicitud = e.kb.obtener_solicitud(sid)
-    solicitud.anexos.append(Anexo(nombre="complemento.pdf", tipo_mime_real="application/pdf", ruta_almacen="x/c"))
+    solicitud.anexos.append(Anexo(nombre="complemento.pdf", tipo_mime_real="application/pdf"))
     e.kb.guardar_solicitud(solicitud)
     _radicado_por_claves(e, caso, documentos=("dictamen.pdf",))
     with caplog.at_level(logging.WARNING):
@@ -467,7 +467,7 @@ def test_asociado_por_claves_no_sube_anexos_nuevos_al_radicado(tmp_path, caplog)
     assert "complemento_retenido:1" in final.radicacion.observaciones
     assert any(getattr(r, "alerta", None) == "RAD-ADJUNTOS-INCOMPLETOS" for r in caplog.records)
     solicitud = e.kb.obtener_solicitud(sid)
-    solicitud.anexos.append(Anexo(nombre="otro.pdf", tipo_mime_real="application/pdf", ruta_almacen="x/o"))
+    solicitud.anexos.append(Anexo(nombre="otro.pdf", tipo_mime_real="application/pdf"))
     e.kb.guardar_solicitud(solicitud)
     e.kb.marcar_lectura_nueva(sid)
     final = e.p2.analizar(sid, 2)

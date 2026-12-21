@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 from p2_apoyo import TEXTO_ML_CONTROVERSIA, TEXTO_PQRD, registrar
 
-from radicacion.dominio.modelos import Anexo, Canal, EstadoSolicitud, Solicitud
+from radicacion.dominio.modelos import Anexo, Canal, EstadoSolicitud, Solicitud, TipoGestion
 from radicacion.servicio.api import PERMISOS, Servicio, ServicioMalConfigurado, crear_api
 from radicacion.servicio.flujo import Flujo
 from tests.unit.test_servicio_api import TODOS_LOS_FLUJOS, _Falso
@@ -173,7 +173,8 @@ def test_un_original_en_cuarentena_no_se_entrega(operacion):
                           anexos=[Anexo(nombre="dictamen.pdf", tipo_mime_real="application/pdf"),
                                   Anexo(nombre="macro.docm", tipo_mime_real="application/pdf", bloqueado=True)])
     for anexo, contenido in zip(solicitud.anexos, (b"%PDF-1.4 dictamen", b"%PDF-1.4 hostil"), strict=True):
-        anexo.ruta_almacen = c.almacen.guardar(solicitud.id, anexo.id, contenido)
+        anexo.sha256 = hashlib.sha256(contenido).hexdigest()
+        c.originales.retener(solicitud.id, [contenido])
     c.kb.guardar_solicitud(solicitud)
     sano, hostil = solicitud.anexos
     ruta = f"/v1/casos/{solicitud.id}/documentos"
@@ -187,7 +188,7 @@ def test_un_original_en_cuarentena_no_se_entrega(operacion):
     assert [(e.accion, e.actor) for e in c.auditoria.eventos(solicitud.id)] == [("original_entregado", "lector")]
 
 
-def test_un_caso_de_un_flujo_no_activo_se_ve_completo_y_no_se_radica(operacion):
+def test_la_persona_radica_lo_que_la_ia_dijo_que_no_corresponde_eligiendo_el_tipo(operacion):
     cliente, servicio = operacion
     c = servicio.flujo.p2
     sid = registrar(c.kb, [TEXTO_PQRD])
@@ -195,9 +196,24 @@ def test_un_caso_de_un_flujo_no_activo_se_ve_completo_y_no_se_radica(operacion):
     detalle = cliente.get(f"/v1/casos/{sid}", headers=LECTURA).json()
     assert detalle["tipo_gestion"]["valor"] == "pqrd" and detalle["porcentajes"]["tramite"] >= 0.9
     assert any(campo["valor"] for campo in detalle["campos"])
-    rechazo = cliente.post(f"/v1/casos/{sid}/radicar", json={}, headers={**OPERACION, **PERSONA})
-    assert rechazo.status_code == 403 and rechazo.json()["detail"].startswith("flujo no activo")
+    ruta, encabezados = f"/v1/casos/{sid}/radicar", {**OPERACION, **PERSONA}
+    for cuerpo, motivo in (({}, "falta_tipo_solicitud"), ({"tipo_solicitud": "inventado"}, "tipo_solicitud_desconocido"),
+                           ({"tipo_gestion": "pqrd", "tipo_solicitud": "peticion"}, "tramite_sin_radicacion_sgdea")):
+        rechazo = cliente.post(ruta, json=cuerpo, headers=encabezados)
+        assert (rechazo.status_code, rechazo.json()["detail"]) == (409, motivo)
     assert c.sgdea.llamadas == 0 and c.kb.obtener_caso(sid).estado == EstadoSolicitud.ENVIADA_FORMULARIO
+    hecho = cliente.post(ruta, json={"tipo_solicitud": "determinacion_origen"}, headers=encabezados)
+    assert hecho.status_code == 200 and hecho.json()["numero_radicado"] and c.sgdea.llamadas == 1
+    caso = c.kb.obtener_caso(sid)
+    actor = "operador/radicador.uno@entidad.example"
+    assert caso.estado == EstadoSolicitud.RADICADA and caso.sugerencia.tipo_gestion == TipoGestion.PQRD
+    assert (caso.decision_persona.actor, caso.decision_persona.subtipo) == (actor, "determinacion_origen")
+    evento = next(e for e in c.auditoria.eventos(sid) if e.accion == "radicacion_confirmada")
+    assert evento.actor == actor and evento.detalle["ia_no_corresponde"] is True
+    assert (evento.detalle["decision"], evento.detalle["ia_tipo_gestion"], evento.detalle["tipo_gestion"],
+            evento.detalle["subtipo"]) == ("radicar", "pqrd", "medicina_laboral", "determinacion_origen")
+    otra = cliente.post(ruta, json={"tipo_solicitud": "determinacion_origen"}, headers=encabezados)
+    assert otra.json()["numero_radicado"] == hecho.json()["numero_radicado"] and c.sgdea.llamadas == 1
 
 
 def test_con_solo_medicina_laboral_las_reclasificaciones_se_apagan_y_la_revision_web_sigue(tmp_path, monkeypatch):

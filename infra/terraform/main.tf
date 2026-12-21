@@ -47,6 +47,6 @@ locals {
   }
 
   nombre_servicio = coalesce(var.nombre_servicio, "${local.base}-servicio")
-  bucket_servicio = coalesce(var.bucket_servicio, "${var.bucket_documentos}-servicio")
+  bucket_servicio = coalesce(var.bucket_servicio, "${var.proyecto}-${local.base}-servicio")
   base_firestore  = coalesce(var.base_firestore, "${local.base}-servicio")
 }

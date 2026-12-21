@@ -11,8 +11,8 @@ from datetime import datetime, timedelta
 from radicacion.campos.contacto import es_dominio_propio
 from radicacion.campos.reenvios import remitente_confiable, traslado
 from radicacion.config import CAMPOS_VOLATILES_FORMULARIO
-from radicacion.dominio.modelos import Anexo, AutenticacionRemitente, Canal, Solicitud
-from radicacion.puertos import AlmacenDocumentos
+from radicacion.dominio.modelos import Anexo, AutenticacionRemitente, Canal, ProcedenciaAnexo, Solicitud
+from radicacion.puertos import OriginalesAnexos
 from radicacion.seguridad import detectar_mime
 from radicacion.texto import colapsar_espacios, plegar
 
@@ -67,8 +67,9 @@ def crear_solicitud(
     canal_ok = canal if isinstance(canal, Canal) else _canal(canal)
     lista: list[Anexo] = []
     contenidos: dict[str, bytes] = {}
-    for nombre, contenido, mime in anexos:
-        anexo = Anexo(nombre=nombre or "anexo", tipo_mime_declarado=mime)
+    for posicion, (nombre, contenido, mime) in enumerate(anexos):
+        anexo = Anexo(nombre=nombre or "anexo", tipo_mime_declarado=mime,
+                      procedencia=ProcedenciaAnexo(id_externo=id_externo, posicion=posicion) if id_externo else None)
         lista.append(anexo)
         contenidos[anexo.id] = contenido
     solicitud = Solicitud(
@@ -103,26 +104,25 @@ def contenidos_por_id(solicitud: Solicitud, contenidos: Mapping[str, bytes]) -> 
     return resultado
 
 
-def guardar_anexos(solicitud: Solicitud, contenidos: Mapping[str, bytes], almacen: AlmacenDocumentos) -> Solicitud:
+def huellas_anexos(solicitud: Solicitud, contenidos: Mapping[str, bytes]) -> Solicitud:
     anexos: list[Anexo] = []
     for anexo in solicitud.anexos:
         contenido = contenidos.get(anexo.id, b"")
-        ruta = almacen.guardar(solicitud.id, anexo.id, contenido)
         anexos.append(anexo.model_copy(update={
             "sha256": sha256(contenido),
             "tamano_bytes": len(contenido),
             "tipo_mime_real": detectar_mime(contenido, anexo.nombre),
-            "ruta_almacen": ruta,
         }))
     return solicitud.model_copy(update={"anexos": anexos})
 
 
 def registrar(solicitud: Solicitud, contenidos: Mapping[str, bytes],
-              almacen: AlmacenDocumentos) -> tuple[Solicitud, dict[str, bytes]]:
-    """Registro de entrada: normaliza la solicitud y guarda los originales. Devuelve (solicitud, id -> bytes)."""
+              originales: OriginalesAnexos) -> tuple[Solicitud, dict[str, bytes]]:
     normalizada = normalizar_solicitud(solicitud)
     por_id = contenidos_por_id(normalizada, contenidos)
-    return guardar_anexos(normalizada, por_id, almacen), por_id
+    registrada = huellas_anexos(normalizada, por_id)
+    originales.retener(registrada.id, por_id.values())
+    return registrada, por_id
 
 
 def clave_campo(nombre: str) -> str:

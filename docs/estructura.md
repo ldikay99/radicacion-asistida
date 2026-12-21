@@ -48,7 +48,7 @@ Dos excepciones al sentido de las flechas, ambas importaciones directas: `seguri
 | Módulo | Responsabilidad |
 |---|---|
 | `pipeline.py` | Orden de los pasos de P1 |
-| `registro.py` · `correo.py` | Normalizan lo recibido, guardan los originales y deduplican por id, contenido y original citado |
+| `registro.py` · `correo.py` | Normalizan lo recibido, registran la huella y la procedencia de cada anexo (sin guardar el original) y deduplican por id, contenido y original citado |
 | `hilos.py` · `autenticacion.py` | Quién puede sumar mensajes al hilo de un caso, y resultado de la autenticación del correo |
 | `lectura.py` · `relectura.py` | Qué se lee primero y cómo, y relectura de lo que quedó sin leer por tiempo |
 | `lectores.py` | Un solo grupo de lectores de páginas para todos los anexos |

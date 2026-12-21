@@ -143,7 +143,7 @@ def test_el_formulario_sube_y_lista_los_anexos_con_la_extension_real(tmp_path):
     adaptador, a = _formulario(servidor, tmp_path)
     k = _caso()
     s = solicitud(a, anexos_extra=[Anexo(nombre="factura.pdf", tipo_mime_real="text/plain",
-                                         ruta_almacen=a.guardar("s", "factura", b"texto"))])
+                                         **a.guardar("s", "factura", b"texto"))])
     adaptador.enviar(k, s, armar_resumen(k, s, CATALOGO, REFERENCIA))
     campos, archivos = partes(servidor.a("PUT", DESTINO)[0])
     assert [n for n, _ in archivos] == ["solicitud.txt", "acta.pdf", "factura.txt"]

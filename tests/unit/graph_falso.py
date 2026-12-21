@@ -44,7 +44,8 @@ class Mensaje:
 class BuzonGraph:
     """Servidor falso. `reloj` fija lastModifiedDateTime; `fallas` programa respuestas por tipo de operación."""
 
-    def __init__(self, por_pagina: int = 2) -> None:
+    def __init__(self, por_pagina: int = 2, ids_inmutables: bool = False) -> None:
+        self.ids_inmutables = ids_inmutables
         self.mensajes: dict[str, Mensaje] = {}
         self.por_pagina = por_pagina
         self.ahora = BASE
@@ -107,7 +108,9 @@ class BuzonGraph:
             return httpx.Response(204)
         if operacion == "mover":
             destino = json.loads(req.content)["destinationId"]
-            nuevo = f"{mensaje_id}-{destino}"
+            # Con el id inmutable pedido, Graph conserva el id al mover el mensaje de carpeta.
+            inmutable = self.ids_inmutables and 'IdType="ImmutableId"' in req.headers.get("Prefer", "")
+            nuevo = mensaje_id if inmutable else f"{mensaje_id}-{destino}"
             self.mensajes[nuevo] = self.mensajes.pop(mensaje_id)
             self.mensajes[nuevo].carpeta = destino
             self.movidos[mensaje_id] = nuevo

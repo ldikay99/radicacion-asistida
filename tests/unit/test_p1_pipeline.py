@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from muestras import generar_muestras as gm
-from radicacion.adaptadores.almacen_local import AlmacenDocumentosLocal
+from originales_apoyo import OriginalesPrueba
 from radicacion.adaptadores.fuente_carpeta import FuenteCarpeta
 from radicacion.adaptadores.ocr_simulado import OCRSimulado, resultado_sintetico
 from radicacion.config import RAIZ, Config
@@ -128,16 +128,16 @@ class AuditoriaMemoria:
         return [e for e in self.lista if e.solicitud_id == solicitud_id]
 
 
-class AlmacenEspia(AlmacenDocumentosLocal):
+class AlmacenEspia(OriginalesPrueba):
     def __init__(self, dir_base: Path, bitacora: list[str]) -> None:
         super().__init__(dir_base)
         self.bitacora = bitacora
         self.leidas: list[str] = []
 
-    def leer(self, ruta: str) -> bytes:
+    def obtener(self, solicitud_id: str, anexo) -> bytes:
         self.bitacora.append("almacen.leer")
-        self.leidas.append(ruta)
-        return super().leer(ruta)
+        self.leidas.append(anexo.id)
+        return super().obtener(solicitud_id, anexo)
 
 
 class OCRFalso:
@@ -196,7 +196,7 @@ def test_recibir_registra_y_la_cola_se_marca_solo_tras_leer(entorno):
     p1.recibir(s, contenidos)
     assert "almacen.leer" not in entorno["bitacora"] and entorno["kb"].cola == {}
     guardada = entorno["kb"].obtener_solicitud(s.id)
-    assert guardada and guardada.anexos[0].sha256 and guardada.anexos[0].ruta_almacen
+    assert guardada and guardada.anexos[0].sha256
 
     p1.leer(s.id)
     bit = entorno["bitacora"]
@@ -277,8 +277,7 @@ def test_anexo_bloqueado_no_se_lee(entorno):
     bloqueado = s.anexos[0].id
     assert resultado.anexos_bloqueados == [bloqueado]
     p1.leer(s.id)
-    ruta_bloqueada = entorno["kb"].obtener_solicitud(s.id).anexos[0].ruta_almacen
-    assert ruta_bloqueada not in entorno["almacen"].leidas
+    assert bloqueado not in entorno["almacen"].leidas
     docs = {f.documento_id for f in entorno["kb"].fragmentos(s.id)}
     assert bloqueado not in docs and s.anexos[1].id in docs
 
@@ -333,7 +332,7 @@ def test_la_lectura_de_cada_pagina_y_los_avisos_del_anexo_quedan_en_la_base(tmp_
 
     kb = BaseConocimientoSQLite(":memory:", EmbeddingsLocal(dimension=16))
     cfg = Config(paginas_prioritarias=2, dir_datos=tmp_path / "datos")
-    p1 = ProyectoRecepcion(cfg, kb, AlmacenDocumentosLocal(tmp_path / "datos"), OCRFalso(falla=True),
+    p1 = ProyectoRecepcion(cfg, kb, OriginalesPrueba(tmp_path / "datos"), OCRFalso(falla=True),
                            AuditoriaMemoria())
     s, contenidos = crear_solicitud(Canal.CORREO, cuerpo="Cuerpo.", anexos=[
         ("foto.png", png(), None), ("nota.txt", b"Nota legible.", None)])
@@ -385,7 +384,7 @@ def test_muestras_sinteticas_de_punta_a_punta(tmp_path):
     _generar_muestras(carpeta)
     kb, auditoria = KBMemoria(), AuditoriaMemoria()
     cfg = Config(paginas_prioritarias=2, dir_datos=tmp_path / "datos")
-    p1 = ProyectoRecepcion(cfg, kb, AlmacenDocumentosLocal(tmp_path / "datos"), OCRSimulado(carpeta), auditoria)
+    p1 = ProyectoRecepcion(cfg, kb, OriginalesPrueba(tmp_path / "datos"), OCRSimulado(carpeta), auditoria)
     fuente = FuenteCarpeta(carpeta)
     mensajes = list(fuente.pendientes())
     assert len(mensajes) == 6
@@ -568,7 +567,7 @@ def test_pdf_con_clave_se_abre_con_el_documento_de_otro_anexo(tmp_path, paginas_
     otro = gm.pdf([["Hoja de contenido general del expediente."]] * (paginas_antes - 1)
                   + [["Trabajador identificado con C.C. 52.345.678 de la empresa."]])
     kb = KBMemoria()
-    proyecto = ProyectoRecepcion(Config(paginas_prioritarias=2, aislar_lectura=False), kb, AlmacenDocumentosLocal(tmp_path),
+    proyecto = ProyectoRecepcion(Config(paginas_prioritarias=2, aislar_lectura=False), kb, OriginalesPrueba(tmp_path),
                                  OCRSimulado(), AuditoriaMemoria())
     s, contenidos = crear_solicitud(Canal.CORREO, cuerpo="Adjunto los soportes",
                                     anexos=[("dictamen.pdf", cerrado, None), ("carta.pdf", otro, None)])
@@ -589,7 +588,7 @@ def test_pdf_con_clave_dentro_de_un_zip_se_abre_sin_releer_lo_demas(tmp_path):
         z.writestr("carta.txt", "Trabajador identificado con C.C. 52.345.678")
         z.writestr("foto.png", gm.png_con_texto(["x"]))
     kb, ocr = KBMemoria(), OCRFalso()
-    proyecto = ProyectoRecepcion(Config(paginas_prioritarias=2, aislar_lectura=False), kb, AlmacenDocumentosLocal(tmp_path),
+    proyecto = ProyectoRecepcion(Config(paginas_prioritarias=2, aislar_lectura=False), kb, OriginalesPrueba(tmp_path),
                                  ocr, AuditoriaMemoria())
     s, contenidos = crear_solicitud(Canal.CORREO, cuerpo="Adjunto los soportes", anexos=[("soportes.zip", memoria.getvalue(), None)])
     proyecto.recibir(s, contenidos)
@@ -645,7 +644,7 @@ SECRETO = "Dictamen del trabajador con origen laboral."
 def test_anexo_con_clave_del_caso(tmp_path, nombre, construir, donde):
     """Con la clave en el caso se abre, se revisa, se lee y se puede subir; sin ella queda cerrado como llegó."""
     kb, auditoria = KBMemoria(), AuditoriaMemoria()
-    proyecto = ProyectoRecepcion(Config(aislar_lectura=False), kb, AlmacenDocumentosLocal(tmp_path), OCRSimulado(), auditoria)
+    proyecto = ProyectoRecepcion(Config(aislar_lectura=False), kb, OriginalesPrueba(tmp_path), OCRSimulado(), auditoria)
     frase = "Trabajador identificado con C.C. 52.345.678"
     anexos = [(nombre, construir("52345678"), None)]
     if donde == "otro_anexo":
@@ -666,7 +665,7 @@ def test_anexo_con_clave_del_caso(tmp_path, nombre, construir, donde):
 @pytest.mark.parametrize("en_otro_anexo", [False, True])
 def test_un_ejecutable_dentro_de_un_zip_con_clave_lo_bloquea(tmp_path, en_otro_anexo):
     kb = KBMemoria()
-    proyecto = ProyectoRecepcion(Config(aislar_lectura=False), kb, AlmacenDocumentosLocal(tmp_path), OCRSimulado(),
+    proyecto = ProyectoRecepcion(Config(aislar_lectura=False), kb, OriginalesPrueba(tmp_path), OCRSimulado(),
                                  AuditoriaMemoria())
     contenido = _zip_con_clave({"factura.pdf": b"MZ\x90\x00" + b"\x00" * 600}, "52345678", "zipcrypt")
     s, contenidos = crear_solicitud(Canal.CORREO, cuerpo="Adjunto" if en_otro_anexo else "Clave 52345678",

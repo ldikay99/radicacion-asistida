@@ -78,6 +78,10 @@ class FuenteCarpeta:
             raise MensajeNoDisponible(mensaje.id_externo)
         return self._leer(archivo)
 
+    def releer_mensaje(self, id_externo: str) -> tuple[Solicitud, dict[str, bytes]] | None:
+        archivo = next((a for a in self._archivos() if self._mensaje(a).id_externo == id_externo), None)
+        return self._leer(archivo) if archivo is not None else None
+
     def aplazar(self, mensaje: MensajeEntrada, motivo: str) -> bool:
         with self._lock:
             if mensaje.id_externo not in self._reclamados:

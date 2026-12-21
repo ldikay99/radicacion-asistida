@@ -169,11 +169,13 @@ class ProcesadorRecepcion:
     def _atender_mensaje(self, mensaje: MensajeEntrada) -> Atencion:
         inicio = time.monotonic()
         solicitud_id: str | None = None
+        retenidas: set[str] = set()
         try:
             ingreso = self.p1.reanudar(mensaje.id_externo)
             if ingreso is None:
                 solicitud, contenidos = self.fuente.descargar(mensaje)
                 solicitud_id = solicitud.id
+                retenidas.add(solicitud_id)
                 ingreso = self.p1.ingresar(solicitud, contenidos, mensaje)
                 del solicitud, contenidos
             solicitud_id = ingreso.solicitud_id
@@ -188,6 +190,8 @@ class ProcesadorRecepcion:
         except Exception as error:
             return self._fallo(mensaje, error, solicitud_id)
         finally:
+            for retenida in retenidas:
+                self.p1.originales.descartar(retenida)
             duracion = time.monotonic() - inicio
             if self.presupuesto_solicitud_s and duracion > self.presupuesto_solicitud_s:
                 log.warning("mensaje excedió su presupuesto id_externo=%s segundos=%.0f", mensaje.id_externo, duracion,

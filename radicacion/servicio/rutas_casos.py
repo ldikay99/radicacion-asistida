@@ -9,7 +9,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from radicacion.dominio.modelos import EstadoSolicitud
 from radicacion.p2_analisis.correcciones import CorreccionNoValida
-from radicacion.p2_analisis.pipeline import FLUJO_NO_ACTIVO, NoPermitido
+from radicacion.dominio.modelos import TipoGestion
+from radicacion.p2_analisis.pipeline import NoPermitido
 from radicacion.parametros import INTERRUPTORES, ParametrosSoloLectura
 from radicacion.servicio.api import CERRAR, INTERRUPTORES as PERMISO_INTERRUPTORES, LEER, PROCESAR, RADICAR
 from radicacion.servicio.casos import CASO, CONSULTAS_REPLICA, CORREO, REPLICA
@@ -41,6 +42,11 @@ class PedidoRadicacion(BaseModel):
     model_config = ConfigDict(extra="forbid")
     correcciones: dict[str, str | None] = Field(default_factory=dict, max_length=100,
                                                 description="Datos corregidos por la persona; null deja el dato vacío")
+    tipo_solicitud: str | None = Field(default=None, max_length=60,
+                                       description="Tipo de solicitud que elige la persona, del catálogo; obligatorio si "
+                                       "el caso no trae uno radicable (la IA indicó que no corresponde, o sin tipo útil)")
+    tipo_gestion: TipoGestion | None = Field(default=None, description="Trámite del tipo elegido; por defecto, "
+                                             "Medicina Laboral")
 
 
 class PedidoInterruptor(BaseModel):
@@ -71,8 +77,6 @@ def agregar_rutas(api: FastAPI, servicio, autorizado: Callable[[str, Any], Calla
         return {**servicio.estado(trabajo), "nuevo": nuevo}
 
     def rechazo(error: NoPermitido) -> HTTPException:
-        if str(error) == FLUJO_NO_ACTIVO:
-            return HTTPException(403, "flujo no activo: el tipo de gestión de este caso no se radica")
         return HTTPException(404 if str(error) == "caso_inexistente" else 409, str(error))
 
     def solicitud_valida(solicitud_id: str) -> str:
@@ -136,7 +140,8 @@ def agregar_rutas(api: FastAPI, servicio, autorizado: Callable[[str, Any], Calla
     def radicar(solicitud_id: str, pedido: PedidoRadicacion, quien: Annotated[str, Depends(radica)],
                 nombre: Annotated[str, Depends(persona)]) -> dict[str, Any]:
         try:
-            return casos.radicar(solicitud_valida(solicitud_id), actor(quien, nombre), pedido.correcciones)
+            return casos.radicar(solicitud_valida(solicitud_id), actor(quien, nombre), pedido.correcciones,
+                                 pedido.tipo_solicitud, pedido.tipo_gestion)
         except CorreccionNoValida as error:
             raise HTTPException(422, [{"campo": error.campo, "motivo": error.motivo}]) from None
         except NoPermitido as error:

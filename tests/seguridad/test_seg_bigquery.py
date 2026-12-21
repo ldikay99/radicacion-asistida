@@ -211,7 +211,7 @@ def test_el_dataset_de_la_aplicacion_no_puede_ser_el_de_la_replica(tmp_path):
     from radicacion.app import contenedor
 
     cfg = Config(_env_file=None, dir_datos=tmp_path, ambiente="dev", proyecto_gcp=REPLICA, dataset_bigquery=DATASET,
-                 replica_sgdea_proyecto=REPLICA, replica_sgdea_dataset=DATASET, bucket_documentos="b",
+                 replica_sgdea_proyecto=REPLICA, replica_sgdea_dataset=DATASET,
                  llave_auditoria="k" * 32, llave_seudonimo="s" * 32)
     with pytest.raises(contenedor.ConfiguracionIncompleta, match="réplica"):
         contenedor._gcp(cfg, "p1")

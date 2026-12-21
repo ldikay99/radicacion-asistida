@@ -8,6 +8,7 @@ from typing import Any
 log = logging.getLogger(__name__)
 
 _LOTE_MAXIMO = 100
+TIEMPO_MAXIMO_S = 30.0
 
 
 def _exceso_de_tokens(error: Exception) -> bool:
@@ -20,12 +21,15 @@ class EmbeddingsVertex:
 
     def __init__(self, modelo: str = "text-multilingual-embedding-002", *, proyecto: str | None = None,
                  ubicacion: str = "us-central1", dimension: int = 768, tarea: str = "RETRIEVAL_DOCUMENT",
-                 cliente: Any | None = None) -> None:
+                 cliente: Any | None = None, timeout_s: float = TIEMPO_MAXIMO_S) -> None:
+        if timeout_s <= 0:
+            raise ValueError("el tiempo máximo de los vectores debe ser positivo")
         self.modelo = modelo
         self.proyecto = proyecto
         self.ubicacion = ubicacion
         self.dimension = dimension
         self.tarea = tarea
+        self.timeout_s = timeout_s
         self._cliente = cliente
         self._vectorizar_lote: Callable[[list[str]], list[list[float]]] | None = None
 
@@ -63,7 +67,8 @@ class EmbeddingsVertex:
             log.info("google-genai no disponible; se usa el SDK vertexai")
             return self._con_vertexai()
         from radicacion.adaptadores.cliente_genai import crear_cliente  # noqa: PLC0415
-        self._cliente = crear_cliente(genai, proyecto=self.proyecto, region=self.ubicacion)
+        self._cliente = crear_cliente(genai, proyecto=self.proyecto, region=self.ubicacion,
+                                      http_options=genai.types.HttpOptions(timeout=round(self.timeout_s * 1000)))
         return self._con_genai()
 
     def _con_genai(self) -> Callable[[list[str]], list[list[float]]]:

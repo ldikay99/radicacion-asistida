@@ -167,5 +167,6 @@ def base_conocimiento(cfg: Config):
     from radicacion.base_conocimiento.bigquery import BaseConocimientoBigQuery
 
     return BaseConocimientoBigQuery(cfg.proyecto_gcp, cfg.dataset_bigquery,
-                                    EmbeddingsVertex(proyecto=cfg.proyecto_gcp, ubicacion=cfg.region_gcp), job="p2",
+                                    EmbeddingsVertex(proyecto=cfg.proyecto_gcp, ubicacion=cfg.region_gcp,
+                                                     timeout_s=cfg.timeout_ia_s), job="p2",
                                     max_bytes_facturados=cfg.bigquery_max_bytes)

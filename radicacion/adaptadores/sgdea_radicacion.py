@@ -6,6 +6,7 @@ import re
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
+from datetime import datetime, timedelta
 
 import httpx
 
@@ -42,10 +43,11 @@ from radicacion.dominio.modelos import (
     ResultadoRadicacion,
     Solicitud,
     TipoGestion,
+    ahora,
     referencia_solicitud,
 )
 from radicacion.p2_analisis.radicador import clasificacion_final
-from radicacion.puertos import AlmacenDocumentos, RegistroAuditoria
+from radicacion.puertos import AlmacenDocumentos, RegistroAuditoria, VerificacionRadicacion
 from radicacion.seguridad import nombre_con_extension_real
 from radicacion.reglas.catalogo import Catalogo
 from radicacion.texto import solo_digitos
@@ -79,6 +81,9 @@ class ParametrosRadicacion:
     max_verificaciones: int = 3
     max_intentos_adjuntos: int = 3
     formato_referencia: str = FORMATO_REFERENCIA
+    # La réplica va minutos atrás: antes de esta espera, no hallar el radicado no cuenta como verificación.
+    espera_replica: timedelta = timedelta(minutes=60)
+    margen_ventana: timedelta = timedelta(hours=1)
 
 
 @dataclass(frozen=True)
@@ -140,7 +145,8 @@ def motivos_bloqueo_desde_auditoria(auditoria: RegistroAuditoria) -> MotivosBloq
 class RadicacionSGDEA:
     def __init__(self, cliente: ClienteSGDEA, almacen: AlmacenDocumentos, catalogo: Catalogo,
                  parametros: ParametrosRadicacion, *, codigos: Codigos = codigo_sgdea,
-                 motivos_bloqueo: MotivosBloqueo | None = None) -> None:
+                 motivos_bloqueo: MotivosBloqueo | None = None, verificacion: VerificacionRadicacion | None = None,
+                 reloj: Callable[[], datetime] = ahora) -> None:
         self._cliente = cliente
         self._almacen = almacen
         self._catalogo = catalogo
@@ -148,6 +154,8 @@ class RadicacionSGDEA:
         self._p = parametros
         self._codigos = codigos
         self._motivos_bloqueo = motivos_bloqueo
+        self._verificacion = verificacion
+        self._reloj = reloj
         self._por_sgdea = {d.sgdea: n for n, d in catalogo.campos.items() if d.sgdea}
 
     def radicar(self, caso: Caso, solicitud: Solicitud) -> ResultadoRadicacion:
@@ -231,7 +239,11 @@ class RadicacionSGDEA:
         })
         self._marcar_referencia(formulario, solicitud)
         self._regla_oficina(formulario)
-        return self._enviar(caso, solicitud, tramite, formulario, documentos, soportes)
+        enviado_en = self._reloj()
+        resultado = self._enviar(caso, solicitud, tramite, formulario, documentos, soportes)
+        if resultado.desenlace == Desenlace.POR_VERIFICAR and resultado.enviado_en is None:
+            resultado.enviado_en = enviado_en
+        return resultado
 
     def _enviar(self, caso: Caso, solicitud: Solicitud, tramite: Tramite, formulario: _Formulario,
                 documentos: Documentos, soportes: list[str] | None = None) -> ResultadoRadicacion:
@@ -379,6 +391,8 @@ class RadicacionSGDEA:
 
     def _verificar(self, previo: ResultadoRadicacion, solicitud: Solicitud) -> ResultadoRadicacion:
         intentos = previo.intentos_verificacion + 1
+        if not self._cat.rutas.consultar_por_referencia and self._verificacion is not None:
+            return self._verificar_en_replica(previo, solicitud)
         if not self._cat.rutas.consultar_por_referencia:
             return previo.model_copy(update={
                 "intentos_verificacion": intentos, "desenlace": Desenlace.RADICACION_AMBIGUA,
@@ -390,6 +404,26 @@ class RadicacionSGDEA:
             return self._con_adjuntos(Desenlace.RADICADO, numero, id_radicado, adjuntos,
                                       [*previo.observaciones, "verificado_tras_respuesta_ambigua"],
                                       intentos_verificacion=intentos)
+        return self._sin_verificacion(previo, intentos)
+
+    def _verificar_en_replica(self, previo: ResultadoRadicacion, solicitud: Solicitud) -> ResultadoRadicacion:
+        enviado, momento = previo.enviado_en or solicitud.recibido_en, self._reloj()
+        margen = self._p.margen_ventana
+        hallados = self._verificacion.radicados_con_marca(
+            referencia_solicitud(solicitud.id, self._p.formato_referencia), self._p.usuario_creador,
+            enviado - margen, momento + margen)
+        intentos = previo.intentos_verificacion + 1
+        if len(hallados) == 1:
+            adjuntos = self._documentos(solicitud, _Formulario()).adjuntos
+            return self._con_adjuntos(Desenlace.RADICADO, hallados[0].numero_radicado, hallados[0].id_sgdea, adjuntos,
+                                      [*previo.observaciones, "verificado_en_replica"],
+                                      intentos_verificacion=intentos)
+        if hallados:
+            return previo.model_copy(update={
+                "intentos_verificacion": intentos, "desenlace": Desenlace.RADICACION_AMBIGUA,
+                "observaciones": [*previo.observaciones, f"referencia_en_varios_radicados:{len(hallados)}"]})
+        if momento - enviado < self._p.espera_replica:
+            return previo
         return self._sin_verificacion(previo, intentos)
 
     def _buscar(self, solicitud: Solicitud, propagar_fallas: bool = False) -> tuple[str, str | None] | None:

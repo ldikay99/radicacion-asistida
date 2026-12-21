@@ -167,14 +167,17 @@ def test_texto_blanco_sobre_fondo_de_color_se_lee():
 
 
 def _pdf_especial(texto: str, invisible: bool = False, sobre_imagen: bool = False, escala: float = 1) -> bytes:
-    from PIL import Image
+    from PIL import Image, ImageDraw, ImageFont
     from reportlab.lib.utils import ImageReader
 
     salida = io.BytesIO()
     lienzo = canvas.Canvas(salida)
     lienzo.drawString(72, 720, "Dictamen de pérdida de capacidad laboral de Laura Sintética Uno")
     if sobre_imagen:
-        lienzo.drawImage(ImageReader(Image.new("RGB", (400, 60), (235, 235, 235))), 60, 630, 400, 60)
+        # Un escaneo: la capa de texto va sobre la tinta de la imagen que dice lo mismo.
+        imagen = Image.new("RGB", (400, 60), (235, 235, 235))
+        ImageDraw.Draw(imagen).text((12, 25), texto, fill=(20, 20, 20), font=ImageFont.load_default(size=11))
+        lienzo.drawImage(ImageReader(imagen), 60, 630, 400, 60)
     lienzo.saveState()
     lienzo.translate(72, 655)
     lienzo.scale(escala, escala)

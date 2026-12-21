@@ -154,6 +154,7 @@ Definido en `radicacion/transversal/observabilidad.py` (`CATALOGO`); `RAD-P1-ORI
 | `RAD-SIN-CONCILIAR` | P2 | ERROR | Venció el plazo de conciliación sin radicado final | Buscar el radicado en SGDEA; revisar `dias_maximos_conciliacion` |
 | `RAD-P2-DETENIDA` | P2 | ERROR | Fallas transitorias seguidas detuvieron una fase | Revisar la IA, SGDEA y BigQuery |
 | `RAD-P2-SIN-TIEMPO` | P2 | WARNING | Quedaron casos sin atender por tiempo | Si se repite, aumentar la frecuencia o revisar los lotes |
+| `RAD-IA-MODELO-NO-DISPONIBLE` | P2 (y la segunda lectura de P1) | CRITICAL | Vertex AI responde que el modelo de `RAD_MODELO_IA` no existe en la región (retirado o mal escrito); sin IA los casos van al formulario | Cambiar `RAD_MODELO_IA` a un modelo vigente en la región de `RAD_REGION_GCP` y volver a desplegar |
 | `RAD-P2-CANDADO-PERDIDO` | P2 | WARNING | La corrida perdió el candado de exclusión y dejó de tomar trabajo | Si se repite, aumentar `RAD_CANDADO_CORRIDA_S` |
 | `RAD-P2-OMITIDA` | P2 | INFO | Otra ejecución tenía el candado; esta terminó sin trabajar | Ninguna; si es frecuente, la programación es más corta que las corridas |
 | `RAD-CONCILIACION-DESHABILITADA` | P2 | WARNING | No hay consultas de radicados configuradas | Configurar `rutas.consultar_radicado` y `rutas.buscar_radicados` en `radicacion/campos/catalogos/sgdea.yaml` |
@@ -227,6 +228,7 @@ La tasa de radicación automática de un periodo es `suma(rad_p2_radicados) / (s
 | Ejecución del job fallida | Métrica | `run.googleapis.com/job/completed_execution_count` con `result="failed"` > 0 en 15 min | Inmediato |
 | Job sin corridas | Ausencia de métrica | `rad_resumenes` con `job="p2"` ausente 30 min (`job="p1"`: 60 min) | Inmediato |
 | SGDEA rechaza la configuración | Basada en logs | `jsonPayload.alerta="RAD-SGDEA-CONFIGURACION"` | Inmediato |
+| Modelo de IA no disponible | Basada en logs | `jsonPayload.alerta="RAD-IA-MODELO-NO-DISPONIBLE"` | Inmediato |
 | Fase de P2 interrumpida | Métrica | `rad_alertas` con `alerta="RAD-P2-FASE-INTERRUMPIDA"` ≥ 3 en 30 min | Inmediato |
 | Corrida detenida por fallas | Basada en logs | `jsonPayload.alerta=("RAD-P1-DETENIDA" OR "RAD-P2-DETENIDA")` | Inmediato |
 | Casos sin conciliar | Métrica | `rad_alertas` con `alerta="RAD-SIN-CONCILIAR"` > 0 en 24 h | Diario |
@@ -511,7 +513,7 @@ El corpus de escaneos degradados (`radicacion/evaluacion/escaneos.py`, opción `
 
 ### Banco de pruebas del OCR
 
-Mide la lectura de documentos escaneados con Tesseract sobre páginas sintéticas con verdad de terreno a nivel de texto y de campo. Cada documento pasa por la misma lectura de P1 (validación del anexo, extracción del formato, normalización, cascada de OCR) con la configuración de producción: análisis en trabajadores aislados con su límite de memoria (`RAD_AISLAR_LECTURA`, `RAD_PROCESOS_LECTURA`, `RAD_MEMORIA_MAXIMA_LECTURA_MB`) y los hilos de OCR configurados (`RAD_HILOS_OCR`); el resultado se compara con lo que se imprimió. Requiere Linux con `tesseract-ocr`, `tesseract-ocr-spa` y las fuentes DejaVu (`fonts-dejavu-core`; otra carpeta con los mismos archivos se indica en `RAD_FUENTES_BANCO`). No usa IA ni servicios externos.
+Mide la lectura de documentos escaneados con Tesseract sobre páginas sintéticas con verdad de terreno a nivel de texto y de campo. Cada documento pasa por la misma lectura de P1 (validación del anexo, extracción del formato, normalización, cascada de OCR) con la configuración de producción: análisis en trabajadores aislados con su límite de memoria (`RAD_AISLAR_LECTURA`, `RAD_PROCESOS_LECTURA`, `RAD_MEMORIA_MAXIMA_LECTURA_MB`) y los hilos de OCR configurados (`RAD_HILOS_OCR`); el resultado se compara con lo que se imprimió. Requiere Linux con `tesseract-ocr`, los modelos de la imagen (`infra/tessdata.sh` y `TESSDATA_PREFIX`) y las fuentes DejaVu (`fonts-dejavu-core`; otra carpeta con los mismos archivos se indica en `RAD_FUENTES_BANCO`). No usa IA ni servicios externos.
 
 ```bash
 python -m radicacion.app.cli evaluar-ocr                          # perfil rápido

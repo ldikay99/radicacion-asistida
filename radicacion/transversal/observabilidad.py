@@ -23,6 +23,7 @@ ALERTA_P2_CORRIDA = "RAD-P2-CORRIDA-FALLIDA"
 ALERTA_P2_FASE = "RAD-P2-FASE-INTERRUMPIDA"
 ALERTA_P2_DETENIDA = "RAD-P2-DETENIDA"
 ALERTA_P2_SIN_TIEMPO = "RAD-P2-SIN-TIEMPO"
+ALERTA_IA_MODELO = "RAD-IA-MODELO-NO-DISPONIBLE"
 ALERTA_CONCILIACION_DESHABILITADA = "RAD-CONCILIACION-DESHABILITADA"
 ALERTA_FORMULARIO_NO_CONFIGURADO = "RAD-FORMULARIO-NO-CONFIGURADO"
 EVENTO_P1_OMITIDA = "RAD-P1-OMITIDA"
@@ -122,6 +123,10 @@ CATALOGO: dict[str, CodigoEvento] = {e.codigo: e for e in (
     CodigoEvento(ALERTA_P2_SIN_TIEMPO, "p2", "WARNING", True,
                  "Quedaron casos sin atender por falta de tiempo en la corrida",
                  "Si se repite, aumentar la frecuencia del job o revisar los lotes de P2"),
+    CodigoEvento(ALERTA_IA_MODELO, "p2", "CRITICAL", True,
+                 "Vertex AI responde que el modelo de IA configurado no existe en la región (retirado o mal escrito); "
+                 "sin IA los casos van al formulario. También lo emite la segunda lectura de P1",
+                 "Cambiar `RAD_MODELO_IA` a un modelo vigente en la región de `RAD_REGION_GCP` y volver a desplegar"),
     CodigoEvento(ALERTA_CONCILIACION_DESHABILITADA, "p2", "WARNING", True,
                  "La conciliación está deshabilitada: no hay consultas de radicados configuradas",
                  "Configurar `consultar_radicado` y `buscar_radicados` en `catalogos/sgdea.yaml`"),

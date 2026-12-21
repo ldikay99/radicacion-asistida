@@ -59,7 +59,7 @@ Validación al arrancar, fuera de `local`:
 | `RAD_CORREO_VENTANA_DIAS` | No | `0` (todos) | Solo mensajes recibidos en los últimos N días | `0` |
 | `RAD_LOTE_RECEPCION` | No | `20` | Mensajes como máximo por corrida | `20` |
 | `RAD_LOTE_RELECTURA` | No | `20` | Solicitudes con partes sin leer por tiempo que se releen por corrida, con el tiempo que quede; `0` no relee | `20` |
-| `RAD_CONCURRENCIA_RECEPCION` | No | `1` | Mensajes atendidos a la vez; los de un mismo hilo nunca a la vez | `1` |
+| `RAD_CONCURRENCIA_RECEPCION` | No | `1` | Mensajes atendidos a la vez; los de un mismo hilo nunca a la vez | `4` |
 | `RAD_PRESUPUESTO_SOLICITUD_S` | No | `600` | Tiempo reservado por mensaje; si no alcanza, queda para la siguiente corrida | `600` |
 | `RAD_TAMANO_MAXIMO_ANEXO_MB` | No | `200` | Tamaño máximo por anexo | `200` |
 | `RAD_TAMANO_MAXIMO_TOTAL_MB` | No | `1024` | Tamaño máximo por solicitud y de cada petición al servicio | `1024` |
@@ -73,8 +73,8 @@ Validación al arrancar, fuera de `local`:
 | `RAD_TRASLADO_VENTANA_HORAS` | No | `168` | Ventana para asociar un correo con su reenvío desde otro buzón propio | `168` |
 | `RAD_TRASLADO_TOLERANCIA_MIN` | No | `10` | Diferencia máxima entre la hora citada en el reenvío y la del original | `10` |
 | `RAD_PAGINAS_POR_BLOQUE` | No | `15` | Páginas extraídas por tarea aislada | `15` |
-| `RAD_PROCESOS_LECTURA` | No | `3` | Procesos de lectura aislada: uno por hilo de OCR más uno | `3` |
-| `RAD_HILOS_OCR` | No | `2` | Páginas leídas a la vez en todo el equipo; igual a los vCPU | `2` |
+| `RAD_PROCESOS_LECTURA` | No | `3` | Procesos de lectura aislada: uno por hilo de OCR más uno | `9` |
+| `RAD_HILOS_OCR` | No | `2` | Páginas leídas a la vez en todo el equipo; igual a los vCPU | `8` |
 | `RAD_MEMORIA_MAXIMA_LECTURA_MB` | No | `1536` | Memoria por proceso de lectura (Linux) | `1536` |
 | `RAD_TIEMPO_MAXIMO_DOCUMENTO_S` | No | `240` | Tiempo máximo de análisis por documento | `240` |
 | `RAD_TIEMPO_MAXIMO_SOLICITUD_S` | No | `420` | Tiempo máximo de lectura por solicitud, OCR incluido (las firmas tienen el suyo) | `420` |
@@ -92,7 +92,7 @@ Validación al arrancar, fuera de `local`:
 | `RAD_VISION_REGIONES` | No | `false` | Visión de la IA sobre recortes de baja confianza, siempre para revisión humana | `false` |
 | `RAD_PROVEEDOR_IA` | P2, Servicio | `simulado` (solo local) | `gemini`: la IA en Vertex AI con la identidad de la máquina ([IA](#ia-en-vertex-ai)); `vertex` es el mismo proveedor | `gemini` |
 | `RAD_MODELO_IA` | No | `gemini-2.5-flash` | Modelo de la IA en Vertex AI; también el de la visión | `gemini-2.5-flash` |
-| `RAD_TIMEOUT_IA_S` | No | `30` | Tiempo máximo por llamada a la IA | `30` |
+| `RAD_TIMEOUT_IA_S` | No | `30` | Tiempo máximo por llamada a la IA y a los vectores de Vertex AI | `30` |
 | `RAD_EJEMPLOS_CLASIFICACION` | No | `false` | Agrega a la clasificación los radicados históricos parecidos ([`arquitectura.md`](arquitectura.md#resolución-de-campos), «Casos históricos parecidos») | `false` |
 | `RAD_EJEMPLOS_CLASIFICACION_K` | No | `5` | Casos históricos por solicitud | `5` |
 | `RAD_LOTE_ANALISIS` | No | `50` | Solicitudes como máximo por corrida de P2 | `50` |
@@ -203,5 +203,5 @@ En `radicacion/campos/catalogos/sgdea.yaml`, una ruta en `null` deshabilita el s
 | `rutas.formulario_validacion` | Los casos para el formulario quedan con el envío pendiente (alerta `RAD-FORMULARIO-NO-CONFIGURADO`) y se envían al configurarla |
 | `rutas.consultar_radicado` y `rutas.buscar_radicados` | Conciliación deshabilitada (alerta `RAD-CONCILIACION-DESHABILITADA`) |
 | `rutas.trazabilidad_radicado` | La referencia de la solicitud se busca solo en los textos del radicado |
-| `rutas.consultar_por_referencia` | Una radicación con respuesta incierta va al formulario con advertencia de posible duplicado en la primera verificación |
+| `rutas.consultar_por_referencia` | Con `RAD_REPLICA_SGDEA_PROYECTO`, una radicación con respuesta incierta se verifica en la réplica de SGDEA (solo lectura); sin réplica, va al formulario con advertencia de posible duplicado en la primera verificación |
 | `sistema.cabecera_idempotencia` | La radicación no lleva llave de idempotencia |

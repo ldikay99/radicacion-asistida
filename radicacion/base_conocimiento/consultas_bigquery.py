@@ -66,10 +66,20 @@ class EjecutorBigQuery:
         config.job_timeout_ms = round(self.tiempo_maximo_s * 1000)
         return config
 
-    def consultar(self, sql: str, parametros: Sequence[Any], consulta: str) -> list[Any]:
+    def _exigir_consulta(self, sql: str, consulta: str) -> None:
         if self.solo_lectura and (not _SOLO_CONSULTA.match(sql) or ";" in sql):
             raise EscrituraNoPermitida(f"consulta {consulta}: el cliente de solo lectura solo admite un SELECT")
+
+    def consultar(self, sql: str, parametros: Sequence[Any], consulta: str) -> list[Any]:
+        self._exigir_consulta(sql, consulta)
         return list(self.cliente.query(sql, job_config=self.configuracion(parametros, consulta)).result())
+
+    def estimar(self, sql: str, parametros: Sequence[Any], consulta: str) -> int:
+        self._exigir_consulta(sql, consulta)
+        config = self.configuracion(parametros, consulta)
+        config.dry_run = True
+        config.use_query_cache = False
+        return int(self.cliente.query(sql, job_config=config).total_bytes_processed or 0)
 
     def _exigir_escritura(self, operacion: str) -> None:
         if self.solo_lectura:

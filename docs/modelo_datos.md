@@ -362,7 +362,7 @@ Estructura de `datos` (`Caso`):
 | `origen_decision`, `motivos_revision[]` | `automatica` o `radicador` y códigos de `MotivoRevision` |
 | `huella_entrada`, `lectura_evaluada` | Información evaluada (sin cambios no se reevalúa) y versión de lectura atendida |
 | `asignacion` | `area`, `codigo_oficina`, `regla_aplicada`, `detalle` |
-| `radicacion` | `exitoso`, `numero_radicado`, `desenlace`, `motivo`, `error`, `rechazos[]`, `id_sgdea`, `adjuntos_pendientes[]`, `intentos_adjuntos`, `intentos_verificacion`, `observaciones[]`, `anexos_incluidos[]` |
+| `radicacion` | `exitoso`, `numero_radicado`, `desenlace`, `motivo`, `error`, `rechazos[]`, `id_sgdea`, `adjuntos_pendientes[]`, `intentos_adjuntos`, `intentos_verificacion`, `enviado_en`, `observaciones[]`, `anexos_incluidos[]` |
 | `formulario_enviado_en`, `intentos_formulario`, `proximo_envio_formulario`, `anexos_formulario[]` | Envío al formulario de SGDEA |
 | `conciliacion` | `estado`, `desde`, `proxima_consulta`, `intentos`, `motivo`, `metodo`, `origen`, `numero_radicado`, `expediente`, `estado_final`, `usuario`, `radicado_en`, `valores_finales`, `comparacion`, `conciliada_en` |
 | `propuesta` | Solo en `propuesta` (reclasificación de PQRD): `decision` (`aprobar` o `rechazar_no_ml`), `numero_pqrd`, `pertinencia` (si corresponde, confianza, motivo y reclasificaciones parecidas y rechazadas), `tipo_gestion`, `confianza_tipo`, `tipo_solicitud`, radicados relacionados (`duplicados`), correos del mismo original (`correos`) y sus radicados (`radicados_por_correo`), y lo confirmado, corregido, distinto, completado y faltante frente al prellenado (`confirmados`, `cambios`, `diferencias`, `completados`, `faltantes`) |

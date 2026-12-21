@@ -374,6 +374,7 @@ class ResultadoRadicacion(Modelo):
     adjuntos_pendientes: list[str] = Field(default_factory=list)   # ids de anexo (o "soporte") sin confirmar
     intentos_adjuntos: int = 0
     intentos_verificacion: int = 0
+    enviado_en: datetime | None = None     # envío cuya respuesta no se confirmó: inicio de la verificación
     observaciones: list[str] = Field(default_factory=list)         # códigos: valores por defecto, correcciones
     anexos_incluidos: list[str] | None = None                      # anexos que cubre el radicado (enviados o referenciados)
 

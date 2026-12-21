@@ -33,9 +33,18 @@ PSM = {"pagina": 3, "bloque": 6, "linea": 7, "palabra": 8, "disperso": 11}
 Ejecutor = Callable[[str, str, str, float], dict[str, list[Any]]]
 
 
-def _ejecutor_pytesseract(ruta: str, idioma: str, configuracion: str, timeout: float) -> dict[str, list[Any]]:
+def _pytesseract() -> Any:
     import pytesseract
 
+    from radicacion.p1_recepcion.formatos.aislamiento import entorno_limpio
+
+    # pytesseract le pasa a Tesseract este entorno: el del proceso principal lleva las credenciales.
+    pytesseract.pytesseract.environ = entorno_limpio()
+    return pytesseract
+
+
+def _ejecutor_pytesseract(ruta: str, idioma: str, configuracion: str, timeout: float) -> dict[str, list[Any]]:
+    pytesseract = _pytesseract()
     return pytesseract.image_to_data(ruta, lang=idioma, config=configuracion, timeout=timeout,
                                      output_type=pytesseract.Output.DICT)
 
@@ -61,9 +70,7 @@ class OCRTesseract:
     def version(self) -> str:
         if self._version is None:
             try:
-                import pytesseract
-
-                self._version = str(pytesseract.get_tesseract_version())
+                self._version = str(_pytesseract().get_tesseract_version())
             except Exception:  # noqa: BLE001 - binario ausente: la versión queda vacía, la llamada fallará
                 self._version = ""
         return self._version

@@ -4,7 +4,7 @@ Herramienta de pantalla para recorrer el flujo real sobre una bandeja de solicit
 
 ## Arranque
 
-Requiere el entorno del proyecto (Python 3.12 con las dependencias de `requirements/ci.txt`), Tesseract con español y las fuentes DejaVu (`fonts-dejavu-core`), que usa el generador de páginas escaneadas.
+Requiere el entorno del proyecto (Python 3.12 con las dependencias de `requirements/ci.txt`), Tesseract con los modelos de la imagen (`infra/tessdata.sh` y `TESSDATA_PREFIX`) y las fuentes DejaVu (`fonts-dejavu-core`), que usa el generador de páginas escaneadas.
 
 ```bash
 RAD_AMBIENTE=local python -m demo            # http://localhost:8080 y abre el navegador

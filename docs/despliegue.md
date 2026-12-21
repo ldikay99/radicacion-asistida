@@ -46,7 +46,7 @@ Este producto necesita **dos** Cloud Run Jobs con la misma imagen, uno por cada 
 
 - Imagen base `python:3.12-slim` fijada por digest sha256.
 - Paquetes del sistema actualizados al construir, sin recomendaciones adicionales: Tesseract y libarchive (lectura de RAR).
-- Modelos de Tesseract `spa` (4.1.0) y `osd` (3.04) descargados por versión y verificados con sha256 al construir (`/opt/tessdata`).
+- Modelos de Tesseract `spa` (`tessdata_fast` 4.1.0) y `osd` (3.04) descargados por versión y verificados con sha256 al construir (`/opt/tessdata`). `infra/tessdata.sh` instala los mismos en un equipo local o de integración continua (con `TESSDATA_PREFIX` apuntando a esa carpeta), para que lo probado sea lo que opera.
 - Dependencias de Python instaladas desde `requirements/imagen.txt` con `--require-hashes` y solo ruedas precompiladas; el paquete propio se instala sin resolver dependencias y `pip check` confirma que no falta ninguna. La construcción falla si no cargan los lectores con bibliotecas nativas (libarchive, JPEG 2000, AVIF y HEIF).
 - Catálogos, esquemas y reglas (YAML, CSV y JSON) van como datos del paquete.
 - Ejecución con un usuario sin privilegios (`app`, UID 10001); datos de trabajo en `/tmp/datos` (`RAD_DIR_DATOS`), carpeta de entrada local en `/entrada` (`RAD_DIR_ENTRADA`) y `OMP_THREAD_LIMIT=1`.
@@ -59,8 +59,8 @@ Este producto necesita **dos** Cloud Run Jobs con la misma imagen, uno por cada 
 |---|---|---|
 | Función | Reclama los mensajes del buzón, valida la seguridad, lee los anexos y deja las solicitudes listas para análisis | Analiza las solicitudes listas, radica por API o envía al formulario de validación de SGDEA, atiende los pendientes y concilia |
 | `RAD_JOB` | `p1` | `p2` |
-| Memoria | 8Gi | 2Gi |
-| vCPU | 2 (igual a `RAD_HILOS_OCR`) | 2 |
+| Memoria | 32Gi | 2Gi |
+| vCPU | 8 (igual a `RAD_HILOS_OCR`) | 2 |
 | Tareas | 1 (obligatorio: el paralelismo es interno) | 1 |
 | Tiempo máximo de la tarea | 3.600 s (igual a `RAD_TIMEOUT_CORRIDA_S`) | 3.600 s (igual a `RAD_TIMEOUT_CORRIDA_S`) |
 | Reintentos de la tarea | 0: la siguiente ejecución programada retoma lo pendiente | 0 |
@@ -70,7 +70,7 @@ Este producto necesita **dos** Cloud Run Jobs con la misma imagen, uno por cada 
 
 Dimensionamiento:
 
-- P1 hace OCR. Cada documento se lee en un proceso aislado (hasta `RAD_MEMORIA_MAXIMA_LECTURA_MB` cada uno) y Tesseract corre con un hilo por proceso (`OMP_THREAD_LIMIT=1`, fijado en la imagen). 8Gi es el máximo que Cloud Run permite con 2 vCPU.
+- P1 hace OCR. Cada documento se lee en un proceso aislado (hasta `RAD_MEMORIA_MAXIMA_LECTURA_MB` cada uno) y Tesseract corre con un hilo por proceso (`OMP_THREAD_LIMIT=1`, fijado en la imagen). Con 8 vCPU: 8 lectores (`RAD_HILOS_OCR=8`), 9 procesos aislados (`RAD_PROCESOS_LECTURA=9`) y 4 correos a la vez (`RAD_CONCURRENCIA_RECEPCION=4`); en el peor caso, 1 GiB base + 8 × 512 MB + 9 × 1.536 MB ≈ 18,5 GiB de los 32Gi.
 - P2 no hace OCR (IA, BigQuery y SGDEA): 2Gi alcanza.
 - Los dos jobs procesan en flujo y no cargan el lote completo en memoria.
 - `RAD_TIMEOUT_CORRIDA_S` debe coincidir con el tiempo máximo de la tarea: la corrida deja de tomar trabajo `RAD_MARGEN_CORRIDA_S` antes y lo pendiente queda para la siguiente.
@@ -271,7 +271,7 @@ La IA no tiene secreto: entra a Vertex AI con la cuenta de servicio de cada proc
 | Cloud Storage | Bucket de documentos con acceso uniforme, prevención de acceso público y versionado. Opcionales: política de retención (`dias_retencion_documentos`; `bloquear_retencion_documentos` la bloquea de forma irreversible), borrado de versiones anteriores (`dias_versiones_anteriores`), CMEK (`llave_kms_documentos`) y configuración de los registros de auditoría de Cloud Storage del proyecto (`auditoria_storage`, desactivada por defecto; ver la advertencia más abajo) |
 | Secret Manager | Los secretos de [Secretos](#secretos) (por ejemplo, `<prefijo>-<ambiente>-llave-auditoria` para `RAD_LLAVE_AUDITORIA`), sin versiones, y el acceso de cada job solo a los suyos. El de SGDEA depende de `sgdea_grant` |
 | Cloud Scheduler | Un disparador por job (`<job>-disparador`, `programacion_p1` y `programacion_p2`), sin reintentos, y el permiso de su cuenta para ejecutar el job |
-| Cloud Run Jobs | Solo con `crear_jobs = true`: los dos jobs con los recursos de [Cloud Run Jobs](#cloud-run-jobs), `RAD_JOB`, las variables comunes, las de `variables_p1` y `variables_p2`, los secretos y la salida de red (`red_p1`, `red_p2`: sin VPC, conector o Direct VPC egress). Fija `RAD_HILOS_OCR=2` en P1, y en P2 `RAD_PROVEEDOR_IA=gemini`, `RAD_SGDEA_GRANT` y `RAD_VERIFICACION_EXTERNA`; prevalecen sobre `variables_p1` y `variables_p2`. La imagen la actualiza el release y Terraform no la revierte |
+| Cloud Run Jobs | Solo con `crear_jobs = true`: los dos jobs con los recursos de [Cloud Run Jobs](#cloud-run-jobs), `RAD_JOB`, las variables comunes, las de `variables_p1` y `variables_p2`, los secretos y la salida de red (`red_p1`, `red_p2`: sin VPC, conector o Direct VPC egress). Fija en P1 `RAD_HILOS_OCR=8`, `RAD_PROCESOS_LECTURA=9` y `RAD_CONCURRENCIA_RECEPCION=4`, y en P2 `RAD_PROVEEDOR_IA=gemini`, `RAD_SGDEA_GRANT` y `RAD_VERIFICACION_EXTERNA`; prevalecen sobre `variables_p1` y `variables_p2`. La imagen la actualiza el release y Terraform no la revierte |
 
 Con `llave_kms_bigquery` o `llave_kms_documentos`, Terraform concede `roles/cloudkms.cryptoKeyEncrypterDecrypter` sobre la llave a la cuenta de servicio de BigQuery o de Cloud Storage del proyecto.
 

@@ -64,6 +64,10 @@ def _necesaria(nombre: str) -> bool:
     return mayusculas in _ENTORNO_DEL_TRABAJADOR or mayusculas.startswith(_PREFIJOS_DEL_ENTORNO)
 
 
+def entorno_limpio() -> dict[str, str]:
+    return {n: v for n, v in os.environ.items() if _necesaria(n)}
+
+
 def limpiar_entorno() -> list[str]:
     sobrantes = [n for n in os.environ if not _necesaria(n)]
     if sys.platform == "linux":

@@ -15,6 +15,7 @@ from radicacion.adaptadores.fuente_reclasificaciones import FuenteReclasificacio
 from radicacion.adaptadores.historial_correos_sgdea import HistorialCorreosSGDEA
 from radicacion.adaptadores.historico_sgdea import HistoricoSGDEA
 from radicacion.adaptadores.parametros_bigquery import ParametrosBigQuery
+from radicacion.adaptadores.verificacion_replica_sgdea import VerificacionReplicaSGDEA
 from radicacion.base_conocimiento.bigquery import BaseConocimientoBigQuery
 from radicacion.base_conocimiento.consultas_bigquery import (
     TIEMPO_MAXIMO_CONSULTA_S,
@@ -58,6 +59,7 @@ def _fuentes_replica(cliente: Cliente) -> dict[str, object]:
         "historial": HistorialCorreosSGDEA(REPLICA, DATASET, APLICACION, cliente),
         "reclasificaciones": FuenteReclasificacionesSGDEA(REPLICA, DATASET, None, APLICACION, cliente),
         "formulario_web": FuenteFormularioWebSGDEA(REPLICA, DATASET, APLICACION, cliente),
+        "verificacion": VerificacionReplicaSGDEA(REPLICA, DATASET, APLICACION, cliente),
     }
 
 
@@ -87,7 +89,7 @@ def test_cliente_de_solo_lectura_admite_select_y_with():
     assert lector.consultar("WITH a AS (SELECT 1 AS n) SELECT n FROM a", [], "prueba") == [{"n": 1}]
 
 
-@pytest.mark.parametrize("nombre", ["historico", "historial", "reclasificaciones", "formulario_web"])
+@pytest.mark.parametrize("nombre", ["historico", "historial", "reclasificaciones", "formulario_web", "verificacion"])
 def test_las_fuentes_de_la_replica_no_pueden_escribir(nombre):
     cliente = Cliente()
     fuente = _fuentes_replica(cliente)[nombre]
@@ -111,13 +113,14 @@ def test_todas_las_consultas_a_la_replica_son_un_solo_select_con_tope():
     fuentes["formulario_web"].recientes(momento, momento)
     fuentes["formulario_web"].mismo_afectado(["1012345678"], momento, momento)
     fuentes["formulario_web"].del_afectado(HOSTIL, momento)
+    fuentes["verificacion"].radicados_con_marca(HOSTIL, 7701, momento, momento)
     reclasificaciones = fuentes["reclasificaciones"]
     list(reclasificaciones.pendientes())
     reclasificaciones.decididas(date(2026, 1, 1), date(2026, 1, 2))
     for sql in (reclasificaciones.sql_detalle(), reclasificaciones.sql_documentos(),
                 reclasificaciones.sql_radicados_previos()):
         reclasificaciones._bq.consultar(sql, [], "prueba")
-    assert len(cliente.consultas) == 13
+    assert len(cliente.consultas) == 14
     for sql, config in cliente.consultas:
         assert re.match(r"(SELECT|WITH)\b", sql) and ";" not in sql and not _ESCRITURA.search(sql), sql[:80]
         assert f"`{REPLICA}.{DATASET}.public_" in sql and HOSTIL not in sql
@@ -169,6 +172,7 @@ def test_un_identificador_configurable_invalido_no_llega_al_sql(valor):
         lambda: HistorialCorreosSGDEA(valor, DATASET, APLICACION, cliente),
         lambda: FuenteReclasificacionesSGDEA(REPLICA, valor, None, APLICACION, cliente),
         lambda: FuenteFormularioWebSGDEA(valor, DATASET, APLICACION, cliente),
+        lambda: VerificacionReplicaSGDEA(REPLICA, valor, APLICACION, cliente),
         lambda: BaseConocimientoBigQuery(APLICACION, valor, None, cliente, job="p1"),
         lambda: BaseConocimientoBigQuery(valor, "datos", None, cliente, job="p1"),
         lambda: AuditoriaBigQuery(APLICACION, valor, b"k" * 32, cliente, job="p2"),

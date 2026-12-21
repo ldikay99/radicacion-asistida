@@ -203,8 +203,9 @@ def _gcp(cfg: Config, job: str):
     if (proyecto, dataset) == (cfg.replica_sgdea_proyecto, cfg.replica_sgdea_dataset):
         raise ConfiguracionIncompleta("RAD_DATASET_BIGQUERY no puede ser el dataset de la réplica de SGDEA")
     llave = _secreto(cfg.llave_seudonimo).encode("utf-8") if job == "p2" else None
-    kb = BaseConocimientoBigQuery(proyecto, dataset, EmbeddingsVertex(proyecto=proyecto, ubicacion=cfg.region_gcp),
-                                  job=job, llave_seudonimo=llave, max_bytes_facturados=tope)
+    vectores = EmbeddingsVertex(proyecto=proyecto, ubicacion=cfg.region_gcp, timeout_s=cfg.timeout_ia_s)
+    kb = BaseConocimientoBigQuery(proyecto, dataset, vectores, job=job, llave_seudonimo=llave,
+                                  max_bytes_facturados=tope)
     return (kb, AlmacenDocumentosGCS(cfg.bucket_documentos),
             AuditoriaBigQuery(proyecto, dataset, _secreto(cfg.llave_auditoria).encode("utf-8"), job=job,
                               max_bytes_facturados=tope,
@@ -266,7 +267,8 @@ def embeddings_consulta(cfg: Config):
     if cfg.proyecto_gcp:
         from radicacion.adaptadores.embeddings_vertex import EmbeddingsVertex
         from radicacion.adaptadores.protegidos import EmbeddingsProtegidos
-        return EmbeddingsProtegidos(EmbeddingsVertex(proyecto=cfg.proyecto_gcp, ubicacion=cfg.region_gcp))
+        return EmbeddingsProtegidos(EmbeddingsVertex(proyecto=cfg.proyecto_gcp, ubicacion=cfg.region_gcp,
+                                                     timeout_s=cfg.timeout_ia_s))
     from radicacion.adaptadores.embeddings_local import EmbeddingsLocal
     return EmbeddingsLocal()
 
@@ -381,6 +383,14 @@ def construir_historial_correos(cfg: Config):
                                  max_bytes_facturados=cfg.bigquery_max_bytes)
 
 
+def construir_verificacion_replica(cfg: Config):
+    if not cfg.replica_sgdea_proyecto:
+        return None
+    from radicacion.adaptadores.verificacion_replica_sgdea import VerificacionReplicaSGDEA
+    return VerificacionReplicaSGDEA(cfg.replica_sgdea_proyecto, cfg.replica_sgdea_dataset, cfg.proyecto_gcp,
+                                    max_bytes_facturados=cfg.bigquery_max_bytes)
+
+
 def construir_sgdea(cfg: Config, almacen, auditoria=None, http=None):
     from radicacion.adaptadores.fuente_institucional_sgdea import FuenteInstitucionalSGDEA
     from radicacion.adaptadores.sgdea_cliente import ClienteSGDEA, ErrorSGDEA
@@ -400,7 +410,8 @@ def construir_sgdea(cfg: Config, almacen, auditoria=None, http=None):
                                       max_verificaciones=cfg.sgdea_max_verificaciones,
                                       max_intentos_adjuntos=cfg.sgdea_max_intentos_adjuntos)
     motivos_bloqueo = motivos_bloqueo_desde_auditoria(auditoria) if auditoria else None
-    radicacion = RadicacionSGDEA(cliente, almacen, catalogo, parametros, motivos_bloqueo=motivos_bloqueo)
+    radicacion = RadicacionSGDEA(cliente, almacen, catalogo, parametros, motivos_bloqueo=motivos_bloqueo,
+                                 verificacion=construir_verificacion_replica(cfg))
     circuito = CortaCircuitos(cfg.fallas_para_abrir_circuito, cfg.segundos_reapertura_circuito,
                               excepciones=(ErrorSGDEA,), nombre="sgdea_fuente")
     return (radicacion, FuenteInstitucionalSGDEA(cliente, circuito, historial=construir_historial_correos(cfg)),

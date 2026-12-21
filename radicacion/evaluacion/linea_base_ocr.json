@@ -3,51 +3,51 @@
   "completo": {
    "calibracion": [
     {
-     "brecha": 0.067,
-     "cer_medio": 0.7993,
-     "confianza_media": 0.2677,
-     "lecturas_erradas": 14,
-     "paginas": 14,
+     "brecha": 0.0876,
+     "cer_medio": 0.7673,
+     "confianza_media": 0.3203,
+     "lecturas_erradas": 13,
+     "paginas": 13,
      "tramo": "0.00-0.55"
     },
     {
-     "brecha": 0.2482,
-     "cer_medio": 0.5576,
-     "confianza_media": 0.6906,
-     "lecturas_erradas": 3,
-     "paginas": 3,
+     "brecha": 0.1595,
+     "cer_medio": 0.4467,
+     "confianza_media": 0.7128,
+     "lecturas_erradas": 5,
+     "paginas": 5,
      "tramo": "0.55-0.80"
     },
     {
-     "brecha": 0.0385,
-     "cer_medio": 0.162,
-     "confianza_media": 0.8765,
-     "lecturas_erradas": 16,
-     "paginas": 25,
+     "brecha": -0.0205,
+     "cer_medio": 0.1023,
+     "confianza_media": 0.8772,
+     "lecturas_erradas": 11,
+     "paginas": 22,
      "tramo": "0.80-0.90"
     },
     {
-     "brecha": -0.0137,
-     "cer_medio": 0.0613,
-     "confianza_media": 0.925,
-     "lecturas_erradas": 24,
-     "paginas": 94,
+     "brecha": -0.0138,
+     "cer_medio": 0.0623,
+     "confianza_media": 0.9239,
+     "lecturas_erradas": 16,
+     "paginas": 95,
      "tramo": "0.90-0.95"
     },
     {
-     "brecha": -0.0415,
+     "brecha": -0.04,
      "cer_medio": 0.0,
-     "confianza_media": 0.9585,
+     "confianza_media": 0.96,
      "lecturas_erradas": 0,
      "paginas": 2,
      "tramo": "0.95-1.00"
     },
     {
      "brecha": null,
-     "cer_medio": 0.0,
+     "cer_medio": 0.25,
      "confianza_media": null,
-     "lecturas_erradas": 0,
-     "paginas": 3,
+     "lecturas_erradas": 1,
+     "paginas": 4,
      "tramo": "sin_confianza"
     }
    ],
@@ -55,32 +55,32 @@
    "global": {
     "campos": {
      "documento": {
-      "correctos": 112,
-      "errados": 14,
+      "correctos": 114,
+      "errados": 3,
       "esperados": 127,
-      "exactitud": 0.8819,
-      "extraidos": 101
+      "exactitud": 0.8976,
+      "extraidos": 104
      },
      "fecha": {
-      "correctos": 243,
-      "errados": 5,
+      "correctos": 244,
+      "errados": 4,
       "esperados": 273,
-      "exactitud": 0.8901,
-      "extraidos": 243
+      "exactitud": 0.8938,
+      "extraidos": 244
      },
      "nit": {
-      "correctos": 60,
-      "errados": 1,
+      "correctos": 64,
+      "errados": 0,
       "esperados": 77,
-      "exactitud": 0.7792,
-      "extraidos": 51
+      "exactitud": 0.8312,
+      "extraidos": 49
      },
      "nombre": {
-      "correctos": 135,
+      "correctos": 137,
       "errados": 0,
       "esperados": 153,
-      "exactitud": 0.8824,
-      "extraidos": 135
+      "exactitud": 0.8954,
+      "extraidos": 137
      },
      "radicado": {
       "correctos": 24,
@@ -90,48 +90,48 @@
       "extraidos": 24
      },
      "siniestro": {
-      "correctos": 79,
-      "errados": 1,
+      "correctos": 80,
+      "errados": 0,
       "esperados": 91,
-      "exactitud": 0.8681,
+      "exactitud": 0.8791,
       "extraidos": 70
      }
     },
-    "cer_medio": 0.1608,
-    "cer_sin_tildes_medio": 0.1598,
-    "confianza_media": 0.8449,
-    "errores_confianza_alta": 40,
-    "errores_silenciosos": 27,
-    "exactitud_campos": 0.8742,
-    "exactitud_extraccion": 0.8353,
-    "lecturas_erradas": 57,
+    "cer_medio": 0.1516,
+    "cer_sin_tildes_medio": 0.1508,
+    "confianza_media": 0.8519,
+    "errores_confianza_alta": 27,
+    "errores_silenciosos": 20,
+    "exactitud_campos": 0.8876,
+    "exactitud_extraccion": 0.8407,
+    "lecturas_erradas": 46,
     "limite_trabajador_mb": 1536,
     "manuscritos": {
-     "correctos": 5,
+     "correctos": 6,
      "esperados": 63,
-     "exactitud": 0.0794
+     "exactitud": 0.0952
     },
-    "memoria_pico_mb": 110.2,
-    "memoria_tesseract_pico_mb": 217.5,
-    "memoria_trabajador_pico_mb": 1190.4,
-    "memoria_trabajador_residente_pico_mb": 821.8,
+    "memoria_pico_mb": 144.9,
+    "memoria_tesseract_pico_mb": 253.1,
+    "memoria_trabajador_pico_mb": 1182.4,
+    "memoria_trabajador_residente_pico_mb": 813.8,
     "paginas": 141,
-    "palabras_recuperadas_media": 0.8307,
-    "pico_sobre_limite": 0.775,
+    "palabras_recuperadas_media": 0.8344,
+    "pico_sobre_limite": 0.77,
     "revision": {
-     "debe_y_fue": 30,
-     "debe_y_no_fue": 27,
-     "no_debe_y_fue": 11,
-     "no_debe_y_no_fue": 73
+     "debe_y_fue": 27,
+     "debe_y_no_fue": 20,
+     "no_debe_y_fue": 15,
+     "no_debe_y_no_fue": 79
     },
-    "segundos_mediana": 7.613,
-    "segundos_p95": 26.1,
-    "valores_errados": 22,
-    "wer_medio": 0.2381
+    "segundos_mediana": 10.931,
+    "segundos_p95": 38.624,
+    "valores_errados": 8,
+    "wer_medio": 0.2287
    },
    "motor": {
     "idioma": "spa",
-    "modelo": "0b0fcbb46651",
+    "modelo": "6f2e04d02774",
     "ocr": "tesseract",
     "version": "5.5.0"
    },
@@ -141,7 +141,7 @@
      "campos": {
       "documento": {
        "correctos": 2,
-       "errados": 0,
+       "errados": 1,
        "esperados": 2,
        "exactitud": 1.0,
        "extraidos": 2
@@ -182,37 +182,37 @@
        "extraidos": 1
       }
      },
-     "cer_medio": 0.05,
-     "cer_sin_tildes_medio": 0.0493,
-     "confianza_media": 0.9125,
-     "errores_confianza_alta": 0,
-     "errores_silenciosos": 0,
+     "cer_medio": 0.0509,
+     "cer_sin_tildes_medio": 0.0497,
+     "confianza_media": 0.9091,
+     "errores_confianza_alta": 1,
+     "errores_silenciosos": 1,
      "exactitud_campos": 1.0,
      "exactitud_extraccion": 1.0,
-     "lecturas_erradas": 0,
+     "lecturas_erradas": 1,
      "limite_trabajador_mb": 1536,
      "manuscritos": {
       "correctos": 0,
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 88.2,
-     "memoria_tesseract_pico_mb": 164.9,
-     "memoria_trabajador_pico_mb": 552.0,
-     "memoria_trabajador_residente_pico_mb": 184.3,
+     "memoria_pico_mb": 53.6,
+     "memoria_tesseract_pico_mb": 128.2,
+     "memoria_trabajador_pico_mb": 559.1,
+     "memoria_trabajador_residente_pico_mb": 190.2,
      "paginas": 2,
-     "palabras_recuperadas_media": 0.9439,
-     "pico_sobre_limite": 0.359,
+     "palabras_recuperadas_media": 0.9412,
+     "pico_sobre_limite": 0.364,
      "revision": {
       "debe_y_fue": 0,
-      "debe_y_no_fue": 0,
+      "debe_y_no_fue": 1,
       "no_debe_y_fue": 0,
-      "no_debe_y_no_fue": 2
+      "no_debe_y_no_fue": 1
      },
-     "segundos_mediana": 12.595,
-     "segundos_p95": 15.876,
-     "valores_errados": 0,
-     "wer_medio": 0.108
+     "segundos_mediana": 11.128,
+     "segundos_p95": 11.844,
+     "valores_errados": 1,
+     "wer_medio": 0.0912
     },
     "arrugado_2": {
      "campos": {
@@ -245,44 +245,44 @@
        "extraidos": 1
       },
       "siniestro": {
-       "correctos": 1,
+       "correctos": 2,
        "errados": 0,
        "esperados": 2,
-       "exactitud": 0.5,
-       "extraidos": 1
+       "exactitud": 1.0,
+       "extraidos": 2
       }
      },
-     "cer_medio": 0.1206,
-     "cer_sin_tildes_medio": 0.1206,
-     "confianza_media": 0.8907,
-     "errores_confianza_alta": 2,
-     "errores_silenciosos": 2,
-     "exactitud_campos": 0.9091,
-     "exactitud_extraccion": 0.9091,
-     "lecturas_erradas": 2,
+     "cer_medio": 0.1178,
+     "cer_sin_tildes_medio": 0.1174,
+     "confianza_media": 0.9065,
+     "errores_confianza_alta": 1,
+     "errores_silenciosos": 1,
+     "exactitud_campos": 1.0,
+     "exactitud_extraccion": 1.0,
+     "lecturas_erradas": 1,
      "limite_trabajador_mb": 1536,
      "manuscritos": {
       "correctos": 0,
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 45.4,
-     "memoria_tesseract_pico_mb": 129.6,
-     "memoria_trabajador_pico_mb": 552.2,
-     "memoria_trabajador_residente_pico_mb": 184.4,
+     "memoria_pico_mb": 54.7,
+     "memoria_tesseract_pico_mb": 127.9,
+     "memoria_trabajador_pico_mb": 559.1,
+     "memoria_trabajador_residente_pico_mb": 190.5,
      "paginas": 2,
-     "palabras_recuperadas_media": 0.9131,
-     "pico_sobre_limite": 0.36,
+     "palabras_recuperadas_media": 0.9336,
+     "pico_sobre_limite": 0.364,
      "revision": {
       "debe_y_fue": 0,
-      "debe_y_no_fue": 2,
+      "debe_y_no_fue": 1,
       "no_debe_y_fue": 0,
-      "no_debe_y_no_fue": 0
+      "no_debe_y_no_fue": 1
      },
-     "segundos_mediana": 7.029,
-     "segundos_p95": 7.555,
+     "segundos_mediana": 10.285,
+     "segundos_p95": 11.049,
      "valores_errados": 0,
-     "wer_medio": 0.175
+     "wer_medio": 0.1648
     },
     "arrugado_3": {
      "campos": {
@@ -305,7 +305,7 @@
        "errados": 0,
        "esperados": 2,
        "exactitud": 1.0,
-       "extraidos": 2
+       "extraidos": 1
       },
       "nombre": {
        "correctos": 2,
@@ -322,13 +322,13 @@
        "extraidos": 1
       }
      },
-     "cer_medio": 0.0349,
-     "cer_sin_tildes_medio": 0.0349,
-     "confianza_media": 0.9053,
+     "cer_medio": 0.0358,
+     "cer_sin_tildes_medio": 0.0353,
+     "confianza_media": 0.9031,
      "errores_confianza_alta": 0,
      "errores_silenciosos": 0,
      "exactitud_campos": 1.0,
-     "exactitud_extraccion": 1.0,
+     "exactitud_extraccion": 0.9,
      "lecturas_erradas": 0,
      "limite_trabajador_mb": 1536,
      "manuscritos": {
@@ -336,23 +336,23 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 60.3,
-     "memoria_tesseract_pico_mb": 129.8,
-     "memoria_trabajador_pico_mb": 655.6,
-     "memoria_trabajador_residente_pico_mb": 287.1,
+     "memoria_pico_mb": 56.0,
+     "memoria_tesseract_pico_mb": 154.2,
+     "memoria_trabajador_pico_mb": 648.8,
+     "memoria_trabajador_residente_pico_mb": 280.2,
      "paginas": 2,
-     "palabras_recuperadas_media": 0.9475,
-     "pico_sobre_limite": 0.427,
+     "palabras_recuperadas_media": 0.9415,
+     "pico_sobre_limite": 0.422,
      "revision": {
       "debe_y_fue": 0,
       "debe_y_no_fue": 0,
       "no_debe_y_fue": 0,
       "no_debe_y_no_fue": 2
      },
-     "segundos_mediana": 9.729,
-     "segundos_p95": 12.334,
+     "segundos_mediana": 8.302,
+     "segundos_p95": 10.197,
      "valores_errados": 0,
-     "wer_medio": 0.1038
+     "wer_medio": 0.1087
     },
     "bordes_escaner_1": {
      "campos": {
@@ -392,11 +392,11 @@
        "extraidos": 1
       }
      },
-     "cer_medio": 0.0535,
-     "cer_sin_tildes_medio": 0.0529,
-     "confianza_media": 0.9074,
+     "cer_medio": 0.0491,
+     "cer_sin_tildes_medio": 0.0491,
+     "confianza_media": 0.8963,
      "errores_confianza_alta": 1,
-     "errores_silenciosos": 1,
+     "errores_silenciosos": 0,
      "exactitud_campos": 1.0,
      "exactitud_extraccion": 0.8571,
      "lecturas_erradas": 1,
@@ -406,23 +406,23 @@
       "esperados": 7,
       "exactitud": 0.1429
      },
-     "memoria_pico_mb": 44.1,
-     "memoria_tesseract_pico_mb": 119.0,
-     "memoria_trabajador_pico_mb": 542.6,
-     "memoria_trabajador_residente_pico_mb": 172.3,
+     "memoria_pico_mb": 50.5,
+     "memoria_tesseract_pico_mb": 129.4,
+     "memoria_trabajador_pico_mb": 809.1,
+     "memoria_trabajador_residente_pico_mb": 436.3,
      "paginas": 2,
-     "palabras_recuperadas_media": 0.9156,
-     "pico_sobre_limite": 0.353,
+     "palabras_recuperadas_media": 0.9181,
+     "pico_sobre_limite": 0.527,
      "revision": {
-      "debe_y_fue": 0,
-      "debe_y_no_fue": 1,
+      "debe_y_fue": 1,
+      "debe_y_no_fue": 0,
       "no_debe_y_fue": 0,
       "no_debe_y_no_fue": 1
      },
-     "segundos_mediana": 10.093,
-     "segundos_p95": 10.225,
+     "segundos_mediana": 22.91,
+     "segundos_p95": 24.833,
      "valores_errados": 1,
-     "wer_medio": 0.1605
+     "wer_medio": 0.1441
     },
     "bordes_escaner_2": {
      "campos": {
@@ -455,9 +455,9 @@
        "extraidos": 1
       }
      },
-     "cer_medio": 0.0305,
-     "cer_sin_tildes_medio": 0.0305,
-     "confianza_media": 0.9153,
+     "cer_medio": 0.0327,
+     "cer_sin_tildes_medio": 0.0327,
+     "confianza_media": 0.9262,
      "errores_confianza_alta": 0,
      "errores_silenciosos": 0,
      "exactitud_campos": 1.0,
@@ -469,23 +469,23 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 44.8,
-     "memoria_tesseract_pico_mb": 136.3,
-     "memoria_trabajador_pico_mb": 658.4,
-     "memoria_trabajador_residente_pico_mb": 258.1,
+     "memoria_pico_mb": 47.4,
+     "memoria_tesseract_pico_mb": 132.4,
+     "memoria_trabajador_pico_mb": 900.3,
+     "memoria_trabajador_residente_pico_mb": 496.3,
      "paginas": 3,
-     "palabras_recuperadas_media": 0.9589,
-     "pico_sobre_limite": 0.429,
+     "palabras_recuperadas_media": 0.937,
+     "pico_sobre_limite": 0.586,
      "revision": {
       "debe_y_fue": 0,
       "debe_y_no_fue": 0,
       "no_debe_y_fue": 1,
       "no_debe_y_no_fue": 2
      },
-     "segundos_mediana": 9.944,
-     "segundos_p95": 10.21,
+     "segundos_mediana": 10.191,
+     "segundos_p95": 20.966,
      "valores_errados": 0,
-     "wer_medio": 0.0688
+     "wer_medio": 0.0771
     },
     "color_bajo_contraste": {
      "campos": {
@@ -525,9 +525,9 @@
        "extraidos": 1
       }
      },
-     "cer_medio": 0.0264,
-     "cer_sin_tildes_medio": 0.0261,
-     "confianza_media": 0.9315,
+     "cer_medio": 0.025,
+     "cer_sin_tildes_medio": 0.0247,
+     "confianza_media": 0.9264,
      "errores_confianza_alta": 0,
      "errores_silenciosos": 0,
      "exactitud_campos": 1.0,
@@ -539,23 +539,23 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 45.6,
-     "memoria_tesseract_pico_mb": 130.7,
-     "memoria_trabajador_pico_mb": 655.8,
-     "memoria_trabajador_residente_pico_mb": 288.2,
+     "memoria_pico_mb": 55.2,
+     "memoria_tesseract_pico_mb": 127.9,
+     "memoria_trabajador_pico_mb": 648.4,
+     "memoria_trabajador_residente_pico_mb": 279.7,
      "paginas": 2,
-     "palabras_recuperadas_media": 0.9476,
-     "pico_sobre_limite": 0.427,
+     "palabras_recuperadas_media": 0.9519,
+     "pico_sobre_limite": 0.422,
      "revision": {
       "debe_y_fue": 0,
       "debe_y_no_fue": 0,
       "no_debe_y_fue": 0,
       "no_debe_y_no_fue": 2
      },
-     "segundos_mediana": 8.243,
-     "segundos_p95": 8.929,
+     "segundos_mediana": 9.595,
+     "segundos_p95": 10.851,
      "valores_errados": 0,
-     "wer_medio": 0.0625
+     "wer_medio": 0.0586
     },
     "color_fondo_seguridad": {
      "campos": {
@@ -595,9 +595,9 @@
        "extraidos": 2
       }
      },
-     "cer_medio": 0.0804,
-     "cer_sin_tildes_medio": 0.0804,
-     "confianza_media": 0.9266,
+     "cer_medio": 0.082,
+     "cer_sin_tildes_medio": 0.082,
+     "confianza_media": 0.9143,
      "errores_confianza_alta": 2,
      "errores_silenciosos": 2,
      "exactitud_campos": 1.0,
@@ -609,23 +609,23 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 45.4,
-     "memoria_tesseract_pico_mb": 130.6,
-     "memoria_trabajador_pico_mb": 553.4,
-     "memoria_trabajador_residente_pico_mb": 185.4,
+     "memoria_pico_mb": 46.0,
+     "memoria_tesseract_pico_mb": 128.2,
+     "memoria_trabajador_pico_mb": 559.5,
+     "memoria_trabajador_residente_pico_mb": 191.1,
      "paginas": 2,
-     "palabras_recuperadas_media": 0.9587,
-     "pico_sobre_limite": 0.36,
+     "palabras_recuperadas_media": 0.9497,
+     "pico_sobre_limite": 0.364,
      "revision": {
       "debe_y_fue": 0,
       "debe_y_no_fue": 2,
       "no_debe_y_fue": 0,
       "no_debe_y_no_fue": 0
      },
-     "segundos_mediana": 7.641,
-     "segundos_p95": 8.293,
+     "segundos_mediana": 8.306,
+     "segundos_p95": 8.384,
      "valores_errados": 1,
-     "wer_medio": 0.1145
+     "wer_medio": 0.1256
     },
     "color_papel_amarillo": {
      "campos": {
@@ -665,9 +665,9 @@
        "extraidos": 1
       }
      },
-     "cer_medio": 0.0097,
-     "cer_sin_tildes_medio": 0.0097,
-     "confianza_media": 0.9325,
+     "cer_medio": 0.0199,
+     "cer_sin_tildes_medio": 0.0199,
+     "confianza_media": 0.9334,
      "errores_confianza_alta": 0,
      "errores_silenciosos": 0,
      "exactitud_campos": 1.0,
@@ -679,29 +679,29 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 54.2,
-     "memoria_tesseract_pico_mb": 129.8,
-     "memoria_trabajador_pico_mb": 552.5,
-     "memoria_trabajador_residente_pico_mb": 184.5,
+     "memoria_pico_mb": 52.1,
+     "memoria_tesseract_pico_mb": 135.9,
+     "memoria_trabajador_pico_mb": 559.1,
+     "memoria_trabajador_residente_pico_mb": 190.8,
      "paginas": 2,
      "palabras_recuperadas_media": 0.9674,
-     "pico_sobre_limite": 0.36,
+     "pico_sobre_limite": 0.364,
      "revision": {
       "debe_y_fue": 0,
       "debe_y_no_fue": 0,
-      "no_debe_y_fue": 0,
-      "no_debe_y_no_fue": 2
+      "no_debe_y_fue": 1,
+      "no_debe_y_no_fue": 1
      },
-     "segundos_mediana": 8.119,
-     "segundos_p95": 9.105,
+     "segundos_mediana": 9.117,
+     "segundos_p95": 12.127,
      "valores_errados": 0,
-     "wer_medio": 0.0459
+     "wer_medio": 0.0627
     },
     "color_tinta_azul": {
      "campos": {
       "documento": {
        "correctos": 2,
-       "errados": 1,
+       "errados": 0,
        "esperados": 2,
        "exactitud": 1.0,
        "extraidos": 2
@@ -735,37 +735,37 @@
        "extraidos": 2
       }
      },
-     "cer_medio": 0.0155,
-     "cer_sin_tildes_medio": 0.0155,
-     "confianza_media": 0.9295,
-     "errores_confianza_alta": 1,
-     "errores_silenciosos": 1,
+     "cer_medio": 0.012,
+     "cer_sin_tildes_medio": 0.012,
+     "confianza_media": 0.9256,
+     "errores_confianza_alta": 0,
+     "errores_silenciosos": 0,
      "exactitud_campos": 1.0,
      "exactitud_extraccion": 1.0,
-     "lecturas_erradas": 1,
+     "lecturas_erradas": 0,
      "limite_trabajador_mb": 1536,
      "manuscritos": {
       "correctos": 0,
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 45.5,
-     "memoria_tesseract_pico_mb": 129.7,
-     "memoria_trabajador_pico_mb": 552.0,
-     "memoria_trabajador_residente_pico_mb": 184.0,
+     "memoria_pico_mb": 55.3,
+     "memoria_tesseract_pico_mb": 127.1,
+     "memoria_trabajador_pico_mb": 559.1,
+     "memoria_trabajador_residente_pico_mb": 190.3,
      "paginas": 2,
-     "palabras_recuperadas_media": 0.9744,
-     "pico_sobre_limite": 0.359,
+     "palabras_recuperadas_media": 0.9784,
+     "pico_sobre_limite": 0.364,
      "revision": {
       "debe_y_fue": 0,
-      "debe_y_no_fue": 1,
+      "debe_y_no_fue": 0,
       "no_debe_y_fue": 0,
-      "no_debe_y_no_fue": 1
+      "no_debe_y_no_fue": 2
      },
-     "segundos_mediana": 6.641,
-     "segundos_p95": 7.751,
-     "valores_errados": 1,
-     "wer_medio": 0.044
+     "segundos_mediana": 8.357,
+     "segundos_p95": 9.123,
+     "valores_errados": 0,
+     "wer_medio": 0.0328
     },
     "combinado_celular_con_sombra": {
      "campos": {
@@ -784,10 +784,10 @@
        "extraidos": 3
       },
       "nit": {
-       "correctos": 0,
+       "correctos": 1,
        "errados": 0,
        "esperados": 1,
-       "exactitud": 0.0,
+       "exactitud": 1.0,
        "extraidos": 0
       },
       "nombre": {
@@ -805,43 +805,43 @@
        "extraidos": 1
       }
      },
-     "cer_medio": 0.4953,
-     "cer_sin_tildes_medio": 0.4948,
-     "confianza_media": 0.81,
+     "cer_medio": 0.5062,
+     "cer_sin_tildes_medio": 0.5057,
+     "confianza_media": 0.8016,
      "errores_confianza_alta": 1,
      "errores_silenciosos": 1,
-     "exactitud_campos": 0.8571,
+     "exactitud_campos": 1.0,
      "exactitud_extraccion": 0.7143,
      "lecturas_erradas": 2,
      "limite_trabajador_mb": 1536,
      "manuscritos": {
-      "correctos": 1,
+      "correctos": 0,
       "esperados": 7,
-      "exactitud": 0.1429
+      "exactitud": 0.0
      },
-     "memoria_pico_mb": 47.4,
-     "memoria_tesseract_pico_mb": 204.6,
-     "memoria_trabajador_pico_mb": 939.3,
-     "memoria_trabajador_residente_pico_mb": 571.1,
+     "memoria_pico_mb": 62.2,
+     "memoria_tesseract_pico_mb": 118.2,
+     "memoria_trabajador_pico_mb": 951.7,
+     "memoria_trabajador_residente_pico_mb": 582.9,
      "paginas": 2,
-     "palabras_recuperadas_media": 0.5117,
-     "pico_sobre_limite": 0.612,
+     "palabras_recuperadas_media": 0.5083,
+     "pico_sobre_limite": 0.62,
      "revision": {
       "debe_y_fue": 1,
       "debe_y_no_fue": 1,
       "no_debe_y_fue": 0,
       "no_debe_y_no_fue": 0
      },
-     "segundos_mediana": 12.732,
-     "segundos_p95": 15.488,
+     "segundos_mediana": 16.66,
+     "segundos_p95": 20.726,
      "valores_errados": 0,
-     "wer_medio": 0.6172
+     "wer_medio": 0.648
     },
     "combinado_escaner_economico": {
      "campos": {
       "documento": {
        "correctos": 2,
-       "errados": 0,
+       "errados": 1,
        "esperados": 2,
        "exactitud": 1.0,
        "extraidos": 2
@@ -877,51 +877,51 @@
      },
      "cer_medio": 0.0793,
      "cer_sin_tildes_medio": 0.0793,
-     "confianza_media": 0.9173,
-     "errores_confianza_alta": 0,
-     "errores_silenciosos": 0,
+     "confianza_media": 0.9129,
+     "errores_confianza_alta": 1,
+     "errores_silenciosos": 1,
      "exactitud_campos": 1.0,
      "exactitud_extraccion": 1.0,
-     "lecturas_erradas": 0,
+     "lecturas_erradas": 1,
      "limite_trabajador_mb": 1536,
      "manuscritos": {
       "correctos": 0,
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 45.3,
-     "memoria_tesseract_pico_mb": 100.1,
-     "memoria_trabajador_pico_mb": 501.8,
-     "memoria_trabajador_residente_pico_mb": 132.8,
+     "memoria_pico_mb": 53.9,
+     "memoria_tesseract_pico_mb": 151.5,
+     "memoria_trabajador_pico_mb": 508.4,
+     "memoria_trabajador_residente_pico_mb": 141.0,
      "paginas": 2,
      "palabras_recuperadas_media": 0.9687,
-     "pico_sobre_limite": 0.327,
+     "pico_sobre_limite": 0.331,
      "revision": {
       "debe_y_fue": 0,
-      "debe_y_no_fue": 0,
+      "debe_y_no_fue": 1,
       "no_debe_y_fue": 0,
-      "no_debe_y_no_fue": 2
+      "no_debe_y_no_fue": 1
      },
-     "segundos_mediana": 8.204,
-     "segundos_p95": 8.581,
-     "valores_errados": 0,
-     "wer_medio": 0.1499
+     "segundos_mediana": 9.55,
+     "segundos_p95": 10.54,
+     "valores_errados": 1,
+     "wer_medio": 0.1471
     },
     "combinado_fax_de_fotocopia": {
      "campos": {
       "documento": {
        "correctos": 2,
-       "errados": 1,
+       "errados": 0,
        "esperados": 2,
        "exactitud": 1.0,
-       "extraidos": 1
+       "extraidos": 2
       },
       "fecha": {
-       "correctos": 4,
+       "correctos": 3,
        "errados": 0,
        "esperados": 4,
-       "exactitud": 1.0,
-       "extraidos": 4
+       "exactitud": 0.75,
+       "extraidos": 3
       },
       "nit": {
        "correctos": 1,
@@ -945,12 +945,12 @@
        "extraidos": 0
       }
      },
-     "cer_medio": 0.1029,
-     "cer_sin_tildes_medio": 0.1026,
-     "confianza_media": 0.885,
+     "cer_medio": 0.1045,
+     "cer_sin_tildes_medio": 0.1032,
+     "confianza_media": 0.8799,
      "errores_confianza_alta": 2,
      "errores_silenciosos": 1,
-     "exactitud_campos": 1.0,
+     "exactitud_campos": 0.9,
      "exactitud_extraccion": 0.8,
      "lecturas_erradas": 2,
      "limite_trabajador_mb": 1536,
@@ -959,23 +959,23 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 45.1,
-     "memoria_tesseract_pico_mb": 108.0,
-     "memoria_trabajador_pico_mb": 649.6,
-     "memoria_trabajador_residente_pico_mb": 273.0,
+     "memoria_pico_mb": 46.6,
+     "memoria_tesseract_pico_mb": 111.2,
+     "memoria_trabajador_pico_mb": 650.6,
+     "memoria_trabajador_residente_pico_mb": 276.9,
      "paginas": 2,
-     "palabras_recuperadas_media": 0.9136,
-     "pico_sobre_limite": 0.423,
+     "palabras_recuperadas_media": 0.8973,
+     "pico_sobre_limite": 0.424,
      "revision": {
       "debe_y_fue": 1,
       "debe_y_no_fue": 1,
       "no_debe_y_fue": 0,
       "no_debe_y_no_fue": 0
      },
-     "segundos_mediana": 10.105,
-     "segundos_p95": 12.115,
-     "valores_errados": 1,
-     "wer_medio": 0.2298
+     "segundos_mediana": 11.009,
+     "segundos_p95": 15.092,
+     "valores_errados": 0,
+     "wer_medio": 0.2466
     },
     "combinado_fotocopia_arrugada": {
      "campos": {
@@ -998,7 +998,7 @@
        "errados": 0,
        "esperados": 1,
        "exactitud": 1.0,
-       "extraidos": 1
+       "extraidos": 0
       },
       "nombre": {
        "correctos": 4,
@@ -1012,40 +1012,40 @@
        "errados": 0,
        "esperados": 2,
        "exactitud": 1.0,
-       "extraidos": 2
+       "extraidos": 1
       }
      },
-     "cer_medio": 0.2283,
-     "cer_sin_tildes_medio": 0.2261,
-     "confianza_media": 0.8873,
-     "errores_confianza_alta": 1,
+     "cer_medio": 0.0537,
+     "cer_sin_tildes_medio": 0.053,
+     "confianza_media": 0.8801,
+     "errores_confianza_alta": 0,
      "errores_silenciosos": 0,
      "exactitud_campos": 1.0,
-     "exactitud_extraccion": 0.8571,
-     "lecturas_erradas": 1,
+     "exactitud_extraccion": 0.7143,
+     "lecturas_erradas": 0,
      "limite_trabajador_mb": 1536,
      "manuscritos": {
       "correctos": 0,
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 51.0,
-     "memoria_tesseract_pico_mb": 201.2,
-     "memoria_trabajador_pico_mb": 848.0,
-     "memoria_trabajador_residente_pico_mb": 450.7,
+     "memoria_pico_mb": 65.3,
+     "memoria_tesseract_pico_mb": 199.9,
+     "memoria_trabajador_pico_mb": 871.9,
+     "memoria_trabajador_residente_pico_mb": 467.9,
      "paginas": 2,
-     "palabras_recuperadas_media": 0.9109,
-     "pico_sobre_limite": 0.552,
+     "palabras_recuperadas_media": 0.9269,
+     "pico_sobre_limite": 0.568,
      "revision": {
-      "debe_y_fue": 1,
+      "debe_y_fue": 0,
       "debe_y_no_fue": 0,
-      "no_debe_y_fue": 0,
-      "no_debe_y_no_fue": 1
+      "no_debe_y_fue": 2,
+      "no_debe_y_no_fue": 0
      },
-     "segundos_mediana": 24.642,
-     "segundos_p95": 32.238,
+     "segundos_mediana": 18.024,
+     "segundos_p95": 20.153,
      "valores_errados": 0,
-     "wer_medio": 0.3318
+     "wer_medio": 0.1744
     },
     "desenfoque_1": {
      "campos": {
@@ -1078,9 +1078,9 @@
        "extraidos": 1
       }
      },
-     "cer_medio": 0.0417,
-     "cer_sin_tildes_medio": 0.0417,
-     "confianza_media": 0.9176,
+     "cer_medio": 0.0453,
+     "cer_sin_tildes_medio": 0.0453,
+     "confianza_media": 0.9243,
      "errores_confianza_alta": 0,
      "errores_silenciosos": 0,
      "exactitud_campos": 1.0,
@@ -1092,23 +1092,23 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 51.6,
-     "memoria_tesseract_pico_mb": 129.3,
-     "memoria_trabajador_pico_mb": 553.6,
-     "memoria_trabajador_residente_pico_mb": 184.6,
+     "memoria_pico_mb": 53.9,
+     "memoria_tesseract_pico_mb": 127.7,
+     "memoria_trabajador_pico_mb": 560.0,
+     "memoria_trabajador_residente_pico_mb": 190.6,
      "paginas": 2,
-     "palabras_recuperadas_media": 0.9587,
-     "pico_sobre_limite": 0.36,
+     "palabras_recuperadas_media": 0.9391,
+     "pico_sobre_limite": 0.365,
      "revision": {
       "debe_y_fue": 0,
       "debe_y_no_fue": 0,
       "no_debe_y_fue": 0,
       "no_debe_y_no_fue": 2
      },
-     "segundos_mediana": 4.34,
-     "segundos_p95": 5.47,
+     "segundos_mediana": 8.706,
+     "segundos_p95": 9.683,
      "valores_errados": 0,
-     "wer_medio": 0.0776
+     "wer_medio": 0.0973
     },
     "desenfoque_2": {
      "campos": {
@@ -1155,9 +1155,9 @@
        "extraidos": 1
       }
      },
-     "cer_medio": 0.0415,
-     "cer_sin_tildes_medio": 0.0415,
-     "confianza_media": 0.9206,
+     "cer_medio": 0.041,
+     "cer_sin_tildes_medio": 0.041,
+     "confianza_media": 0.9235,
      "errores_confianza_alta": 0,
      "errores_silenciosos": 0,
      "exactitud_campos": 1.0,
@@ -1169,23 +1169,23 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 96.4,
-     "memoria_tesseract_pico_mb": 150.9,
-     "memoria_trabajador_pico_mb": 553.4,
-     "memoria_trabajador_residente_pico_mb": 184.2,
+     "memoria_pico_mb": 54.8,
+     "memoria_tesseract_pico_mb": 127.8,
+     "memoria_trabajador_pico_mb": 559.0,
+     "memoria_trabajador_residente_pico_mb": 190.2,
      "paginas": 2,
      "palabras_recuperadas_media": 0.9566,
-     "pico_sobre_limite": 0.36,
+     "pico_sobre_limite": 0.364,
      "revision": {
       "debe_y_fue": 0,
       "debe_y_no_fue": 0,
       "no_debe_y_fue": 0,
       "no_debe_y_no_fue": 2
      },
-     "segundos_mediana": 9.042,
-     "segundos_p95": 12.284,
+     "segundos_mediana": 11.201,
+     "segundos_p95": 11.33,
      "valores_errados": 0,
-     "wer_medio": 0.0734
+     "wer_medio": 0.0706
     },
     "desenfoque_3": {
      "campos": {
@@ -1225,9 +1225,9 @@
        "extraidos": 2
       }
      },
-     "cer_medio": 0.0321,
-     "cer_sin_tildes_medio": 0.0317,
-     "confianza_media": 0.9268,
+     "cer_medio": 0.0306,
+     "cer_sin_tildes_medio": 0.0306,
+     "confianza_media": 0.9425,
      "errores_confianza_alta": 0,
      "errores_silenciosos": 0,
      "exactitud_campos": 1.0,
@@ -1239,21 +1239,21 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 52.3,
-     "memoria_tesseract_pico_mb": 129.0,
-     "memoria_trabajador_pico_mb": 552.6,
-     "memoria_trabajador_residente_pico_mb": 183.7,
+     "memoria_pico_mb": 54.9,
+     "memoria_tesseract_pico_mb": 126.8,
+     "memoria_trabajador_pico_mb": 559.1,
+     "memoria_trabajador_residente_pico_mb": 190.0,
      "paginas": 2,
      "palabras_recuperadas_media": 0.9586,
-     "pico_sobre_limite": 0.36,
+     "pico_sobre_limite": 0.364,
      "revision": {
       "debe_y_fue": 0,
       "debe_y_no_fue": 0,
       "no_debe_y_fue": 0,
       "no_debe_y_no_fue": 2
      },
-     "segundos_mediana": 4.661,
-     "segundos_p95": 4.895,
+     "segundos_mediana": 10.973,
+     "segundos_p95": 12.04,
      "valores_errados": 0,
      "wer_medio": 0.0479
     },
@@ -1295,9 +1295,9 @@
        "extraidos": 0
       }
      },
-     "cer_medio": 0.7589,
-     "cer_sin_tildes_medio": 0.7551,
-     "confianza_media": 0.2999,
+     "cer_medio": 0.8321,
+     "cer_sin_tildes_medio": 0.8305,
+     "confianza_media": 0.3338,
      "errores_confianza_alta": 0,
      "errores_silenciosos": 0,
      "exactitud_campos": 0.0,
@@ -1309,23 +1309,23 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 61.7,
-     "memoria_tesseract_pico_mb": 113.5,
-     "memoria_trabajador_pico_mb": 736.3,
-     "memoria_trabajador_residente_pico_mb": 367.5,
+     "memoria_pico_mb": 82.6,
+     "memoria_tesseract_pico_mb": 135.5,
+     "memoria_trabajador_pico_mb": 734.8,
+     "memoria_trabajador_residente_pico_mb": 366.0,
      "paginas": 2,
-     "palabras_recuperadas_media": 0.0614,
-     "pico_sobre_limite": 0.479,
+     "palabras_recuperadas_media": 0.0228,
+     "pico_sobre_limite": 0.478,
      "revision": {
       "debe_y_fue": 2,
       "debe_y_no_fue": 0,
       "no_debe_y_fue": 0,
       "no_debe_y_no_fue": 0
      },
-     "segundos_mediana": 22.895,
-     "segundos_p95": 26.895,
+     "segundos_mediana": 34.614,
+     "segundos_p95": 38.455,
      "valores_errados": 0,
-     "wer_medio": 0.9928
+     "wer_medio": 0.9916
     },
     "fax_1": {
      "campos": {
@@ -1365,9 +1365,9 @@
        "extraidos": 2
       }
      },
-     "cer_medio": 0.2587,
-     "cer_sin_tildes_medio": 0.2567,
-     "confianza_media": 0.9162,
+     "cer_medio": 0.2649,
+     "cer_sin_tildes_medio": 0.2631,
+     "confianza_media": 0.9054,
      "errores_confianza_alta": 1,
      "errores_silenciosos": 1,
      "exactitud_campos": 1.0,
@@ -1379,23 +1379,23 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 44.9,
-     "memoria_tesseract_pico_mb": 130.6,
-     "memoria_trabajador_pico_mb": 499.6,
-     "memoria_trabajador_residente_pico_mb": 131.2,
+     "memoria_pico_mb": 45.8,
+     "memoria_tesseract_pico_mb": 132.4,
+     "memoria_trabajador_pico_mb": 516.2,
+     "memoria_trabajador_residente_pico_mb": 139.8,
      "paginas": 2,
-     "palabras_recuperadas_media": 0.9687,
-     "pico_sobre_limite": 0.325,
+     "palabras_recuperadas_media": 0.9645,
+     "pico_sobre_limite": 0.336,
      "revision": {
       "debe_y_fue": 0,
       "debe_y_no_fue": 1,
       "no_debe_y_fue": 0,
       "no_debe_y_no_fue": 1
      },
-     "segundos_mediana": 4.89,
-     "segundos_p95": 5.052,
+     "segundos_mediana": 6.79,
+     "segundos_p95": 7.055,
      "valores_errados": 0,
-     "wer_medio": 0.3636
+     "wer_medio": 0.3632
     },
     "fax_2": {
      "campos": {
@@ -1442,9 +1442,9 @@
        "extraidos": 1
       }
      },
-     "cer_medio": 0.024,
-     "cer_sin_tildes_medio": 0.0231,
-     "confianza_media": 0.9105,
+     "cer_medio": 0.0271,
+     "cer_sin_tildes_medio": 0.0257,
+     "confianza_media": 0.8991,
      "errores_confianza_alta": 0,
      "errores_silenciosos": 0,
      "exactitud_campos": 1.0,
@@ -1456,23 +1456,23 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 44.0,
-     "memoria_tesseract_pico_mb": 109.7,
-     "memoria_trabajador_pico_mb": 497.6,
-     "memoria_trabajador_residente_pico_mb": 128.7,
+     "memoria_pico_mb": 46.6,
+     "memoria_tesseract_pico_mb": 110.9,
+     "memoria_trabajador_pico_mb": 504.7,
+     "memoria_trabajador_residente_pico_mb": 135.6,
      "paginas": 3,
-     "palabras_recuperadas_media": 0.9494,
-     "pico_sobre_limite": 0.324,
+     "palabras_recuperadas_media": 0.9363,
+     "pico_sobre_limite": 0.329,
      "revision": {
       "debe_y_fue": 0,
       "debe_y_no_fue": 0,
-      "no_debe_y_fue": 2,
-      "no_debe_y_no_fue": 1
+      "no_debe_y_fue": 1,
+      "no_debe_y_no_fue": 2
      },
-     "segundos_mediana": 6.443,
-     "segundos_p95": 7.788,
+     "segundos_mediana": 7.616,
+     "segundos_p95": 8.558,
      "valores_errados": 0,
-     "wer_medio": 0.0893
+     "wer_medio": 0.0992
     },
     "fax_3": {
      "campos": {
@@ -1484,11 +1484,11 @@
        "extraidos": 3
       },
       "fecha": {
-       "correctos": 7,
-       "errados": 1,
+       "correctos": 8,
+       "errados": 0,
        "esperados": 9,
-       "exactitud": 0.7778,
-       "extraidos": 7
+       "exactitud": 0.8889,
+       "extraidos": 8
       },
       "nit": {
        "correctos": 1,
@@ -1498,11 +1498,11 @@
        "extraidos": 0
       },
       "nombre": {
-       "correctos": 4,
+       "correctos": 5,
        "errados": 0,
        "esperados": 6,
-       "exactitud": 0.6667,
-       "extraidos": 4
+       "exactitud": 0.8333,
+       "extraidos": 5
       },
       "radicado": {
        "correctos": 1,
@@ -1519,37 +1519,37 @@
        "extraidos": 1
       }
      },
-     "cer_medio": 0.1393,
-     "cer_sin_tildes_medio": 0.1381,
-     "confianza_media": 0.8825,
-     "errores_confianza_alta": 3,
-     "errores_silenciosos": 2,
-     "exactitud_campos": 0.76,
-     "exactitud_extraccion": 0.64,
-     "lecturas_erradas": 3,
+     "cer_medio": 0.1355,
+     "cer_sin_tildes_medio": 0.1338,
+     "confianza_media": 0.8705,
+     "errores_confianza_alta": 2,
+     "errores_silenciosos": 1,
+     "exactitud_campos": 0.84,
+     "exactitud_extraccion": 0.72,
+     "lecturas_erradas": 2,
      "limite_trabajador_mb": 1536,
      "manuscritos": {
       "correctos": 0,
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 45.2,
-     "memoria_tesseract_pico_mb": 142.5,
-     "memoria_trabajador_pico_mb": 649.6,
-     "memoria_trabajador_residente_pico_mb": 273.7,
+     "memoria_pico_mb": 54.7,
+     "memoria_tesseract_pico_mb": 115.4,
+     "memoria_trabajador_pico_mb": 652.4,
+     "memoria_trabajador_residente_pico_mb": 277.4,
      "paginas": 4,
-     "palabras_recuperadas_media": 0.8887,
-     "pico_sobre_limite": 0.423,
+     "palabras_recuperadas_media": 0.8804,
+     "pico_sobre_limite": 0.425,
      "revision": {
       "debe_y_fue": 1,
-      "debe_y_no_fue": 2,
-      "no_debe_y_fue": 0,
-      "no_debe_y_no_fue": 1
+      "debe_y_no_fue": 1,
+      "no_debe_y_fue": 2,
+      "no_debe_y_no_fue": 0
      },
-     "segundos_mediana": 3.792,
-     "segundos_p95": 9.158,
-     "valores_errados": 1,
-     "wer_medio": 0.2497
+     "segundos_mediana": 8.928,
+     "segundos_p95": 15.64,
+     "valores_errados": 0,
+     "wer_medio": 0.2568
     },
     "fax_4": {
      "campos": {
@@ -1589,10 +1589,10 @@
        "extraidos": 0
       }
      },
-     "cer_medio": 0.9041,
-     "cer_sin_tildes_medio": 0.9029,
-     "confianza_media": 0.5612,
-     "errores_confianza_alta": 1,
+     "cer_medio": 0.9291,
+     "cer_sin_tildes_medio": 0.928,
+     "confianza_media": 0.448,
+     "errores_confianza_alta": 0,
      "errores_silenciosos": 0,
      "exactitud_campos": 0.0,
      "exactitud_extraccion": 0.0,
@@ -1603,23 +1603,23 @@
       "esperados": 7,
       "exactitud": 0.0
      },
-     "memoria_pico_mb": 45.7,
-     "memoria_tesseract_pico_mb": 109.6,
-     "memoria_trabajador_pico_mb": 659.8,
-     "memoria_trabajador_residente_pico_mb": 255.5,
+     "memoria_pico_mb": 47.3,
+     "memoria_tesseract_pico_mb": 112.3,
+     "memoria_trabajador_pico_mb": 668.8,
+     "memoria_trabajador_residente_pico_mb": 262.9,
      "paginas": 2,
-     "palabras_recuperadas_media": 0.0183,
-     "pico_sobre_limite": 0.43,
+     "palabras_recuperadas_media": 0.0245,
+     "pico_sobre_limite": 0.435,
      "revision": {
       "debe_y_fue": 2,
       "debe_y_no_fue": 0,
       "no_debe_y_fue": 0,
       "no_debe_y_no_fue": 0
      },
-     "segundos_mediana": 10.264,
-     "segundos_p95": 11.465,
+     "segundos_mediana": 17.117,
+     "segundos_p95": 19.183,
      "valores_errados": 0,
-     "wer_medio": 0.9918
+     "wer_medio": 0.9812
     },
     "foto_celular_1": {
      "campos": {
@@ -1632,7 +1632,7 @@
       },
       "fecha": {
        "correctos": 3,
-       "errados": 2,
+       "errados": 1,
        "esperados": 3,
        "exactitud": 1.0,
        "extraidos": 3
@@ -1659,9 +1659,9 @@
        "extraidos": 1
       }
      },
-     "cer_medio": 0.0677,
-     "cer_sin_tildes_medio": 0.0672,
-     "confianza_media": 0.8785,
+     "cer_medio": 0.0672,
+     "cer_sin_tildes_medio": 0.0667,
+     "confianza_media": 0.8841,
      "errores_confianza_alta": 1,
      "errores_silenciosos": 0,
      "exactitud_campos": 1.0,
@@ -1673,23 +1673,23 @@
       "esperados": 7,
       "exactitud": 0.2857
      },
-     "memoria_pico_mb": 47.9,
-     "memoria_tesseract_pico_mb": 119.6,
-     "memoria_trabajador_pico_mb": 925.9,
-     "memoria_trabajador_residente_pico_mb": 526.0,
+     "memoria_pico_mb": 60.7,
+     "memoria_tesseract_pico_mb": 122.2,
+     "memoria_trabajador_pico_mb": 935.1,
+     "memoria_trabajador_residente_pico_mb": 534.1,
      "paginas": 2,
-     "palabras_recuperadas_media": 0.9053,
-     "pico_sobre_limite": 0.603,
+     "palabras_recuperadas_media": 0.9144,
+     "pico_sobre_limite": 0.609,
      "revision": {
       "debe_y_fue": 1,
       "debe_y_no_fue": 0,
       "no_debe_y_fue": 0,
       "no_debe_y_no_fue": 1
      },
-     "segundos_mediana": 18.213,
-     "segundos_p95": 24.254,
-     "valores_errados": 2,
-     "wer_medio": 0.1703
+     "segundos_mediana": 24.399,
+     "segundos_p95": 30.141,
+     "valores_errados": 1,
+     "wer_medio": 0.1546
     },
     "foto_celular_2": {
      "campos": {
@@ -1722,9 +1722,9 @@
        "extraidos": 1
       }
      },
-     "cer_medio": 0.092,
-     "cer_sin_tildes_medio": 0.0909,
-     "confianza_media": 0.8983,
+     "cer_medio": 0.0838,
+     "cer_sin_tildes_medio": 0.0827,
+     "confianza_media": 0.9117,
      "errores_confianza_alta": 1,
      "errores_silenciosos": 1,
      "exactitud_campos": 1.0,
@@ -1736,23 +1736,23 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 48.1,
-     "memoria_tesseract_pico_mb": 121.9,
-     "memoria_trabajador_pico_mb": 897.2,
-     "memoria_trabajador_residente_pico_mb": 496.7,
+     "memoria_pico_mb": 59.9,
+     "memoria_tesseract_pico_mb": 117.4,
+     "memoria_trabajador_pico_mb": 725.3,
+     "memoria_trabajador_residente_pico_mb": 325.0,
      "paginas": 2,
-     "palabras_recuperadas_media": 0.9399,
-     "pico_sobre_limite": 0.584,
+     "palabras_recuperadas_media": 0.9027,
+     "pico_sobre_limite": 0.472,
      "revision": {
       "debe_y_fue": 0,
       "debe_y_no_fue": 1,
-      "no_debe_y_fue": 1,
-      "no_debe_y_no_fue": 0
+      "no_debe_y_fue": 0,
+      "no_debe_y_no_fue": 1
      },
-     "segundos_mediana": 10.702,
-     "segundos_p95": 11.976,
+     "segundos_mediana": 7.718,
+     "segundos_p95": 8.45,
      "valores_errados": 0,
-     "wer_medio": 0.1806
+     "wer_medio": 0.1954
     },
     "foto_celular_3": {
      "campos": {
@@ -1799,9 +1799,9 @@
        "extraidos": 1
       }
      },
-     "cer_medio": 0.3037,
-     "cer_sin_tildes_medio": 0.3029,
-     "confianza_media": 0.8864,
+     "cer_medio": 0.2991,
+     "cer_sin_tildes_medio": 0.2984,
+     "confianza_media": 0.8894,
      "errores_confianza_alta": 2,
      "errores_silenciosos": 1,
      "exactitud_campos": 0.75,
@@ -1813,23 +1813,23 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 48.6,
-     "memoria_tesseract_pico_mb": 121.8,
-     "memoria_trabajador_pico_mb": 754.7,
-     "memoria_trabajador_residente_pico_mb": 354.7,
+     "memoria_pico_mb": 59.3,
+     "memoria_tesseract_pico_mb": 121.5,
+     "memoria_trabajador_pico_mb": 761.1,
+     "memoria_trabajador_residente_pico_mb": 360.9,
      "paginas": 2,
-     "palabras_recuperadas_media": 0.8262,
-     "pico_sobre_limite": 0.491,
+     "palabras_recuperadas_media": 0.8266,
+     "pico_sobre_limite": 0.496,
      "revision": {
       "debe_y_fue": 1,
       "debe_y_no_fue": 1,
       "no_debe_y_fue": 0,
       "no_debe_y_no_fue": 0
      },
-     "segundos_mediana": 15.029,
-     "segundos_p95": 21.415,
+     "segundos_mediana": 21.134,
+     "segundos_p95": 27.835,
      "valores_errados": 1,
-     "wer_medio": 0.4985
+     "wer_medio": 0.5085
     },
     "foto_celular_4": {
      "campos": {
@@ -1869,9 +1869,9 @@
        "extraidos": 0
       }
      },
-     "cer_medio": 0.8756,
-     "cer_sin_tildes_medio": 0.8734,
-     "confianza_media": 0.4243,
+     "cer_medio": 0.8871,
+     "cer_sin_tildes_medio": 0.8851,
+     "confianza_media": 0.3954,
      "errores_confianza_alta": 0,
      "errores_silenciosos": 0,
      "exactitud_campos": 0.0,
@@ -1883,23 +1883,23 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 49.4,
-     "memoria_tesseract_pico_mb": 137.3,
-     "memoria_trabajador_pico_mb": 1190.4,
-     "memoria_trabajador_residente_pico_mb": 821.8,
+     "memoria_pico_mb": 89.5,
+     "memoria_tesseract_pico_mb": 147.4,
+     "memoria_trabajador_pico_mb": 1182.4,
+     "memoria_trabajador_residente_pico_mb": 813.8,
      "paginas": 2,
-     "palabras_recuperadas_media": 0.0499,
-     "pico_sobre_limite": 0.775,
+     "palabras_recuperadas_media": 0.0578,
+     "pico_sobre_limite": 0.77,
      "revision": {
       "debe_y_fue": 2,
       "debe_y_no_fue": 0,
       "no_debe_y_fue": 0,
       "no_debe_y_no_fue": 0
      },
-     "segundos_mediana": 31.189,
-     "segundos_p95": 51.491,
+     "segundos_mediana": 43.632,
+     "segundos_p95": 68.533,
      "valores_errados": 0,
-     "wer_medio": 0.9564
+     "wer_medio": 0.9485
     },
     "fotocopia_1": {
      "campos": {
@@ -1939,9 +1939,9 @@
        "extraidos": 2
       }
      },
-     "cer_medio": 0.0561,
-     "cer_sin_tildes_medio": 0.0561,
-     "confianza_media": 0.9301,
+     "cer_medio": 0.0606,
+     "cer_sin_tildes_medio": 0.0606,
+     "confianza_media": 0.9329,
      "errores_confianza_alta": 1,
      "errores_silenciosos": 1,
      "exactitud_campos": 1.0,
@@ -1953,29 +1953,29 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 48.5,
-     "memoria_tesseract_pico_mb": 141.8,
-     "memoria_trabajador_pico_mb": 631.6,
-     "memoria_trabajador_residente_pico_mb": 233.3,
+     "memoria_pico_mb": 66.6,
+     "memoria_tesseract_pico_mb": 144.6,
+     "memoria_trabajador_pico_mb": 676.6,
+     "memoria_trabajador_residente_pico_mb": 280.9,
      "paginas": 4,
-     "palabras_recuperadas_media": 0.9546,
-     "pico_sobre_limite": 0.411,
+     "palabras_recuperadas_media": 0.9487,
+     "pico_sobre_limite": 0.44,
      "revision": {
       "debe_y_fue": 0,
       "debe_y_no_fue": 1,
-      "no_debe_y_fue": 1,
-      "no_debe_y_no_fue": 2
+      "no_debe_y_fue": 2,
+      "no_debe_y_no_fue": 1
      },
-     "segundos_mediana": 5.625,
-     "segundos_p95": 6.602,
+     "segundos_mediana": 7.062,
+     "segundos_p95": 17.391,
      "valores_errados": 0,
-     "wer_medio": 0.1162
+     "wer_medio": 0.1208
     },
     "fotocopia_2": {
      "campos": {
       "documento": {
        "correctos": 3,
-       "errados": 1,
+       "errados": 0,
        "esperados": 3,
        "exactitud": 1.0,
        "extraidos": 3
@@ -2016,9 +2016,9 @@
        "extraidos": 1
       }
      },
-     "cer_medio": 0.0423,
-     "cer_sin_tildes_medio": 0.0419,
-     "confianza_media": 0.9223,
+     "cer_medio": 0.0445,
+     "cer_sin_tildes_medio": 0.0437,
+     "confianza_media": 0.921,
      "errores_confianza_alta": 1,
      "errores_silenciosos": 0,
      "exactitud_campos": 1.0,
@@ -2030,23 +2030,23 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 59.3,
-     "memoria_tesseract_pico_mb": 130.3,
-     "memoria_trabajador_pico_mb": 636.1,
-     "memoria_trabajador_residente_pico_mb": 235.3,
+     "memoria_pico_mb": 68.9,
+     "memoria_tesseract_pico_mb": 130.2,
+     "memoria_trabajador_pico_mb": 643.6,
+     "memoria_trabajador_residente_pico_mb": 245.0,
      "paginas": 3,
-     "palabras_recuperadas_media": 0.9502,
-     "pico_sobre_limite": 0.414,
+     "palabras_recuperadas_media": 0.9543,
+     "pico_sobre_limite": 0.419,
      "revision": {
       "debe_y_fue": 1,
       "debe_y_no_fue": 0,
-      "no_debe_y_fue": 1,
-      "no_debe_y_no_fue": 1
+      "no_debe_y_fue": 0,
+      "no_debe_y_no_fue": 2
      },
-     "segundos_mediana": 7.587,
-     "segundos_p95": 7.859,
-     "valores_errados": 1,
-     "wer_medio": 0.094
+     "segundos_mediana": 9.533,
+     "segundos_p95": 11.129,
+     "valores_errados": 0,
+     "wer_medio": 0.0849
     },
     "fotocopia_3": {
      "campos": {
@@ -2086,9 +2086,9 @@
        "extraidos": 2
       }
      },
-     "cer_medio": 0.0103,
-     "cer_sin_tildes_medio": 0.0103,
-     "confianza_media": 0.9242,
+     "cer_medio": 0.012,
+     "cer_sin_tildes_medio": 0.012,
+     "confianza_media": 0.9235,
      "errores_confianza_alta": 0,
      "errores_silenciosos": 0,
      "exactitud_campos": 1.0,
@@ -2100,23 +2100,23 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 45.9,
-     "memoria_tesseract_pico_mb": 131.4,
-     "memoria_trabajador_pico_mb": 615.6,
-     "memoria_trabajador_residente_pico_mb": 249.2,
+     "memoria_pico_mb": 65.5,
+     "memoria_tesseract_pico_mb": 133.3,
+     "memoria_trabajador_pico_mb": 622.0,
+     "memoria_trabajador_residente_pico_mb": 254.9,
      "paginas": 3,
      "palabras_recuperadas_media": 0.9758,
-     "pico_sobre_limite": 0.401,
+     "pico_sobre_limite": 0.405,
      "revision": {
       "debe_y_fue": 0,
       "debe_y_no_fue": 0,
       "no_debe_y_fue": 1,
       "no_debe_y_no_fue": 2
      },
-     "segundos_mediana": 5.685,
-     "segundos_p95": 12.298,
+     "segundos_mediana": 10.931,
+     "segundos_p95": 13.292,
      "valores_errados": 0,
-     "wer_medio": 0.0347
+     "wer_medio": 0.039
     },
     "fotocopia_4": {
      "campos": {
@@ -2156,9 +2156,9 @@
        "extraidos": 0
       }
      },
-     "cer_medio": 0.8942,
-     "cer_sin_tildes_medio": 0.8935,
-     "confianza_media": 0.2982,
+     "cer_medio": 0.999,
+     "cer_sin_tildes_medio": 0.999,
+     "confianza_media": 0.315,
      "errores_confianza_alta": 0,
      "errores_silenciosos": 0,
      "exactitud_campos": 0.0,
@@ -2170,21 +2170,21 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 69.4,
-     "memoria_tesseract_pico_mb": 135.5,
-     "memoria_trabajador_pico_mb": 858.4,
-     "memoria_trabajador_residente_pico_mb": 486.2,
+     "memoria_pico_mb": 90.7,
+     "memoria_tesseract_pico_mb": 150.0,
+     "memoria_trabajador_pico_mb": 810.4,
+     "memoria_trabajador_residente_pico_mb": 437.3,
      "paginas": 2,
-     "palabras_recuperadas_media": 0.012,
-     "pico_sobre_limite": 0.559,
+     "palabras_recuperadas_media": 0.0,
+     "pico_sobre_limite": 0.528,
      "revision": {
       "debe_y_fue": 2,
       "debe_y_no_fue": 0,
       "no_debe_y_fue": 0,
       "no_debe_y_no_fue": 0
      },
-     "segundos_mediana": 25.703,
-     "segundos_p95": 28.951,
+     "segundos_mediana": 33.437,
+     "segundos_p95": 45.762,
      "valores_errados": 0,
      "wer_medio": 1.0
     },
@@ -2226,9 +2226,9 @@
        "extraidos": 1
       }
      },
-     "cer_medio": 0.0645,
-     "cer_sin_tildes_medio": 0.0645,
-     "confianza_media": 0.9275,
+     "cer_medio": 0.0648,
+     "cer_sin_tildes_medio": 0.0648,
+     "confianza_media": 0.9281,
      "errores_confianza_alta": 0,
      "errores_silenciosos": 0,
      "exactitud_campos": 1.0,
@@ -2240,23 +2240,23 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 98.5,
-     "memoria_tesseract_pico_mb": 151.5,
-     "memoria_trabajador_pico_mb": 556.3,
-     "memoria_trabajador_residente_pico_mb": 188.2,
+     "memoria_pico_mb": 54.8,
+     "memoria_tesseract_pico_mb": 130.5,
+     "memoria_trabajador_pico_mb": 563.8,
+     "memoria_trabajador_residente_pico_mb": 194.4,
      "paginas": 2,
-     "palabras_recuperadas_media": 0.9093,
-     "pico_sobre_limite": 0.362,
+     "palabras_recuperadas_media": 0.9084,
+     "pico_sobre_limite": 0.367,
      "revision": {
       "debe_y_fue": 0,
       "debe_y_no_fue": 0,
       "no_debe_y_fue": 0,
       "no_debe_y_no_fue": 2
      },
-     "segundos_mediana": 10.224,
-     "segundos_p95": 13.965,
+     "segundos_mediana": 9.372,
+     "segundos_p95": 10.84,
      "valores_errados": 0,
-     "wer_medio": 0.1111
+     "wer_medio": 0.1131
     },
     "inclinacion_2": {
      "campos": {
@@ -2296,37 +2296,37 @@
        "extraidos": 1
       }
      },
-     "cer_medio": 0.0609,
-     "cer_sin_tildes_medio": 0.0609,
-     "confianza_media": 0.9022,
-     "errores_confianza_alta": 1,
+     "cer_medio": 0.0471,
+     "cer_sin_tildes_medio": 0.0451,
+     "confianza_media": 0.8966,
+     "errores_confianza_alta": 0,
      "errores_silenciosos": 0,
      "exactitud_campos": 1.0,
      "exactitud_extraccion": 0.8571,
-     "lecturas_erradas": 1,
+     "lecturas_erradas": 0,
      "limite_trabajador_mb": 1536,
      "manuscritos": {
       "correctos": 0,
       "esperados": 7,
       "exactitud": 0.0
      },
-     "memoria_pico_mb": 54.4,
-     "memoria_tesseract_pico_mb": 148.3,
-     "memoria_trabajador_pico_mb": 862.0,
-     "memoria_trabajador_residente_pico_mb": 493.5,
+     "memoria_pico_mb": 57.4,
+     "memoria_tesseract_pico_mb": 146.1,
+     "memoria_trabajador_pico_mb": 856.8,
+     "memoria_trabajador_residente_pico_mb": 487.4,
      "paginas": 2,
-     "palabras_recuperadas_media": 0.9071,
-     "pico_sobre_limite": 0.561,
+     "palabras_recuperadas_media": 0.9038,
+     "pico_sobre_limite": 0.558,
      "revision": {
       "debe_y_fue": 1,
       "debe_y_no_fue": 0,
       "no_debe_y_fue": 0,
       "no_debe_y_no_fue": 1
      },
-     "segundos_mediana": 15.377,
-     "segundos_p95": 20.134,
+     "segundos_mediana": 20.377,
+     "segundos_p95": 27.788,
      "valores_errados": 0,
-     "wer_medio": 0.1745
+     "wer_medio": 0.1331
     },
     "inclinacion_3": {
      "campos": {
@@ -2359,9 +2359,9 @@
        "extraidos": 1
       }
      },
-     "cer_medio": 0.0252,
-     "cer_sin_tildes_medio": 0.0252,
-     "confianza_media": 0.9121,
+     "cer_medio": 0.0343,
+     "cer_sin_tildes_medio": 0.0343,
+     "confianza_media": 0.9255,
      "errores_confianza_alta": 0,
      "errores_silenciosos": 0,
      "exactitud_campos": 1.0,
@@ -2373,23 +2373,23 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 57.9,
-     "memoria_tesseract_pico_mb": 172.4,
-     "memoria_trabajador_pico_mb": 583.3,
-     "memoria_trabajador_residente_pico_mb": 214.7,
+     "memoria_pico_mb": 59.4,
+     "memoria_tesseract_pico_mb": 169.7,
+     "memoria_trabajador_pico_mb": 589.3,
+     "memoria_trabajador_residente_pico_mb": 220.1,
      "paginas": 2,
-     "palabras_recuperadas_media": 0.9607,
-     "pico_sobre_limite": 0.38,
+     "palabras_recuperadas_media": 0.9259,
+     "pico_sobre_limite": 0.384,
      "revision": {
       "debe_y_fue": 0,
       "debe_y_no_fue": 0,
       "no_debe_y_fue": 0,
       "no_debe_y_no_fue": 2
      },
-     "segundos_mediana": 8.752,
-     "segundos_p95": 9.593,
+     "segundos_mediana": 17.143,
+     "segundos_p95": 21.011,
      "valores_errados": 0,
-     "wer_medio": 0.0566
+     "wer_medio": 0.089
     },
     "inclinacion_4": {
      "campos": {
@@ -2436,37 +2436,37 @@
        "extraidos": 1
       }
      },
-     "cer_medio": 0.0796,
-     "cer_sin_tildes_medio": 0.0796,
-     "confianza_media": 0.9064,
-     "errores_confianza_alta": 1,
+     "cer_medio": 0.0561,
+     "cer_sin_tildes_medio": 0.0561,
+     "confianza_media": 0.915,
+     "errores_confianza_alta": 0,
      "errores_silenciosos": 0,
      "exactitud_campos": 1.0,
      "exactitud_extraccion": 1.0,
-     "lecturas_erradas": 1,
+     "lecturas_erradas": 0,
      "limite_trabajador_mb": 1536,
      "manuscritos": {
       "correctos": 0,
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 53.4,
-     "memoria_tesseract_pico_mb": 112.4,
-     "memoria_trabajador_pico_mb": 606.5,
-     "memoria_trabajador_residente_pico_mb": 234.6,
+     "memoria_pico_mb": 56.6,
+     "memoria_tesseract_pico_mb": 117.8,
+     "memoria_trabajador_pico_mb": 656.5,
+     "memoria_trabajador_residente_pico_mb": 287.6,
      "paginas": 2,
-     "palabras_recuperadas_media": 0.951,
-     "pico_sobre_limite": 0.395,
+     "palabras_recuperadas_media": 0.9559,
+     "pico_sobre_limite": 0.427,
      "revision": {
-      "debe_y_fue": 1,
+      "debe_y_fue": 0,
       "debe_y_no_fue": 0,
       "no_debe_y_fue": 0,
-      "no_debe_y_no_fue": 1
+      "no_debe_y_no_fue": 2
      },
-     "segundos_mediana": 12.956,
-     "segundos_p95": 14.123,
+     "segundos_mediana": 24.606,
+     "segundos_p95": 27.535,
      "valores_errados": 0,
-     "wer_medio": 0.1708
+     "wer_medio": 0.1094
     },
     "invertido": {
      "campos": {
@@ -2506,9 +2506,9 @@
        "extraidos": 1
       }
      },
-     "cer_medio": 0.0575,
-     "cer_sin_tildes_medio": 0.057,
-     "confianza_media": 0.9358,
+     "cer_medio": 0.0572,
+     "cer_sin_tildes_medio": 0.0572,
+     "confianza_media": 0.9208,
      "errores_confianza_alta": 0,
      "errores_silenciosos": 0,
      "exactitud_campos": 1.0,
@@ -2520,23 +2520,23 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 46.2,
-     "memoria_tesseract_pico_mb": 113.2,
-     "memoria_trabajador_pico_mb": 571.3,
-     "memoria_trabajador_residente_pico_mb": 202.2,
+     "memoria_pico_mb": 56.3,
+     "memoria_tesseract_pico_mb": 115.5,
+     "memoria_trabajador_pico_mb": 578.4,
+     "memoria_trabajador_residente_pico_mb": 208.6,
      "paginas": 2,
-     "palabras_recuperadas_media": 0.9315,
-     "pico_sobre_limite": 0.372,
+     "palabras_recuperadas_media": 0.9324,
+     "pico_sobre_limite": 0.377,
      "revision": {
       "debe_y_fue": 0,
       "debe_y_no_fue": 0,
       "no_debe_y_fue": 0,
       "no_debe_y_no_fue": 2
      },
-     "segundos_mediana": 8.623,
-     "segundos_p95": 10.873,
+     "segundos_mediana": 11.115,
+     "segundos_p95": 14.31,
      "valores_errados": 0,
-     "wer_medio": 0.1361
+     "wer_medio": 0.1289
     },
     "jpeg_1": {
      "campos": {
@@ -2569,9 +2569,9 @@
        "extraidos": 1
       }
      },
-     "cer_medio": 0.0601,
-     "cer_sin_tildes_medio": 0.0601,
-     "confianza_media": 0.9268,
+     "cer_medio": 0.0455,
+     "cer_sin_tildes_medio": 0.0455,
+     "confianza_media": 0.9164,
      "errores_confianza_alta": 0,
      "errores_silenciosos": 0,
      "exactitud_campos": 1.0,
@@ -2583,23 +2583,23 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 49.1,
-     "memoria_tesseract_pico_mb": 129.6,
-     "memoria_trabajador_pico_mb": 593.4,
-     "memoria_trabajador_residente_pico_mb": 225.4,
+     "memoria_pico_mb": 50.5,
+     "memoria_tesseract_pico_mb": 127.3,
+     "memoria_trabajador_pico_mb": 600.1,
+     "memoria_trabajador_residente_pico_mb": 231.4,
      "paginas": 2,
-     "palabras_recuperadas_media": 0.9426,
-     "pico_sobre_limite": 0.386,
+     "palabras_recuperadas_media": 0.9304,
+     "pico_sobre_limite": 0.391,
      "revision": {
       "debe_y_fue": 0,
       "debe_y_no_fue": 0,
       "no_debe_y_fue": 0,
       "no_debe_y_no_fue": 2
      },
-     "segundos_mediana": 5.329,
-     "segundos_p95": 5.588,
+     "segundos_mediana": 8.101,
+     "segundos_p95": 8.236,
      "valores_errados": 0,
-     "wer_medio": 0.0693
+     "wer_medio": 0.0815
     },
     "jpeg_2": {
      "campos": {
@@ -2646,43 +2646,43 @@
        "extraidos": 1
       }
      },
-     "cer_medio": 0.0538,
-     "cer_sin_tildes_medio": 0.0533,
-     "confianza_media": 0.9188,
-     "errores_confianza_alta": 0,
-     "errores_silenciosos": 0,
+     "cer_medio": 0.0873,
+     "cer_sin_tildes_medio": 0.0869,
+     "confianza_media": 0.9163,
+     "errores_confianza_alta": 1,
+     "errores_silenciosos": 1,
      "exactitud_campos": 1.0,
      "exactitud_extraccion": 1.0,
-     "lecturas_erradas": 0,
+     "lecturas_erradas": 1,
      "limite_trabajador_mb": 1536,
      "manuscritos": {
       "correctos": 0,
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 89.0,
-     "memoria_tesseract_pico_mb": 148.8,
-     "memoria_trabajador_pico_mb": 552.1,
-     "memoria_trabajador_residente_pico_mb": 183.9,
+     "memoria_pico_mb": 48.1,
+     "memoria_tesseract_pico_mb": 128.3,
+     "memoria_trabajador_pico_mb": 559.1,
+     "memoria_trabajador_residente_pico_mb": 190.3,
      "paginas": 2,
      "palabras_recuperadas_media": 0.9506,
-     "pico_sobre_limite": 0.359,
+     "pico_sobre_limite": 0.364,
      "revision": {
       "debe_y_fue": 0,
-      "debe_y_no_fue": 0,
+      "debe_y_no_fue": 1,
       "no_debe_y_fue": 0,
-      "no_debe_y_no_fue": 2
+      "no_debe_y_no_fue": 1
      },
-     "segundos_mediana": 10.441,
-     "segundos_p95": 14.247,
+     "segundos_mediana": 10.584,
+     "segundos_p95": 11.303,
      "valores_errados": 0,
-     "wer_medio": 0.1043
+     "wer_medio": 0.1208
     },
     "jpeg_3": {
      "campos": {
       "documento": {
        "correctos": 2,
-       "errados": 1,
+       "errados": 0,
        "esperados": 2,
        "exactitud": 1.0,
        "extraidos": 2
@@ -2718,35 +2718,35 @@
      },
      "cer_medio": 0.0314,
      "cer_sin_tildes_medio": 0.0314,
-     "confianza_media": 0.9377,
-     "errores_confianza_alta": 1,
-     "errores_silenciosos": 1,
+     "confianza_media": 0.9327,
+     "errores_confianza_alta": 0,
+     "errores_silenciosos": 0,
      "exactitud_campos": 1.0,
      "exactitud_extraccion": 1.0,
-     "lecturas_erradas": 1,
+     "lecturas_erradas": 0,
      "limite_trabajador_mb": 1536,
      "manuscritos": {
       "correctos": 0,
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 51.0,
-     "memoria_tesseract_pico_mb": 129.6,
-     "memoria_trabajador_pico_mb": 551.9,
-     "memoria_trabajador_residente_pico_mb": 183.4,
+     "memoria_pico_mb": 52.1,
+     "memoria_tesseract_pico_mb": 128.1,
+     "memoria_trabajador_pico_mb": 559.1,
+     "memoria_trabajador_residente_pico_mb": 190.2,
      "paginas": 2,
-     "palabras_recuperadas_media": 0.9576,
-     "pico_sobre_limite": 0.359,
+     "palabras_recuperadas_media": 0.9616,
+     "pico_sobre_limite": 0.364,
      "revision": {
       "debe_y_fue": 0,
-      "debe_y_no_fue": 1,
+      "debe_y_no_fue": 0,
       "no_debe_y_fue": 0,
-      "no_debe_y_no_fue": 1
+      "no_debe_y_no_fue": 2
      },
-     "segundos_mediana": 5.863,
-     "segundos_p95": 7.112,
-     "valores_errados": 1,
-     "wer_medio": 0.0511
+     "segundos_mediana": 9.713,
+     "segundos_p95": 10.447,
+     "valores_errados": 0,
+     "wer_medio": 0.0472
     },
     "jpeg_4": {
      "campos": {
@@ -2786,9 +2786,9 @@
        "extraidos": 0
       }
      },
-     "cer_medio": 0.7105,
-     "cer_sin_tildes_medio": 0.7046,
-     "confianza_media": 0.1726,
+     "cer_medio": 0.637,
+     "cer_sin_tildes_medio": 0.6354,
+     "confianza_media": 0.2282,
      "errores_confianza_alta": 0,
      "errores_silenciosos": 0,
      "exactitud_campos": 0.0,
@@ -2800,12 +2800,12 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 46.3,
-     "memoria_tesseract_pico_mb": 138.7,
-     "memoria_trabajador_pico_mb": 532.4,
-     "memoria_trabajador_residente_pico_mb": 164.1,
+     "memoria_pico_mb": 77.4,
+     "memoria_tesseract_pico_mb": 170.8,
+     "memoria_trabajador_pico_mb": 532.3,
+     "memoria_trabajador_residente_pico_mb": 163.3,
      "paginas": 2,
-     "palabras_recuperadas_media": 0.0781,
+     "palabras_recuperadas_media": 0.1225,
      "pico_sobre_limite": 0.347,
      "revision": {
       "debe_y_fue": 2,
@@ -2813,16 +2813,16 @@
       "no_debe_y_fue": 0,
       "no_debe_y_no_fue": 0
      },
-     "segundos_mediana": 17.818,
-     "segundos_p95": 19.398,
+     "segundos_mediana": 26.508,
+     "segundos_p95": 28.245,
      "valores_errados": 0,
-     "wer_medio": 0.952
+     "wer_medio": 0.9136
     },
     "limpio": {
      "campos": {
       "documento": {
        "correctos": 8,
-       "errados": 1,
+       "errados": 0,
        "esperados": 8,
        "exactitud": 1.0,
        "extraidos": 7
@@ -2839,7 +2839,7 @@
        "errados": 0,
        "esperados": 8,
        "exactitud": 1.0,
-       "extraidos": 7
+       "extraidos": 6
       },
       "nombre": {
        "correctos": 11,
@@ -2863,37 +2863,37 @@
        "extraidos": 3
       }
      },
-     "cer_medio": 0.0609,
-     "cer_sin_tildes_medio": 0.0602,
-     "confianza_media": 0.9302,
-     "errores_confianza_alta": 4,
-     "errores_silenciosos": 3,
+     "cer_medio": 0.05,
+     "cer_sin_tildes_medio": 0.0496,
+     "confianza_media": 0.9286,
+     "errores_confianza_alta": 3,
+     "errores_silenciosos": 2,
      "exactitud_campos": 1.0,
-     "exactitud_extraccion": 0.9423,
-     "lecturas_erradas": 4,
+     "exactitud_extraccion": 0.9231,
+     "lecturas_erradas": 3,
      "limite_trabajador_mb": 1536,
      "manuscritos": {
-      "correctos": 0,
+      "correctos": 1,
       "esperados": 7,
-      "exactitud": 0.0
+      "exactitud": 0.1429
      },
-     "memoria_pico_mb": 98.1,
-     "memoria_tesseract_pico_mb": 148.3,
-     "memoria_trabajador_pico_mb": 824.7,
-     "memoria_trabajador_residente_pico_mb": 455.3,
+     "memoria_pico_mb": 54.2,
+     "memoria_tesseract_pico_mb": 133.9,
+     "memoria_trabajador_pico_mb": 823.2,
+     "memoria_trabajador_residente_pico_mb": 453.8,
      "paginas": 11,
-     "palabras_recuperadas_media": 0.9417,
-     "pico_sobre_limite": 0.537,
+     "palabras_recuperadas_media": 0.9431,
+     "pico_sobre_limite": 0.536,
      "revision": {
       "debe_y_fue": 1,
-      "debe_y_no_fue": 3,
+      "debe_y_no_fue": 2,
       "no_debe_y_fue": 1,
-      "no_debe_y_no_fue": 6
+      "no_debe_y_no_fue": 7
      },
-     "segundos_mediana": 3.697,
-     "segundos_p95": 10.003,
-     "valores_errados": 2,
-     "wer_medio": 0.1108
+     "segundos_mediana": 9.289,
+     "segundos_p95": 18.966,
+     "valores_errados": 1,
+     "wer_medio": 0.0879
     },
     "luz_desigual_1": {
      "campos": {
@@ -2933,9 +2933,9 @@
        "extraidos": 2
       }
      },
-     "cer_medio": 0.2687,
-     "cer_sin_tildes_medio": 0.267,
-     "confianza_media": 0.9207,
+     "cer_medio": 0.2713,
+     "cer_sin_tildes_medio": 0.2696,
+     "confianza_media": 0.9126,
      "errores_confianza_alta": 1,
      "errores_silenciosos": 1,
      "exactitud_campos": 1.0,
@@ -2947,29 +2947,29 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 54.1,
-     "memoria_tesseract_pico_mb": 108.3,
-     "memoria_trabajador_pico_mb": 655.5,
-     "memoria_trabajador_residente_pico_mb": 287.2,
+     "memoria_pico_mb": 56.9,
+     "memoria_tesseract_pico_mb": 110.4,
+     "memoria_trabajador_pico_mb": 662.6,
+     "memoria_trabajador_residente_pico_mb": 294.0,
      "paginas": 2,
-     "palabras_recuperadas_media": 0.9687,
-     "pico_sobre_limite": 0.427,
+     "palabras_recuperadas_media": 0.9666,
+     "pico_sobre_limite": 0.431,
      "revision": {
       "debe_y_fue": 0,
       "debe_y_no_fue": 1,
-      "no_debe_y_fue": 0,
-      "no_debe_y_no_fue": 1
+      "no_debe_y_fue": 1,
+      "no_debe_y_no_fue": 0
      },
-     "segundos_mediana": 5.424,
-     "segundos_p95": 5.713,
+     "segundos_mediana": 11.31,
+     "segundos_p95": 13.647,
      "valores_errados": 0,
-     "wer_medio": 0.382
+     "wer_medio": 0.38
     },
     "luz_desigual_2": {
      "campos": {
       "documento": {
        "correctos": 3,
-       "errados": 1,
+       "errados": 0,
        "esperados": 3,
        "exactitud": 1.0,
        "extraidos": 3
@@ -3003,37 +3003,37 @@
        "extraidos": 1
       }
      },
-     "cer_medio": 0.0075,
-     "cer_sin_tildes_medio": 0.0073,
-     "confianza_media": 0.9374,
-     "errores_confianza_alta": 1,
-     "errores_silenciosos": 1,
+     "cer_medio": 0.0084,
+     "cer_sin_tildes_medio": 0.0082,
+     "confianza_media": 0.9328,
+     "errores_confianza_alta": 0,
+     "errores_silenciosos": 0,
      "exactitud_campos": 1.0,
      "exactitud_extraccion": 1.0,
-     "lecturas_erradas": 1,
+     "lecturas_erradas": 0,
      "limite_trabajador_mb": 1536,
      "manuscritos": {
       "correctos": 0,
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 54.6,
-     "memoria_tesseract_pico_mb": 134.4,
-     "memoria_trabajador_pico_mb": 655.5,
-     "memoria_trabajador_residente_pico_mb": 286.9,
+     "memoria_pico_mb": 55.2,
+     "memoria_tesseract_pico_mb": 132.0,
+     "memoria_trabajador_pico_mb": 648.5,
+     "memoria_trabajador_residente_pico_mb": 279.9,
      "paginas": 3,
-     "palabras_recuperadas_media": 0.9713,
-     "pico_sobre_limite": 0.427,
+     "palabras_recuperadas_media": 0.9729,
+     "pico_sobre_limite": 0.422,
      "revision": {
       "debe_y_fue": 0,
-      "debe_y_no_fue": 1,
+      "debe_y_no_fue": 0,
       "no_debe_y_fue": 0,
-      "no_debe_y_no_fue": 2
+      "no_debe_y_no_fue": 3
      },
-     "segundos_mediana": 7.185,
-     "segundos_p95": 12.277,
-     "valores_errados": 1,
-     "wer_medio": 0.0366
+     "segundos_mediana": 6.867,
+     "segundos_p95": 12.398,
+     "valores_errados": 0,
+     "wer_medio": 0.0337
     },
     "luz_desigual_3": {
      "campos": {
@@ -3052,10 +3052,10 @@
        "extraidos": 5
       },
       "nit": {
-       "correctos": 0,
+       "correctos": 1,
        "errados": 0,
        "esperados": 1,
-       "exactitud": 0.0,
+       "exactitud": 1.0,
        "extraidos": 0
       },
       "nombre": {
@@ -3073,37 +3073,37 @@
        "extraidos": 1
       }
      },
-     "cer_medio": 0.0413,
-     "cer_sin_tildes_medio": 0.0408,
-     "confianza_media": 0.9207,
-     "errores_confianza_alta": 1,
-     "errores_silenciosos": 1,
-     "exactitud_campos": 0.9286,
+     "cer_medio": 0.0445,
+     "cer_sin_tildes_medio": 0.0445,
+     "confianza_media": 0.9222,
+     "errores_confianza_alta": 0,
+     "errores_silenciosos": 0,
+     "exactitud_campos": 1.0,
      "exactitud_extraccion": 0.7857,
-     "lecturas_erradas": 1,
+     "lecturas_erradas": 0,
      "limite_trabajador_mb": 1536,
      "manuscritos": {
       "correctos": 0,
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 52.8,
-     "memoria_tesseract_pico_mb": 104.7,
-     "memoria_trabajador_pico_mb": 655.5,
-     "memoria_trabajador_residente_pico_mb": 287.7,
+     "memoria_pico_mb": 54.8,
+     "memoria_tesseract_pico_mb": 108.0,
+     "memoria_trabajador_pico_mb": 648.4,
+     "memoria_trabajador_residente_pico_mb": 279.7,
      "paginas": 2,
      "palabras_recuperadas_media": 0.9527,
-     "pico_sobre_limite": 0.427,
+     "pico_sobre_limite": 0.422,
      "revision": {
       "debe_y_fue": 0,
-      "debe_y_no_fue": 1,
+      "debe_y_no_fue": 0,
       "no_debe_y_fue": 0,
-      "no_debe_y_no_fue": 1
+      "no_debe_y_no_fue": 2
      },
-     "segundos_mediana": 7.023,
-     "segundos_p95": 7.512,
+     "segundos_mediana": 6.58,
+     "segundos_p95": 6.992,
      "valores_errados": 0,
-     "wer_medio": 0.1197
+     "wer_medio": 0.1232
     },
     "movimiento_1": {
      "campos": {
@@ -3143,43 +3143,43 @@
        "extraidos": 2
       }
      },
-     "cer_medio": 0.0573,
-     "cer_sin_tildes_medio": 0.0573,
-     "confianza_media": 0.9273,
-     "errores_confianza_alta": 1,
-     "errores_silenciosos": 1,
+     "cer_medio": 0.0582,
+     "cer_sin_tildes_medio": 0.0582,
+     "confianza_media": 0.9362,
+     "errores_confianza_alta": 0,
+     "errores_silenciosos": 0,
      "exactitud_campos": 1.0,
      "exactitud_extraccion": 1.0,
-     "lecturas_erradas": 1,
+     "lecturas_erradas": 0,
      "limite_trabajador_mb": 1536,
      "manuscritos": {
       "correctos": 0,
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 45.4,
-     "memoria_tesseract_pico_mb": 130.1,
-     "memoria_trabajador_pico_mb": 552.0,
-     "memoria_trabajador_residente_pico_mb": 183.6,
+     "memoria_pico_mb": 51.6,
+     "memoria_tesseract_pico_mb": 127.7,
+     "memoria_trabajador_pico_mb": 559.1,
+     "memoria_trabajador_residente_pico_mb": 189.7,
      "paginas": 2,
-     "palabras_recuperadas_media": 0.943,
-     "pico_sobre_limite": 0.359,
+     "palabras_recuperadas_media": 0.9426,
+     "pico_sobre_limite": 0.364,
      "revision": {
       "debe_y_fue": 0,
-      "debe_y_no_fue": 1,
+      "debe_y_no_fue": 0,
       "no_debe_y_fue": 0,
-      "no_debe_y_no_fue": 1
+      "no_debe_y_no_fue": 2
      },
-     "segundos_mediana": 5.704,
-     "segundos_p95": 5.935,
+     "segundos_mediana": 9.473,
+     "segundos_p95": 10.139,
      "valores_errados": 0,
-     "wer_medio": 0.0869
+     "wer_medio": 0.0848
     },
     "movimiento_2": {
      "campos": {
       "documento": {
        "correctos": 2,
-       "errados": 1,
+       "errados": 0,
        "esperados": 2,
        "exactitud": 1.0,
        "extraidos": 2
@@ -3192,11 +3192,11 @@
        "extraidos": 3
       },
       "nit": {
-       "correctos": 0,
-       "errados": 1,
+       "correctos": 1,
+       "errados": 0,
        "esperados": 1,
-       "exactitud": 0.0,
-       "extraidos": 0
+       "exactitud": 1.0,
+       "extraidos": 1
       },
       "nombre": {
        "correctos": 2,
@@ -3214,49 +3214,49 @@
       }
      },
      "cer_medio": 0.0892,
-     "cer_sin_tildes_medio": 0.0866,
-     "confianza_media": 0.9099,
-     "errores_confianza_alta": 2,
-     "errores_silenciosos": 2,
-     "exactitud_campos": 0.8,
-     "exactitud_extraccion": 0.8,
-     "lecturas_erradas": 2,
+     "cer_sin_tildes_medio": 0.086,
+     "confianza_media": 0.8837,
+     "errores_confianza_alta": 1,
+     "errores_silenciosos": 1,
+     "exactitud_campos": 0.9,
+     "exactitud_extraccion": 0.9,
+     "lecturas_erradas": 1,
      "limite_trabajador_mb": 1536,
      "manuscritos": {
       "correctos": 0,
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 45.7,
-     "memoria_tesseract_pico_mb": 129.2,
-     "memoria_trabajador_pico_mb": 552.4,
-     "memoria_trabajador_residente_pico_mb": 182.9,
+     "memoria_pico_mb": 52.8,
+     "memoria_tesseract_pico_mb": 127.8,
+     "memoria_trabajador_pico_mb": 559.1,
+     "memoria_trabajador_residente_pico_mb": 189.7,
      "paginas": 2,
-     "palabras_recuperadas_media": 0.8598,
-     "pico_sobre_limite": 0.36,
+     "palabras_recuperadas_media": 0.8651,
+     "pico_sobre_limite": 0.364,
      "revision": {
       "debe_y_fue": 0,
-      "debe_y_no_fue": 2,
+      "debe_y_no_fue": 1,
       "no_debe_y_fue": 0,
-      "no_debe_y_no_fue": 0
+      "no_debe_y_no_fue": 1
      },
-     "segundos_mediana": 7.079,
-     "segundos_p95": 7.35,
-     "valores_errados": 2,
-     "wer_medio": 0.1483
+     "segundos_mediana": 11.602,
+     "segundos_p95": 12.502,
+     "valores_errados": 0,
+     "wer_medio": 0.1449
     },
     "movimiento_3": {
      "campos": {
       "documento": {
-       "correctos": 0,
-       "errados": 1,
+       "correctos": 1,
+       "errados": 0,
        "esperados": 2,
-       "exactitud": 0.0,
-       "extraidos": 0
+       "exactitud": 0.5,
+       "extraidos": 1
       },
       "fecha": {
        "correctos": 2,
-       "errados": 0,
+       "errados": 1,
        "esperados": 5,
        "exactitud": 0.4,
        "extraidos": 2
@@ -3269,27 +3269,27 @@
        "extraidos": 0
       },
       "nombre": {
-       "correctos": 1,
+       "correctos": 2,
        "errados": 0,
        "esperados": 4,
-       "exactitud": 0.25,
-       "extraidos": 1
+       "exactitud": 0.5,
+       "extraidos": 2
       },
       "siniestro": {
        "correctos": 0,
-       "errados": 1,
+       "errados": 0,
        "esperados": 2,
        "exactitud": 0.0,
        "extraidos": 0
       }
      },
-     "cer_medio": 0.5614,
-     "cer_sin_tildes_medio": 0.5558,
-     "confianza_media": 0.5306,
-     "errores_confianza_alta": 1,
+     "cer_medio": 0.4652,
+     "cer_sin_tildes_medio": 0.4614,
+     "confianza_media": 0.6023,
+     "errores_confianza_alta": 0,
      "errores_silenciosos": 0,
-     "exactitud_campos": 0.2143,
-     "exactitud_extraccion": 0.2143,
+     "exactitud_campos": 0.3571,
+     "exactitud_extraccion": 0.3571,
      "lecturas_erradas": 2,
      "limite_trabajador_mb": 1536,
      "manuscritos": {
@@ -3297,23 +3297,23 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 45.5,
-     "memoria_tesseract_pico_mb": 139.6,
-     "memoria_trabajador_pico_mb": 824.5,
-     "memoria_trabajador_residente_pico_mb": 455.6,
+     "memoria_pico_mb": 113.0,
+     "memoria_tesseract_pico_mb": 182.1,
+     "memoria_trabajador_pico_mb": 823.2,
+     "memoria_trabajador_residente_pico_mb": 453.8,
      "paginas": 2,
-     "palabras_recuperadas_media": 0.3068,
-     "pico_sobre_limite": 0.537,
+     "palabras_recuperadas_media": 0.3875,
+     "pico_sobre_limite": 0.536,
      "revision": {
       "debe_y_fue": 2,
       "debe_y_no_fue": 0,
       "no_debe_y_fue": 0,
       "no_debe_y_no_fue": 0
      },
-     "segundos_mediana": 21.629,
-     "segundos_p95": 25.653,
-     "valores_errados": 2,
-     "wer_medio": 0.7087
+     "segundos_mediana": 32.085,
+     "segundos_p95": 39.102,
+     "valores_errados": 1,
+     "wer_medio": 0.6415
     },
     "movimiento_4": {
      "campos": {
@@ -3353,9 +3353,9 @@
        "extraidos": 0
       }
      },
-     "cer_medio": 0.8425,
-     "cer_sin_tildes_medio": 0.8398,
-     "confianza_media": 0.2243,
+     "cer_medio": 0.8201,
+     "cer_sin_tildes_medio": 0.8183,
+     "confianza_media": 0.3135,
      "errores_confianza_alta": 0,
      "errores_silenciosos": 0,
      "exactitud_campos": 0.0,
@@ -3367,23 +3367,23 @@
       "esperados": 7,
       "exactitud": 0.0
      },
-     "memoria_pico_mb": 88.3,
-     "memoria_tesseract_pico_mb": 157.2,
-     "memoria_trabajador_pico_mb": 824.0,
-     "memoria_trabajador_residente_pico_mb": 455.6,
+     "memoria_pico_mb": 112.9,
+     "memoria_tesseract_pico_mb": 183.2,
+     "memoria_trabajador_pico_mb": 824.1,
+     "memoria_trabajador_residente_pico_mb": 454.8,
      "paginas": 2,
-     "palabras_recuperadas_media": 0.0192,
-     "pico_sobre_limite": 0.536,
+     "palabras_recuperadas_media": 0.0207,
+     "pico_sobre_limite": 0.537,
      "revision": {
       "debe_y_fue": 2,
       "debe_y_no_fue": 0,
       "no_debe_y_fue": 0,
       "no_debe_y_no_fue": 0
      },
-     "segundos_mediana": 25.529,
-     "segundos_p95": 31.474,
+     "segundos_mediana": 32.612,
+     "segundos_p95": 38.023,
      "valores_errados": 0,
-     "wer_medio": 0.9909
+     "wer_medio": 0.9893
     },
     "resolucion_100": {
      "campos": {
@@ -3423,9 +3423,9 @@
        "extraidos": 1
       }
      },
-     "cer_medio": 0.0562,
-     "cer_sin_tildes_medio": 0.0544,
-     "confianza_media": 0.8938,
+     "cer_medio": 0.0597,
+     "cer_sin_tildes_medio": 0.0588,
+     "confianza_media": 0.8965,
      "errores_confianza_alta": 0,
      "errores_silenciosos": 0,
      "exactitud_campos": 1.0,
@@ -3437,23 +3437,23 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 50.0,
-     "memoria_tesseract_pico_mb": 110.5,
-     "memoria_trabajador_pico_mb": 501.6,
-     "memoria_trabajador_residente_pico_mb": 133.3,
+     "memoria_pico_mb": 52.5,
+     "memoria_tesseract_pico_mb": 109.2,
+     "memoria_trabajador_pico_mb": 508.2,
+     "memoria_trabajador_residente_pico_mb": 140.5,
      "paginas": 2,
-     "palabras_recuperadas_media": 0.9043,
-     "pico_sobre_limite": 0.327,
+     "palabras_recuperadas_media": 0.9144,
+     "pico_sobre_limite": 0.331,
      "revision": {
       "debe_y_fue": 0,
       "debe_y_no_fue": 0,
       "no_debe_y_fue": 0,
       "no_debe_y_no_fue": 2
      },
-     "segundos_mediana": 4.266,
-     "segundos_p95": 4.53,
+     "segundos_mediana": 10.315,
+     "segundos_p95": 11.232,
      "valores_errados": 0,
-     "wer_medio": 0.1494
+     "wer_medio": 0.1512
     },
     "resolucion_150": {
      "campos": {
@@ -3493,9 +3493,9 @@
        "extraidos": 2
       }
      },
-     "cer_medio": 0.052,
-     "cer_sin_tildes_medio": 0.0519,
-     "confianza_media": 0.9387,
+     "cer_medio": 0.0519,
+     "cer_sin_tildes_medio": 0.0517,
+     "confianza_media": 0.933,
      "errores_confianza_alta": 1,
      "errores_silenciosos": 1,
      "exactitud_campos": 1.0,
@@ -3507,23 +3507,23 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 52.7,
-     "memoria_tesseract_pico_mb": 108.2,
-     "memoria_trabajador_pico_mb": 496.2,
-     "memoria_trabajador_residente_pico_mb": 127.7,
+     "memoria_pico_mb": 53.5,
+     "memoria_tesseract_pico_mb": 111.7,
+     "memoria_trabajador_pico_mb": 502.4,
+     "memoria_trabajador_residente_pico_mb": 135.0,
      "paginas": 3,
-     "palabras_recuperadas_media": 0.9569,
-     "pico_sobre_limite": 0.323,
+     "palabras_recuperadas_media": 0.9557,
+     "pico_sobre_limite": 0.327,
      "revision": {
       "debe_y_fue": 0,
       "debe_y_no_fue": 1,
       "no_debe_y_fue": 0,
       "no_debe_y_no_fue": 2
      },
-     "segundos_mediana": 4.823,
-     "segundos_p95": 7.737,
+     "segundos_mediana": 9.724,
+     "segundos_p95": 11.873,
      "valores_errados": 0,
-     "wer_medio": 0.0851
+     "wer_medio": 0.0863
     },
     "resolucion_200": {
      "campos": {
@@ -3563,9 +3563,9 @@
        "extraidos": 2
       }
      },
-     "cer_medio": 0.0632,
-     "cer_sin_tildes_medio": 0.0632,
-     "confianza_media": 0.9248,
+     "cer_medio": 0.0639,
+     "cer_sin_tildes_medio": 0.0639,
+     "confianza_media": 0.9254,
      "errores_confianza_alta": 0,
      "errores_silenciosos": 0,
      "exactitud_campos": 1.0,
@@ -3577,45 +3577,45 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 44.9,
-     "memoria_tesseract_pico_mb": 113.1,
-     "memoria_trabajador_pico_mb": 502.2,
-     "memoria_trabajador_residente_pico_mb": 131.8,
+     "memoria_pico_mb": 46.9,
+     "memoria_tesseract_pico_mb": 118.1,
+     "memoria_trabajador_pico_mb": 509.2,
+     "memoria_trabajador_residente_pico_mb": 138.8,
      "paginas": 2,
-     "palabras_recuperadas_media": 0.9453,
-     "pico_sobre_limite": 0.327,
+     "palabras_recuperadas_media": 0.9477,
+     "pico_sobre_limite": 0.332,
      "revision": {
       "debe_y_fue": 0,
       "debe_y_no_fue": 0,
       "no_debe_y_fue": 0,
       "no_debe_y_no_fue": 2
      },
-     "segundos_mediana": 4.544,
-     "segundos_p95": 4.586,
+     "segundos_mediana": 10.331,
+     "segundos_p95": 11.656,
      "valores_errados": 0,
-     "wer_medio": 0.101
+     "wer_medio": 0.1007
     },
     "resolucion_75": {
      "campos": {
       "documento": {
        "correctos": 1,
-       "errados": 1,
+       "errados": 0,
        "esperados": 1,
        "exactitud": 1.0,
        "extraidos": 1
       },
       "fecha": {
-       "correctos": 2,
+       "correctos": 3,
        "errados": 0,
        "esperados": 3,
-       "exactitud": 0.6667,
-       "extraidos": 2
+       "exactitud": 1.0,
+       "extraidos": 3
       },
       "nit": {
-       "correctos": 0,
+       "correctos": 1,
        "errados": 0,
        "esperados": 1,
-       "exactitud": 0.0,
+       "exactitud": 1.0,
        "extraidos": 0
       },
       "nombre": {
@@ -3633,13 +3633,13 @@
        "extraidos": 1
       }
      },
-     "cer_medio": 0.4346,
-     "cer_sin_tildes_medio": 0.431,
-     "confianza_media": 0.5707,
+     "cer_medio": 0.0692,
+     "cer_sin_tildes_medio": 0.0685,
+     "confianza_media": 0.831,
      "errores_confianza_alta": 0,
      "errores_silenciosos": 0,
-     "exactitud_campos": 0.7143,
-     "exactitud_extraccion": 0.7143,
+     "exactitud_campos": 1.0,
+     "exactitud_extraccion": 0.8571,
      "lecturas_erradas": 1,
      "limite_trabajador_mb": 1536,
      "manuscritos": {
@@ -3647,23 +3647,23 @@
       "esperados": 7,
       "exactitud": 0.0
      },
-     "memoria_pico_mb": 49.0,
-     "memoria_tesseract_pico_mb": 110.0,
-     "memoria_trabajador_pico_mb": 792.9,
-     "memoria_trabajador_residente_pico_mb": 426.2,
+     "memoria_pico_mb": 52.5,
+     "memoria_tesseract_pico_mb": 113.5,
+     "memoria_trabajador_pico_mb": 813.2,
+     "memoria_trabajador_residente_pico_mb": 440.9,
      "paginas": 2,
-     "palabras_recuperadas_media": 0.4798,
-     "pico_sobre_limite": 0.516,
+     "palabras_recuperadas_media": 0.8528,
+     "pico_sobre_limite": 0.529,
      "revision": {
       "debe_y_fue": 1,
       "debe_y_no_fue": 0,
-      "no_debe_y_fue": 0,
-      "no_debe_y_no_fue": 1
+      "no_debe_y_fue": 1,
+      "no_debe_y_no_fue": 0
      },
-     "segundos_mediana": 9.078,
-     "segundos_p95": 13.34,
-     "valores_errados": 1,
-     "wer_medio": 0.5409
+     "segundos_mediana": 15.461,
+     "segundos_p95": 20.191,
+     "valores_errados": 0,
+     "wer_medio": 0.2072
     },
     "rotacion_180": {
      "campos": {
@@ -3703,9 +3703,9 @@
        "extraidos": 2
       }
      },
-     "cer_medio": 0.0982,
-     "cer_sin_tildes_medio": 0.0982,
-     "confianza_media": 0.9356,
+     "cer_medio": 0.0967,
+     "cer_sin_tildes_medio": 0.0967,
+     "confianza_media": 0.9335,
      "errores_confianza_alta": 1,
      "errores_silenciosos": 1,
      "exactitud_campos": 1.0,
@@ -3717,23 +3717,23 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 88.2,
-     "memoria_tesseract_pico_mb": 154.2,
-     "memoria_trabajador_pico_mb": 551.7,
-     "memoria_trabajador_residente_pico_mb": 183.4,
+     "memoria_pico_mb": 144.9,
+     "memoria_tesseract_pico_mb": 211.4,
+     "memoria_trabajador_pico_mb": 559.1,
+     "memoria_trabajador_residente_pico_mb": 189.9,
      "paginas": 2,
-     "palabras_recuperadas_media": 0.9399,
-     "pico_sobre_limite": 0.359,
+     "palabras_recuperadas_media": 0.9405,
+     "pico_sobre_limite": 0.364,
      "revision": {
       "debe_y_fue": 0,
       "debe_y_no_fue": 1,
       "no_debe_y_fue": 0,
       "no_debe_y_no_fue": 1
      },
-     "segundos_mediana": 11.09,
-     "segundos_p95": 15.635,
+     "segundos_mediana": 15.085,
+     "segundos_p95": 21.476,
      "valores_errados": 0,
-     "wer_medio": 0.1275
+     "wer_medio": 0.1244
     },
     "rotacion_270": {
      "campos": {
@@ -3773,9 +3773,9 @@
        "extraidos": 1
       }
      },
-     "cer_medio": 0.0123,
-     "cer_sin_tildes_medio": 0.012,
-     "confianza_media": 0.9304,
+     "cer_medio": 0.0236,
+     "cer_sin_tildes_medio": 0.0233,
+     "confianza_media": 0.9341,
      "errores_confianza_alta": 0,
      "errores_silenciosos": 0,
      "exactitud_campos": 1.0,
@@ -3787,23 +3787,23 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 52.5,
-     "memoria_tesseract_pico_mb": 130.4,
-     "memoria_trabajador_pico_mb": 553.0,
-     "memoria_trabajador_residente_pico_mb": 183.9,
+     "memoria_pico_mb": 55.1,
+     "memoria_tesseract_pico_mb": 127.6,
+     "memoria_trabajador_pico_mb": 559.1,
+     "memoria_trabajador_residente_pico_mb": 189.8,
      "paginas": 2,
-     "palabras_recuperadas_media": 0.9632,
-     "pico_sobre_limite": 0.36,
+     "palabras_recuperadas_media": 0.9518,
+     "pico_sobre_limite": 0.364,
      "revision": {
       "debe_y_fue": 0,
       "debe_y_no_fue": 0,
       "no_debe_y_fue": 0,
       "no_debe_y_no_fue": 2
      },
-     "segundos_mediana": 8.199,
-     "segundos_p95": 8.473,
+     "segundos_mediana": 9.16,
+     "segundos_p95": 9.494,
      "valores_errados": 0,
-     "wer_medio": 0.0433
+     "wer_medio": 0.0568
     },
     "rotacion_90": {
      "campos": {
@@ -3843,9 +3843,9 @@
        "extraidos": 1
       }
      },
-     "cer_medio": 0.0209,
-     "cer_sin_tildes_medio": 0.0209,
-     "confianza_media": 0.9283,
+     "cer_medio": 0.0188,
+     "cer_sin_tildes_medio": 0.0188,
+     "confianza_media": 0.9275,
      "errores_confianza_alta": 0,
      "errores_silenciosos": 0,
      "exactitud_campos": 1.0,
@@ -3857,29 +3857,29 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 82.7,
-     "memoria_tesseract_pico_mb": 137.7,
-     "memoria_trabajador_pico_mb": 574.8,
-     "memoria_trabajador_residente_pico_mb": 205.6,
+     "memoria_pico_mb": 71.1,
+     "memoria_tesseract_pico_mb": 127.6,
+     "memoria_trabajador_pico_mb": 562.7,
+     "memoria_trabajador_residente_pico_mb": 192.9,
      "paginas": 2,
      "palabras_recuperadas_media": 0.964,
-     "pico_sobre_limite": 0.374,
+     "pico_sobre_limite": 0.366,
      "revision": {
       "debe_y_fue": 0,
       "debe_y_no_fue": 0,
       "no_debe_y_fue": 0,
       "no_debe_y_no_fue": 2
      },
-     "segundos_mediana": 10.774,
-     "segundos_p95": 13.861,
+     "segundos_mediana": 9.588,
+     "segundos_p95": 11.057,
      "valores_errados": 0,
-     "wer_medio": 0.0657
+     "wer_medio": 0.061
     },
     "ruido_gaussiano_1": {
      "campos": {
       "documento": {
        "correctos": 2,
-       "errados": 1,
+       "errados": 0,
        "esperados": 2,
        "exactitud": 1.0,
        "extraidos": 2
@@ -3906,36 +3906,36 @@
        "extraidos": 1
       }
      },
-     "cer_medio": 0.0441,
-     "cer_sin_tildes_medio": 0.0441,
-     "confianza_media": 0.9224,
-     "errores_confianza_alta": 1,
-     "errores_silenciosos": 1,
+     "cer_medio": 0.047,
+     "cer_sin_tildes_medio": 0.047,
+     "confianza_media": 0.9288,
+     "errores_confianza_alta": 0,
+     "errores_silenciosos": 0,
      "exactitud_campos": 1.0,
      "exactitud_extraccion": 1.0,
-     "lecturas_erradas": 1,
+     "lecturas_erradas": 0,
      "limite_trabajador_mb": 1536,
      "manuscritos": {
       "correctos": 0,
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 57.1,
-     "memoria_tesseract_pico_mb": 180.0,
-     "memoria_trabajador_pico_mb": 608.5,
-     "memoria_trabajador_residente_pico_mb": 239.7,
+     "memoria_pico_mb": 60.7,
+     "memoria_tesseract_pico_mb": 185.7,
+     "memoria_trabajador_pico_mb": 615.4,
+     "memoria_trabajador_residente_pico_mb": 246.2,
      "paginas": 2,
      "palabras_recuperadas_media": 0.9559,
-     "pico_sobre_limite": 0.396,
+     "pico_sobre_limite": 0.401,
      "revision": {
       "debe_y_fue": 0,
-      "debe_y_no_fue": 1,
+      "debe_y_no_fue": 0,
       "no_debe_y_fue": 0,
-      "no_debe_y_no_fue": 1
+      "no_debe_y_no_fue": 2
      },
-     "segundos_mediana": 4.87,
-     "segundos_p95": 5.544,
-     "valores_errados": 1,
+     "segundos_mediana": 20.272,
+     "segundos_p95": 22.679,
+     "valores_errados": 0,
      "wer_medio": 0.0809
     },
     "ruido_gaussiano_2": {
@@ -3983,9 +3983,9 @@
        "extraidos": 1
       }
      },
-     "cer_medio": 0.0663,
-     "cer_sin_tildes_medio": 0.0663,
-     "confianza_media": 0.9021,
+     "cer_medio": 0.0714,
+     "cer_sin_tildes_medio": 0.0714,
+     "confianza_media": 0.9079,
      "errores_confianza_alta": 0,
      "errores_silenciosos": 0,
      "exactitud_campos": 1.0,
@@ -3997,23 +3997,23 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 93.8,
-     "memoria_tesseract_pico_mb": 217.5,
-     "memoria_trabajador_pico_mb": 566.2,
-     "memoria_trabajador_residente_pico_mb": 197.6,
+     "memoria_pico_mb": 76.3,
+     "memoria_tesseract_pico_mb": 203.7,
+     "memoria_trabajador_pico_mb": 572.8,
+     "memoria_trabajador_residente_pico_mb": 203.2,
      "paginas": 2,
-     "palabras_recuperadas_media": 0.94,
-     "pico_sobre_limite": 0.369,
+     "palabras_recuperadas_media": 0.938,
+     "pico_sobre_limite": 0.373,
      "revision": {
       "debe_y_fue": 0,
       "debe_y_no_fue": 0,
       "no_debe_y_fue": 1,
       "no_debe_y_no_fue": 1
      },
-     "segundos_mediana": 13.889,
-     "segundos_p95": 21.205,
+     "segundos_mediana": 25.091,
+     "segundos_p95": 26.142,
      "valores_errados": 0,
-     "wer_medio": 0.1066
+     "wer_medio": 0.1085
     },
     "ruido_gaussiano_3": {
      "campos": {
@@ -4053,9 +4053,9 @@
        "extraidos": 2
       }
      },
-     "cer_medio": 0.0076,
-     "cer_sin_tildes_medio": 0.0051,
-     "confianza_media": 0.9268,
+     "cer_medio": 0.0079,
+     "cer_sin_tildes_medio": 0.0055,
+     "confianza_media": 0.9331,
      "errores_confianza_alta": 0,
      "errores_silenciosos": 0,
      "exactitud_campos": 1.0,
@@ -4067,23 +4067,23 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 65.1,
-     "memoria_tesseract_pico_mb": 187.2,
-     "memoria_trabajador_pico_mb": 591.8,
-     "memoria_trabajador_residente_pico_mb": 222.9,
+     "memoria_pico_mb": 61.1,
+     "memoria_tesseract_pico_mb": 187.9,
+     "memoria_trabajador_pico_mb": 617.1,
+     "memoria_trabajador_residente_pico_mb": 247.8,
      "paginas": 2,
-     "palabras_recuperadas_media": 0.9689,
-     "pico_sobre_limite": 0.385,
+     "palabras_recuperadas_media": 0.9666,
+     "pico_sobre_limite": 0.402,
      "revision": {
       "debe_y_fue": 0,
       "debe_y_no_fue": 0,
       "no_debe_y_fue": 1,
       "no_debe_y_no_fue": 1
      },
-     "segundos_mediana": 16.038,
-     "segundos_p95": 19.569,
+     "segundos_mediana": 32.8,
+     "segundos_p95": 40.489,
      "valores_errados": 0,
-     "wer_medio": 0.0374
+     "wer_medio": 0.0422
     },
     "ruido_gaussiano_4": {
      "campos": {
@@ -4123,9 +4123,9 @@
        "extraidos": 0
       }
      },
-     "cer_medio": 0.6824,
-     "cer_sin_tildes_medio": 0.6736,
-     "confianza_media": 0.3539,
+     "cer_medio": 0.5592,
+     "cer_sin_tildes_medio": 0.5518,
+     "confianza_media": 0.2991,
      "errores_confianza_alta": 0,
      "errores_silenciosos": 0,
      "exactitud_campos": 0.0,
@@ -4137,21 +4137,21 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 110.2,
-     "memoria_tesseract_pico_mb": 209.5,
-     "memoria_trabajador_pico_mb": 665.7,
-     "memoria_trabajador_residente_pico_mb": 296.6,
+     "memoria_pico_mb": 70.4,
+     "memoria_tesseract_pico_mb": 253.1,
+     "memoria_trabajador_pico_mb": 704.5,
+     "memoria_trabajador_residente_pico_mb": 335.7,
      "paginas": 2,
-     "palabras_recuperadas_media": 0.3166,
-     "pico_sobre_limite": 0.433,
+     "palabras_recuperadas_media": 0.2772,
+     "pico_sobre_limite": 0.459,
      "revision": {
       "debe_y_fue": 2,
       "debe_y_no_fue": 0,
       "no_debe_y_fue": 0,
       "no_debe_y_no_fue": 0
      },
-     "segundos_mediana": 35.133,
-     "segundos_p95": 39.58,
+     "segundos_mediana": 60.691,
+     "segundos_p95": 71.108,
      "valores_errados": 0,
      "wer_medio": 1.0
     },
@@ -4193,11 +4193,11 @@
        "extraidos": 2
       }
      },
-     "cer_medio": 0.1136,
-     "cer_sin_tildes_medio": 0.1129,
-     "confianza_media": 0.9142,
+     "cer_medio": 0.1103,
+     "cer_sin_tildes_medio": 0.1099,
+     "confianza_media": 0.9099,
      "errores_confianza_alta": 1,
-     "errores_silenciosos": 0,
+     "errores_silenciosos": 1,
      "exactitud_campos": 1.0,
      "exactitud_extraccion": 1.0,
      "lecturas_erradas": 1,
@@ -4207,21 +4207,21 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 51.1,
-     "memoria_tesseract_pico_mb": 113.8,
-     "memoria_trabajador_pico_mb": 593.9,
-     "memoria_trabajador_residente_pico_mb": 225.4,
+     "memoria_pico_mb": 55.0,
+     "memoria_tesseract_pico_mb": 111.7,
+     "memoria_trabajador_pico_mb": 601.0,
+     "memoria_trabajador_residente_pico_mb": 231.7,
      "paginas": 2,
-     "palabras_recuperadas_media": 0.9681,
-     "pico_sobre_limite": 0.387,
+     "palabras_recuperadas_media": 0.9684,
+     "pico_sobre_limite": 0.391,
      "revision": {
-      "debe_y_fue": 1,
-      "debe_y_no_fue": 0,
-      "no_debe_y_fue": 1,
-      "no_debe_y_no_fue": 0
+      "debe_y_fue": 0,
+      "debe_y_no_fue": 1,
+      "no_debe_y_fue": 0,
+      "no_debe_y_no_fue": 1
      },
-     "segundos_mediana": 7.945,
-     "segundos_p95": 9.648,
+     "segundos_mediana": 10.817,
+     "segundos_p95": 10.836,
      "valores_errados": 0,
      "wer_medio": 0.2026
     },
@@ -4263,9 +4263,9 @@
        "extraidos": 1
       }
      },
-     "cer_medio": 0.0314,
-     "cer_sin_tildes_medio": 0.0311,
-     "confianza_media": 0.9313,
+     "cer_medio": 0.0357,
+     "cer_sin_tildes_medio": 0.0355,
+     "confianza_media": 0.9236,
      "errores_confianza_alta": 0,
      "errores_silenciosos": 0,
      "exactitud_campos": 1.0,
@@ -4277,23 +4277,23 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 45.6,
-     "memoria_tesseract_pico_mb": 113.4,
-     "memoria_trabajador_pico_mb": 594.5,
-     "memoria_trabajador_residente_pico_mb": 226.2,
+     "memoria_pico_mb": 47.4,
+     "memoria_tesseract_pico_mb": 117.1,
+     "memoria_trabajador_pico_mb": 601.0,
+     "memoria_trabajador_residente_pico_mb": 231.5,
      "paginas": 2,
-     "palabras_recuperadas_media": 0.9659,
-     "pico_sobre_limite": 0.387,
+     "palabras_recuperadas_media": 0.9639,
+     "pico_sobre_limite": 0.391,
      "revision": {
       "debe_y_fue": 0,
       "debe_y_no_fue": 0,
       "no_debe_y_fue": 0,
       "no_debe_y_no_fue": 2
      },
-     "segundos_mediana": 5.236,
-     "segundos_p95": 5.387,
+     "segundos_mediana": 10.71,
+     "segundos_p95": 11.45,
      "valores_errados": 0,
-     "wer_medio": 0.1005
+     "wer_medio": 0.1072
     },
     "sal_pimienta_3": {
      "campos": {
@@ -4333,9 +4333,9 @@
        "extraidos": 1
       }
      },
-     "cer_medio": 0.0377,
-     "cer_sin_tildes_medio": 0.0377,
-     "confianza_media": 0.9119,
+     "cer_medio": 0.0409,
+     "cer_sin_tildes_medio": 0.0409,
+     "confianza_media": 0.9157,
      "errores_confianza_alta": 0,
      "errores_silenciosos": 0,
      "exactitud_campos": 1.0,
@@ -4347,32 +4347,32 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 49.4,
-     "memoria_tesseract_pico_mb": 118.3,
-     "memoria_trabajador_pico_mb": 594.9,
-     "memoria_trabajador_residente_pico_mb": 226.2,
+     "memoria_pico_mb": 46.8,
+     "memoria_tesseract_pico_mb": 117.7,
+     "memoria_trabajador_pico_mb": 601.0,
+     "memoria_trabajador_residente_pico_mb": 231.4,
      "paginas": 2,
-     "palabras_recuperadas_media": 0.9563,
-     "pico_sobre_limite": 0.387,
+     "palabras_recuperadas_media": 0.9529,
+     "pico_sobre_limite": 0.391,
      "revision": {
       "debe_y_fue": 0,
       "debe_y_no_fue": 0,
       "no_debe_y_fue": 0,
       "no_debe_y_no_fue": 2
      },
-     "segundos_mediana": 7.708,
-     "segundos_p95": 10.67,
+     "segundos_mediana": 10.159,
+     "segundos_p95": 11.525,
      "valores_errados": 0,
-     "wer_medio": 0.1205
+     "wer_medio": 0.1273
     },
     "sal_pimienta_4": {
      "campos": {
       "documento": {
-       "correctos": 0,
-       "errados": 3,
+       "correctos": 1,
+       "errados": 0,
        "esperados": 1,
-       "exactitud": 0.0,
-       "extraidos": 0
+       "exactitud": 1.0,
+       "extraidos": 1
       },
       "fecha": {
        "correctos": 3,
@@ -4403,37 +4403,37 @@
        "extraidos": 1
       }
      },
-     "cer_medio": 0.1224,
-     "cer_sin_tildes_medio": 0.1147,
-     "confianza_media": 0.8359,
-     "errores_confianza_alta": 1,
+     "cer_medio": 0.1255,
+     "cer_sin_tildes_medio": 0.1187,
+     "confianza_media": 0.8093,
+     "errores_confianza_alta": 0,
      "errores_silenciosos": 0,
-     "exactitud_campos": 0.7143,
-     "exactitud_extraccion": 0.7143,
-     "lecturas_erradas": 2,
+     "exactitud_campos": 0.8571,
+     "exactitud_extraccion": 0.8571,
+     "lecturas_erradas": 1,
      "limite_trabajador_mb": 1536,
      "manuscritos": {
-      "correctos": 1,
+      "correctos": 2,
       "esperados": 7,
-      "exactitud": 0.1429
+      "exactitud": 0.2857
      },
-     "memoria_pico_mb": 49.1,
-     "memoria_tesseract_pico_mb": 120.0,
-     "memoria_trabajador_pico_mb": 827.5,
-     "memoria_trabajador_residente_pico_mb": 458.8,
+     "memoria_pico_mb": 50.2,
+     "memoria_tesseract_pico_mb": 122.5,
+     "memoria_trabajador_pico_mb": 825.6,
+     "memoria_trabajador_residente_pico_mb": 455.8,
      "paginas": 2,
-     "palabras_recuperadas_media": 0.8103,
-     "pico_sobre_limite": 0.539,
+     "palabras_recuperadas_media": 0.7886,
+     "pico_sobre_limite": 0.537,
      "revision": {
-      "debe_y_fue": 2,
+      "debe_y_fue": 1,
       "debe_y_no_fue": 0,
       "no_debe_y_fue": 0,
-      "no_debe_y_no_fue": 0
+      "no_debe_y_no_fue": 1
      },
-     "segundos_mediana": 14.667,
-     "segundos_p95": 21.052,
-     "valores_errados": 3,
-     "wer_medio": 0.3978
+     "segundos_mediana": 26.515,
+     "segundos_p95": 36.22,
+     "valores_errados": 0,
+     "wer_medio": 0.419
     }
    },
    "por_familia": {
@@ -4441,7 +4441,7 @@
      "campos": {
       "documento": {
        "correctos": 6,
-       "errados": 0,
+       "errados": 1,
        "esperados": 6,
        "exactitud": 1.0,
        "extraidos": 6
@@ -4458,7 +4458,7 @@
        "errados": 0,
        "esperados": 3,
        "exactitud": 1.0,
-       "extraidos": 3
+       "extraidos": 2
       },
       "nombre": {
        "correctos": 6,
@@ -4475,19 +4475,19 @@
        "extraidos": 3
       },
       "siniestro": {
-       "correctos": 3,
+       "correctos": 4,
        "errados": 0,
        "esperados": 4,
-       "exactitud": 0.75,
-       "extraidos": 3
+       "exactitud": 1.0,
+       "extraidos": 4
       }
      },
-     "cer_medio": 0.0685,
-     "cer_sin_tildes_medio": 0.0682,
-     "confianza_media": 0.9028,
+     "cer_medio": 0.0682,
+     "cer_sin_tildes_medio": 0.0675,
+     "confianza_media": 0.9062,
      "errores_confianza_alta": 2,
      "errores_silenciosos": 2,
-     "exactitud_campos": 0.9697,
+     "exactitud_campos": 1.0,
      "exactitud_extraccion": 0.9697,
      "lecturas_erradas": 2,
      "limite_trabajador_mb": 1536,
@@ -4496,23 +4496,23 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 88.2,
-     "memoria_tesseract_pico_mb": 164.9,
-     "memoria_trabajador_pico_mb": 655.6,
-     "memoria_trabajador_residente_pico_mb": 287.1,
+     "memoria_pico_mb": 56.0,
+     "memoria_tesseract_pico_mb": 154.2,
+     "memoria_trabajador_pico_mb": 648.8,
+     "memoria_trabajador_residente_pico_mb": 280.2,
      "paginas": 6,
-     "palabras_recuperadas_media": 0.9348,
-     "pico_sobre_limite": 0.427,
+     "palabras_recuperadas_media": 0.9387,
+     "pico_sobre_limite": 0.422,
      "revision": {
       "debe_y_fue": 0,
       "debe_y_no_fue": 2,
       "no_debe_y_fue": 0,
       "no_debe_y_no_fue": 4
      },
-     "segundos_mediana": 8.28,
-     "segundos_p95": 15.336,
-     "valores_errados": 0,
-     "wer_medio": 0.129
+     "segundos_mediana": 10.37,
+     "segundos_p95": 11.726,
+     "valores_errados": 1,
+     "wer_medio": 0.1216
     },
     "bordes_escaner": {
      "campos": {
@@ -4552,11 +4552,11 @@
        "extraidos": 2
       }
      },
-     "cer_medio": 0.0397,
-     "cer_sin_tildes_medio": 0.0395,
-     "confianza_media": 0.9114,
+     "cer_medio": 0.0393,
+     "cer_sin_tildes_medio": 0.0393,
+     "confianza_media": 0.9113,
      "errores_confianza_alta": 1,
-     "errores_silenciosos": 1,
+     "errores_silenciosos": 0,
      "exactitud_campos": 1.0,
      "exactitud_extraccion": 0.9412,
      "lecturas_erradas": 1,
@@ -4566,29 +4566,29 @@
       "esperados": 7,
       "exactitud": 0.1429
      },
-     "memoria_pico_mb": 44.8,
-     "memoria_tesseract_pico_mb": 136.3,
-     "memoria_trabajador_pico_mb": 658.4,
-     "memoria_trabajador_residente_pico_mb": 258.1,
+     "memoria_pico_mb": 50.5,
+     "memoria_tesseract_pico_mb": 132.4,
+     "memoria_trabajador_pico_mb": 900.3,
+     "memoria_trabajador_residente_pico_mb": 496.3,
      "paginas": 5,
-     "palabras_recuperadas_media": 0.9373,
-     "pico_sobre_limite": 0.429,
+     "palabras_recuperadas_media": 0.9275,
+     "pico_sobre_limite": 0.586,
      "revision": {
-      "debe_y_fue": 0,
-      "debe_y_no_fue": 1,
+      "debe_y_fue": 1,
+      "debe_y_no_fue": 0,
       "no_debe_y_fue": 1,
       "no_debe_y_no_fue": 3
      },
-     "segundos_mediana": 9.947,
-     "segundos_p95": 10.24,
+     "segundos_mediana": 20.773,
+     "segundos_p95": 24.47,
      "valores_errados": 1,
-     "wer_medio": 0.1055
+     "wer_medio": 0.1039
     },
     "color": {
      "campos": {
       "documento": {
        "correctos": 8,
-       "errados": 2,
+       "errados": 1,
        "esperados": 8,
        "exactitud": 1.0,
        "extraidos": 8
@@ -4629,37 +4629,37 @@
        "extraidos": 6
       }
      },
-     "cer_medio": 0.033,
-     "cer_sin_tildes_medio": 0.033,
-     "confianza_media": 0.93,
-     "errores_confianza_alta": 3,
-     "errores_silenciosos": 3,
+     "cer_medio": 0.0348,
+     "cer_sin_tildes_medio": 0.0347,
+     "confianza_media": 0.9249,
+     "errores_confianza_alta": 2,
+     "errores_silenciosos": 2,
      "exactitud_campos": 1.0,
      "exactitud_extraccion": 1.0,
-     "lecturas_erradas": 3,
+     "lecturas_erradas": 2,
      "limite_trabajador_mb": 1536,
      "manuscritos": {
       "correctos": 0,
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 54.2,
-     "memoria_tesseract_pico_mb": 130.7,
-     "memoria_trabajador_pico_mb": 655.8,
-     "memoria_trabajador_residente_pico_mb": 288.2,
+     "memoria_pico_mb": 55.3,
+     "memoria_tesseract_pico_mb": 135.9,
+     "memoria_trabajador_pico_mb": 648.4,
+     "memoria_trabajador_residente_pico_mb": 279.7,
      "paginas": 8,
-     "palabras_recuperadas_media": 0.962,
-     "pico_sobre_limite": 0.427,
+     "palabras_recuperadas_media": 0.9618,
+     "pico_sobre_limite": 0.422,
      "revision": {
       "debe_y_fue": 0,
-      "debe_y_no_fue": 3,
-      "no_debe_y_fue": 0,
+      "debe_y_no_fue": 2,
+      "no_debe_y_fue": 1,
       "no_debe_y_no_fue": 5
      },
-     "segundos_mediana": 7.678,
-     "segundos_p95": 9.142,
-     "valores_errados": 2,
-     "wer_medio": 0.0667
+     "segundos_mediana": 8.306,
+     "segundos_p95": 11.947,
+     "valores_errados": 1,
+     "wer_medio": 0.0699
     },
     "combinado": {
      "campos": {
@@ -4668,21 +4668,21 @@
        "errados": 1,
        "esperados": 7,
        "exactitud": 1.0,
-       "extraidos": 3
+       "extraidos": 4
       },
       "fecha": {
-       "correctos": 17,
+       "correctos": 16,
        "errados": 0,
        "esperados": 17,
-       "exactitud": 1.0,
-       "extraidos": 17
+       "exactitud": 0.9412,
+       "extraidos": 16
       },
       "nit": {
-       "correctos": 4,
+       "correctos": 5,
        "errados": 0,
        "esperados": 5,
-       "exactitud": 0.8,
-       "extraidos": 4
+       "exactitud": 1.0,
+       "extraidos": 3
       },
       "nombre": {
        "correctos": 9,
@@ -4696,40 +4696,40 @@
        "errados": 0,
        "esperados": 6,
        "exactitud": 1.0,
-       "extraidos": 5
+       "extraidos": 4
       }
      },
-     "cer_medio": 0.2264,
-     "cer_sin_tildes_medio": 0.2257,
-     "confianza_media": 0.8749,
+     "cer_medio": 0.1859,
+     "cer_sin_tildes_medio": 0.1853,
+     "confianza_media": 0.8686,
      "errores_confianza_alta": 4,
-     "errores_silenciosos": 2,
+     "errores_silenciosos": 3,
      "exactitud_campos": 0.9773,
-     "exactitud_extraccion": 0.8636,
+     "exactitud_extraccion": 0.8182,
      "lecturas_erradas": 5,
      "limite_trabajador_mb": 1536,
      "manuscritos": {
-      "correctos": 1,
+      "correctos": 0,
       "esperados": 7,
-      "exactitud": 0.1429
+      "exactitud": 0.0
      },
-     "memoria_pico_mb": 51.0,
-     "memoria_tesseract_pico_mb": 204.6,
-     "memoria_trabajador_pico_mb": 939.3,
-     "memoria_trabajador_residente_pico_mb": 571.1,
+     "memoria_pico_mb": 65.3,
+     "memoria_tesseract_pico_mb": 199.9,
+     "memoria_trabajador_pico_mb": 951.7,
+     "memoria_trabajador_residente_pico_mb": 582.9,
      "paginas": 8,
-     "palabras_recuperadas_media": 0.8262,
-     "pico_sobre_limite": 0.612,
+     "palabras_recuperadas_media": 0.8253,
+     "pico_sobre_limite": 0.62,
      "revision": {
-      "debe_y_fue": 3,
-      "debe_y_no_fue": 2,
-      "no_debe_y_fue": 0,
-      "no_debe_y_no_fue": 3
+      "debe_y_fue": 2,
+      "debe_y_no_fue": 3,
+      "no_debe_y_fue": 2,
+      "no_debe_y_no_fue": 1
      },
-     "segundos_mediana": 11.005,
-     "segundos_p95": 27.174,
+     "segundos_mediana": 13.844,
+     "segundos_p95": 20.902,
      "valores_errados": 1,
-     "wer_medio": 0.3322
+     "wer_medio": 0.304
     },
     "desenfoque": {
      "campos": {
@@ -4776,9 +4776,9 @@
        "extraidos": 4
       }
      },
-     "cer_medio": 0.2185,
-     "cer_sin_tildes_medio": 0.2175,
-     "confianza_media": 0.7662,
+     "cer_medio": 0.2372,
+     "cer_sin_tildes_medio": 0.2368,
+     "confianza_media": 0.781,
      "errores_confianza_alta": 0,
      "errores_silenciosos": 0,
      "exactitud_campos": 0.7674,
@@ -4790,23 +4790,23 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 96.4,
-     "memoria_tesseract_pico_mb": 150.9,
-     "memoria_trabajador_pico_mb": 736.3,
-     "memoria_trabajador_residente_pico_mb": 367.5,
+     "memoria_pico_mb": 82.6,
+     "memoria_tesseract_pico_mb": 135.5,
+     "memoria_trabajador_pico_mb": 734.8,
+     "memoria_trabajador_residente_pico_mb": 366.0,
      "paginas": 8,
-     "palabras_recuperadas_media": 0.7338,
-     "pico_sobre_limite": 0.479,
+     "palabras_recuperadas_media": 0.7193,
+     "pico_sobre_limite": 0.478,
      "revision": {
       "debe_y_fue": 2,
       "debe_y_no_fue": 0,
       "no_debe_y_fue": 0,
       "no_debe_y_no_fue": 6
      },
-     "segundos_mediana": 5.518,
-     "segundos_p95": 24.229,
+     "segundos_mediana": 11.201,
+     "segundos_p95": 35.894,
      "valores_errados": 0,
-     "wer_medio": 0.2979
+     "wer_medio": 0.3018
     },
     "fax": {
      "campos": {
@@ -4818,11 +4818,11 @@
        "extraidos": 8
       },
       "fecha": {
-       "correctos": 18,
-       "errados": 1,
+       "correctos": 19,
+       "errados": 0,
        "esperados": 23,
-       "exactitud": 0.7826,
-       "extraidos": 18
+       "exactitud": 0.8261,
+       "extraidos": 19
       },
       "nit": {
        "correctos": 4,
@@ -4832,11 +4832,11 @@
        "extraidos": 3
       },
       "nombre": {
-       "correctos": 9,
+       "correctos": 10,
        "errados": 0,
        "esperados": 12,
-       "exactitud": 0.75,
-       "extraidos": 9
+       "exactitud": 0.8333,
+       "extraidos": 10
       },
       "radicado": {
        "correctos": 2,
@@ -4853,37 +4853,37 @@
        "extraidos": 4
       }
      },
-     "cer_medio": 0.2686,
-     "cer_sin_tildes_medio": 0.2673,
-     "confianza_media": 0.8378,
-     "errores_confianza_alta": 5,
-     "errores_silenciosos": 3,
-     "exactitud_campos": 0.7869,
-     "exactitud_extraccion": 0.7213,
-     "lecturas_erradas": 6,
+     "cer_medio": 0.2738,
+     "cer_sin_tildes_medio": 0.2722,
+     "confianza_media": 0.8078,
+     "errores_confianza_alta": 3,
+     "errores_silenciosos": 2,
+     "exactitud_campos": 0.8197,
+     "exactitud_extraccion": 0.7541,
+     "lecturas_erradas": 5,
      "limite_trabajador_mb": 1536,
      "manuscritos": {
       "correctos": 0,
       "esperados": 7,
       "exactitud": 0.0
      },
-     "memoria_pico_mb": 45.7,
-     "memoria_tesseract_pico_mb": 142.5,
-     "memoria_trabajador_pico_mb": 659.8,
-     "memoria_trabajador_residente_pico_mb": 273.7,
+     "memoria_pico_mb": 54.7,
+     "memoria_tesseract_pico_mb": 132.4,
+     "memoria_trabajador_pico_mb": 668.8,
+     "memoria_trabajador_residente_pico_mb": 277.4,
      "paginas": 11,
-     "palabras_recuperadas_media": 0.7615,
-     "pico_sobre_limite": 0.43,
+     "palabras_recuperadas_media": 0.7553,
+     "pico_sobre_limite": 0.435,
      "revision": {
       "debe_y_fue": 3,
-      "debe_y_no_fue": 3,
-      "no_debe_y_fue": 2,
+      "debe_y_no_fue": 2,
+      "no_debe_y_fue": 3,
       "no_debe_y_no_fue": 3
      },
-     "segundos_mediana": 5.839,
-     "segundos_p95": 10.774,
-     "valores_errados": 1,
-     "wer_medio": 0.3616
+     "segundos_mediana": 7.616,
+     "segundos_p95": 17.706,
+     "valores_errados": 0,
+     "wer_medio": 0.3649
     },
     "foto_celular": {
      "campos": {
@@ -4896,7 +4896,7 @@
       },
       "fecha": {
        "correctos": 10,
-       "errados": 2,
+       "errados": 1,
        "esperados": 15,
        "exactitud": 0.6667,
        "extraidos": 10
@@ -4930,9 +4930,9 @@
        "extraidos": 3
       }
      },
-     "cer_medio": 0.3347,
-     "cer_sin_tildes_medio": 0.3336,
-     "confianza_media": 0.7719,
+     "cer_medio": 0.3343,
+     "cer_sin_tildes_medio": 0.3332,
+     "confianza_media": 0.7701,
      "errores_confianza_alta": 4,
      "errores_silenciosos": 2,
      "exactitud_campos": 0.65,
@@ -4944,29 +4944,29 @@
       "esperados": 7,
       "exactitud": 0.2857
      },
-     "memoria_pico_mb": 49.4,
-     "memoria_tesseract_pico_mb": 137.3,
-     "memoria_trabajador_pico_mb": 1190.4,
-     "memoria_trabajador_residente_pico_mb": 821.8,
+     "memoria_pico_mb": 89.5,
+     "memoria_tesseract_pico_mb": 147.4,
+     "memoria_trabajador_pico_mb": 1182.4,
+     "memoria_trabajador_residente_pico_mb": 813.8,
      "paginas": 8,
-     "palabras_recuperadas_media": 0.6803,
-     "pico_sobre_limite": 0.775,
+     "palabras_recuperadas_media": 0.6754,
+     "pico_sobre_limite": 0.77,
      "revision": {
       "debe_y_fue": 4,
       "debe_y_no_fue": 2,
-      "no_debe_y_fue": 1,
-      "no_debe_y_no_fue": 1
+      "no_debe_y_fue": 0,
+      "no_debe_y_no_fue": 2
      },
-     "segundos_mediana": 11.809,
-     "segundos_p95": 43.659,
-     "valores_errados": 3,
-     "wer_medio": 0.4515
+     "segundos_mediana": 16.991,
+     "segundos_p95": 57.118,
+     "valores_errados": 2,
+     "wer_medio": 0.4517
     },
     "fotocopia": {
      "campos": {
       "documento": {
        "correctos": 8,
-       "errados": 1,
+       "errados": 0,
        "esperados": 10,
        "exactitud": 0.8,
        "extraidos": 8
@@ -5007,9 +5007,9 @@
        "extraidos": 5
       }
      },
-     "cer_medio": 0.1809,
-     "cer_sin_tildes_medio": 0.1807,
-     "confianza_media": 0.812,
+     "cer_medio": 0.2008,
+     "cer_sin_tildes_medio": 0.2006,
+     "confianza_media": 0.8657,
      "errores_confianza_alta": 2,
      "errores_silenciosos": 1,
      "exactitud_campos": 0.8214,
@@ -5021,23 +5021,23 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 69.4,
-     "memoria_tesseract_pico_mb": 141.8,
-     "memoria_trabajador_pico_mb": 858.4,
-     "memoria_trabajador_residente_pico_mb": 486.2,
+     "memoria_pico_mb": 90.7,
+     "memoria_tesseract_pico_mb": 150.0,
+     "memoria_trabajador_pico_mb": 810.4,
+     "memoria_trabajador_residente_pico_mb": 437.3,
      "paginas": 12,
-     "palabras_recuperadas_media": 0.7859,
-     "pico_sobre_limite": 0.559,
+     "palabras_recuperadas_media": 0.7827,
+     "pico_sobre_limite": 0.528,
      "revision": {
       "debe_y_fue": 3,
       "debe_y_no_fue": 1,
       "no_debe_y_fue": 3,
       "no_debe_y_no_fue": 5
      },
-     "segundos_mediana": 7.086,
-     "segundos_p95": 25.342,
-     "valores_errados": 1,
-     "wer_medio": 0.2376
+     "segundos_mediana": 10.544,
+     "segundos_p95": 32.068,
+     "valores_errados": 0,
+     "wer_medio": 0.2379
     },
     "inclinacion": {
      "campos": {
@@ -5084,37 +5084,37 @@
        "extraidos": 4
       }
      },
-     "cer_medio": 0.0576,
-     "cer_sin_tildes_medio": 0.0576,
-     "confianza_media": 0.9121,
-     "errores_confianza_alta": 2,
+     "cer_medio": 0.0506,
+     "cer_sin_tildes_medio": 0.0501,
+     "confianza_media": 0.9163,
+     "errores_confianza_alta": 0,
      "errores_silenciosos": 0,
      "exactitud_campos": 1.0,
      "exactitud_extraccion": 0.907,
-     "lecturas_erradas": 2,
+     "lecturas_erradas": 0,
      "limite_trabajador_mb": 1536,
      "manuscritos": {
       "correctos": 0,
       "esperados": 7,
       "exactitud": 0.0
      },
-     "memoria_pico_mb": 98.5,
-     "memoria_tesseract_pico_mb": 172.4,
-     "memoria_trabajador_pico_mb": 862.0,
-     "memoria_trabajador_residente_pico_mb": 493.5,
+     "memoria_pico_mb": 59.4,
+     "memoria_tesseract_pico_mb": 169.7,
+     "memoria_trabajador_pico_mb": 856.8,
+     "memoria_trabajador_residente_pico_mb": 487.4,
      "paginas": 8,
-     "palabras_recuperadas_media": 0.932,
-     "pico_sobre_limite": 0.561,
+     "palabras_recuperadas_media": 0.9235,
+     "pico_sobre_limite": 0.558,
      "revision": {
-      "debe_y_fue": 2,
+      "debe_y_fue": 1,
       "debe_y_no_fue": 0,
       "no_debe_y_fue": 0,
-      "no_debe_y_no_fue": 6
+      "no_debe_y_no_fue": 7
      },
-     "segundos_mediana": 10.875,
-     "segundos_p95": 18.464,
+     "segundos_mediana": 17.099,
+     "segundos_p95": 28.349,
      "valores_errados": 0,
-     "wer_medio": 0.1282
+     "wer_medio": 0.1111
     },
     "invertido": {
      "campos": {
@@ -5154,9 +5154,9 @@
        "extraidos": 1
       }
      },
-     "cer_medio": 0.0575,
-     "cer_sin_tildes_medio": 0.057,
-     "confianza_media": 0.9358,
+     "cer_medio": 0.0572,
+     "cer_sin_tildes_medio": 0.0572,
+     "confianza_media": 0.9208,
      "errores_confianza_alta": 0,
      "errores_silenciosos": 0,
      "exactitud_campos": 1.0,
@@ -5168,29 +5168,29 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 46.2,
-     "memoria_tesseract_pico_mb": 113.2,
-     "memoria_trabajador_pico_mb": 571.3,
-     "memoria_trabajador_residente_pico_mb": 202.2,
+     "memoria_pico_mb": 56.3,
+     "memoria_tesseract_pico_mb": 115.5,
+     "memoria_trabajador_pico_mb": 578.4,
+     "memoria_trabajador_residente_pico_mb": 208.6,
      "paginas": 2,
-     "palabras_recuperadas_media": 0.9315,
-     "pico_sobre_limite": 0.372,
+     "palabras_recuperadas_media": 0.9324,
+     "pico_sobre_limite": 0.377,
      "revision": {
       "debe_y_fue": 0,
       "debe_y_no_fue": 0,
       "no_debe_y_fue": 0,
       "no_debe_y_no_fue": 2
      },
-     "segundos_mediana": 8.623,
-     "segundos_p95": 10.873,
+     "segundos_mediana": 11.115,
+     "segundos_p95": 14.31,
      "valores_errados": 0,
-     "wer_medio": 0.1361
+     "wer_medio": 0.1289
     },
     "jpeg": {
      "campos": {
       "documento": {
        "correctos": 6,
-       "errados": 1,
+       "errados": 0,
        "esperados": 8,
        "exactitud": 0.75,
        "extraidos": 6
@@ -5231,9 +5231,9 @@
        "extraidos": 4
       }
      },
-     "cer_medio": 0.2139,
-     "cer_sin_tildes_medio": 0.2124,
-     "confianza_media": 0.739,
+     "cer_medio": 0.2003,
+     "cer_sin_tildes_medio": 0.1998,
+     "confianza_media": 0.7484,
      "errores_confianza_alta": 1,
      "errores_silenciosos": 1,
      "exactitud_campos": 0.7674,
@@ -5245,29 +5245,29 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 89.0,
-     "memoria_tesseract_pico_mb": 148.8,
-     "memoria_trabajador_pico_mb": 593.4,
-     "memoria_trabajador_residente_pico_mb": 225.4,
+     "memoria_pico_mb": 77.4,
+     "memoria_tesseract_pico_mb": 170.8,
+     "memoria_trabajador_pico_mb": 600.1,
+     "memoria_trabajador_residente_pico_mb": 231.4,
      "paginas": 8,
-     "palabras_recuperadas_media": 0.7322,
-     "pico_sobre_limite": 0.386,
+     "palabras_recuperadas_media": 0.7413,
+     "pico_sobre_limite": 0.391,
      "revision": {
       "debe_y_fue": 2,
       "debe_y_no_fue": 1,
       "no_debe_y_fue": 0,
       "no_debe_y_no_fue": 5
      },
-     "segundos_mediana": 6.732,
-     "segundos_p95": 18.344,
-     "valores_errados": 1,
-     "wer_medio": 0.2942
+     "segundos_mediana": 10.157,
+     "segundos_p95": 27.087,
+     "valores_errados": 0,
+     "wer_medio": 0.2908
     },
     "limpio": {
      "campos": {
       "documento": {
        "correctos": 8,
-       "errados": 1,
+       "errados": 0,
        "esperados": 8,
        "exactitud": 1.0,
        "extraidos": 7
@@ -5284,7 +5284,7 @@
        "errados": 0,
        "esperados": 8,
        "exactitud": 1.0,
-       "extraidos": 7
+       "extraidos": 6
       },
       "nombre": {
        "correctos": 11,
@@ -5308,43 +5308,43 @@
        "extraidos": 3
       }
      },
-     "cer_medio": 0.0609,
-     "cer_sin_tildes_medio": 0.0602,
-     "confianza_media": 0.9302,
-     "errores_confianza_alta": 4,
-     "errores_silenciosos": 3,
+     "cer_medio": 0.05,
+     "cer_sin_tildes_medio": 0.0496,
+     "confianza_media": 0.9286,
+     "errores_confianza_alta": 3,
+     "errores_silenciosos": 2,
      "exactitud_campos": 1.0,
-     "exactitud_extraccion": 0.9423,
-     "lecturas_erradas": 4,
+     "exactitud_extraccion": 0.9231,
+     "lecturas_erradas": 3,
      "limite_trabajador_mb": 1536,
      "manuscritos": {
-      "correctos": 0,
+      "correctos": 1,
       "esperados": 7,
-      "exactitud": 0.0
+      "exactitud": 0.1429
      },
-     "memoria_pico_mb": 98.1,
-     "memoria_tesseract_pico_mb": 148.3,
-     "memoria_trabajador_pico_mb": 824.7,
-     "memoria_trabajador_residente_pico_mb": 455.3,
+     "memoria_pico_mb": 54.2,
+     "memoria_tesseract_pico_mb": 133.9,
+     "memoria_trabajador_pico_mb": 823.2,
+     "memoria_trabajador_residente_pico_mb": 453.8,
      "paginas": 11,
-     "palabras_recuperadas_media": 0.9417,
-     "pico_sobre_limite": 0.537,
+     "palabras_recuperadas_media": 0.9431,
+     "pico_sobre_limite": 0.536,
      "revision": {
       "debe_y_fue": 1,
-      "debe_y_no_fue": 3,
+      "debe_y_no_fue": 2,
       "no_debe_y_fue": 1,
-      "no_debe_y_no_fue": 6
+      "no_debe_y_no_fue": 7
      },
-     "segundos_mediana": 3.697,
-     "segundos_p95": 10.003,
-     "valores_errados": 2,
-     "wer_medio": 0.1108
+     "segundos_mediana": 9.289,
+     "segundos_p95": 18.966,
+     "valores_errados": 1,
+     "wer_medio": 0.0879
     },
     "luz_desigual": {
      "campos": {
       "documento": {
        "correctos": 7,
-       "errados": 1,
+       "errados": 0,
        "esperados": 7,
        "exactitud": 1.0,
        "extraidos": 6
@@ -5357,10 +5357,10 @@
        "extraidos": 15
       },
       "nit": {
-       "correctos": 5,
+       "correctos": 6,
        "errados": 0,
        "esperados": 6,
-       "exactitud": 0.8333,
+       "exactitud": 1.0,
        "extraidos": 5
       },
       "nombre": {
@@ -5378,129 +5378,129 @@
        "extraidos": 4
       }
      },
-     "cer_medio": 0.0918,
-     "cer_sin_tildes_medio": 0.0911,
-     "confianza_media": 0.9279,
-     "errores_confianza_alta": 3,
-     "errores_silenciosos": 3,
-     "exactitud_campos": 0.9762,
+     "cer_medio": 0.0939,
+     "cer_sin_tildes_medio": 0.0933,
+     "confianza_media": 0.924,
+     "errores_confianza_alta": 1,
+     "errores_silenciosos": 1,
+     "exactitud_campos": 1.0,
      "exactitud_extraccion": 0.9286,
-     "lecturas_erradas": 3,
+     "lecturas_erradas": 1,
      "limite_trabajador_mb": 1536,
      "manuscritos": {
       "correctos": 0,
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 54.6,
-     "memoria_tesseract_pico_mb": 134.4,
-     "memoria_trabajador_pico_mb": 655.5,
-     "memoria_trabajador_residente_pico_mb": 287.7,
+     "memoria_pico_mb": 56.9,
+     "memoria_tesseract_pico_mb": 132.0,
+     "memoria_trabajador_pico_mb": 662.6,
+     "memoria_trabajador_residente_pico_mb": 294.0,
      "paginas": 7,
-     "palabras_recuperadas_media": 0.9652,
-     "pico_sobre_limite": 0.427,
+     "palabras_recuperadas_media": 0.9653,
+     "pico_sobre_limite": 0.431,
      "revision": {
       "debe_y_fue": 0,
-      "debe_y_no_fue": 3,
-      "no_debe_y_fue": 0,
-      "no_debe_y_no_fue": 4
+      "debe_y_no_fue": 1,
+      "no_debe_y_fue": 1,
+      "no_debe_y_no_fue": 5
      },
-     "segundos_mediana": 6.48,
-     "segundos_p95": 11.26,
-     "valores_errados": 1,
-     "wer_medio": 0.159
+     "segundos_mediana": 7.038,
+     "segundos_p95": 13.639,
+     "valores_errados": 0,
+     "wer_medio": 0.1582
     },
     "movimiento": {
      "campos": {
       "documento": {
-       "correctos": 4,
-       "errados": 2,
+       "correctos": 5,
+       "errados": 0,
        "esperados": 7,
-       "exactitud": 0.5714,
-       "extraidos": 4
+       "exactitud": 0.7143,
+       "extraidos": 5
       },
       "fecha": {
        "correctos": 10,
-       "errados": 0,
+       "errados": 1,
        "esperados": 17,
        "exactitud": 0.5882,
        "extraidos": 10
       },
       "nit": {
-       "correctos": 2,
-       "errados": 1,
+       "correctos": 3,
+       "errados": 0,
        "esperados": 5,
-       "exactitud": 0.4,
-       "extraidos": 2
+       "exactitud": 0.6,
+       "extraidos": 3
       },
       "nombre": {
-       "correctos": 5,
+       "correctos": 6,
        "errados": 0,
        "esperados": 9,
-       "exactitud": 0.5556,
-       "extraidos": 5
+       "exactitud": 0.6667,
+       "extraidos": 6
       },
       "siniestro": {
        "correctos": 3,
-       "errados": 1,
+       "errados": 0,
        "esperados": 6,
        "exactitud": 0.5,
        "extraidos": 3
       }
      },
-     "cer_medio": 0.3876,
-     "cer_sin_tildes_medio": 0.3849,
-     "confianza_media": 0.648,
-     "errores_confianza_alta": 4,
-     "errores_silenciosos": 3,
-     "exactitud_campos": 0.5455,
-     "exactitud_extraccion": 0.5455,
-     "lecturas_erradas": 7,
+     "cer_medio": 0.3582,
+     "cer_sin_tildes_medio": 0.356,
+     "confianza_media": 0.6839,
+     "errores_confianza_alta": 1,
+     "errores_silenciosos": 1,
+     "exactitud_campos": 0.6136,
+     "exactitud_extraccion": 0.6136,
+     "lecturas_erradas": 5,
      "limite_trabajador_mb": 1536,
      "manuscritos": {
       "correctos": 0,
       "esperados": 7,
       "exactitud": 0.0
      },
-     "memoria_pico_mb": 88.3,
-     "memoria_tesseract_pico_mb": 157.2,
-     "memoria_trabajador_pico_mb": 824.5,
-     "memoria_trabajador_residente_pico_mb": 455.6,
+     "memoria_pico_mb": 113.0,
+     "memoria_tesseract_pico_mb": 183.2,
+     "memoria_trabajador_pico_mb": 824.1,
+     "memoria_trabajador_residente_pico_mb": 454.8,
      "paginas": 8,
-     "palabras_recuperadas_media": 0.5322,
+     "palabras_recuperadas_media": 0.554,
      "pico_sobre_limite": 0.537,
      "revision": {
       "debe_y_fue": 4,
-      "debe_y_no_fue": 3,
+      "debe_y_no_fue": 1,
       "no_debe_y_fue": 0,
-      "no_debe_y_no_fue": 1
+      "no_debe_y_no_fue": 3
      },
-     "segundos_mediana": 12.268,
-     "segundos_p95": 30.023,
-     "valores_errados": 4,
-     "wer_medio": 0.4837
+     "segundos_mediana": 18.445,
+     "segundos_p95": 39.442,
+     "valores_errados": 1,
+     "wer_medio": 0.4651
     },
     "resolucion": {
      "campos": {
       "documento": {
        "correctos": 8,
-       "errados": 1,
+       "errados": 0,
        "esperados": 8,
        "exactitud": 1.0,
        "extraidos": 7
       },
       "fecha": {
-       "correctos": 19,
+       "correctos": 20,
        "errados": 0,
        "esperados": 20,
-       "exactitud": 0.95,
-       "extraidos": 19
+       "exactitud": 1.0,
+       "extraidos": 20
       },
       "nit": {
-       "correctos": 6,
+       "correctos": 7,
        "errados": 0,
        "esperados": 7,
-       "exactitud": 0.8571,
+       "exactitud": 1.0,
        "extraidos": 5
       },
       "nombre": {
@@ -5518,13 +5518,13 @@
        "extraidos": 6
       }
      },
-     "cer_medio": 0.1405,
-     "cer_sin_tildes_medio": 0.1392,
-     "confianza_media": 0.8439,
+     "cer_medio": 0.0601,
+     "cer_sin_tildes_medio": 0.0597,
+     "confianza_media": 0.9005,
      "errores_confianza_alta": 1,
      "errores_silenciosos": 1,
-     "exactitud_campos": 0.9615,
-     "exactitud_extraccion": 0.9038,
+     "exactitud_campos": 1.0,
+     "exactitud_extraccion": 0.9231,
      "lecturas_erradas": 2,
      "limite_trabajador_mb": 1536,
      "manuscritos": {
@@ -5532,23 +5532,23 @@
       "esperados": 7,
       "exactitud": 0.0
      },
-     "memoria_pico_mb": 52.7,
-     "memoria_tesseract_pico_mb": 113.1,
-     "memoria_trabajador_pico_mb": 792.9,
-     "memoria_trabajador_residente_pico_mb": 426.2,
+     "memoria_pico_mb": 53.5,
+     "memoria_tesseract_pico_mb": 118.1,
+     "memoria_trabajador_pico_mb": 813.2,
+     "memoria_trabajador_residente_pico_mb": 440.9,
      "paginas": 9,
-     "palabras_recuperadas_media": 0.8366,
-     "pico_sobre_limite": 0.516,
+     "palabras_recuperadas_media": 0.9219,
+     "pico_sobre_limite": 0.529,
      "revision": {
       "debe_y_fue": 1,
       "debe_y_no_fue": 1,
-      "no_debe_y_fue": 0,
-      "no_debe_y_no_fue": 7
+      "no_debe_y_fue": 1,
+      "no_debe_y_no_fue": 6
      },
-     "segundos_mediana": 4.591,
-     "segundos_p95": 11.513,
-     "valores_errados": 1,
-     "wer_medio": 0.2042
+     "segundos_mediana": 10.206,
+     "segundos_p95": 17.274,
+     "valores_errados": 0,
+     "wer_medio": 0.1308
     },
     "rotacion": {
      "campos": {
@@ -5588,9 +5588,9 @@
        "extraidos": 4
       }
      },
-     "cer_medio": 0.0438,
-     "cer_sin_tildes_medio": 0.0437,
-     "confianza_media": 0.9314,
+     "cer_medio": 0.0464,
+     "cer_sin_tildes_medio": 0.0463,
+     "confianza_media": 0.9317,
      "errores_confianza_alta": 1,
      "errores_silenciosos": 1,
      "exactitud_campos": 1.0,
@@ -5602,29 +5602,29 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 88.2,
-     "memoria_tesseract_pico_mb": 154.2,
-     "memoria_trabajador_pico_mb": 574.8,
-     "memoria_trabajador_residente_pico_mb": 205.6,
+     "memoria_pico_mb": 144.9,
+     "memoria_tesseract_pico_mb": 211.4,
+     "memoria_trabajador_pico_mb": 562.7,
+     "memoria_trabajador_residente_pico_mb": 192.9,
      "paginas": 6,
-     "palabras_recuperadas_media": 0.9557,
-     "pico_sobre_limite": 0.374,
+     "palabras_recuperadas_media": 0.9521,
+     "pico_sobre_limite": 0.366,
      "revision": {
       "debe_y_fue": 0,
       "debe_y_no_fue": 1,
       "no_debe_y_fue": 0,
       "no_debe_y_no_fue": 5
      },
-     "segundos_mediana": 8.199,
-     "segundos_p95": 15.656,
+     "segundos_mediana": 9.16,
+     "segundos_p95": 19.445,
      "valores_errados": 0,
-     "wer_medio": 0.0788
+     "wer_medio": 0.0807
     },
     "ruido_gaussiano": {
      "campos": {
       "documento": {
        "correctos": 6,
-       "errados": 1,
+       "errados": 0,
        "esperados": 8,
        "exactitud": 0.75,
        "extraidos": 6
@@ -5665,46 +5665,46 @@
        "extraidos": 4
       }
      },
-     "cer_medio": 0.2001,
-     "cer_sin_tildes_medio": 0.1972,
-     "confianza_media": 0.7763,
-     "errores_confianza_alta": 1,
-     "errores_silenciosos": 1,
+     "cer_medio": 0.1714,
+     "cer_sin_tildes_medio": 0.1689,
+     "confianza_media": 0.7672,
+     "errores_confianza_alta": 0,
+     "errores_silenciosos": 0,
      "exactitud_campos": 0.7674,
      "exactitud_extraccion": 0.7674,
-     "lecturas_erradas": 3,
+     "lecturas_erradas": 2,
      "limite_trabajador_mb": 1536,
      "manuscritos": {
       "correctos": 0,
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 110.2,
-     "memoria_tesseract_pico_mb": 217.5,
-     "memoria_trabajador_pico_mb": 665.7,
-     "memoria_trabajador_residente_pico_mb": 296.6,
+     "memoria_pico_mb": 76.3,
+     "memoria_tesseract_pico_mb": 253.1,
+     "memoria_trabajador_pico_mb": 704.5,
+     "memoria_trabajador_residente_pico_mb": 335.7,
      "paginas": 8,
-     "palabras_recuperadas_media": 0.7954,
-     "pico_sobre_limite": 0.433,
+     "palabras_recuperadas_media": 0.7844,
+     "pico_sobre_limite": 0.459,
      "revision": {
       "debe_y_fue": 2,
-      "debe_y_no_fue": 1,
+      "debe_y_no_fue": 0,
       "no_debe_y_fue": 2,
-      "no_debe_y_no_fue": 3
+      "no_debe_y_no_fue": 4
      },
-     "segundos_mediana": 16.038,
-     "segundos_p95": 36.616,
-     "valores_errados": 1,
-     "wer_medio": 0.3062
+     "segundos_mediana": 25.258,
+     "segundos_p95": 64.163,
+     "valores_errados": 0,
+     "wer_medio": 0.3079
     },
     "sal_pimienta": {
      "campos": {
       "documento": {
-       "correctos": 6,
-       "errados": 3,
+       "correctos": 7,
+       "errados": 0,
        "esperados": 7,
-       "exactitud": 0.8571,
-       "extraidos": 5
+       "exactitud": 1.0,
+       "extraidos": 6
       },
       "fecha": {
        "correctos": 17,
@@ -5735,37 +5735,37 @@
        "extraidos": 5
       }
      },
-     "cer_medio": 0.0763,
-     "cer_sin_tildes_medio": 0.0741,
-     "confianza_media": 0.8983,
-     "errores_confianza_alta": 2,
-     "errores_silenciosos": 0,
-     "exactitud_campos": 0.9545,
-     "exactitud_extraccion": 0.8864,
-     "lecturas_erradas": 3,
+     "cer_medio": 0.0781,
+     "cer_sin_tildes_medio": 0.0762,
+     "confianza_media": 0.8896,
+     "errores_confianza_alta": 1,
+     "errores_silenciosos": 1,
+     "exactitud_campos": 0.9773,
+     "exactitud_extraccion": 0.9091,
+     "lecturas_erradas": 2,
      "limite_trabajador_mb": 1536,
      "manuscritos": {
-      "correctos": 1,
+      "correctos": 2,
       "esperados": 7,
-      "exactitud": 0.1429
+      "exactitud": 0.2857
      },
-     "memoria_pico_mb": 51.1,
-     "memoria_tesseract_pico_mb": 120.0,
-     "memoria_trabajador_pico_mb": 827.5,
-     "memoria_trabajador_residente_pico_mb": 458.8,
+     "memoria_pico_mb": 55.0,
+     "memoria_tesseract_pico_mb": 122.5,
+     "memoria_trabajador_pico_mb": 825.6,
+     "memoria_trabajador_residente_pico_mb": 455.8,
      "paginas": 8,
-     "palabras_recuperadas_media": 0.9251,
-     "pico_sobre_limite": 0.539,
+     "palabras_recuperadas_media": 0.9184,
+     "pico_sobre_limite": 0.537,
      "revision": {
-      "debe_y_fue": 3,
-      "debe_y_no_fue": 0,
-      "no_debe_y_fue": 1,
-      "no_debe_y_no_fue": 4
+      "debe_y_fue": 1,
+      "debe_y_no_fue": 1,
+      "no_debe_y_fue": 0,
+      "no_debe_y_no_fue": 6
      },
-     "segundos_mediana": 6.813,
-     "segundos_p95": 17.994,
-     "valores_errados": 3,
-     "wer_medio": 0.2054
+     "segundos_mediana": 11.185,
+     "segundos_p95": 29.75,
+     "valores_errados": 0,
+     "wer_medio": 0.214
     }
    },
    "trabajadores": 4
@@ -5789,18 +5789,18 @@
      "tramo": "0.55-0.80"
     },
     {
-     "brecha": 0.0608,
-     "cer_medio": 0.1878,
-     "confianza_media": 0.873,
+     "brecha": -0.0489,
+     "cer_medio": 0.0723,
+     "confianza_media": 0.8788,
      "lecturas_erradas": 1,
      "paginas": 1,
      "tramo": "0.80-0.90"
     },
     {
-     "brecha": -0.028,
-     "cer_medio": 0.0456,
-     "confianza_media": 0.9264,
-     "lecturas_erradas": 1,
+     "brecha": -0.0234,
+     "cer_medio": 0.051,
+     "confianza_media": 0.9256,
+     "lecturas_erradas": 2,
      "paginas": 8,
      "tramo": "0.90-0.95"
     },
@@ -5843,7 +5843,7 @@
       "errados": 0,
       "esperados": 7,
       "exactitud": 1.0,
-      "extraidos": 7
+      "extraidos": 6
      },
      "nombre": {
       "correctos": 9,
@@ -5867,41 +5867,41 @@
       "extraidos": 4
      }
     },
-    "cer_medio": 0.0552,
-    "cer_sin_tildes_medio": 0.0548,
-    "confianza_media": 0.9244,
-    "errores_confianza_alta": 2,
-    "errores_silenciosos": 1,
+    "cer_medio": 0.0481,
+    "cer_sin_tildes_medio": 0.0478,
+    "confianza_media": 0.9243,
+    "errores_confianza_alta": 3,
+    "errores_silenciosos": 2,
     "exactitud_campos": 1.0,
-    "exactitud_extraccion": 1.0,
-    "lecturas_erradas": 2,
+    "exactitud_extraccion": 0.9792,
+    "lecturas_erradas": 3,
     "limite_trabajador_mb": 1536,
     "manuscritos": {
-     "correctos": 0,
+     "correctos": 1,
      "esperados": 7,
-     "exactitud": 0.0
+     "exactitud": 0.1429
     },
-    "memoria_pico_mb": 88.6,
-    "memoria_tesseract_pico_mb": 148.5,
-    "memoria_trabajador_pico_mb": 897.2,
-    "memoria_trabajador_residente_pico_mb": 497.1,
+    "memoria_pico_mb": 57.3,
+    "memoria_tesseract_pico_mb": 133.2,
+    "memoria_trabajador_pico_mb": 823.2,
+    "memoria_trabajador_residente_pico_mb": 453.5,
     "paginas": 10,
-    "palabras_recuperadas_media": 0.9569,
-    "pico_sobre_limite": 0.584,
+    "palabras_recuperadas_media": 0.9532,
+    "pico_sobre_limite": 0.536,
     "revision": {
      "debe_y_fue": 1,
-     "debe_y_no_fue": 1,
-     "no_debe_y_fue": 2,
+     "debe_y_no_fue": 2,
+     "no_debe_y_fue": 1,
      "no_debe_y_no_fue": 6
     },
-    "segundos_mediana": 8.662,
-    "segundos_p95": 16.249,
+    "segundos_mediana": 9.27,
+    "segundos_p95": 21.491,
     "valores_errados": 1,
-    "wer_medio": 0.1183
+    "wer_medio": 0.0978
    },
    "motor": {
     "idioma": "spa",
-    "modelo": "0b0fcbb46651",
+    "modelo": "6f2e04d02774",
     "ocr": "tesseract",
     "version": "5.5.0"
    },
@@ -5946,8 +5946,8 @@
       }
      },
      "cer_medio": 0.0101,
-     "cer_sin_tildes_medio": 0.0079,
-     "confianza_media": 0.9279,
+     "cer_sin_tildes_medio": 0.009,
+     "confianza_media": 0.9363,
      "errores_confianza_alta": 0,
      "errores_silenciosos": 0,
      "exactitud_campos": 1.0,
@@ -5959,23 +5959,23 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 43.7,
-     "memoria_tesseract_pico_mb": 107.8,
-     "memoria_trabajador_pico_mb": 497.6,
-     "memoria_trabajador_residente_pico_mb": 129.1,
+     "memoria_pico_mb": 46.0,
+     "memoria_tesseract_pico_mb": 111.3,
+     "memoria_trabajador_pico_mb": 514.1,
+     "memoria_trabajador_residente_pico_mb": 137.5,
      "paginas": 1,
-     "palabras_recuperadas_media": 0.9685,
-     "pico_sobre_limite": 0.324,
+     "palabras_recuperadas_media": 0.9843,
+     "pico_sobre_limite": 0.335,
      "revision": {
       "debe_y_fue": 0,
       "debe_y_no_fue": 0,
       "no_debe_y_fue": 0,
       "no_debe_y_no_fue": 1
      },
-     "segundos_mediana": 3.808,
-     "segundos_p95": 3.808,
+     "segundos_mediana": 6.006,
+     "segundos_p95": 6.006,
      "valores_errados": 0,
-     "wer_medio": 0.0472
+     "wer_medio": 0.0315
     },
     "foto_celular_2": {
      "campos": {
@@ -6001,9 +6001,9 @@
        "extraidos": 2
       }
      },
-     "cer_medio": 0.063,
-     "cer_sin_tildes_medio": 0.063,
-     "confianza_media": 0.9117,
+     "cer_medio": 0.0401,
+     "cer_sin_tildes_medio": 0.0401,
+     "confianza_media": 0.9343,
      "errores_confianza_alta": 0,
      "errores_silenciosos": 0,
      "exactitud_campos": 1.0,
@@ -6015,23 +6015,23 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 58.9,
-     "memoria_tesseract_pico_mb": 114.9,
-     "memoria_trabajador_pico_mb": 897.2,
-     "memoria_trabajador_residente_pico_mb": 497.1,
+     "memoria_pico_mb": 57.3,
+     "memoria_tesseract_pico_mb": 114.4,
+     "memoria_trabajador_pico_mb": 725.3,
+     "memoria_trabajador_residente_pico_mb": 325.2,
      "paginas": 1,
-     "palabras_recuperadas_media": 1.0,
-     "pico_sobre_limite": 0.584,
+     "palabras_recuperadas_media": 0.94,
+     "pico_sobre_limite": 0.472,
      "revision": {
       "debe_y_fue": 0,
       "debe_y_no_fue": 0,
-      "no_debe_y_fue": 1,
-      "no_debe_y_no_fue": 0
+      "no_debe_y_fue": 0,
+      "no_debe_y_no_fue": 1
      },
-     "segundos_mediana": 11.131,
-     "segundos_p95": 11.131,
+     "segundos_mediana": 7.849,
+     "segundos_p95": 7.849,
      "valores_errados": 0,
-     "wer_medio": 0.14
+     "wer_medio": 0.16
     },
     "fotocopia_2": {
      "campos": {
@@ -6064,9 +6064,9 @@
        "extraidos": 1
       }
      },
-     "cer_medio": 0.0144,
-     "cer_sin_tildes_medio": 0.0139,
-     "confianza_media": 0.9323,
+     "cer_medio": 0.015,
+     "cer_sin_tildes_medio": 0.0144,
+     "confianza_media": 0.9399,
      "errores_confianza_alta": 0,
      "errores_silenciosos": 0,
      "exactitud_campos": 1.0,
@@ -6078,23 +6078,23 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 43.6,
-     "memoria_tesseract_pico_mb": 129.7,
-     "memoria_trabajador_pico_mb": 536.9,
-     "memoria_trabajador_residente_pico_mb": 167.1,
+     "memoria_pico_mb": 47.1,
+     "memoria_tesseract_pico_mb": 117.1,
+     "memoria_trabajador_pico_mb": 544.0,
+     "memoria_trabajador_residente_pico_mb": 173.6,
      "paginas": 1,
-     "palabras_recuperadas_media": 0.9583,
-     "pico_sobre_limite": 0.35,
+     "palabras_recuperadas_media": 0.9659,
+     "pico_sobre_limite": 0.354,
      "revision": {
       "debe_y_fue": 0,
       "debe_y_no_fue": 0,
       "no_debe_y_fue": 0,
       "no_debe_y_no_fue": 1
      },
-     "segundos_mediana": 9.36,
-     "segundos_p95": 9.36,
+     "segundos_mediana": 9.107,
+     "segundos_p95": 9.107,
      "valores_errados": 0,
-     "wer_medio": 0.0644
+     "wer_medio": 0.053
     },
     "jpeg_2": {
      "campos": {
@@ -6134,37 +6134,37 @@
        "extraidos": 2
       }
      },
-     "cer_medio": 0.0879,
-     "cer_sin_tildes_medio": 0.0871,
-     "confianza_media": 0.9194,
-     "errores_confianza_alta": 0,
-     "errores_silenciosos": 0,
+     "cer_medio": 0.1588,
+     "cer_sin_tildes_medio": 0.158,
+     "confianza_media": 0.9041,
+     "errores_confianza_alta": 1,
+     "errores_silenciosos": 1,
      "exactitud_campos": 1.0,
      "exactitud_extraccion": 1.0,
-     "lecturas_erradas": 0,
+     "lecturas_erradas": 1,
      "limite_trabajador_mb": 1536,
      "manuscritos": {
       "correctos": 0,
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 88.6,
-     "memoria_tesseract_pico_mb": 148.5,
-     "memoria_trabajador_pico_mb": 551.9,
-     "memoria_trabajador_residente_pico_mb": 184.4,
+     "memoria_pico_mb": 48.0,
+     "memoria_tesseract_pico_mb": 128.3,
+     "memoria_trabajador_pico_mb": 559.1,
+     "memoria_trabajador_residente_pico_mb": 190.2,
      "paginas": 1,
      "palabras_recuperadas_media": 0.9448,
-     "pico_sobre_limite": 0.359,
+     "pico_sobre_limite": 0.364,
      "revision": {
       "debe_y_fue": 0,
-      "debe_y_no_fue": 0,
+      "debe_y_no_fue": 1,
       "no_debe_y_fue": 0,
-      "no_debe_y_no_fue": 1
+      "no_debe_y_no_fue": 0
      },
-     "segundos_mediana": 13.384,
-     "segundos_p95": 13.384,
+     "segundos_mediana": 9.756,
+     "segundos_p95": 9.756,
      "valores_errados": 0,
-     "wer_medio": 0.1602
+     "wer_medio": 0.1934
     },
     "limpio": {
      "campos": {
@@ -6187,7 +6187,7 @@
        "errados": 0,
        "esperados": 1,
        "exactitud": 1.0,
-       "extraidos": 1
+       "extraidos": 0
       },
       "nombre": {
        "correctos": 1,
@@ -6204,37 +6204,37 @@
        "extraidos": 1
       }
      },
-     "cer_medio": 0.0674,
-     "cer_sin_tildes_medio": 0.067,
-     "confianza_media": 0.9178,
+     "cer_medio": 0.0286,
+     "cer_sin_tildes_medio": 0.0286,
+     "confianza_media": 0.9191,
      "errores_confianza_alta": 1,
      "errores_silenciosos": 0,
      "exactitud_campos": 1.0,
-     "exactitud_extraccion": 1.0,
+     "exactitud_extraccion": 0.8571,
      "lecturas_erradas": 1,
      "limite_trabajador_mb": 1536,
      "manuscritos": {
-      "correctos": 0,
+      "correctos": 1,
       "esperados": 7,
-      "exactitud": 0.0
+      "exactitud": 0.1429
      },
-     "memoria_pico_mb": 52.8,
-     "memoria_tesseract_pico_mb": 130.2,
-     "memoria_trabajador_pico_mb": 824.7,
-     "memoria_trabajador_residente_pico_mb": 455.3,
+     "memoria_pico_mb": 53.9,
+     "memoria_tesseract_pico_mb": 127.7,
+     "memoria_trabajador_pico_mb": 823.2,
+     "memoria_trabajador_residente_pico_mb": 453.5,
      "paginas": 3,
      "palabras_recuperadas_media": 0.9388,
-     "pico_sobre_limite": 0.537,
+     "pico_sobre_limite": 0.536,
      "revision": {
       "debe_y_fue": 1,
       "debe_y_no_fue": 0,
       "no_debe_y_fue": 1,
       "no_debe_y_no_fue": 1
      },
-     "segundos_mediana": 6.916,
-     "segundos_p95": 17.426,
+     "segundos_mediana": 13.392,
+     "segundos_p95": 26.645,
      "valores_errados": 1,
-     "wer_medio": 0.1596
+     "wer_medio": 0.0858
     },
     "luz_desigual_2": {
      "campos": {
@@ -6269,7 +6269,7 @@
      },
      "cer_medio": 0.0063,
      "cer_sin_tildes_medio": 0.0063,
-     "confianza_media": 0.9415,
+     "confianza_media": 0.939,
      "errores_confianza_alta": 0,
      "errores_silenciosos": 0,
      "exactitud_campos": 1.0,
@@ -6281,21 +6281,21 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 49.6,
-     "memoria_tesseract_pico_mb": 134.3,
-     "memoria_trabajador_pico_mb": 642.4,
-     "memoria_trabajador_residente_pico_mb": 274.0,
+     "memoria_pico_mb": 47.6,
+     "memoria_tesseract_pico_mb": 133.2,
+     "memoria_trabajador_pico_mb": 648.5,
+     "memoria_trabajador_residente_pico_mb": 279.4,
      "paginas": 1,
      "palabras_recuperadas_media": 0.9783,
-     "pico_sobre_limite": 0.418,
+     "pico_sobre_limite": 0.422,
      "revision": {
       "debe_y_fue": 0,
       "debe_y_no_fue": 0,
       "no_debe_y_fue": 0,
       "no_debe_y_no_fue": 1
      },
-     "segundos_mediana": 8.801,
-     "segundos_p95": 8.801,
+     "segundos_mediana": 6.722,
+     "segundos_p95": 6.722,
      "valores_errados": 0,
      "wer_medio": 0.029
     },
@@ -6339,7 +6339,7 @@
      },
      "cer_medio": 0.1331,
      "cer_sin_tildes_medio": 0.1331,
-     "confianza_media": 0.9394,
+     "confianza_media": 0.9263,
      "errores_confianza_alta": 1,
      "errores_silenciosos": 1,
      "exactitud_campos": 1.0,
@@ -6351,21 +6351,21 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 48.6,
-     "memoria_tesseract_pico_mb": 108.1,
-     "memoria_trabajador_pico_mb": 496.6,
-     "memoria_trabajador_residente_pico_mb": 128.0,
+     "memoria_pico_mb": 50.9,
+     "memoria_tesseract_pico_mb": 111.1,
+     "memoria_trabajador_pico_mb": 502.2,
+     "memoria_trabajador_residente_pico_mb": 134.4,
      "paginas": 1,
      "palabras_recuperadas_media": 0.9454,
-     "pico_sobre_limite": 0.323,
+     "pico_sobre_limite": 0.327,
      "revision": {
       "debe_y_fue": 0,
       "debe_y_no_fue": 1,
       "no_debe_y_fue": 0,
       "no_debe_y_no_fue": 0
      },
-     "segundos_mediana": 8.524,
-     "segundos_p95": 8.524,
+     "segundos_mediana": 12.695,
+     "segundos_p95": 12.695,
      "valores_errados": 0,
      "wer_medio": 0.1681
     },
@@ -6400,9 +6400,9 @@
        "extraidos": 1
       }
      },
-     "cer_medio": 0.0355,
-     "cer_sin_tildes_medio": 0.0355,
-     "confianza_media": 0.9184,
+     "cer_medio": 0.0313,
+     "cer_sin_tildes_medio": 0.0313,
+     "confianza_media": 0.9062,
      "errores_confianza_alta": 0,
      "errores_silenciosos": 0,
      "exactitud_campos": 1.0,
@@ -6414,23 +6414,23 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 44.3,
-     "memoria_tesseract_pico_mb": 129.3,
-     "memoria_trabajador_pico_mb": 552.2,
-     "memoria_trabajador_residente_pico_mb": 183.3,
+     "memoria_pico_mb": 46.2,
+     "memoria_tesseract_pico_mb": 127.5,
+     "memoria_trabajador_pico_mb": 559.1,
+     "memoria_trabajador_residente_pico_mb": 189.5,
      "paginas": 1,
      "palabras_recuperadas_media": 0.9571,
-     "pico_sobre_limite": 0.36,
+     "pico_sobre_limite": 0.364,
      "revision": {
       "debe_y_fue": 0,
       "debe_y_no_fue": 0,
       "no_debe_y_fue": 0,
       "no_debe_y_no_fue": 1
      },
-     "segundos_mediana": 7.226,
-     "segundos_p95": 7.226,
+     "segundos_mediana": 9.434,
+     "segundos_p95": 9.434,
      "valores_errados": 0,
-     "wer_medio": 0.0952
+     "wer_medio": 0.0857
     }
    },
    "por_familia": {
@@ -6473,8 +6473,8 @@
       }
      },
      "cer_medio": 0.0101,
-     "cer_sin_tildes_medio": 0.0079,
-     "confianza_media": 0.9279,
+     "cer_sin_tildes_medio": 0.009,
+     "confianza_media": 0.9363,
      "errores_confianza_alta": 0,
      "errores_silenciosos": 0,
      "exactitud_campos": 1.0,
@@ -6486,23 +6486,23 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 43.7,
-     "memoria_tesseract_pico_mb": 107.8,
-     "memoria_trabajador_pico_mb": 497.6,
-     "memoria_trabajador_residente_pico_mb": 129.1,
+     "memoria_pico_mb": 46.0,
+     "memoria_tesseract_pico_mb": 111.3,
+     "memoria_trabajador_pico_mb": 514.1,
+     "memoria_trabajador_residente_pico_mb": 137.5,
      "paginas": 1,
-     "palabras_recuperadas_media": 0.9685,
-     "pico_sobre_limite": 0.324,
+     "palabras_recuperadas_media": 0.9843,
+     "pico_sobre_limite": 0.335,
      "revision": {
       "debe_y_fue": 0,
       "debe_y_no_fue": 0,
       "no_debe_y_fue": 0,
       "no_debe_y_no_fue": 1
      },
-     "segundos_mediana": 3.808,
-     "segundos_p95": 3.808,
+     "segundos_mediana": 6.006,
+     "segundos_p95": 6.006,
      "valores_errados": 0,
-     "wer_medio": 0.0472
+     "wer_medio": 0.0315
     },
     "foto_celular": {
      "campos": {
@@ -6528,9 +6528,9 @@
        "extraidos": 2
       }
      },
-     "cer_medio": 0.063,
-     "cer_sin_tildes_medio": 0.063,
-     "confianza_media": 0.9117,
+     "cer_medio": 0.0401,
+     "cer_sin_tildes_medio": 0.0401,
+     "confianza_media": 0.9343,
      "errores_confianza_alta": 0,
      "errores_silenciosos": 0,
      "exactitud_campos": 1.0,
@@ -6542,23 +6542,23 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 58.9,
-     "memoria_tesseract_pico_mb": 114.9,
-     "memoria_trabajador_pico_mb": 897.2,
-     "memoria_trabajador_residente_pico_mb": 497.1,
+     "memoria_pico_mb": 57.3,
+     "memoria_tesseract_pico_mb": 114.4,
+     "memoria_trabajador_pico_mb": 725.3,
+     "memoria_trabajador_residente_pico_mb": 325.2,
      "paginas": 1,
-     "palabras_recuperadas_media": 1.0,
-     "pico_sobre_limite": 0.584,
+     "palabras_recuperadas_media": 0.94,
+     "pico_sobre_limite": 0.472,
      "revision": {
       "debe_y_fue": 0,
       "debe_y_no_fue": 0,
-      "no_debe_y_fue": 1,
-      "no_debe_y_no_fue": 0
+      "no_debe_y_fue": 0,
+      "no_debe_y_no_fue": 1
      },
-     "segundos_mediana": 11.131,
-     "segundos_p95": 11.131,
+     "segundos_mediana": 7.849,
+     "segundos_p95": 7.849,
      "valores_errados": 0,
-     "wer_medio": 0.14
+     "wer_medio": 0.16
     },
     "fotocopia": {
      "campos": {
@@ -6591,9 +6591,9 @@
        "extraidos": 1
       }
      },
-     "cer_medio": 0.0144,
-     "cer_sin_tildes_medio": 0.0139,
-     "confianza_media": 0.9323,
+     "cer_medio": 0.015,
+     "cer_sin_tildes_medio": 0.0144,
+     "confianza_media": 0.9399,
      "errores_confianza_alta": 0,
      "errores_silenciosos": 0,
      "exactitud_campos": 1.0,
@@ -6605,23 +6605,23 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 43.6,
-     "memoria_tesseract_pico_mb": 129.7,
-     "memoria_trabajador_pico_mb": 536.9,
-     "memoria_trabajador_residente_pico_mb": 167.1,
+     "memoria_pico_mb": 47.1,
+     "memoria_tesseract_pico_mb": 117.1,
+     "memoria_trabajador_pico_mb": 544.0,
+     "memoria_trabajador_residente_pico_mb": 173.6,
      "paginas": 1,
-     "palabras_recuperadas_media": 0.9583,
-     "pico_sobre_limite": 0.35,
+     "palabras_recuperadas_media": 0.9659,
+     "pico_sobre_limite": 0.354,
      "revision": {
       "debe_y_fue": 0,
       "debe_y_no_fue": 0,
       "no_debe_y_fue": 0,
       "no_debe_y_no_fue": 1
      },
-     "segundos_mediana": 9.36,
-     "segundos_p95": 9.36,
+     "segundos_mediana": 9.107,
+     "segundos_p95": 9.107,
      "valores_errados": 0,
-     "wer_medio": 0.0644
+     "wer_medio": 0.053
     },
     "jpeg": {
      "campos": {
@@ -6661,37 +6661,37 @@
        "extraidos": 2
       }
      },
-     "cer_medio": 0.0879,
-     "cer_sin_tildes_medio": 0.0871,
-     "confianza_media": 0.9194,
-     "errores_confianza_alta": 0,
-     "errores_silenciosos": 0,
+     "cer_medio": 0.1588,
+     "cer_sin_tildes_medio": 0.158,
+     "confianza_media": 0.9041,
+     "errores_confianza_alta": 1,
+     "errores_silenciosos": 1,
      "exactitud_campos": 1.0,
      "exactitud_extraccion": 1.0,
-     "lecturas_erradas": 0,
+     "lecturas_erradas": 1,
      "limite_trabajador_mb": 1536,
      "manuscritos": {
       "correctos": 0,
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 88.6,
-     "memoria_tesseract_pico_mb": 148.5,
-     "memoria_trabajador_pico_mb": 551.9,
-     "memoria_trabajador_residente_pico_mb": 184.4,
+     "memoria_pico_mb": 48.0,
+     "memoria_tesseract_pico_mb": 128.3,
+     "memoria_trabajador_pico_mb": 559.1,
+     "memoria_trabajador_residente_pico_mb": 190.2,
      "paginas": 1,
      "palabras_recuperadas_media": 0.9448,
-     "pico_sobre_limite": 0.359,
+     "pico_sobre_limite": 0.364,
      "revision": {
       "debe_y_fue": 0,
-      "debe_y_no_fue": 0,
+      "debe_y_no_fue": 1,
       "no_debe_y_fue": 0,
-      "no_debe_y_no_fue": 1
+      "no_debe_y_no_fue": 0
      },
-     "segundos_mediana": 13.384,
-     "segundos_p95": 13.384,
+     "segundos_mediana": 9.756,
+     "segundos_p95": 9.756,
      "valores_errados": 0,
-     "wer_medio": 0.1602
+     "wer_medio": 0.1934
     },
     "limpio": {
      "campos": {
@@ -6714,7 +6714,7 @@
        "errados": 0,
        "esperados": 1,
        "exactitud": 1.0,
-       "extraidos": 1
+       "extraidos": 0
       },
       "nombre": {
        "correctos": 1,
@@ -6731,37 +6731,37 @@
        "extraidos": 1
       }
      },
-     "cer_medio": 0.0674,
-     "cer_sin_tildes_medio": 0.067,
-     "confianza_media": 0.9178,
+     "cer_medio": 0.0286,
+     "cer_sin_tildes_medio": 0.0286,
+     "confianza_media": 0.9191,
      "errores_confianza_alta": 1,
      "errores_silenciosos": 0,
      "exactitud_campos": 1.0,
-     "exactitud_extraccion": 1.0,
+     "exactitud_extraccion": 0.8571,
      "lecturas_erradas": 1,
      "limite_trabajador_mb": 1536,
      "manuscritos": {
-      "correctos": 0,
+      "correctos": 1,
       "esperados": 7,
-      "exactitud": 0.0
+      "exactitud": 0.1429
      },
-     "memoria_pico_mb": 52.8,
-     "memoria_tesseract_pico_mb": 130.2,
-     "memoria_trabajador_pico_mb": 824.7,
-     "memoria_trabajador_residente_pico_mb": 455.3,
+     "memoria_pico_mb": 53.9,
+     "memoria_tesseract_pico_mb": 127.7,
+     "memoria_trabajador_pico_mb": 823.2,
+     "memoria_trabajador_residente_pico_mb": 453.5,
      "paginas": 3,
      "palabras_recuperadas_media": 0.9388,
-     "pico_sobre_limite": 0.537,
+     "pico_sobre_limite": 0.536,
      "revision": {
       "debe_y_fue": 1,
       "debe_y_no_fue": 0,
       "no_debe_y_fue": 1,
       "no_debe_y_no_fue": 1
      },
-     "segundos_mediana": 6.916,
-     "segundos_p95": 17.426,
+     "segundos_mediana": 13.392,
+     "segundos_p95": 26.645,
      "valores_errados": 1,
-     "wer_medio": 0.1596
+     "wer_medio": 0.0858
     },
     "luz_desigual": {
      "campos": {
@@ -6796,7 +6796,7 @@
      },
      "cer_medio": 0.0063,
      "cer_sin_tildes_medio": 0.0063,
-     "confianza_media": 0.9415,
+     "confianza_media": 0.939,
      "errores_confianza_alta": 0,
      "errores_silenciosos": 0,
      "exactitud_campos": 1.0,
@@ -6808,21 +6808,21 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 49.6,
-     "memoria_tesseract_pico_mb": 134.3,
-     "memoria_trabajador_pico_mb": 642.4,
-     "memoria_trabajador_residente_pico_mb": 274.0,
+     "memoria_pico_mb": 47.6,
+     "memoria_tesseract_pico_mb": 133.2,
+     "memoria_trabajador_pico_mb": 648.5,
+     "memoria_trabajador_residente_pico_mb": 279.4,
      "paginas": 1,
      "palabras_recuperadas_media": 0.9783,
-     "pico_sobre_limite": 0.418,
+     "pico_sobre_limite": 0.422,
      "revision": {
       "debe_y_fue": 0,
       "debe_y_no_fue": 0,
       "no_debe_y_fue": 0,
       "no_debe_y_no_fue": 1
      },
-     "segundos_mediana": 8.801,
-     "segundos_p95": 8.801,
+     "segundos_mediana": 6.722,
+     "segundos_p95": 6.722,
      "valores_errados": 0,
      "wer_medio": 0.029
     },
@@ -6866,7 +6866,7 @@
      },
      "cer_medio": 0.1331,
      "cer_sin_tildes_medio": 0.1331,
-     "confianza_media": 0.9394,
+     "confianza_media": 0.9263,
      "errores_confianza_alta": 1,
      "errores_silenciosos": 1,
      "exactitud_campos": 1.0,
@@ -6878,21 +6878,21 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 48.6,
-     "memoria_tesseract_pico_mb": 108.1,
-     "memoria_trabajador_pico_mb": 496.6,
-     "memoria_trabajador_residente_pico_mb": 128.0,
+     "memoria_pico_mb": 50.9,
+     "memoria_tesseract_pico_mb": 111.1,
+     "memoria_trabajador_pico_mb": 502.2,
+     "memoria_trabajador_residente_pico_mb": 134.4,
      "paginas": 1,
      "palabras_recuperadas_media": 0.9454,
-     "pico_sobre_limite": 0.323,
+     "pico_sobre_limite": 0.327,
      "revision": {
       "debe_y_fue": 0,
       "debe_y_no_fue": 1,
       "no_debe_y_fue": 0,
       "no_debe_y_no_fue": 0
      },
-     "segundos_mediana": 8.524,
-     "segundos_p95": 8.524,
+     "segundos_mediana": 12.695,
+     "segundos_p95": 12.695,
      "valores_errados": 0,
      "wer_medio": 0.1681
     },
@@ -6927,9 +6927,9 @@
        "extraidos": 1
       }
      },
-     "cer_medio": 0.0355,
-     "cer_sin_tildes_medio": 0.0355,
-     "confianza_media": 0.9184,
+     "cer_medio": 0.0313,
+     "cer_sin_tildes_medio": 0.0313,
+     "confianza_media": 0.9062,
      "errores_confianza_alta": 0,
      "errores_silenciosos": 0,
      "exactitud_campos": 1.0,
@@ -6941,23 +6941,23 @@
       "esperados": 0,
       "exactitud": null
      },
-     "memoria_pico_mb": 44.3,
-     "memoria_tesseract_pico_mb": 129.3,
-     "memoria_trabajador_pico_mb": 552.2,
-     "memoria_trabajador_residente_pico_mb": 183.3,
+     "memoria_pico_mb": 46.2,
+     "memoria_tesseract_pico_mb": 127.5,
+     "memoria_trabajador_pico_mb": 559.1,
+     "memoria_trabajador_residente_pico_mb": 189.5,
      "paginas": 1,
      "palabras_recuperadas_media": 0.9571,
-     "pico_sobre_limite": 0.36,
+     "pico_sobre_limite": 0.364,
      "revision": {
       "debe_y_fue": 0,
       "debe_y_no_fue": 0,
       "no_debe_y_fue": 0,
       "no_debe_y_no_fue": 1
      },
-     "segundos_mediana": 7.226,
-     "segundos_p95": 7.226,
+     "segundos_mediana": 9.434,
+     "segundos_p95": 9.434,
      "valores_errados": 0,
-     "wer_medio": 0.0952
+     "wer_medio": 0.0857
     }
    },
    "trabajadores": 4

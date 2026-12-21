@@ -31,14 +31,20 @@ class VisionGemini:
 
     def leer_region(self, contenido: bytes, mime: str) -> LecturaRegion:
         tipos = self._sdk_tipos()
-        respuesta = self._obtener_cliente().models.generate_content(
-            model=self.version,
-            contents=[tipos.Part.from_bytes(data=contenido, mime_type=mime), INSTRUCCION],
-            config=tipos.GenerateContentConfig(
-                temperature=0, response_mime_type="application/json", response_schema=_ESQUEMA,
-                max_output_tokens=256, thinking_config=tipos.ThinkingConfig(thinking_budget=0),
-            ),
-        )
+        try:
+            respuesta = self._obtener_cliente().models.generate_content(
+                model=self.version,
+                contents=[tipos.Part.from_bytes(data=contenido, mime_type=mime), INSTRUCCION],
+                config=tipos.GenerateContentConfig(
+                    temperature=0, response_mime_type="application/json", response_schema=_ESQUEMA,
+                    max_output_tokens=256, thinking_config=tipos.ThinkingConfig(thinking_budget=0),
+                ),
+            )
+        except Exception as error:
+            from radicacion.adaptadores.ia_gemini import avisar_modelo_no_encontrado
+
+            avisar_modelo_no_encontrado(error, self.version, self._region)
+            raise
         return interpretar(getattr(respuesta, "text", None) or "", self.version)
 
     def _sdk_tipos(self) -> Any:

@@ -11,6 +11,7 @@ from radicacion.dominio.modelos import (
     EstadoSolicitud,
     ResultadoRadicacion,
     Solicitud,
+    ahora,
 )
 from radicacion.puertos import SistemaRadicacion
 from radicacion.transversal.resiliencia import CircuitoAbierto
@@ -44,7 +45,7 @@ def envio_pendiente(caso: Caso) -> bool:
 def en_curso() -> ResultadoRadicacion:
     """Marca que se guarda antes del envío: si el desenlace no alcanza a guardarse."""
     return ResultadoRadicacion(exitoso=False, error=Desenlace.POR_VERIFICAR.value, desenlace=Desenlace.POR_VERIFICAR,
-                               motivo=MOTIVO_EN_CURSO)
+                               motivo=MOTIVO_EN_CURSO, enviado_en=ahora())
 
 
 def trabajo_pendiente(caso: Caso) -> bool:
@@ -78,7 +79,8 @@ def radicar(caso: Caso, solicitud: Solicitud, sgdea: SistemaRadicacion) -> Caso:
             return caso
         desenlace = Desenlace.APLAZADO if isinstance(error, CircuitoAbierto) else Desenlace.POR_VERIFICAR
         resultado = ResultadoRadicacion(exitoso=False, error=type(error).__name__, desenlace=desenlace,
-                                        motivo=_motivo_excepcion(error))
+                                        motivo=_motivo_excepcion(error),
+                                        enviado_en=ahora() if desenlace == Desenlace.POR_VERIFICAR else None)
     nuevo = caso.model_copy(deep=True)
     nuevo.radicacion = resultado
     nuevo.estado = estado_por_desenlace(resultado)

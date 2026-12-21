@@ -16,11 +16,12 @@ RUN apt-get update \
     && install -d -m 0755 /opt/tessdata \
     && install -d -o app -g app -m 0700 /entrada /tmp/datos
 
-# Modelos de Tesseract fijados por versión y sha256 (spa 4.1.0, osd 3.04). El directorio se crea antes con 0755:
-# si lo creara ADD, recibiría el mismo --chmod=644 y el usuario app no podría abrir los modelos.
+# Modelos de Tesseract fijados por versión y sha256 (spa de tessdata_fast 4.1.0, el mismo del paquete tesseract-ocr-spa
+# con que se mide la lectura; osd 3.04). El directorio se crea antes con 0755: si lo creara ADD, recibiría el mismo
+# --chmod=644 y el usuario app no podría abrir los modelos.
 ENV TESSDATA_PREFIX=/opt/tessdata
-ADD --chmod=644 --checksum=sha256:0b0fcbb4665189e01ab8019e591f014dd7260460de072543edd4b2cb4ede7c96 \
-    https://github.com/tesseract-ocr/tessdata/raw/4.1.0/spa.traineddata /opt/tessdata/spa.traineddata
+ADD --chmod=644 --checksum=sha256:6f2e04d02774a18f01bed44b1111f2cd7f3ba7ac9dc4373cd3f898a40ea6b464 \
+    https://github.com/tesseract-ocr/tessdata_fast/raw/4.1.0/spa.traineddata /opt/tessdata/spa.traineddata
 ADD --chmod=644 --checksum=sha256:9cf5d576fcc47564f11265841e5ca839001e7e6f38ff7f7aacf46d15a96b00ff \
     https://github.com/tesseract-ocr/tessdata/raw/3.04.00/osd.traineddata /opt/tessdata/osd.traineddata
 

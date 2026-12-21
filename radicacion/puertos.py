@@ -279,6 +279,12 @@ class RadicadoExistente:
 
 
 @runtime_checkable
+class VerificacionRadicacion(Protocol):
+    def radicados_con_marca(self, marca: str, usuario_creador: int, desde: datetime,
+                            hasta: datetime) -> list[RadicadoExistente]: ...
+
+
+@runtime_checkable
 class ConciliacionRadicacion(Protocol):
     habilitada: bool
     por_documento: bool

@@ -9,12 +9,16 @@ locals {
   }
 
   jobs = {
+    # P1: un lector de OCR por vCPU, un proceso aislado más que lectores (1536 MB cada uno) y la mitad de los lectores
+    # en correos a la vez: 1 GiB base + 8 × 512 MB + 9 × 1536 MB ≈ 18,5 GiB de 32 GiB.
     p1 = {
-      memoria   = "8Gi"
+      cpu       = "8"
+      memoria   = "32Gi"
       red       = var.red_p1
-      variables = merge(var.variables_p1, local.variables_comunes, { RAD_JOB = "p1", RAD_HILOS_OCR = "2" })
+      variables = merge(var.variables_p1, local.variables_comunes, { RAD_JOB = "p1", RAD_HILOS_OCR = "8", RAD_PROCESOS_LECTURA = "9", RAD_CONCURRENCIA_RECEPCION = "4" })
     }
     p2 = {
+      cpu       = "2"
       memoria   = "2Gi"
       red       = var.red_p2
       variables = merge(var.variables_p2, local.variables_comunes, { RAD_JOB = "p2", RAD_PROVEEDOR_IA = "gemini", RAD_SGDEA_GRANT = var.sgdea_grant, RAD_VERIFICACION_EXTERNA = var.verificacion_externa ? "true" : "false" })
@@ -52,7 +56,7 @@ resource "google_cloud_run_v2_job" "job" {
 
         resources {
           limits = {
-            cpu    = "2"
+            cpu    = each.value.cpu
             memory = each.value.memoria
           }
         }

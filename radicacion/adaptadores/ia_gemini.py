@@ -6,6 +6,7 @@ from typing import Any
 
 from radicacion.adaptadores.consumo_ia import anotar
 from radicacion.transversal import avance
+from radicacion.transversal.observabilidad import ALERTA_IA_MODELO
 from radicacion.transversal.resiliencia import es_falla_transitoria, reintentar
 
 log = logging.getLogger(__name__)
@@ -111,6 +112,7 @@ class IAGemini:
     def _pedir(self, cliente: Any, **pedido: Any) -> Any:
         def pasajera(error: BaseException) -> bool:
             log.warning("gemini llamada fallida error=%s codigo=%s", type(error).__name__, getattr(error, "code", None))
+            avisar_modelo_no_encontrado(error, self.modelo, self._region)
             avance.emitir("ia_reintento", error=type(error).__name__)
             return es_falla_transitoria(error)
         return reintentar(lambda: cliente.models.generate_content(**pedido), intentos=self._intentos,
@@ -141,6 +143,12 @@ class IAGemini:
             self._cliente = crear_cliente(genai, proyecto=self._proyecto, region=self._region,
                                           http_options=types.HttpOptions(timeout=self._timeout_ms))
         return self._cliente
+
+
+def avisar_modelo_no_encontrado(error: BaseException, modelo: str, region: str) -> None:
+    if getattr(error, "code", None) == 404:
+        log.error("modelo de IA no encontrado en Vertex AI (retirado o mal escrito): cambiar RAD_MODELO_IA "
+                  "modelo=%s region=%s", modelo, region, extra={"alerta": ALERTA_IA_MODELO})
 
 
 def _registrar_consumo(respuesta: Any, modelo: str) -> None:

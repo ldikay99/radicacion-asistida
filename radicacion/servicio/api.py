@@ -7,8 +7,8 @@ import logging
 import re
 import threading
 import time
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -19,8 +19,10 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError, field_validator
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from radicacion.adaptadores.originales import aperturas_de
 from radicacion.config import Config
 from radicacion.dominio.modelos import Canal
+from radicacion.puertos import AperturasAgotadas
 from radicacion.servicio.almacenamiento import Almacenamiento, construir_almacenamiento
 from radicacion.servicio.casos import CASO, Casos, del_flujo
 from radicacion.servicio.entregas import Entregas, destino_publico, validar_destinos
@@ -42,6 +44,8 @@ SEGUIMIENTOS_A_LA_VEZ = 20
 SEGUIMIENTOS_EN_TOTAL = 100
 SEGUIMIENTO_SIN_ABRIR_S = 60.0
 CLAVES_INVALIDAS_POR_MINUTO = 10
+APERTURAS_A_LA_VEZ = 2
+ESPERA_APERTURA_S = 5.0
 MAXIMO_OPERACION = 256 * 1024
 ESPERA_CUERPO_S = 30.0
 TOPE_CUERPO_S = 300.0
@@ -52,6 +56,7 @@ _SIN_CUERPO = ("GET", "HEAD", "OPTIONS")
 _MUCHOS_INTENTOS = "demasiados intentos con claves inválidas"
 _MUY_GRANDE = "la solicitud supera el tamaño máximo"
 _MUY_LENTA = "la solicitud tardó demasiado en llegar"
+MUCHAS_APERTURAS = "Demasiadas aperturas de documentos, intente en un momento"
 _CABECERAS = ((b"x-content-type-options", b"nosniff"), (b"cache-control", b"no-store"), (b"referrer-policy", b"no-referrer"),
               (b"x-frame-options", b"DENY"), (b"content-security-policy", b"default-src 'none'; frame-ancestors 'none'"))
 _TRANSPORTE_SEGURO = (b"strict-transport-security", b"max-age=31536000; includeSubDomains")
@@ -167,6 +172,7 @@ class Servicio:
                                  comprobar=None if local else destino_publico)
         self._fin = threading.Event()
         self.seguimientos = Seguimientos()
+        self.aperturas = Aperturas(cfg.servicio_aperturas_por_minuto, cfg.servicio_aperturas_en_total)
 
     def _comprobaciones(self) -> dict[str, Any]:
         if self.flujo is None:
@@ -288,6 +294,25 @@ class Limite:
                 desde, cuenta = ahora, 0
             self._ventanas[quien] = (desde, cuenta + 1)
             return cuenta < self._por_minuto
+
+
+class Aperturas:
+
+    def __init__(self, por_minuto: int, en_total: int, reloj: Any = time.monotonic) -> None:
+        self._sistema, self._total = Limite(por_minuto, reloj), Limite(en_total, reloj)
+        # Graph admite pocas peticiones a la vez por buzón: la recepción conserva las demás.
+        self._a_la_vez = threading.BoundedSemaphore(APERTURAS_A_LA_VEZ)
+
+    @contextmanager
+    def abrir(self, quien: str) -> Iterator[None]:
+        if not self._sistema.pasa(quien) or not self._total.pasa(""):
+            raise AperturasAgotadas(quien)
+        if not self._a_la_vez.acquire(timeout=ESPERA_APERTURA_S):
+            raise AperturasAgotadas(quien)
+        try:
+            yield
+        finally:
+            self._a_la_vez.release()
 
 
 class Seguimientos:
@@ -490,6 +515,10 @@ def crear_api(cfg: Config, servicio: Servicio | None = None) -> FastAPI:
     async def falla(_: Request, __: Exception) -> JSONResponse:
         return JSONResponse({"detail": "error interno"}, 500)
 
+    @api.exception_handler(AperturasAgotadas)
+    async def sin_cupo(_: Request, __: AperturasAgotadas) -> JSONResponse:
+        return JSONResponse({"detail": MUCHAS_APERTURAS}, 429, headers={"Retry-After": "60"})
+
     @api.exception_handler(RequestValidationError)
     async def invalida(_: Request, error: RequestValidationError) -> JSONResponse:
         return JSONResponse({"detail": [{"campo": ".".join(map(str, e["loc"])), "motivo": e["msg"]} for e in error.errors()]},
@@ -669,13 +698,16 @@ def crear_api(cfg: Config, servicio: Servicio | None = None) -> FastAPI:
         return StreamingResponse(seguido(), media_type="text/event-stream",
                                  headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
+    def aperturas(quien: str):
+        return aperturas_de(lambda: servicio.aperturas.abrir(quien))
+
     if servicio.casos is not None:
         from radicacion.servicio.rutas_casos import agregar_rutas
-        agregar_rutas(api, servicio, autorizado, envios, consultas, persona)
+        agregar_rutas(api, servicio, autorizado, envios, consultas, persona, aperturas)
         from radicacion.servicio.pantalla import agregar_pantalla
         agregar_pantalla(api, servicio, autorizado, cliente, consultas,
                          lambda quien: PERMISOS if quien == "local" else servicio.permisos.get(quien, ()),
-                         en_vivo, persona)
+                         en_vivo, persona, aperturas)
     return api
 
 

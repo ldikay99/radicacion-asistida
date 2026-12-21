@@ -106,6 +106,10 @@ class OriginalNoDisponible(LookupError):
         self.motivo = motivo
 
 
+class AperturasAgotadas(RuntimeError):
+    pass
+
+
 @runtime_checkable
 class RelecturaMensajes(Protocol):
     def releer_mensaje(self, id_externo: str) -> tuple[Solicitud, dict[str, bytes]] | None: ...

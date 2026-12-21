@@ -204,7 +204,12 @@ def componentes_compartidos(cfg: Config) -> dict:
 def originales_locales(cfg: Config):
     from radicacion.adaptadores.fuente_carpeta import FuenteCarpeta
     from radicacion.adaptadores.originales import OriginalesEfimeros
-    return OriginalesEfimeros([("", FuenteCarpeta(cfg.dir_entrada))])
+    return OriginalesEfimeros([("", FuenteCarpeta(cfg.dir_entrada))], memoria=_memoria_originales(cfg))
+
+
+def _memoria_originales(cfg: Config):
+    from radicacion.transversal.memoria import MemoriaEfimera
+    return MemoriaEfimera(cfg.originales_memoria_mb * 1024 * 1024, cfg.originales_memoria_s)
 
 
 def _locales(cfg: Config):
@@ -233,7 +238,8 @@ def _gcp(cfg: Config, job: str):
     kb = BaseConocimientoBigQuery(proyecto, dataset, vectores, job=job, llave_seudonimo=llave,
                                   max_bytes_facturados=tope)
     # Los originales no se guardan: se piden otra vez al buzón por su id inmutable.
-    originales = OriginalesEfimeros([(PREFIJO_ID, FuenteGraph(ConfigGraph.desde_config(cfg)))])
+    originales = OriginalesEfimeros([(PREFIJO_ID, FuenteGraph(ConfigGraph.desde_config(cfg)))],
+                                    memoria=_memoria_originales(cfg))
     return (kb, originales,
             AuditoriaBigQuery(proyecto, dataset, _secreto(cfg.llave_auditoria).encode("utf-8"), job=job,
                               max_bytes_facturados=tope,

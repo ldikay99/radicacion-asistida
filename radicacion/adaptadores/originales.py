@@ -7,15 +7,29 @@ import shutil
 import tempfile
 import threading
 import weakref
-from collections.abc import Iterable, Iterator, Sequence
-from contextlib import contextmanager
+from collections.abc import Callable, Iterable, Iterator, Sequence
+from contextlib import AbstractContextManager, contextmanager, nullcontext
+from contextvars import ContextVar
 from pathlib import Path
 
 from radicacion.dominio.modelos import Anexo, ProcedenciaAnexo, Solicitud
 from radicacion.p1_recepcion.registro import texto_propio
 from radicacion.puertos import ORIGINAL_DISTINTO, OriginalNoDisponible, RelecturaMensajes
+from radicacion.transversal.memoria import MemoriaEfimera
 
 _SEGURO = re.compile(r"[^A-Za-z0-9_.-]")
+MEMORIA_MB = 512
+MEMORIA_S = 300.0
+_APERTURA: ContextVar[Callable[[], AbstractContextManager[None]] | None] = ContextVar("apertura", default=None)
+
+
+@contextmanager
+def aperturas_de(abrir: Callable[[], AbstractContextManager[None]]) -> Iterator[None]:
+    marca = _APERTURA.set(abrir)
+    try:
+        yield
+    finally:
+        _APERTURA.reset(marca)
 
 
 def parte_del_mensaje(solicitud: Solicitud, contenidos: dict[str, bytes], posicion: int | None) -> bytes | None:
@@ -30,8 +44,9 @@ def parte_del_mensaje(solicitud: Solicitud, contenidos: dict[str, bytes], posici
 class OriginalesEfimeros:
 
     def __init__(self, canales: Sequence[tuple[str, RelecturaMensajes]] = (), dir_temporal: Path | str | None = None,
-                 ) -> None:
+                 memoria: MemoriaEfimera | None = None) -> None:
         self._canales = tuple(canales)
+        self.memoria = memoria if memoria is not None else MemoriaEfimera(MEMORIA_MB * 1024 * 1024, MEMORIA_S)
         if dir_temporal is not None:
             Path(dir_temporal).mkdir(parents=True, exist_ok=True)
         self._raiz = Path(tempfile.mkdtemp(prefix="originales-", dir=dir_temporal))
@@ -84,22 +99,44 @@ class OriginalesEfimeros:
         procedencia: ProcedenciaAnexo | None = anexo.procedencia
         canal = next((c for prefijo, c in self._canales
                       if procedencia and procedencia.id_externo.startswith(prefijo)), None)
-        mensaje = canal.releer_mensaje(procedencia.id_externo) if canal and procedencia else None
-        if mensaje is None:
+        if canal is None or procedencia is None:
             raise OriginalNoDisponible(anexo.id)
-        solicitud, contenidos = mensaje
+        llave, bajado = ("mensaje", procedencia.id_externo), []
+
+        def bajar() -> dict[int | None, tuple[str, bytes]] | None:
+            bajado.append(True)
+            return _partes(canal, procedencia.id_externo)
+        partes = self.memoria.tomar(llave, bajar)
+        parte = partes.get(procedencia.posicion) if partes is not None else None
+        if not bajado and (parte is None or parte[0] != anexo.sha256):
+            # Lo que no coincide se confirma contra el buzón: la memoria nunca decide un rechazo.
+            self.memoria.olvidar(llave)
+            partes = self.memoria.tomar(llave, bajar)
+            parte = partes.get(procedencia.posicion) if partes is not None else None
+        if partes is None:
+            raise OriginalNoDisponible(anexo.id)
         with self._candado:
             en_uso = solicitud_id in self._usos
         if en_uso:
-            # Un mensaje trae varios anexos: se baja una vez por uso, no una por anexo.
-            self.retener(solicitud_id, [*contenidos.values(), *filter(None, [parte_del_mensaje(solicitud, {}, None)])])
-        contenido = parte_del_mensaje(solicitud, contenidos, procedencia.posicion)
-        if contenido is None:
+            self.retener(solicitud_id, [c for _, c in partes.values()])
+        if parte is None:
             raise OriginalNoDisponible(anexo.id, ORIGINAL_DISTINTO)
-        return contenido
+        return parte[1]
 
     def _carpeta(self, solicitud_id: str) -> Path:
         return self._raiz / (_SEGURO.sub("_", solicitud_id)[:120] or "_")
+
+
+def _partes(canal: RelecturaMensajes, id_externo: str) -> dict[int | None, tuple[str, bytes]] | None:
+    abrir = _APERTURA.get()
+    with abrir() if abrir is not None else nullcontext():
+        mensaje = canal.releer_mensaje(id_externo)
+    if mensaje is None:
+        return None
+    solicitud, contenidos = mensaje
+    partes = {i: parte_del_mensaje(solicitud, contenidos, i) for i in range(len(solicitud.anexos))}
+    partes[None] = parte_del_mensaje(solicitud, {}, None)
+    return {i: (hashlib.sha256(c).hexdigest(), c) for i, c in partes.items() if c is not None}
 
 
 def _escribir(destino: Path, contenido: bytes) -> None:

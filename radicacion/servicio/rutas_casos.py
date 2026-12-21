@@ -55,7 +55,7 @@ class PedidoInterruptor(BaseModel):
 
 
 def agregar_rutas(api: FastAPI, servicio, autorizado: Callable[[str, Any], Callable[..., str]], envios, consultas,
-                  persona: Callable[..., str]) -> None:
+                  persona: Callable[..., str], aperturas: Callable[[str], Any]) -> None:
     casos = servicio.casos
     lee, procesa = autorizado(LEER, consultas), autorizado(PROCESAR, envios)
     cierra, radica = autorizado(CERRAR, envios), autorizado(RADICAR, envios)
@@ -101,7 +101,8 @@ def agregar_rutas(api: FastAPI, servicio, autorizado: Callable[[str, Any], Calla
     @api.get("/v1/casos/{solicitud_id}/documentos/{documento_id}/original", tags=["Casos"])
     def original(solicitud_id: str, documento_id: str, quien: Annotated[str, Depends(lee)],
                  pide: Annotated[str, Depends(persona)]) -> Response:
-        archivo = casos.original(solicitud_valida(solicitud_id), documento_id)
+        with aperturas(quien):
+            archivo = casos.original(solicitud_valida(solicitud_id), documento_id)
         if archivo is None:
             raise HTTPException(404, "el documento no existe o está en cuarentena")
         contenido, nombre = archivo

@@ -35,7 +35,16 @@
     const r = await fetch(ruta, { ...opciones, credentials: "omit", cache: "no-store", headers: {
       ...opciones.headers, Authorization: `Bearer ${sesion.clave}`, "X-Persona": sesion.persona } });
     if (r.status === 401) { salir(); throw new Error("respuesta 401"); }
+    if (r.status === 429) espera(r.clone());
     return r;
+  }
+  let esperaAvisada = 0;
+  async function espera(r) {
+    if (Date.now() - esperaAvisada < 30000 || typeof avisar !== "function") return;
+    esperaAvisada = Date.now();
+    let detalle = "";
+    try { detalle = (await r.json()).detail; } catch (e) { detalle = ""; }
+    avisar("Espere un momento", typeof detalle === "string" && detalle ? detalle : "Demasiadas peticiones, intente en un momento.");
   }
   function texto(detalle) {
     if (Array.isArray(detalle)) return `Revise los datos: ${detalle.map(d => d.motivo || "").filter(Boolean).join(". ")}`;
@@ -161,6 +170,7 @@
     const archivo = p[3] === "pagina" ? `${(u.searchParams.get("documento") || "").replace(/:/g, "_")}-${u.searchParams.get("numero")}.png` : p[4];
     try {
       const r = await pedir(`${caso(decodeURIComponent(p[2]))}/imagenes/${encodeURIComponent(archivo)}`);
+      if (r.status === 429) return;
       if (r.status !== 200) throw new Error(`respuesta ${r.status}`);
       const datos = await new Promise((listo, falla) => {
         const lector = new FileReader();

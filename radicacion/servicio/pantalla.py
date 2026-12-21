@@ -81,7 +81,7 @@ class Pantalla:
                    "rotulo": "IA activa" if self.cfg.ia_configurada else "IA apagada (prueba)"}
         self._resumenes = _Memoria(2000)
         self._documentos = _Memoria(4)
-        self._imagenes = _Memoria(64)
+        self._imagenes = self.e.originales.memoria
         self._correos: tuple[float, list[dict]] = (0.0, [])
 
     def umbral(self) -> float:
@@ -276,7 +276,7 @@ class Pantalla:
         if hallado is None:
             return None
         nombre, numero, mini = hallado.group(1), int(hallado.group(2)), bool(hallado.group(3))
-        return self._imagenes.tomar((sid, archivo), lambda: self._dibujar(sid, nombre, numero, mini))
+        return self._imagenes.tomar(("pagina", sid, archivo), lambda: self._dibujar(sid, nombre, numero, mini))
 
     def _dibujar(self, sid: str, nombre: str, numero: int, mini: bool) -> bytes | None:
         from radicacion.pantalla import paginas
@@ -325,7 +325,8 @@ def _estatico(ruta: str) -> Path | None:
     return archivo
 
 
-def agregar_pantalla(api: FastAPI, servicio, autorizado, cliente, consultas, permisos_de, en_vivo, persona) -> None:
+def agregar_pantalla(api: FastAPI, servicio, autorizado, cliente, consultas, permisos_de, en_vivo, persona,
+                     aperturas) -> None:
     from radicacion.servicio.api import LEER
 
     pantalla = Pantalla(servicio)
@@ -370,14 +371,16 @@ def agregar_pantalla(api: FastAPI, servicio, autorizado, cliente, consultas, per
 
     @api.get("/v1/casos/{solicitud_id}/vista", tags=["Pantalla"])
     def vista(solicitud_id: str, quien: Annotated[str, Depends(lee)]) -> dict[str, Any]:
-        datos = pantalla.corrida(caso_valido(solicitud_id))
+        with aperturas(quien):
+            datos = pantalla.corrida(caso_valido(solicitud_id))
         if datos is None:
             raise HTTPException(404, "el caso no existe")
         return datos
 
     @api.get("/v1/casos/{solicitud_id}/imagenes/{archivo}", tags=["Pantalla"])
     def imagen(solicitud_id: str, archivo: str, quien: Annotated[str, Depends(lee)]) -> Response:
-        contenido = pantalla.imagen(caso_valido(solicitud_id), archivo)
+        with aperturas(quien):
+            contenido = pantalla.imagen(caso_valido(solicitud_id), archivo)
         # Sin imagen (un formato que solo se lee como texto), la pantalla muestra el texto de la página.
         return Response(contenido, media_type="image/png") if contenido else Response(status_code=204)
 

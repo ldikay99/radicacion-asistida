@@ -221,6 +221,10 @@ class Config(BaseSettings):
     servicio_personas: dict[str, tuple[str, ...]] = {}
     servicio_saltos_proxy: int = Field(default=1, ge=0, le=5)
     servicio_atasco_s: float = Field(default=1800.0, ge=60.0, le=86400.0)
+    servicio_aperturas_por_minuto: int = Field(default=120, ge=1, le=600)
+    servicio_aperturas_en_total: int = Field(default=300, ge=1, le=600)
+    originales_memoria_mb: int = Field(default=512, ge=16, le=4096)
+    originales_memoria_s: float = Field(default=300.0, ge=10.0, le=3600.0)
     flujo: bool = False
     recepcion_intervalo_s: float = Field(default=15.0, ge=1.0, le=3600.0)
     pendientes_intervalo_s: float = Field(default=300.0, ge=10.0, le=86400.0)

@@ -15,6 +15,11 @@
     tramite_sin_radicacion_sgdea: "El gestor documental no tiene servicio de radicación para ese trámite: elija un tipo de solicitud de Medicina Laboral.",
   };
   const FUERA = "Esta acción no está disponible en esta pantalla.";
+  const MENSAJES = {
+    clave: "La clave de acceso no es válida.",
+    persona: "Ese usuario no está autorizado para esta clave.",
+    espera: "Demasiados intentos. Espere un minuto y vuelva a intentar.",
+  };
   let sesion = null, ultima = {};
   try { sesion = JSON.parse(sessionStorage.getItem(GUARDADA) || "null"); } catch (e) { sesion = null; }
 
@@ -197,7 +202,7 @@
         sessionStorage.setItem(GUARDADA, JSON.stringify(sesion));
       } catch (e) {
         sesion = null;
-        fallar(e.message === "clave" ? "La clave de acceso no es válida." : "No se pudo entrar. Intente de nuevo.");
+        fallar(MENSAJES[e.message] || "No se pudo entrar. Intente de nuevo.");
       }
     };
     boton.addEventListener("click", entrar);
@@ -208,6 +213,8 @@
   async function abrir() {
     const r = await fetch("/v1/sesion", { credentials: "omit", cache: "no-store", headers: { Authorization: `Bearer ${sesion.clave}`, "X-Persona": sesion.persona } });
     if (r.status === 401) throw new Error("clave");
+    if (r.status === 403) throw new Error("persona");
+    if (r.status === 429) throw new Error("espera");
     if (!r.ok) throw new Error(`respuesta ${r.status}`);
     const s = await r.json();
     operacion.permisos = s.permisos || [];
@@ -223,6 +230,6 @@
     document.getElementById("salir").addEventListener("click", salir);
     new MutationObserver(cambios => cambios.forEach(c => c.addedNodes.forEach(buscarImagenes))).observe(document.body, { childList: true, subtree: true });
     if (!sesion) { ingreso(); return; }
-    abrir().catch(e => { sesion = null; sessionStorage.removeItem(GUARDADA); ingreso(e.message === "clave" ? "La clave de acceso no es válida." : ""); });
+    abrir().catch(e => { sesion = null; sessionStorage.removeItem(GUARDADA); ingreso(MENSAJES[e.message] || ""); });
   });
 })();

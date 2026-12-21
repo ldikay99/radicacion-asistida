@@ -1,10 +1,11 @@
 %%{init: {"theme": "neutral", "htmlLabels": false, "flowchart": {"htmlLabels": false, "wrappingWidth": 320, "curve": "basis", "nodeSpacing": 40, "rankSpacing": 45}}}%%
 flowchart TD
     COR(["Correo: buzón de Medicina Laboral"])
-    PQ(["Reclasificaciones de PQRD pendientes<br/>(réplica de SGDEA, solo lectura)"])
+    PQ(["Reclasificaciones de PQRD pendientes<br/>(réplica de SGDEA, solo lectura;<br/>solo con el flujo PQRD activo)"])
     WEB(["Formulario web: radicado al enviarlo<br/>(réplica de SGDEA, solo lectura)"])
+    REVW["Revisión de los radicados web recientes:<br/>lo que falta, lo que no cuadra y posibles repetidos"]
 
-    subgraph P1["Job P1 · Recepción y lectura"]
+    subgraph P1["Recepción y lectura (P1)"]
         R1["Reclamo y registro, deduplicación entre canales"]
         R2["Validación de seguridad de cada anexo"]
         R3["Lectura por página: texto nativo u OCR*"]
@@ -12,17 +13,18 @@ flowchart TD
     end
 
     KB[("Base de conocimiento · cola de análisis por estados")]
-    CERR(["Cierre sin radicar: el radicador confirma que no<br/>corresponde a Medicina Laboral; nada va a SGDEA"])
+    CERR(["Cierre sin radicar: la persona confirma que no<br/>corresponde a Medicina Laboral; nada va a SGDEA"])
+    PER["Pantalla de operación o API: una persona con permiso<br/>confirma o corrige y radica, también lo que no es del área<br/>(elige el tipo de solicitud)"]
 
-    subgraph P2["Job P2 · Análisis y radicación"]
+    subgraph P2["Análisis y radicación (P2)"]
         A1["Recuperación del contenido de la misma solicitud"]
         A2["Sugerencia de la IA: cada dato con su cita"]
         A3["Validación de cada dato, cruce con el formulario web y nivel de confianza"]
         RQ{"¿Reclasificación de PQRD?"}
         PR(["Propuesta: aprobar o rechazar.<br/>No se radica"])
-        D{"¿Confianza ≥ umbral<br/>y sin motivos de revisión?"}
+        D{"¿Del área, confianza ≥ umbral,<br/>sin motivos de revisión e interruptor<br/>Automático encendido?"}
         AS["Asignación del área por reglas"]
-        API(["Radicación automática por servicio (API) de SGDEA"])
+        API(["Radicación por servicio (API) de SGDEA<br/>(con Radicar apagado, espera aplazada)"])
         CO["Conciliación con la radicación final, sin IA"]
     end
 
@@ -41,9 +43,12 @@ flowchart TD
     RQ -- Sí --> PR --> DEC
     RQ -- No --> D
     D -- Sí --> AS --> API
-    D -- "No (también si la IA no responde)" --> FV
+    D -- "No (también si la IA no responde<br/>o el tipo no está activo)" --> FV
+    FV -. "el caso también se ve<br/>en la pantalla de operación" .-> PER
+    PER --> AS
+    PER -. "confirma que no corresponde" .-> CERR
+    WEB -.-> REVW
     FV --> RAD --> REG
-    FV -. "el radicador confirma que no corresponde" .-> CERR
     API --> REG
     API -. "SGDEA rechaza un dato o la radicación<br/>no se puede confirmar" .-> FV
     REG -. "consulta del radicado final" .-> CO

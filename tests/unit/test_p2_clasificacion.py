@@ -236,3 +236,13 @@ def test_la_extraccion_no_espera_la_busqueda_de_historicos():
 def test_la_extraccion_no_pide_evidencia_de_la_clasificacion():
     assert "evidencias_clasificacion" not in prompt_sistema(CATALOGO)
     assert "evidencias_clasificacion" in prompt_clasificacion(CATALOGO)
+
+
+def test_la_explicacion_no_repite_el_nombre_de_la_persona_extraido():
+    from radicacion.dominio.modelos import DatoExtraido, Evidencia
+    from radicacion.p2_analisis.clasificacion import sin_nombres
+
+    datos = [DatoExtraido(campo="nombre_afectado", valor="Laura Sintética Soto", evidencia=Evidencia(fragmento_id="f1", documento_nombre="d.pdf", cita="x"), metodo="ia")]
+    texto = sin_nombres("La junta notifica el dictamen de LAURA SOTO sobre su enfermedad laboral.", datos)
+    assert "SOTO" not in texto and "LAURA" not in texto and "[nombre]" in texto and "junta notifica" in texto
+    assert sin_nombres("Sin nombres aquí.", []) == "Sin nombres aquí."

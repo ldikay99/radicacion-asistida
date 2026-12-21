@@ -313,7 +313,7 @@ class SugerenciaIA(Modelo):
     subtipo: str | None = None
     datos: list[DatoExtraido] = Field(default_factory=list)
     confianza: float = Field(ge=0.0, le=1.0)
-    justificacion: str = Field(max_length=600)
+    justificacion: str = Field(max_length=1200)
     evidencias_clasificacion: list[Evidencia] = Field(default_factory=list)
     discrepancias: list[str] = Field(default_factory=list)   # campos en que el cuerpo y un anexo dicen cosas distintas
 

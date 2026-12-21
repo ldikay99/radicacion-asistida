@@ -2,7 +2,7 @@
 
 Un solo proceso, `RAD_JOB=servicio`, que hace todo el trabajo de radicación asistida:
 
-- **Flujo del buzón (`RAD_FLUJO=true`):** lee el buzón cada `RAD_RECEPCION_INTERVALO_S` segundos y, por cada correo, lo recibe, valida su seguridad, lo lee (con OCR aislado cuando hace falta), lo analiza con la IA y, según el umbral de confianza y la radicación automática, lo radica en el gestor documental o lo envía al formulario de validación. Cada `RAD_PENDIENTES_INTERVALO_S` segundos atiende los pendientes: radicaciones aplazadas, verificación en la réplica, anexos por subir, reenvíos al formulario, conciliación, reclasificaciones de PQRD y radicados del formulario web.
+- **Flujo del buzón (`RAD_FLUJO=true`):** lee el buzón cada `RAD_RECEPCION_INTERVALO_S` segundos y, por cada correo, lo recibe, valida su seguridad, lo lee (con OCR aislado cuando hace falta), lo analiza con la IA y, según el umbral de confianza y la radicación automática, lo radica en el gestor documental o lo envía al formulario de validación. Cada `RAD_PENDIENTES_INTERVALO_S` segundos atiende los pendientes: radicaciones aplazadas, verificación en la réplica, anexos por subir, reenvíos al formulario, conciliación y las consultas a la réplica de los flujos activos (radicados del formulario web y, con `pqrd` en `RAD_FLUJOS_ACTIVOS`, reclasificaciones de PQRD).
 - **Operaciones sobre los casos del flujo:** consultarlos, procesar ya un correo, reprocesar un caso, cerrarlo sin radicar, radicar lo que una persona confirmó, los interruptores y las consultas a la réplica ([Casos del flujo](#casos-del-flujo)).
 - **Pantalla de operación:** la bandeja y cada caso, para trabajar desde el navegador ([Pantalla de operación](#pantalla-de-operación)).
 - **Solicitudes de otros sistemas:** reciben una solicitud por HTTP, la siguen en vivo y obtienen la propuesta. **Estas no se radican**: quien la recibe decide ([Solicitudes de otros sistemas](#solicitudes-de-otros-sistemas)).
@@ -26,7 +26,9 @@ Toda operación, salvo `/salud` y `/listo`, lleva `Authorization: Bearer <clave>
 | `casos.radicar` | Radicar un caso confirmado por una persona |
 | `interruptores` | Encender o apagar los interruptores |
 
-Las operaciones que cambian algo llevan además `X-Persona`: quién la hace en el sistema que llama (hasta 120 letras, dígitos o `. @ + - _`). En la auditoría queda como `<sistema>/<persona>`.
+Las operaciones que cambian algo, la descarga de un original y la cancelación de un trabajo del flujo llevan además `X-Persona`: quién la hace en el sistema que llama (hasta 120 letras, dígitos o `. @ + - _`). En la auditoría queda como `<sistema>/<persona>`. El sistema sale de la clave; la persona la declara quien llama. Con `RAD_SERVICIO_PERSONAS`, cada clave solo admite las personas ligadas a ella (`403` con cualquier otra): una clave por persona hace que nadie pueda firmar por otro.
+
+Las claves se generan al azar, con 32 bytes o más. Tras 10 claves inválidas en un minuto desde un mismo origen, ese origen recibe `429` hasta que pase el minuto.
 
 El servicio no tiene ingreso público ([despliegue](despliegue.md#acceso)): además de la clave, quien llama necesita el permiso de invocación de Cloud Run y estar en la red interna.
 
@@ -36,9 +38,9 @@ El servicio sirve su propia pantalla en `/operacion` (la raíz `/` lleva allí).
 
 **Entrar.** La pantalla pide la clave de acceso y el usuario de la persona. La clave es una de `RAD_SERVICIO_CLAVES` y define lo que se puede hacer; el usuario queda en la auditoría de cada acción como `<sistema>/<usuario>`. La clave se guarda solo en la pestaña: se olvida al cerrarla o con «Cerrar sesión». Para una persona que solo consulta basta `casos.leer`; para operar, `casos.leer`, `casos.procesar`, `casos.cerrar` y, si corresponde, `casos.radicar` e `interruptores`.
 
-**No corresponde.** Si la IA indica que un caso no corresponde a Medicina Laboral, la pantalla lo muestra como aviso, con lo que es. La persona lo cierra sin radicar o, si decide radicarlo, elige el tipo de solicitud en el formulario y radica.
+**No corresponde.** Si la IA indica que un caso no corresponde a Medicina Laboral, o su tipo no está en `RAD_FLUJOS_ACTIVOS`, la pantalla lo muestra como aviso, con lo que es. La persona lo cierra sin radicar o, si decide radicarlo, elige el tipo de solicitud en el formulario y radica.
 
-**Lo que se ve según la clave.** Sin `casos.procesar` no aparecen Procesar ni Reprocesar. Sin `casos.radicar` o `casos.cerrar`, esos botones se ven deshabilitados con la razón. Sin `interruptores`, los interruptores se ven pero no se pueden mover. La bandeja muestra «Correos» y, con la réplica del gestor documental configurada, «Formulario web». «Reclasificaciones de PQRD» solo aparece si `pqrd` está en `RAD_FLUJOS_ACTIVOS`: la pantalla muestra las consultas que `GET /v1/sesion` informa activas.
+**Lo que se ve según la clave.** Sin `casos.procesar` no aparecen Procesar ni Reprocesar. Sin `casos.radicar` o `casos.cerrar`, esos botones se ven deshabilitados con la razón. Sin `interruptores`, los interruptores se ven pero no se pueden mover. La bandeja muestra «Correos» y, con la réplica del gestor documental configurada y Medicina Laboral activa, «Formulario web». «Reclasificaciones de PQRD» solo aparece si `pqrd` está en `RAD_FLUJOS_ACTIVOS`: la pantalla muestra las consultas que `GET /v1/sesion` informa activas.
 
 **Seguridad.** La página solo ejecuta sus propios archivos, sin código en línea. Todo lo que llega en un correo se muestra como texto. Ninguna respuesta se guarda en caché. El navegador solo puede pedir algo a la API desde la propia pantalla: una petición de otro sitio web recibe `403`. Los anexos no se entregan al navegador: cada página se muestra como imagen.
 
@@ -61,7 +63,7 @@ Un caso es un correo del buzón, una reclasificación de PQRD o, en el servicio,
 | `GET /v1/casos` | `casos.leer` | Consulta: `estado` (repetible, por defecto todos) y `limite` (1 a 500, 100) | Lista de [resúmenes](#resumen-de-un-caso), los que llevan más tiempo sin cambios primero |
 | `GET /v1/casos/{id}` | `casos.leer` | | [Detalle](#detalle-de-un-caso) |
 | `GET /v1/casos/{id}/documentos/{documento}` | `casos.leer` | `documento`: `cuerpo`, `campos` o el id del anexo | Cada página leída: `documento`, `pagina`, `lectura` (origen del texto, estado, confianza, si requiere revisión, giro), `texto` y `sospechoso` |
-| `GET /v1/casos/{id}/documentos/{anexo}/original` | `casos.leer` | | El archivo tal como llegó, como descarga (`application/octet-stream`): se vuelve a pedir al buzón por el id inmutable del mensaje y se entrega solo si su sha256 es el registrado; si ya no está en el buzón, `404`. Los anexos en cuarentena no se entregan. Cada entrega queda en la auditoría |
+| `GET /v1/casos/{id}/documentos/{anexo}/original` | `casos.leer` | `X-Persona` | El archivo tal como llegó, como descarga (`application/octet-stream`): se vuelve a pedir al buzón por el id inmutable del mensaje y se entrega solo si su sha256 es el registrado; si ya no está en el buzón, `404`. Los anexos en cuarentena no se entregan. Cada entrega queda en la auditoría a nombre de quien la pide |
 | `POST /v1/casos/{id}/reprocesar` | `casos.procesar` | JSON `{"despues_de": "<último trabajo conocido>"}` (opcional) y `X-Persona` | `202` o `200` con el [trabajo](#respuestas) y `nuevo` |
 | `POST /v1/casos/{id}/cerrar-sin-radicar` | `casos.cerrar` | JSON `{"motivo": "...", "categoria": "..."}` y `X-Persona` | Resumen del caso |
 | `POST /v1/casos/{id}/radicar` | `casos.radicar` | JSON `{"correcciones": {"campo": "valor" o null}, "tipo_solicitud": "..."}` y `X-Persona`; `tipo_solicitud` solo si el caso no trae uno radicable | Resumen del caso, con `numero_radicado` |
@@ -117,7 +119,7 @@ La lectura del buzón y el análisis no dependen de los interruptores: los contr
 | `reclasificaciones` | Recibe las reclasificaciones de PQRD pendientes de la réplica del gestor documental y las deja para análisis | `consultado_en`, `recibidas`, `solicitudes` y `propuestas` (las reclasificaciones con propuesta, en resumen) |
 | `formulario_web` | Trae los radicados del formulario web de los últimos `RAD_FORMULARIO_WEB_DIAS` días con lo que les falta, lo que no cuadra y los posibles repetidos | `consultado_en`, `dias`, `total` y `lista` |
 
-El flujo las pide cada `RAD_PENDIENTES_INTERVALO_S`; `reintentar` las pide ya. Corren como trabajos del registro: una sola a la vez en todas las instancias. Sin réplica configurada (`RAD_REPLICA_SGDEA_PROYECTO`), responden `404`.
+El flujo las pide cada `RAD_PENDIENTES_INTERVALO_S`; `reintentar` las pide ya. Corren como trabajos del registro: una sola a la vez en todas las instancias. Sin réplica configurada (`RAD_REPLICA_SGDEA_PROYECTO`), responden `404`; una consulta de un flujo que no está en `RAD_FLUJOS_ACTIVOS` (`reclasificaciones` sin `pqrd`, `formulario_web` sin Medicina Laboral) responde `404` «flujo no activo».
 
 ### Resumen de un caso
 
@@ -143,7 +145,7 @@ El flujo las pide cada `RAD_PENDIENTES_INTERVALO_S`; `reintentar` las pide ya. C
 | Código | Cuándo |
 |---|---|
 | `403` | La clave no tiene el permiso de la operación |
-| `404` | El caso, el documento o el interruptor no existe; el original está en cuarentena o ya no está en el buzón; la réplica no está configurada |
+| `404` | El caso, el documento o el interruptor no existe; el original está en cuarentena o ya no está en el buzón; la réplica no está configurada o la consulta es de un flujo no activo |
 | `409` | La operación no aplica al estado del caso. `detail` es un código: `estado_<estado>`, `caso_en_proceso`, `por_verificar`, `ya_conciliado`, `ya_radicado_en_el_gestor`, `gestor_sin_confirmar`, `radicacion_apagada`, `faltan_datos:<campos>`, `categoria_desconocida`, `falta_tipo_solicitud`, `tipo_solicitud_desconocido`, `tramite_sin_radicacion_sgdea` |
 | `422` | Falta `X-Persona` o no es válida, falta `motivo`, una corrección no es válida (`detail` con `campo` y `motivo`) o el cuerpo tiene campos desconocidos |
 
@@ -178,7 +180,7 @@ curl -H "Authorization: Bearer $CLAVE" -H "Idempotency-Key: correo-8841" \
      -F "mensaje=@solicitud.eml" -F destino=gestor https://servicio.example/v1/solicitudes
 ```
 
-Límites: `remitente` 320 caracteres, `asunto` 1.000, `cuerpo` 2.000.000, `campos` 200 entradas e `Idempotency-Key` 255. `canal` es `correo`, `formulario_web`, `ventanilla` u `otro` (por defecto), y `recibido_en` lleva zona horaria. Los anexos de un correo van dentro de `mensaje`.
+Límites: `remitente` 320 caracteres, `asunto` 1.000, `cuerpo` 2.000.000, `campos` 200 entradas e `Idempotency-Key` 255. `canal` es `correo`, `formulario_web`, `ventanilla` u `otro` (por defecto), y `recibido_en` lleva zona horaria. Los anexos de un correo van dentro de `mensaje`. Los datos con un canal distinto de `correo` entran solo con todos los tipos del catálogo en `RAD_FLUJOS_ACTIVOS`; si no, `403` «flujo no activo».
 
 ### Propuesta
 
@@ -214,7 +216,7 @@ Procesar un correo, reprocesar un caso, consultar la réplica y atender una soli
 |---|---|---|
 | `GET /v1/trabajos/{id}` | Dueño de la solicitud, o `casos.leer` para los del flujo | Estado del trabajo |
 | `GET /v1/trabajos/{id}/eventos` | Igual | Avance en vivo (Server-Sent Events); `Last-Event-ID` opcional |
-| `POST /v1/trabajos/{id}/cancelar` | Dueño de la solicitud, o `casos.procesar` para los del flujo | `200` con el estado |
+| `POST /v1/trabajos/{id}/cancelar` | Dueño de la solicitud, o `casos.procesar` y `X-Persona` para los del flujo (queda en la auditoría) | `200` con el estado |
 
 Un trabajo que la clave no puede ver responde `404`, igual que uno que no existe.
 
@@ -245,12 +247,12 @@ Un trabajo que la clave no puede ver responde `404`, igual que uno que no existe
 | `202` | El trabajo está en turno o en proceso. `Location` lleva `/v1/trabajos/{id}` |
 | `200` | Consultas, `cancelar`, y pedir algo que ya había cerrado |
 | `401` | Clave ausente o inválida |
-| `403` | La clave no tiene el permiso de la operación |
+| `403` | La clave no tiene el permiso de la operación, o el canal de los datos no está activo («flujo no activo») |
 | `404` | No existe, es de otro sistema o, en `/resultado`, todavía no hay propuesta |
 | `408` | El cuerpo de la petición llegó demasiado despacio (más de 30 s sin datos o más de 300 s en total) |
-| `413` | La petición supera `RAD_TAMANO_MAXIMO_TOTAL_MB` (con el tamaño declarado o al leerla) |
+| `413` | La petición supera su tamaño máximo (con el tamaño declarado o al leerla): `RAD_TAMANO_MAXIMO_TOTAL_MB` al enviar una solicitud, 256 KB en las demás operaciones |
 | `422` | Entrada inválida. La respuesta dice el campo y el motivo, nunca el valor enviado |
-| `429` | El sistema superó su cupo por minuto (300 envíos y operaciones, 3.000 consultas) o sus 20 seguimientos abiertos; `Retry-After` dice cuándo reintentar |
+| `429` | El sistema superó su cupo por minuto (300 envíos y operaciones, 3.000 consultas) o sus 20 seguimientos abiertos (100 entre todos los sistemas), o el origen acumuló 10 claves inválidas en un minuto; `Retry-After` dice cuándo reintentar |
 | `500` | Falla inesperada: `{"detail": "error interno"}`, sin más datos |
 
 ### Un proceso por pedido
@@ -292,7 +294,7 @@ Con `RAD_FLUJO=true`, al arrancar el servicio empiezan dos tareas, sin ninguna l
 | Análisis | `p2` | Analiza las solicitudes listas: radica por API o envía al formulario | Pendientes (aplazadas, por verificar, anexos por subir, formularios sin enviar) y conciliación |
 
 - Cada tarea toma el candado de su etapa en `candados_corrida` (BigQuery; SQLite en local) y lo conserva mientras la instancia vive, renovándolo cada `RAD_CANDADO_CORRIDA_S`/3: en todas las instancias, una sola recibe y una sola analiza. Las demás esperan y la reemplazan si se apaga o si el candado vence sin renovarse.
-- Debajo del candado siguen las exclusiones de siempre: el reclamo de cada correo en el buzón (categoría con `If-Match`), la toma de cada caso con versión, la marca de envío en curso antes de radicar y la marca de referencia en el radicado. Ningún correo ni caso se toma dos veces y nada se radica dos veces.
+- Debajo del candado siguen las exclusiones por correo y por caso: el reclamo de cada correo en el buzón (categoría con `If-Match`), la toma de cada caso con versión, la marca de envío en curso antes de radicar y la marca de referencia en el radicado. Ningún correo ni caso se toma dos veces y nada se radica dos veces.
 - Si la vuelta llenó el lote, la siguiente empieza enseguida; si no, espera `RAD_RECEPCION_INTERVALO_S`.
 - Una vuelta que falla queda en los registros (`RAD-SERVICIO-CICLO`) y en la auditoría (`servicio.flujo`, `tarea_interrumpida`, con la tarea y el tipo de error), y la tarea sigue en la vuelta siguiente.
 - Al terminar una vuelta con actividad se registra su resumen (`RAD-P1-RESUMEN` o `RAD-P2-RESUMEN`).
@@ -303,7 +305,7 @@ Con `RAD_FLUJO=true`, al arrancar el servicio empiezan dos tareas, sin ninguna l
 
 | Ruta | Para qué | Responde |
 |---|---|---|
-| `GET /salud` | Vida del proceso (sonda de vida de Cloud Run) | `200 {"estado": "disponible"}` si el registro de trabajos responde y las tareas del flujo siguen vivas; `503 {"estado": "no_disponible"}` al apagarse o si una tarea se detuvo |
+| `GET /salud` | Vida del proceso (sonda de vida de Cloud Run) | `200 {"estado": "disponible"}` si el registro de trabajos responde y las tareas del flujo siguen vivas; `503 {"estado": "no_disponible"}` al apagarse, si una tarea se detuvo o si una tarea con el turno lleva `RAD_SERVICIO_ATASCO_S` sin avanzar (en `/listo` aparece como `atascada`) |
 | `GET /listo` | Si puede trabajar (sonda de arranque) | `200` o `503` con `estado` (`listo` o `no_listo`), `componentes` y `tareas` |
 
 `componentes`, cada uno `ok` o `falla`:
@@ -323,7 +325,7 @@ Con `RAD_FLUJO=true`, al arrancar el servicio empiezan dos tareas, sin ninguna l
 
 Las solicitudes, el avance y los resultados contienen datos personales. Cada hora se borran los trabajos que cerraron hace más de `RAD_SERVICIO_RETENCION_DIAS` días, con su avance y su resultado, y las solicitudes de esa antigüedad que ya no tienen trabajos. Nunca se borra un trabajo activo. Los casos del flujo quedan en la base de conocimiento ([`modelo_datos.md`](modelo_datos.md)).
 
-Dónde quedan los trabajos depende de `RAD_SERVICIO_REGISTRO`. El despliegue usa `sqlite` con una sola instancia: son trabajos pasajeros y, si la instancia se reinicia, se pierden y se vuelven a pedir; los casos no se pierden, están en la base de conocimiento. `firestore` queda para escalar a varias instancias.
+Dónde quedan los trabajos depende de `RAD_SERVICIO_REGISTRO`. Por defecto, `sqlite` con una sola instancia: son trabajos pasajeros y, si la instancia se reinicia, se pierden y se vuelven a pedir; los casos no se pierden, están en la base de conocimiento. `firestore` es opcional, para escalar a varias instancias.
 
 | | `sqlite` | `firestore` |
 |---|---|---|
@@ -367,7 +369,7 @@ No hay índices compuestos.
 
 ## Herramienta de pantalla (`demo/servidor.py`)
 
-Es la API local de la [interfaz web](../demo/README.md); no es el servicio y no va en la imagen. Solo biblioteca estándar, sin claves: atiende únicamente al propio equipo (el encabezado `Host` debe ser `localhost` o `127.0.0.1`, y las rutas `/api/` rechazan las peticiones que vienen de otro sitio web). Todo `POST` debe venir de la propia página: mismo origen y el encabezado `X-Sesion` con la sesión que se genera en cada arranque. Solo admite `GET` y `POST`. Un caso es un correo de la bandeja y una corrida es un proceso de ese caso (lee, analiza y decide, sin radicar salvo `radicar`).
+Es la API de la [herramienta local de pantallas](../demo/README.md); no es el servicio y no va en la imagen. Solo biblioteca estándar, sin claves: atiende únicamente al propio equipo (el encabezado `Host` debe ser `localhost` o `127.0.0.1`, y las rutas `/api/` rechazan las peticiones que vienen de otro sitio web). Todo `POST` debe venir de la propia página: mismo origen y el encabezado `X-Sesion` con la sesión que se genera en cada arranque. Solo admite `GET` y `POST`. Un caso es un correo de la bandeja y una corrida es un proceso de ese caso (lee, analiza y decide, sin radicar salvo `radicar`).
 
 | Método y ruta | Para qué | Entrada | Salida |
 |---|---|---|---|

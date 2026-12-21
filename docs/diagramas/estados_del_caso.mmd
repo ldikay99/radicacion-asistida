@@ -15,7 +15,7 @@ stateDiagram-v2
     [*] --> EnAnalisis: P2 reclama una solicitud lista
 
     EnAnalisis --> Asignada: cumple el nivel de confianza
-    EnAnalisis --> EnviadaFormulario: algún motivo de revisión
+    EnAnalisis --> EnviadaFormulario: algún motivo de revisión,<br/>no es del área o Automático apagado
     EnAnalisis --> EsperandoDocumento: falta un obligatorio<br/>por un documento
     EnAnalisis --> Error: error propio del caso
     EnAnalisis --> Propuesta: reclasificación de PQRD
@@ -23,7 +23,7 @@ stateDiagram-v2
     Asignada --> Aplazada: marca por verificar<br/>antes de cada envío
 
     Aplazada --> Radicada: SGDEA responde con el número<br/>o el radicado ya existía
-    Aplazada --> Aplazada: SGDEA no disponible, error de configuración<br/>o sin confirmar (pendientes: reintento o verificación)
+    Aplazada --> Aplazada: SGDEA no disponible, error de configuración,<br/>interruptor Radicar apagado o sin confirmar<br/>(pendientes: reintento o verificación)
     Aplazada --> EnviadaFormulario: SGDEA rechaza un dato<br/>o verificación agotada (posible duplicado)
 
     EnviadaFormulario --> EsperandoDocumento: lectura nueva
@@ -42,8 +42,11 @@ stateDiagram-v2
 
     Radicada --> Radicada: complemento subido<br/>como adjunto del radicado
 
-    EnviadaFormulario --> CerradaSinRadicar: el radicador confirma<br/>que no corresponde
-    EsperandoDocumento --> CerradaSinRadicar: el radicador confirma<br/>que no corresponde
+    EnviadaFormulario --> Asignada: una persona con permiso<br/>radica lo confirmado
+    EsperandoDocumento --> Asignada: una persona con permiso<br/>radica lo confirmado
+
+    EnviadaFormulario --> CerradaSinRadicar: una persona confirma<br/>que no corresponde
+    EsperandoDocumento --> CerradaSinRadicar: una persona confirma<br/>que no corresponde
     CerradaSinRadicar --> [*]
 
     Propuesta --> Propuesta: lectura nueva o radicado<br/>del mismo correo (se agrega el número)
@@ -53,6 +56,11 @@ stateDiagram-v2
         No se radica ni se publica en el
         formulario: el sistema solo propone
         aprobar o rechazar.
+    end note
+
+    note right of EnviadaFormulario
+        Lo que no es del área nunca pasa
+        solo a Asignada: lo decide una persona.
     end note
 
     note right of CerradaSinRadicar

@@ -4,27 +4,27 @@ flowchart LR
         BUZ["Buzón del proceso"]
     end
 
-    SIS["Sistemas internos<br/>clave por sistema y permiso por operación"]
+    SIS["Personas y sistemas internos<br/>clave por sistema y permiso por operación"]
 
     subgraph GCP["Proyecto de Google Cloud · un ambiente: desarrollo, pruebas o producción"]
         direction LR
         AR["Artifact Registry<br/>una sola imagen"]
 
-        subgraph SRV["Cloud Run Service · ingreso interno · 1 instancia siempre encendida · CPU siempre asignada"]
+        subgraph SRV["Microservicio · Cloud Run Service interno · 4 vCPU y 16 GiB · 1 instancia siempre encendida"]
             direction TB
-            API["API<br/>casos, interruptores, réplica<br/>y solicitudes de otros sistemas<br/>registro de trabajos local"]
+            API["API y pantalla de operación (/operacion)<br/>casos, interruptores (apagados al arrancar),<br/>réplica y solicitudes de otros sistemas<br/>registro de trabajos en la instancia"]
             P1["Recepción y lectura (P1)<br/>OCR local en procesos aislados"]
             P2["Análisis y radicación (P2)<br/>pendientes y conciliación"]
         end
 
-        GCS[("Cloud Storage<br/>bucket de registros")]
+        GCS[("Cloud Storage<br/>bucket de registros<br/>sin anexos")]
         LOG["Cloud Logging<br/>sumidero del servicio"]
         FS[("Firestore · opcional<br/>registro de trabajos<br/>para varias instancias")]
         BQ[("BigQuery<br/>base de conocimiento, cola, casos,<br/>auditoría, candados y parámetros")]
         SM["Secret Manager<br/>credenciales y llaves"]
         VX["Vertex AI<br/>modelo de IA y vectores de<br/>búsqueda por significado"]
         DAI["Document AI · opcional<br/>OCR en la nube (ocr_documentai)"]
-        KMS["Cloud KMS · opcional<br/>llaves de cifrado de BigQuery y del bucket del servicio"]
+        KMS["Cloud KMS · opcional<br/>llaves de cifrado de BigQuery"]
         DTS["BigQuery Data Transfer · opcional<br/>instantáneas de la auditoría"]
         MON["Cloud Monitoring · opcional<br/>alerta de cambios en la auditoría"]
         VPC["Red privada (VPC)<br/>salida hacia servicios internos"]
@@ -50,7 +50,7 @@ flowchart LR
     P1 -. "OCR opcional" .-> DAI
     P1 -- "despierta" --> P2
 
-    P2 -- "Microsoft Graph · solo lectura<br/>vuelve a pedir los originales" --> BUZ
+    P2 -- "Microsoft Graph · solo lectura<br/>recupera los anexos por huella" --> BUZ
     SRV -. "registros JSON enmascarados" .-> LOG
     LOG -- "sumidero" --> GCS
     P2 -- "casos e historial" --> BQ
@@ -61,8 +61,8 @@ flowchart LR
     VPC -- "HTTPS" --> SG
     VPC -- "HTTPS" --> KC
     P2 -. "HTTPS · identidad: nombres,<br/>tipo y número, razón social" .-> RP
-    P1 -. "reclasificaciones de PQRD" .-> REP
-    P2 -. "historial de la entidad<br/>y radicados web" .-> REP
+    P1 -. "reclasificaciones de PQRD<br/>(solo con el flujo PQRD activo)" .-> REP
+    P2 -. "historial de la entidad,<br/>radicados web y revisión<br/>del formulario web" .-> REP
 
     SM -. "secretos" .-> SRV
     KMS -.-> BQ

@@ -15,7 +15,7 @@ Un Cloud Run Service siempre encendido ([`despliegue.md`](despliegue.md#cloud-ru
 
 **Parámetros que cambian la ruta sin desplegar** ([sección](#parámetros-de-negocio)): `umbral_confianza` y `asignacion_automatica_activa`. Con esta última en `false`, todo caso va al formulario con el motivo `asignacion_automatica_desactivada`. Los interruptores `automatico`, `radicar` y `mover` arrancan apagados: sin ellos ningún caso se radica sin revisión, no se crea ningún radicado y no se mueven correos. Los enciende una persona autorizada ([`servicio.md`](servicio.md#interruptores)).
 
-**Intervención de una persona.** En producción corrige en el formulario de validación de SGDEA; el sistema compara después lo sugerido con lo radicado (acierto por campo, [`arquitectura.md`](arquitectura.md#conciliación)). Desde otro sistema, con la API del servicio, la persona también consulta el caso, lo reprocesa, lo cierra sin radicar o lo radica con los datos que corrigió ([`servicio.md`](servicio.md#casos-del-flujo)).
+**Intervención de una persona.** Corrige en el formulario de validación de SGDEA; el sistema compara después lo sugerido con lo radicado (acierto por campo, [`arquitectura.md`](arquitectura.md#conciliación)). Desde la pantalla de operación del servicio o desde otro sistema con la API, la persona también consulta el caso, lo reprocesa, lo cierra sin radicar o lo radica con los datos que corrigió, incluso si la IA indicó que no corresponde ([`servicio.md`](servicio.md#casos-del-flujo)).
 
 ## Estados que requieren atención
 
@@ -25,11 +25,12 @@ Un Cloud Run Service siempre encendido ([`despliegue.md`](despliegue.md#cloud-ru
 | Caso `aplazada` | Se retoma solo en `pendientes`. Si persiste con `RAD-SGDEA-CONFIGURACION`, corregir la configuración indicada |
 | Radicación por verificar | No se reenvía nunca: se busca el radicado por la referencia de la solicitud ([`arquitectura.md`](arquitectura.md#radicación-sin-duplicados)). Agotadas las verificaciones, el caso va al formulario con advertencia (`RAD-RADICACION-AMBIGUA`) y el radicador comprueba en SGDEA antes de radicar |
 | Caso `esperando_documento` | El radicador pide el documento a la persona; al llegar como complemento, P1 deja lectura nueva y P2 reevalúa |
-| Caso `propuesta` | Reclasificación de PQRD: el radicador la aprueba o la rechaza en SGDEA con la propuesta a la vista. El sistema no hace nada más ([`arquitectura.md`](arquitectura.md#reclasificaciones-de-pqrd)) |
-| Caso que no corresponde a Medicina Laboral | Si el radicador lo confirma: `POST /v1/casos/{id}/cerrar-sin-radicar` con el motivo ([`servicio.md`](servicio.md#cerrar-sin-radicar)), o `cli cerrar-sin-radicar SOLICITUD --por USUARIO` (opcional `--categoria`, del catálogo `no_corresponde`). Queda `cerrada_sin_radicar`: no se envía nada a SGDEA ni se concilia. Un correo nuevo del mismo hilo entra como solicitud nueva con el motivo `hilo_cerrado_sin_radicar` |
+| Caso `propuesta` | Reclasificación de PQRD (solo con `pqrd` en `RAD_FLUJOS_ACTIVOS`): el radicador la aprueba o la rechaza en SGDEA con la propuesta a la vista. El sistema no hace nada más ([`arquitectura.md`](arquitectura.md#reclasificaciones-de-pqrd)) |
+| Caso que no corresponde a Medicina Laboral (motivo `no_corresponde_al_area`) | Lo decide una persona. Si confirma que no corresponde: «Cerrar sin radicar» en la pantalla, `POST /v1/casos/{id}/cerrar-sin-radicar` con el motivo ([`servicio.md`](servicio.md#cerrar-sin-radicar)) o `cli cerrar-sin-radicar SOLICITUD --por USUARIO` (opcional `--categoria`, del catálogo `no_corresponde`); queda `cerrada_sin_radicar`, no se envía nada a SGDEA ni se concilia, y un correo nuevo del mismo hilo entra como solicitud nueva con el motivo `hilo_cerrado_sin_radicar`. Si decide radicarlo: «Radicar» en la pantalla o `POST /v1/casos/{id}/radicar`, eligiendo el tipo de solicitud ([`servicio.md`](servicio.md#radicar-lo-confirmado)) |
 | Caso `error` | Error propio del caso (`RAD-P2-ERROR-CASO`): revisar `exception`; se reevalúa con lectura nueva |
 | Motivo `ia_no_disponible` | La IA no respondió; la causa está en el evento de auditoría `falla_ia`. `cli probar-ia` hace una consulta de prueba a la IA configurada |
 | Casos `sin_conciliar` | Buscar el radicado en SGDEA ([`RAD-SIN-CONCILIAR`](#catálogo-de-eventos-y-alertas)) |
+| Motivo `anexo_original_no_disponible` | El mensaje ya no está en el buzón o su anexo no coincide con la huella registrada (si cambió al releerlo, alerta `RAD-P1-ORIGINAL-ALTERADO`): el caso no se radica sin él. Restituir el mensaje en el buzón y reprocesar, o pedir el documento a quien lo envió |
 | Anexos en cuarentena o bloqueados | Ver [Cuarentena](seguridad.md#cuarentena-cómo-lo-ve-el-radicador) |
 
 ## Registros
@@ -102,7 +103,7 @@ Una fase interrumpida (por ejemplo, BigQuery no responde al listar) no impide la
 
 ## Línea de comandos
 
-`python -m radicacion.app.cli <comando>`. En Google Cloud se ejecuta con la imagen, la cuenta y la configuración del servicio, por ejemplo como un Cloud Run Job de operación con `--args="python,-m,radicacion.app.cli,<comando>,..."`. Las operaciones de las personas sobre los casos van por la API ([`servicio.md`](servicio.md#casos-del-flujo)).
+`python -m radicacion.app.cli <comando>`. En Google Cloud se ejecuta con la misma imagen, la cuenta y la configuración del servicio, como una ejecución de operación aparte (`python -m radicacion.app.cli <comando> ...`). Las operaciones de las personas sobre los casos van por la API o la pantalla de operación ([`servicio.md`](servicio.md#casos-del-flujo)).
 
 | Comando | Para qué | Detalle |
 |---|---|---|
@@ -137,9 +138,9 @@ Definido en `radicacion/transversal/observabilidad.py` (`CATALOGO`); `RAD-P1-ORI
 | `RAD-P1-CIERRE` | P1 | ERROR | No se pudo escribir el desenlace de un mensaje | Ninguna inmediata: el reclamo vence a los 30 minutos y otra corrida lo retoma; si se repite, revisar permisos sobre el buzón |
 | `RAD-P1-PRESUPUESTO-EXCEDIDO` | P1 | WARNING | Un mensaje tardó más que el tiempo reservado | Si se repite, aumentar `RAD_PRESUPUESTO_SOLICITUD_S` o revisar el tamaño de los anexos |
 | `RAD-P1-DETENIDA` | P1 | ERROR | Fallas transitorias seguidas detuvieron la corrida | Revisar Microsoft Graph y BigQuery |
-| `RAD-P1-SIN-TIEMPO` | P1 | WARNING | Quedaron mensajes sin reclamar, o solicitudes sin releer, por tiempo | Si se repite, aumentar la frecuencia o `RAD_CONCURRENCIA_RECEPCION` |
+| `RAD-P1-SIN-TIEMPO` | P1 | WARNING | Quedaron mensajes sin reclamar, o solicitudes sin releer, por tiempo | Si se repite, aumentar `RAD_CONCURRENCIA_RECEPCION` o, en una etapa ejecutada por separado, `RAD_TIMEOUT_CORRIDA_S` |
 | `RAD-P1-CANDADO-PERDIDO` | P1 | WARNING | La corrida perdió el candado de exclusión y dejó de tomar trabajo | Si se repite, aumentar `RAD_CANDADO_CORRIDA_S` |
-| `RAD-P1-OMITIDA` | P1 | INFO | Otra ejecución tenía el candado; esta terminó sin trabajar | Ninguna; si es frecuente, la programación es más corta que las corridas |
+| `RAD-P1-OMITIDA` | P1 | INFO | Una etapa ejecutada por separado encontró el candado tomado (el servicio tiene el turno) y terminó sin trabajar | Ninguna; para operar a mano, detener antes el servicio |
 | `RAD-P1-REVISION` | P1 | WARNING | Mensajes marcados para revisión humana | Atender la categoría de revisión en el buzón |
 | `RAD-P1-ORIGINAL-ALTERADO` | P1 | ERROR | El original que devuelve el buzón no coincide con el sha256 registrado al recibirlo: no se lee (campos `solicitud_id`, `anexo_id`) | Incidente de seguridad: revisar quién modificó el mensaje en el buzón. El caso no se radica sin ese anexo: va a una persona |
 | `RAD-P2-CORRIDA-FALLIDA` | P2 | CRITICAL | La corrida terminó antes de procesar | Revisar `exception`; con `ConfiguracionIncompleta`, completar la variable indicada |
@@ -155,10 +156,10 @@ Definido en `radicacion/transversal/observabilidad.py` (`CATALOGO`); `RAD-P1-ORI
 | `RAD-CONCILIACION-CONSULTA` | P2 | WARNING | La consulta de radicados no respondió. Con severidad ERROR: el caso no se pudo atender en la conciliación | Ninguna inmediata: se reintenta con espera; si se repite, revisar las consultas de SGDEA |
 | `RAD-SIN-CONCILIAR` | P2 | ERROR | Venció el plazo de conciliación sin radicado final | Buscar el radicado en SGDEA; revisar `dias_maximos_conciliacion` |
 | `RAD-P2-DETENIDA` | P2 | ERROR | Fallas transitorias seguidas detuvieron una fase | Revisar la IA, SGDEA y BigQuery |
-| `RAD-P2-SIN-TIEMPO` | P2 | WARNING | Quedaron casos sin atender por tiempo | Si se repite, aumentar la frecuencia o revisar los lotes |
+| `RAD-P2-SIN-TIEMPO` | P2 | WARNING | Quedaron casos sin atender por tiempo | Si se repite, revisar los lotes o, en una etapa ejecutada por separado, `RAD_TIMEOUT_CORRIDA_S` |
 | `RAD-IA-MODELO-NO-DISPONIBLE` | P2 (y la segunda lectura de P1) | CRITICAL | Vertex AI responde que el modelo de `RAD_MODELO_IA` no existe en la región (retirado o mal escrito); sin IA los casos van al formulario | Cambiar `RAD_MODELO_IA` a un modelo vigente en la ubicación de la IA (`RAD_UBICACION_IA` o `RAD_REGION_GCP`) y volver a desplegar |
 | `RAD-P2-CANDADO-PERDIDO` | P2 | WARNING | La corrida perdió el candado de exclusión y dejó de tomar trabajo | Si se repite, aumentar `RAD_CANDADO_CORRIDA_S` |
-| `RAD-P2-OMITIDA` | P2 | INFO | Otra ejecución tenía el candado; esta terminó sin trabajar | Ninguna; si es frecuente, la programación es más corta que las corridas |
+| `RAD-P2-OMITIDA` | P2 | INFO | Una etapa ejecutada por separado encontró el candado tomado (el servicio tiene el turno) y terminó sin trabajar | Ninguna; para operar a mano, detener antes el servicio |
 | `RAD-CONCILIACION-DESHABILITADA` | P2 | WARNING | No hay consultas de radicados configuradas | Configurar `rutas.consultar_radicado` y `rutas.buscar_radicados` en `radicacion/campos/catalogos/sgdea.yaml` |
 | `RAD-SERVICIO-ENTREGA-AGOTADA` | Servicio | ERROR | La entrega de un resultado falló 12 veces y no se reintenta | Revisar el destino; el resultado sigue disponible para consulta |
 | `RAD-SERVICIO-CICLO` | Servicio | ERROR | Una tarea del flujo (recepción o análisis) falló en una vuelta o al consultar su candado; sigue sola en la vuelta siguiente y queda en la auditoría (`servicio.flujo`, `tarea_interrumpida`) | Revisar el campo `exception`; si se repite, la disponibilidad de BigQuery, Microsoft Graph y SGDEA |
@@ -281,7 +282,7 @@ resource.type="cloud_run_revision" AND resource.labels.service_name="SERVICIO" A
 
 ## Parámetros de negocio
 
-Se ajustan sin desplegar; P2 los relee cada 5 minutos en GCP (cada 5 segundos en local) y descarta los valores fuera de rango. Nombres, rangos y valores por defecto en [`configuracion.md`](configuracion.md#parámetros-de-negocio).
+Se ajustan sin desplegar: el servicio los relee cada 30 segundos y descarta los valores fuera de rango. Nombres, rangos, valores por defecto y vigencia en [`configuracion.md`](configuracion.md#parámetros-de-negocio).
 
 - **GCP:** cada cambio es una fila nueva en `parametros_negocio`, con usuario y motivo:
 
@@ -779,9 +780,9 @@ El resumen de texto trae solo conteos: por campo (verdad, correctos, acierto, fa
 - `origenes` (opcional): identificadores de las solicitudes de las que proviene cada registro. Al evaluar un caso, la fuente no trae los registros cuyo único origen es ese mismo caso: no se toma de la fuente la respuesta que se está midiendo. Con `--incluir-propio` se traen todos.
 - El archivo se carga una vez en memoria y nunca se modifica. Si contiene datos reales de personas, debe quedar fuera del repositorio y con el mismo tratamiento que los casos.
 
-## Herramienta de pantalla
+## Pantallas
 
-Pantallas, pestañas, buzones, interruptores (Proceso automático, Radicar, Mover correos), edición de datos y cierre sin radicar en [`demo/README.md`](../demo/README.md). Los interruptores de esa herramienta son propios de ella; los del servicio son parámetros de negocio ([`servicio.md`](servicio.md#interruptores)).
+La pantalla de operación del servicio está en `/operacion` ([`servicio.md`](servicio.md#pantalla-de-operación)); sus interruptores son los del servicio, guardados como parámetros de negocio ([`servicio.md`](servicio.md#interruptores)). La herramienta local de pantallas, con sus buzones, sus propios interruptores (Proceso automático, Radicar, Mover correos), edición de datos y cierre sin radicar, está en [`demo/README.md`](../demo/README.md).
 
 ## Prueba local de la imagen
 

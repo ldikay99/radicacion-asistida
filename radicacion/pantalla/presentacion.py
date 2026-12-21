@@ -716,8 +716,26 @@ def razonamiento(r: dict, lista_pasos: list[dict]) -> dict:
     consultas = [{"texto": f"{q['quien']} en {q['fuente']}", "resultado": q["resultado"],
                   "nivel": "ok" if q.get("nivel") in ("ok", "neutra") else "aviso"}
                  for paso in lista_pasos if paso.get("clave") == "verificacion" for q in paso.get("consultas") or []]
-    return {"explicacion": legible(_recortar(justificacion, 600)) if justificacion else "",
+    return {"explicacion": sin_siglas(legible(_recortar(justificacion, 1200))) if justificacion else "",
             "descartes": descartes, "consultas": consultas}
+
+
+_SIGLAS = tuple((re.compile(rf"\b{s}\b"), n) for s, n in (
+    ("PCL", "pérdida de capacidad laboral"), ("JRCI", "junta regional de calificación de invalidez"),
+    ("JNCI", "junta nacional de calificación de invalidez"), ("EPS", "entidad promotora de salud"),
+    ("IPS", "institución prestadora de salud"), ("ARL", "administradora de riesgos laborales"),
+    ("AFP", "administradora de fondos de pensiones"), ("SST", "seguridad y salud en el trabajo"),
+    ("SOAT", "seguro obligatorio de accidentes de tránsito")))
+
+
+def sin_siglas(texto: str) -> str:
+    for patron, nombre in _SIGLAS:
+        texto = patron.sub(lambda m, n=nombre: n[0].upper() + n[1:] if _INICIO_DE_FRASE.search(m.string[:m.start()])
+                           else n, texto)
+    return texto
+
+
+_INICIO_DE_FRASE = re.compile(r"(?:^|[.!?:]\s+)$")
 
 
 @lru_cache(maxsize=1)

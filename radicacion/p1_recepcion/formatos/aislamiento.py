@@ -28,6 +28,7 @@ class LimiteExcedido(Exception):
 
 
 MAX_BYTES_ARCHIVO = 256 * 1024 * 1024
+MEMORIA_ACOTADA_MB = 1536
 
 
 def _limitar_recursos(megabytes: int) -> None:
@@ -265,6 +266,16 @@ def ejecutar_aislado(cfg, funcion: Callable, *argumentos, tiempo_maximo: float) 
         return funcion(*argumentos)
     procesos = capacidad(cfg.hilos_ocr, cfg.procesos_lectura, cfg.memoria_maxima_lectura_mb)[1]
     aislador = compartido(procesos, cfg.memoria_maxima_lectura_mb)
+    return aislador.ejecutar(funcion, *argumentos, tiempo_maximo=tiempo_maximo)
+
+
+def ejecutar_acotado(funcion: Callable, *argumentos, tiempo_maximo: float) -> Any:
+    # Para quien no tiene la configuración a mano: usa el grupo ya creado o uno mínimo.
+    if EN_TRABAJADOR:
+        return funcion(*argumentos)
+    with _candado:
+        aislador = next(iter(_compartidos.values()), None)
+    aislador = aislador or compartido(1, MEMORIA_ACOTADA_MB)
     return aislador.ejecutar(funcion, *argumentos, tiempo_maximo=tiempo_maximo)
 
 

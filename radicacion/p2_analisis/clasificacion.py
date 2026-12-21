@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections import Counter
 from collections.abc import Sequence
 
@@ -22,7 +23,7 @@ _EJEMPLO = {
     "tipo_gestion": "<tipo o no_determinado>",
     "subtipo": "<subtipo del tipo elegido o null>",
     "confianza": 0.0,
-    "justificacion": "<una o dos frases cortas y sencillas>",
+    "justificacion": "<párrafo de 4 a 6 frases cortas y sencillas>",
     "evidencias_clasificacion": [{"fragmento_id": "<id>", "cita": "<texto literal del fragmento>"}],
 }
 
@@ -74,10 +75,18 @@ ALCANCE = ("QUE GESTIONA MEDICINA LABORAL\n" + GESTIONA + "\n\nQUE NO ES DE MEDI
            "buzón)\n" + NO_GESTIONA)
 
 JUSTIFICACION = """JUSTIFICACION
-La lee una persona que no conoce el sistema. Una o dos frases cortas (máximo 40 palabras): qué pide o comunica la
-solicitud y qué documento lo muestra. Palabras de uso común: sin códigos con guion bajo, sin siglas (escribe "pérdida
-de capacidad laboral", "junta regional"), sin nombrar el tipo de gestión ni el área, y sin nombres, documentos ni
-correos de personas."""
+La lee quien revisa la propuesta y no conoce el sistema. Escribe un párrafo de 4 a 6 frases cortas (de 60 a 120
+palabras), una por punto:
+1. qué documento llega y quién lo emite, en calidad de qué (junta, entidad de salud, empleador, apoderado, el propio
+   afectado);
+2. qué pide, determina o comunica y sobre qué evento (accidente o enfermedad);
+3. qué piezas lo muestran (el oficio, el dictamen, la constancia, el asunto, el cuerpo del correo);
+4. por qué es ese tipo de solicitud y no el más parecido (por ejemplo: es comunicación de una junta y no una
+   determinación de origen porque quien califica es la junta), o por qué no es del área;
+5. si algo falta o hace dudar, qué es.
+Palabras de uso común: sin códigos con guion bajo ni siglas (escribe "pérdida de capacidad laboral", "junta
+regional", "entidad promotora de salud"), sin números de radicado, siniestro o documento, y sin nombres, documentos
+ni correos de personas."""
 
 CRITERIO_EJEMPLOS = """- Los CASOS HISTORICOS son radicados anteriores, distintos de esta solicitud, parecidos en su texto, con el tipo de
   solicitud con que los registró SGDEA (sus datos personales están reemplazados por marcas). Muestran cómo registra
@@ -179,6 +188,19 @@ def _nombre_subtipo(catalogo: Catalogo | None, ejemplo: EjemploClasificacion) ->
     return subtipo.nombre if subtipo else None
 
 
+_CAMPOS_DE_PERSONA = ("nombre_afectado", "nombre_remitente")
+
+
+def sin_nombres(texto: str, datos) -> str:
+    # La explicación se lee junto a los datos: un nombre de persona extraído nunca se repite en ella.
+    palabras = {p.casefold() for d in datos if d.campo in _CAMPOS_DE_PERSONA
+                for p in re.findall(r"[^\W\d_]{3,}", d.valor or "")}
+    if not palabras:
+        return texto
+    limpio = re.sub(r"[^\W\d_]{3,}", lambda m: "[nombre]" if m.group(0).casefold() in palabras else m.group(0), texto)
+    return re.sub(r"\[nombre\](?:\s+\[nombre\])+", "[nombre]", limpio)
+
+
 def combinar(extraccion: SugerenciaIA | None, clasificacion: SugerenciaIA | None) -> SugerenciaIA | None:
     if clasificacion is None:
         # Sin la clasificación nadie revisó si corresponde al área: la del pedido de datos queda en duda.
@@ -201,6 +223,6 @@ def combinar(extraccion: SugerenciaIA | None, clasificacion: SugerenciaIA | None
     return extraccion.model_copy(update={
         "tipo_gestion": clasificacion.tipo_gestion, "subtipo": clasificacion.subtipo,
         "confianza": confianza,
-        "justificacion": clasificacion.justificacion,
+        "justificacion": sin_nombres(clasificacion.justificacion, extraccion.datos),
         "evidencias_clasificacion": list(clasificacion.evidencias_clasificacion),
         "discrepancias": discrepancias})

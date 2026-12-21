@@ -22,7 +22,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from radicacion.config import Config
 from radicacion.dominio.modelos import Canal
 from radicacion.servicio.almacenamiento import Almacenamiento, construir_almacenamiento
-from radicacion.servicio.casos import Casos, del_flujo
+from radicacion.servicio.casos import CASO, Casos, del_flujo
 from radicacion.servicio.entregas import Entregas, destino_publico, validar_destinos
 from radicacion.servicio.gestor import Gestor
 from radicacion.servicio.procesador import Procesador, SolicitudSinProcesar
@@ -39,9 +39,17 @@ LARGO_LLAVE = 32
 ENVIOS_POR_MINUTO = 300
 CONSULTAS_POR_MINUTO = 3000
 SEGUIMIENTOS_A_LA_VEZ = 20
+SEGUIMIENTOS_EN_TOTAL = 100
+SEGUIMIENTO_SIN_ABRIR_S = 60.0
+CLAVES_INVALIDAS_POR_MINUTO = 10
+MAXIMO_OPERACION = 256 * 1024
 ESPERA_CUERPO_S = 30.0
 TOPE_CUERPO_S = 300.0
 _HUELLA = re.compile(r"[0-9a-f]{64}")
+_PERSONA = re.compile(r"[\w.@+-]{1,120}")
+_CON_ARCHIVOS = "/v1/solicitudes"
+_SIN_CUERPO = ("GET", "HEAD", "OPTIONS")
+_MUCHOS_INTENTOS = "demasiados intentos con claves inválidas"
 _MUY_GRANDE = "la solicitud supera el tamaño máximo"
 _MUY_LENTA = "la solicitud tardó demasiado en llegar"
 _CABECERAS = ((b"x-content-type-options", b"nosniff"), (b"cache-control", b"no-store"), (b"referrer-policy", b"no-referrer"),
@@ -53,6 +61,7 @@ SOLICITUDES, LEER, PROCESAR, CERRAR, RADICAR, INTERRUPTORES = (
     "solicitudes", "casos.leer", "casos.procesar", "casos.cerrar", "casos.radicar", "interruptores")
 PERMISOS = (SOLICITUDES, LEER, PROCESAR, CERRAR, RADICAR, INTERRUPTORES)
 PERMISOS_POR_DEFECTO = (SOLICITUDES,)
+_DECIDEN = frozenset({PROCESAR, CERRAR, RADICAR, INTERRUPTORES})
 
 # Los canales internos los asigna el propio sistema; quien llama no puede declararlos.
 _CANALES_EXTERNOS = frozenset({Canal.CORREO, Canal.FORMULARIO_WEB, Canal.VENTANILLA, Canal.OTRO})
@@ -119,6 +128,14 @@ class Servicio:
             raise ServicioMalConfigurado(f"RAD_SERVICIO_PERMISOS: cada sistema de RAD_SERVICIO_CLAVES con permisos "
                                          f"de {', '.join(PERMISOS)}")
         self.permisos = {n: frozenset(cfg.servicio_permisos.get(n, PERMISOS_POR_DEFECTO)) for n in self.claves}
+        if set(cfg.servicio_personas) - set(self.claves) or any(
+                not p or any(not _PERSONA.fullmatch(x) for x in p) for p in cfg.servicio_personas.values()):
+            raise ServicioMalConfigurado("RAD_SERVICIO_PERSONAS: cada sistema de RAD_SERVICIO_CLAVES con al menos una "
+                                         "persona de hasta 120 letras, dígitos o . @ + - _")
+        self.personas = {n: frozenset(x.casefold() for x in p) for n, p in cfg.servicio_personas.items()}
+        for nombre in sorted(n for n, p in self.permisos.items() if p & _DECIDEN and n not in self.personas):
+            log.warning("el sistema %s decide sobre casos y no tiene personas en RAD_SERVICIO_PERSONAS: la persona de "
+                        "cada operación es la que el sistema declare", nombre)
         llave = cfg.servicio_llave_firma.get_secret_value().encode() if cfg.servicio_llave_firma else b""
         self.destinos = validar_destinos(cfg.servicio_destinos, local=local)
         if self.destinos and len(llave) < LARGO_LLAVE:
@@ -149,7 +166,7 @@ class Servicio:
         self.entregas = Entregas(guarda.entregas, self.destinos, llave, self.contenido_de_entrega, http=http,
                                  comprobar=None if local else destino_publico)
         self._fin = threading.Event()
-        self.siguiendo: dict[str, int] = {}
+        self.seguimientos = Seguimientos()
 
     def _comprobaciones(self) -> dict[str, Any]:
         if self.flujo is None:
@@ -182,15 +199,17 @@ class Servicio:
 
     def vivo(self) -> bool:
         self.registro.trabajo("")
-        return not self.apagando.is_set() and (self.flujo is None or all(c.vivo for c in self.flujo.ciclos))
+        return not self.apagando.is_set() and (
+            self.flujo is None or all(c.vivo and not c.atascado for c in self.flujo.ciclos))
 
     def listo(self) -> dict[str, Any]:
         componentes = self.salud.estado()
-        tareas = {c.nombre: {"estado": "con_turno" if c.con_turno else "en_espera" if c.vivo else "detenida",
+        tareas = {c.nombre: {"estado": "atascada" if c.atascado else "con_turno" if c.con_turno else
+                             "en_espera" if c.vivo else "detenida",
                              "fallando": c.fallando, "ultima_vuelta": c.ultima_vuelta, "ultima_falla": c.ultima_falla}
                   for c in self.flujo.ciclos} if self.flujo is not None else {}
         bien = all(v == OK for v in componentes.values()) and not self.apagando.is_set() and \
-            all(t["estado"] != "detenida" and not t["fallando"] for t in tareas.values())
+            all(t["estado"] not in ("detenida", "atascada") and not t["fallando"] for t in tareas.values())
         return {"estado": "listo" if bien else "no_listo", "componentes": componentes, "tareas": tareas}
 
     def pedir_flujo(self, clave: str, prioridad: Prioridad = Prioridad.PERSONA,
@@ -271,6 +290,79 @@ class Limite:
             return cuenta < self._por_minuto
 
 
+class Seguimientos:
+
+    def __init__(self, reloj: Any = time.monotonic) -> None:
+        self._reloj = reloj
+        self._abiertos: dict[object, tuple[str, float | None]] = {}
+        self._candado = threading.Lock()
+
+    def tomar(self, quien: str) -> object | None:
+        with self._candado:
+            ahora = self._reloj()
+            # Un cupo reservado cuya respuesta nunca empezó (el cliente se fue antes) no queda tomado para siempre.
+            for cupo, (_, reservado) in list(self._abiertos.items()):
+                if reservado is not None and ahora - reservado >= SEGUIMIENTO_SIN_ABRIR_S:
+                    del self._abiertos[cupo]
+            propios = sum(1 for sistema, _ in self._abiertos.values() if sistema == quien)
+            if propios >= SEGUIMIENTOS_A_LA_VEZ or len(self._abiertos) >= SEGUIMIENTOS_EN_TOTAL:
+                return None
+            cupo = object()
+            self._abiertos[cupo] = (quien, ahora)
+            return cupo
+
+    def abrir(self, cupo: object) -> None:
+        with self._candado:
+            if cupo in self._abiertos:
+                self._abiertos[cupo] = (self._abiertos[cupo][0], None)
+
+    def soltar(self, cupo: object) -> None:
+        with self._candado:
+            self._abiertos.pop(cupo, None)
+
+    def abiertos(self, quien: str | None = None) -> int:
+        with self._candado:
+            return sum(1 for sistema, _ in self._abiertos.values() if quien is None or sistema == quien)
+
+
+class Intentos:
+
+    def __init__(self, por_minuto: int, reloj: Any = time.monotonic, maximo_origenes: int = 10_000) -> None:
+        self._por_minuto, self._reloj, self._maximo = por_minuto, reloj, maximo_origenes
+        self._fallos: dict[str, tuple[float, int]] = {}
+        self._candado = threading.Lock()
+
+    def admite(self, origen: str) -> bool:
+        with self._candado:
+            desde, cuenta = self._fallos.get(origen, (0.0, 0))
+            if self._reloj() - desde >= 60:
+                self._fallos.pop(origen, None)
+                return True
+            return cuenta < self._por_minuto
+
+    def fallo(self, origen: str) -> bool:
+        with self._candado:
+            ahora = self._reloj()
+            if len(self._fallos) >= self._maximo:
+                self._fallos = {o: v for o, v in self._fallos.items() if ahora - v[0] < 60}
+            desde, cuenta = self._fallos.get(origen, (ahora, 0))
+            if ahora - desde >= 60:
+                desde, cuenta = ahora, 0
+            self._fallos[origen] = (desde, cuenta + 1)
+            return cuenta + 1 == self._por_minuto
+
+
+def origen_de(scope: Scope, saltos: int) -> str:
+    # Tras un proxy de confianza, quien llama es la dirección que ese proxy agregó al final; lo anterior lo escribe el cliente.
+    if saltos > 0:
+        reenviado = dict(scope["headers"]).get(b"x-forwarded-for", b"").decode("latin-1")
+        partes = [p.strip() for p in reenviado.split(",") if p.strip()]
+        if len(partes) >= saltos:
+            return partes[-saltos][:64]
+    cliente = scope.get("client")
+    return str(cliente[0]) if cliente else ""
+
+
 class Cabeceras:
 
     def __init__(self, app: ASGIApp, fijas: tuple[tuple[bytes, bytes], ...]) -> None:
@@ -310,15 +402,24 @@ class MismoOrigen:
 
 class LimiteDeTamano:
 
-    def __init__(self, app: ASGIApp, maximo: int) -> None:
-        self._app, self._maximo = app, maximo
+    def __init__(self, app: ASGIApp, maximo: int, admitir: Any = None) -> None:
+        self._app, self._maximo_archivos, self._admitir = app, maximo, admitir
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             await self._app(scope, receive, send)
             return
+        metodo, ruta = scope.get("method", "POST"), scope.get("path", "")
+        con_cuerpo = metodo not in _SIN_CUERPO
+        # El cuerpo se lee antes de resolver la clave en la ruta: sin clave válida no se recibe ni un byte.
+        rechazo = self._admitir(scope) if con_cuerpo and self._admitir is not None else None
+        if rechazo is not None:
+            await rechazo(scope, receive, send)
+            return
+        con_archivos = metodo == "POST" and ruta.rstrip("/") == _CON_ARCHIVOS
+        maximo = self._maximo_archivos if con_archivos else min(MAXIMO_OPERACION, self._maximo_archivos)
         declarado = dict(scope["headers"]).get(b"content-length", b"0")
-        if not declarado.isdigit() or int(declarado) > self._maximo:
+        if not declarado.isdigit() or int(declarado) > maximo:
             await JSONResponse({"detail": _MUY_GRANDE}, 413)(scope, receive, send)
             return
         recibido, completo, limite = 0, False, time.monotonic() + TOPE_CUERPO_S
@@ -332,7 +433,7 @@ class LimiteDeTamano:
             except TimeoutError:
                 raise HTTPException(408, _MUY_LENTA) from None
             recibido += len(mensaje.get("body", b""))
-            if recibido > self._maximo:
+            if recibido > maximo:
                 raise HTTPException(413, _MUY_GRANDE)
             completo = mensaje["type"] != "http.request" or not mensaje.get("more_body", False)
             return mensaje
@@ -352,7 +453,36 @@ def crear_api(cfg: Config, servicio: Servicio | None = None) -> FastAPI:
     api = FastAPI(title="Radicación asistida", version="1", lifespan=ciclo, docs_url="/docs" if local else None,
                   redoc_url=None, openapi_url="/openapi.json" if local else None,
                   description="Recibe solicitudes, las lee y analiza, y entrega una propuesta.")
-    api.add_middleware(LimiteDeTamano, maximo=cfg.tamano_maximo_total_mb * 1024 * 1024)
+    intentos, saltos = Intentos(CLAVES_INVALIDAS_POR_MINUTO), 0 if local else cfg.servicio_saltos_proxy
+
+    def identificar(autorizacion: str, origen: str) -> str:
+        if not servicio.claves:
+            return "local"
+        if not intentos.admite(origen):
+            raise HTTPException(429, _MUCHOS_INTENTOS, headers={"Retry-After": "60"})
+        esquema, _, credencial = autorizacion.partition(" ")
+        huella = hashlib.sha256(credencial.strip().encode()).hexdigest() \
+            if esquema.lower() == "bearer" and credencial.strip() else ""
+        propios = [nombre for nombre, esperada in servicio.claves.items() if hmac.compare_digest(huella, esperada)]
+        if not propios:
+            if intentos.fallo(origen):
+                log.warning("origen detenido un minuto por intentos con claves inválidas origen=%s", origen)
+            elif rechazos.pasa(""):
+                log.warning("petición con una clave que no es de ningún sistema")
+            raise HTTPException(401, "clave inválida", headers={"WWW-Authenticate": "Bearer"})
+        return propios[0]
+
+    def admitir(scope: Scope) -> JSONResponse | None:
+        if not scope["path"].startswith("/v1/"):
+            return None
+        try:
+            scope["rad.quien"] = identificar(dict(scope["headers"]).get(b"authorization", b"").decode("latin-1"),
+                                             origen_de(scope, saltos))
+        except HTTPException as error:
+            return JSONResponse({"detail": error.detail}, error.status_code, headers=error.headers)
+        return None
+
+    api.add_middleware(LimiteDeTamano, maximo=cfg.tamano_maximo_total_mb * 1024 * 1024, admitir=admitir)
     api.add_middleware(MismoOrigen)
     api.add_middleware(Cabeceras, fijas=_CABECERAS if local else (*_CABECERAS, _TRANSPORTE_SEGURO))
 
@@ -367,18 +497,24 @@ def crear_api(cfg: Config, servicio: Servicio | None = None) -> FastAPI:
 
     portador = HTTPBearer(auto_error=False)
     envios, consultas, rechazos = Limite(ENVIOS_POR_MINUTO), Limite(CONSULTAS_POR_MINUTO), Limite(30)
-    siguiendo = servicio.siguiendo
+    seguimientos = servicio.seguimientos
 
-    def cliente(credencial: Annotated[HTTPAuthorizationCredentials | None, Depends(portador)]) -> str:
-        if not servicio.claves:
-            return "local"
-        huella = hashlib.sha256(credencial.credentials.encode()).hexdigest() if credencial else ""
-        propios = [nombre for nombre, esperada in servicio.claves.items() if hmac.compare_digest(huella, esperada)]
-        if not propios:
-            if rechazos.pasa(""):
-                log.warning("petición con una clave que no es de ningún sistema")
-            raise HTTPException(401, "clave inválida", headers={"WWW-Authenticate": "Bearer"})
-        return propios[0]
+    def cliente(pedido: Request,
+                credencial: Annotated[HTTPAuthorizationCredentials | None, Depends(portador)]) -> str:
+        # Con cuerpo, la clave ya se comprobó antes de recibirlo; repetirlo contaría dos veces un intento fallido.
+        if "rad.quien" in pedido.scope:
+            return pedido.scope["rad.quien"]
+        return identificar(f"Bearer {credencial.credentials}" if credencial else "", origen_de(pedido.scope, saltos))
+
+    def persona(quien: Annotated[str, Depends(cliente)],
+                x_persona: Annotated[str | None, Header(description="Quién hace la operación en el sistema que llama")]
+                = None) -> str:
+        if x_persona is None or not _PERSONA.fullmatch(x_persona):
+            raise HTTPException(422, "X-Persona es obligatoria: hasta 120 letras, dígitos o . @ + - _")
+        permitidas = servicio.personas.get(quien)
+        if permitidas is not None and x_persona.casefold() not in permitidas:
+            raise HTTPException(403, "la persona no está autorizada para esta clave")
+        return x_persona
 
     def _con_cupo(limite: Limite, quien: str) -> str:
         if not limite.pasa(quien):
@@ -502,8 +638,13 @@ def crear_api(cfg: Config, servicio: Servicio | None = None) -> FastAPI:
         return servicio.estado(trabajo_de(trabajo_id, quien))
 
     @api.post("/v1/trabajos/{trabajo_id}/cancelar", response_model=EstadoTrabajo, tags=["Recibir"])
-    def cancelar(trabajo_id: str, quien: Annotated[str, Depends(quien_consulta)]) -> dict[str, Any]:
-        servicio.gestor.cancelar(trabajo_de(trabajo_id, quien, PROCESAR).id)
+    def cancelar(trabajo_id: str, quien: Annotated[str, Depends(quien_consulta)],
+                 x_persona: Annotated[str | None, Header()] = None) -> dict[str, Any]:
+        trabajo = trabajo_de(trabajo_id, quien, PROCESAR)
+        nombre = persona(quien, x_persona) if del_flujo(trabajo.clave) and servicio.casos is not None else None
+        if servicio.gestor.cancelar(trabajo.id) and nombre is not None:
+            caso = trabajo.clave.removeprefix(CASO) if trabajo.clave.startswith(CASO) else ""
+            servicio.casos.auditar(caso, "trabajo_cancelado", f"{quien}/{nombre}", trabajo=trabajo.id)
         return servicio.estado(trabajo_de(trabajo_id, quien))
 
     @api.get("/v1/trabajos/{trabajo_id}/eventos", response_class=StreamingResponse, tags=["Consultar"])
@@ -511,25 +652,30 @@ def crear_api(cfg: Config, servicio: Servicio | None = None) -> FastAPI:
                       last_event_id: Annotated[int, Header(ge=0)] = 0) -> StreamingResponse:
         """Avance en vivo (Server-Sent Events): cada página leída y cada paso de la IA en cuanto ocurre."""
         await asyncio.to_thread(trabajo_de, trabajo_id, quien)
-        if siguiendo.get(quien, 0) >= SEGUIMIENTOS_A_LA_VEZ:
+        return en_vivo(quien, _seguir(servicio, trabajo_id, last_event_id))
+
+    def en_vivo(quien: str, partes: AsyncIterator[str]) -> StreamingResponse:
+        cupo = seguimientos.tomar(quien)
+        if cupo is None:
             raise HTTPException(429, "demasiados seguimientos abiertos", headers={"Retry-After": "60"})
 
         async def seguido() -> AsyncIterator[str]:
-            siguiendo[quien] = siguiendo.get(quien, 0) + 1
+            seguimientos.abrir(cupo)
             try:
-                async for parte in _seguir(servicio, trabajo_id, last_event_id):
+                async for parte in partes:
                     yield parte
             finally:
-                siguiendo[quien] -= 1
+                seguimientos.soltar(cupo)
         return StreamingResponse(seguido(), media_type="text/event-stream",
                                  headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
     if servicio.casos is not None:
         from radicacion.servicio.rutas_casos import agregar_rutas
-        agregar_rutas(api, servicio, autorizado, envios, consultas)
+        agregar_rutas(api, servicio, autorizado, envios, consultas, persona)
         from radicacion.servicio.pantalla import agregar_pantalla
         agregar_pantalla(api, servicio, autorizado, cliente, consultas,
-                         lambda quien: PERMISOS if quien == "local" else servicio.permisos.get(quien, ()))
+                         lambda quien: PERMISOS if quien == "local" else servicio.permisos.get(quien, ()),
+                         en_vivo, persona)
     return api
 
 

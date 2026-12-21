@@ -1,16 +1,17 @@
+import asyncio
 import io
 import json
 import re
 import threading
 import time
 from collections import OrderedDict
-from collections.abc import Callable, Iterator
+from collections.abc import AsyncIterator, Callable
 from email.utils import parseaddr
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Annotated, Any
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Response
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import RedirectResponse, StreamingResponse
 
 from radicacion.dominio.modelos import EstadoSolicitud, Solicitud
@@ -29,6 +30,9 @@ _NOMBRE = re.compile(r"[A-Za-z0-9_.-]{1,120}")
 _IMAGEN = re.compile(r"([A-Za-z0-9_]{1,200})-(\d{1,4})(-mini)?\.png")
 _ID = re.compile(r"[A-Za-z0-9_.:=+/-]{1,512}")
 _PQRD = "reclasificacion"
+PAUSA_AVANCE_S = 0.25
+PAUSA_ESTADO_S = 2.0
+MAXIMO_AVANCE_S = 3600.0
 
 
 class _Sin:
@@ -241,21 +245,31 @@ class Pantalla:
                 "antes": self.servicio.registro.antes(trabajo.id) if activo else 0,
                 "error": trabajo.error if trabajo else None}
 
-    def avance(self, sid: str, desde: int) -> Iterator[str]:
-        trabajo = self._ultimo(sid)
+    async def avance(self, sid: str, desde: int) -> AsyncIterator[str]:
+        registro = self.servicio.registro
+        trabajo = await asyncio.to_thread(self._ultimo, sid)
 
         def enviar(datos: Any, tipo: str = "message", n: int | None = None) -> str:
             marca = f"id: {n}\n" if n is not None else ""
             return f"{marca}event: {tipo}\ndata: {json.dumps(datos, ensure_ascii=False, default=str)}\n\n"
 
-        if trabajo is not None:
-            for novedad in self.servicio.gestor.seguir(trabajo.id, desde):
-                if isinstance(novedad, list):
-                    if novedad:
-                        yield enviar([v for v in map(self.presentacion.evento, novedad) if v], n=novedad[-1].n)
-                else:
-                    yield enviar(self.estado(sid, novedad), "estado")
-        yield enviar(self.estado(sid, self._ultimo(sid)), "fin")
+        limite, visto_en = time.monotonic() + MAXIMO_AVANCE_S, time.monotonic()
+        while trabajo is not None and time.monotonic() < limite and not self.servicio.apagando.is_set():
+            trabajo = await asyncio.to_thread(registro.trabajo, trabajo.id)
+            if trabajo is None:
+                break
+            lote = await asyncio.to_thread(registro.eventos, trabajo.id, desde)
+            if lote:
+                desde, visto_en = lote[-1].n, time.monotonic()
+                yield enviar([v for v in map(self.presentacion.evento, lote) if v], n=desde)
+                continue
+            if not trabajo.activo:
+                break
+            if time.monotonic() - visto_en >= PAUSA_ESTADO_S:
+                visto_en = time.monotonic()
+                yield enviar(await asyncio.to_thread(self.estado, sid, trabajo), "estado")
+            await asyncio.sleep(PAUSA_AVANCE_S)
+        yield enviar(await asyncio.to_thread(lambda: self.estado(sid, self._ultimo(sid))), "fin")
 
     def imagen(self, sid: str, archivo: str) -> bytes | None:
         hallado = _IMAGEN.fullmatch(archivo)
@@ -311,7 +325,7 @@ def _estatico(ruta: str) -> Path | None:
     return archivo
 
 
-def agregar_pantalla(api: FastAPI, servicio, autorizado, cliente, consultas, permisos_de) -> None:
+def agregar_pantalla(api: FastAPI, servicio, autorizado, cliente, consultas, permisos_de, en_vivo, persona) -> None:
     from radicacion.servicio.api import LEER
 
     pantalla = Pantalla(servicio)
@@ -343,7 +357,9 @@ def agregar_pantalla(api: FastAPI, servicio, autorizado, cliente, consultas, per
         return Response(archivo.read_bytes(), media_type=_TIPOS[archivo.suffix])
 
     @api.get("/v1/sesion", tags=["Pantalla"])
-    def sesion(quien: Annotated[str, Depends(cliente)]) -> dict[str, Any]:
+    def sesion(quien: Annotated[str, Depends(cliente)], pedido: Request) -> dict[str, Any]:
+        if "x-persona" in pedido.headers:
+            persona(quien, pedido.headers["x-persona"])
         return {"permisos": sorted(permisos_de(quien)), "ia": pantalla.ia,
                 "consultas": list(servicio.casos.consultas)}
 
@@ -366,18 +382,6 @@ def agregar_pantalla(api: FastAPI, servicio, autorizado, cliente, consultas, per
         return Response(contenido, media_type="image/png") if contenido else Response(status_code=204)
 
     @api.get("/v1/casos/{solicitud_id}/avance", tags=["Pantalla"])
-    def avance(solicitud_id: str, quien: Annotated[str, Depends(lee)],
-               last_event_id: Annotated[int, Query(ge=0)] = 0) -> StreamingResponse:
-        caso_valido(solicitud_id)
-        siguiendo = servicio.siguiendo
-        if siguiendo.get(quien, 0) >= 20:
-            raise HTTPException(429, "demasiados seguimientos abiertos", headers={"Retry-After": "60"})
-
-        def seguido() -> Iterator[str]:
-            siguiendo[quien] = siguiendo.get(quien, 0) + 1
-            try:
-                yield from pantalla.avance(solicitud_id, last_event_id)
-            finally:
-                siguiendo[quien] -= 1
-        return StreamingResponse(seguido(), media_type="text/event-stream",
-                                 headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+    async def avance(solicitud_id: str, quien: Annotated[str, Depends(lee)],
+                     last_event_id: Annotated[int, Query(ge=0)] = 0) -> StreamingResponse:
+        return en_vivo(quien, pantalla.avance(caso_valido(solicitud_id), last_event_id))

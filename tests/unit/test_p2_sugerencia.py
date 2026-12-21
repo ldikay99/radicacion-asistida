@@ -102,7 +102,7 @@ def test_la_respuesta_es_el_objeto_con_tipo_de_gestion_y_la_justificacion_larga_
     roto = '{"tipo_gestion": "medicina_laboral", "datos": [{"fragmento_id": "F1", "cita": "x"}'
     assert extraer_respuesta(roto) is None
     bueno = json.dumps({"tipo_gestion": "medicina_laboral", "subtipo": "controversia", "confianza": 0.9,
-                        "justificacion": "x" * 900, "evidencias_clasificacion": [], "datos": []})
+                        "justificacion": "x" * 1500, "evidencias_clasificacion": [], "datos": []})
     assert extraer_respuesta("prosa " + bueno)["subtipo"] == "controversia"
     s = parsear(bueno)
-    assert s is not None and len(s.justificacion) == 600
+    assert s is not None and len(s.justificacion) == 1200

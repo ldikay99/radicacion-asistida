@@ -97,7 +97,7 @@ def como_respuesta_automatica(sugerencia: SugerenciaIA | None, motivo: str) -> S
                             confianza=1.0, justificacion=justificacion)
     return sugerencia.model_copy(update={
         "tipo_gestion": TipoGestion.NO_CORRESPONDE, "subtipo": SUBTIPO_RESPUESTA_AUTOMATICA, "confianza": 1.0,
-        "justificacion": f"{justificacion} {sugerencia.justificacion}"[:600]})
+        "justificacion": f"{justificacion} {sugerencia.justificacion}"[:1200]})
 
 
 def subtipo_sin_uso(sugerencia: SugerenciaIA | None) -> bool:

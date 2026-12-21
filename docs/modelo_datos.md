@@ -9,8 +9,8 @@ Fuente de verdad: `infra/bigquery/esquema.sql`, `infra/bigquery/retencion.sql`, 
 | Motor | Tipo | Dónde | Por qué |
 |---|---|---|---|
 | **BigQuery** (GoogleSQL) | Relacional analítico, administrado por Google y sin versión que mantener | El servicio en Google Cloud | El servicio trabaja por vueltas cortas; guarda historial y auditoría sin servidor que operar, y sirve para reportes |
-| **SQLite 3**, con FTS5; la versión que trae Python | Relacional, en un archivo | Ambiente local, pruebas, interfaz web y servicio de una sola instancia | No requiere instalación ni nube |
-| **Firestore**, modo nativo | Documentos, no relacional | Servicio con varias instancias | Muchos pedidos a la vez sobre una misma solicitud: cada cambio se escribe solo si el documento sigue como se leyó |
+| **SQLite 3**, con FTS5; la versión que trae Python | Relacional, en un archivo | Ambiente local, pruebas, herramienta local de pantallas y registro de trabajos del servicio de una sola instancia | No requiere instalación ni nube |
+| **Firestore**, modo nativo (opcional) | Documentos, no relacional | Registro de trabajos del servicio con varias instancias | Muchos pedidos a la vez sobre una misma solicitud: cada cambio se escribe solo si el documento sigue como se leyó |
 
 El esquema combina columnas, para filtrar y ordenar, con el modelo completo en una columna JSON (`datos`), y vectores en `fragmentos`, `ejemplos_clasificacion` y `ejemplos_reclasificacion`. Las relaciones son lógicas: ningún motor declara llaves foráneas. La unicidad la garantizan las huellas, los candados y las escrituras condicionadas.
 
@@ -25,15 +25,15 @@ El esquema combina columnas, para filtrar y ordenar, con el modelo completo en u
 | | Casos: `casos` | P2 | P2 y P1 (número de radicado de un hilo) |
 | | Auditoría: `eventos_auditoria` | P1 y P2 | P2 (motivos de los anexos en cuarentena) |
 | | Exclusión de corridas: `candados_corrida` | P1 y P2 (su fila) | P1 y P2 |
-| | Parámetros de negocio: `parametros_negocio` | El negocio (inserción manual) | P2 |
+| | Parámetros de negocio: `parametros_negocio` | El negocio (inserción manual) y el servicio (cambio de un interruptor) | El servicio |
 | | Caché de la verificación externa: `verificaciones_externas` | P2 | P2 |
 | | Ejemplos de clasificación: `ejemplos_clasificacion` y `ejemplos_lexico` (opcionales) | La carga (`cli cargar-ejemplos`) | P2 |
 | | Reclasificaciones decididas: `ejemplos_reclasificacion` (opcional; mismo esquema más `respuesta`, la de Medicina Laboral seudonimizada) | La carga (`cli cargar-reclasificaciones`) | P2 |
 | **BigQuery** (dataset de resguardo) | Instantáneas diarias de `eventos_auditoria` | La consulta programada del resguardo | Operación |
-| **SQLite o Firestore** (servicio, opcional) | Trabajos, avance, solicitudes y entregas ([`servicio.md`](servicio.md#datos-y-retención)) | El servicio | El servicio |
+| **SQLite** (servicio; Firestore, opcional, para varias instancias) | Trabajos de la API, avance, solicitudes y entregas ([`servicio.md`](servicio.md#datos-y-retención)) | El servicio | El servicio |
 | **Buzón de correo** (Microsoft Graph, solo lectura) | Originales de los anexos: no se copian; se vuelven a pedir por el id inmutable del mensaje | — | P1 (lectura y relectura) y P2 (radicación, adjuntos y formulario) |
 | **Fuente institucional** (SGDEA, solo lectura) | Personas (con sus siniestros) y empresas por NIT; radicados existentes para la conciliación | — | P2 |
-| **Réplica de SGDEA en BigQuery** (solo lectura, opcional) | Reclasificaciones de PQRD pendientes, radicados del formulario web y radicados anteriores de cada entidad ([`integracion_sgdea.md`](integracion_sgdea.md#6-réplica-de-sgdea-en-bigquery)) | — | P1 (reclasificaciones), P2 (cruce con el formulario web e historial de la entidad), la carga de los índices y la interfaz web |
+| **Réplica de SGDEA en BigQuery** (solo lectura, opcional) | Reclasificaciones de PQRD pendientes, radicados del formulario web y radicados anteriores de cada entidad ([`integracion_sgdea.md`](integracion_sgdea.md#6-réplica-de-sgdea-en-bigquery)) | — | P1 (reclasificaciones, con el flujo PQRD activo), P2 (cruce con el formulario web e historial de la entidad), el servicio (revisión del formulario web), la carga de los índices y la herramienta local de pantallas |
 | **Registros públicos** (solo lectura, opcional) | Nombres y tipo de documento de personas; razón social y estado de empresas | — | P2 |
 
 ### Originales de los anexos
@@ -44,7 +44,8 @@ Los originales no se guardan. El gestor documental es su único repositorio: la 
 - `procedencia` ubica el original en su canal: `id_externo` (en el correo, el id inmutable del mensaje en Microsoft Graph, que no cambia al moverlo de carpeta) y `posicion` (orden del adjunto en el mensaje; vacío para el texto propio de un mensaje complemento, `mensaje_<n>.txt`).
 - Cuando hace falta otra vez (radicar cuando una persona confirma, subir adjuntos pendientes, releer o mostrar el original), se vuelve a pedir el mensaje al buzón, en solo lectura, y se toma la misma parte. Se usa solo si su `sha256` es el registrado.
 - Los documentos internos de un comprimido, un correo adjunto o un PDF portafolio se extraen del contenedor raíz recuperado, igual que en la lectura.
-- Si el mensaje ya no está en el buzón o su contenido cambió, el caso no se radica: va a una persona con el motivo `anexo_original_no_disponible`.
+- Un mensaje se baja una vez por operación, aunque traiga varios anexos. Una falla pasajera del buzón aplaza la radicación.
+- Si el mensaje ya no está en el buzón o su contenido cambió, el caso no se radica sin los anexos que debe llevar: va a una persona con el motivo `anexo_original_no_disponible`.
 - Los anexos bloqueados o en cuarentena no se suben ni se muestran; su constancia es la huella y la auditoría.
 - Canales sin buzón: la API de solicitudes de otros sistemas trabaja sobre lo que el sistema que llama envía en cada solicitud; para reprocesar, ese sistema vuelve a enviar los anexos.
 
@@ -99,7 +100,7 @@ Fuente: [`diagramas/modelo_datos.mmd`](diagramas/modelo_datos.mmd).
 
 Fuente: [`diagramas/ciclo_de_datos.mmd`](diagramas/ciclo_de_datos.mmd).
 
-| Paso | Job | Tabla u objeto | Operación |
+| Paso | Etapa | Tabla u objeto | Operación |
 |---|---|---|---|
 | 1. Llegada y reanudación | P1 | `referencias_recepcion` | Consulta la huella del id externo; si existe, continúa la solicitud registrada (lee `solicitudes`) |
 | 2. Registro | P1 | `solicitudes` | Huella y procedencia de cada anexo, sin el original · `MERGE` de la solicitud |
@@ -114,7 +115,7 @@ Fuente: [`diagramas/ciclo_de_datos.mmd`](diagramas/ciclo_de_datos.mmd).
 | 8. Reclamo del caso | P2 | `casos` | `MERGE` condicionado por versión (`reclamado_por`, `reclamado_hasta`) |
 | 9. Análisis | P2 | `solicitudes` · `fragmentos` · `datos_extraidos` · `lecturas_completas` · `parametros_negocio` · `ejemplos_clasificacion` y `ejemplos_lexico` (opcionales) · SGDEA | Una consulta trae la solicitud y su contenido; búsqueda, citas y validación en memoria |
 | 9b. Verificación externa (opcional) | P2 | `verificaciones_externas` · registros públicos | Una consulta por caso con las huellas que necesita; consulta los registros de lo que no está vigente; inserta las respuestas definitivas |
-| 10. Radicación o formulario | P2 | buzón (solo lectura) · `casos` · SGDEA | Vuelve a pedir los originales y verifica su `sha256` · `MERGE` condicionado por versión |
+| 10. Radicación o formulario | P2 | buzón (solo lectura) · `casos` · SGDEA | Vuelve a pedir los originales y verifica su `sha256` · `MERGE` condicionado por versión. Igual cuando una persona radica lo confirmado o cierra sin radicar desde la API |
 | 11. Pendientes | P2 | `casos` | Lista por estado y escribe con `MERGE` condicionado por versión |
 | 12. Conciliación | P2 | `casos` · SGDEA | Lista los vencidos; consulta SGDEA; `MERGE` condicionado por versión |
 | Transversal | P1 y P2 | `eventos_auditoria` | Inserta un evento por decisión |
@@ -378,7 +379,7 @@ Estructura de `datos` (`Caso`):
 
 ### `candados_corrida`
 
-**Propósito.** Exclusión entre ejecuciones de un mismo job: una fila por job; la ejecución con el candado vigente trabaja y las demás terminan sin trabajar.
+**Propósito.** Exclusión entre instancias por etapa: una fila por etapa (columna `job`). La tarea del servicio con el candado vigente trabaja y las de otras instancias esperan su turno; una etapa ejecutada por separado que lo encuentra tomado termina sin trabajar.
 
 **Escribe y lee:** P1 (fila `p1`) y P2 (fila `p2`).
 
@@ -715,6 +716,6 @@ Reglas de coherencia al fijar los plazos:
 
    El script crea el dataset, las quince tablas y las filas iniciales de `candados_corrida` (`p1` y `p2`). Se puede repetir: todas las sentencias son `IF NOT EXISTS` y las filas fijas se insertan solo si no existen.
 
-3. Aplicar fuera del script: policy tags sobre las columnas de la tabla de niveles de [Tablas](#tablas) (por cada tabla: `bq show --schema --format=prettyjson PROYECTO:DATASET.tabla > tabla.json`, agregar `"policyTags": {"names": ["<id del policy tag>"]}` a cada columna y `bq update PROYECTO:DATASET.tabla tabla.json`), permisos por cuenta de servicio ([`despliegue.md`](despliegue.md#cuentas-de-servicio-permisos-mínimos)), time travel del dataset y, cuando la entidad lo defina, la retención (`infra/bigquery/retencion.sql`).
+3. Aplicar fuera del script: policy tags sobre las columnas de la tabla de niveles de [Tablas](#tablas) (por cada tabla: `bq show --schema --format=prettyjson PROYECTO:DATASET.tabla > tabla.json`, agregar `"policyTags": {"names": ["<id del policy tag>"]}` a cada columna y `bq update PROYECTO:DATASET.tabla tabla.json`), permisos por cuenta de servicio ([`despliegue.md`](despliegue.md#cuenta-de-servicio-permisos-mínimos)), time travel del dataset y, cuando la entidad lo defina, la retención (`infra/bigquery/retencion.sql`).
 
 4. Cargar los índices opcionales con la cuenta de quien administra el dataset, antes de activarlos en P2: `cli cargar-ejemplos` si se usará `RAD_EJEMPLOS_CLASIFICACION=true` y `cli cargar-reclasificaciones` si se configura `RAD_REPLICA_SGDEA_PROYECTO` ([`operacion.md`](operacion.md#índice-de-ejemplos-de-clasificación)). `parametros_negocio` puede quedar vacía: rigen los valores por defecto.

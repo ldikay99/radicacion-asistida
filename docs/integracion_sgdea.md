@@ -4,17 +4,17 @@ Contrato con SGDEA: qué servicios llama el sistema de recepción y radicación,
 
 ## 1. Alcance y flujo
 
-- Solo el análisis (P2) y las operaciones de la API sobre los casos llaman a los servicios de SGDEA. La recepción (P1) no los usa; solo lee la réplica de SGDEA en BigQuery para recibir las reclasificaciones de PQRD ([sección 6](#6-réplica-de-sgdea-en-bigquery)).
+- Solo el análisis (P2) y las operaciones de la API sobre los casos llaman a los servicios de SGDEA. La recepción (P1) no los usa; con `pqrd` en `RAD_FLUJOS_ACTIVOS`, solo lee la réplica de SGDEA en BigQuery para recibir las reclasificaciones de PQRD ([sección 6](#6-réplica-de-sgdea-en-bigquery)).
 - Si el caso no tiene ningún motivo de revisión ([motivos](arquitectura.md#motivos-de-revisión); entre ellos, una confianza menor que `umbral_confianza`), el sistema radica por API y registra la trazabilidad y los adjuntos.
-- Si tiene alguno, si SGDEA rechaza un dato o si no se puede confirmar que una radicación por API quedó creada, envía el caso prellenado al **formulario de validación de SGDEA**. Allí el radicador confirma o corrige los datos, y SGDEA radica. Comportamiento sin formulario configurado en la [sección 4](#4-servicios-configurables).
+- Si tiene alguno, si SGDEA rechaza un dato o si no se puede confirmar que una radicación por API quedó creada, envía el caso prellenado al **formulario de validación de SGDEA**. Allí el radicador confirma o corrige los datos, y SGDEA radica. Una persona con el permiso de radicar también puede confirmarlo desde la API o la pantalla de operación del servicio: entonces el sistema lo radica por API, con las mismas garantías ([`servicio.md`](servicio.md#radicar-lo-confirmado)). Comportamiento sin formulario configurado en la [sección 4](#4-servicios-configurables).
 - La decisión del radicador no vuelve al sistema. Después, el sistema **concilia**: consulta en SGDEA la radicación final y la asocia al caso.
 - La correlación usa la referencia `[RAD-IA:<solicitud_id>]`, que viaja en campos de texto existentes ([sección 5](#5-restricciones)).
 - Durante el análisis, el sistema consulta personas y empresas en SGDEA como fuente institucional (solo lectura) y, con la réplica configurada, los radicados anteriores de cada entidad y los del formulario web ([sección 6](#6-réplica-de-sgdea-en-bigquery)).
-- Lo que no corresponde a Medicina Laboral y el radicador confirma como tal se cierra sin radicar: desde ese momento no se llama a SGDEA por ese caso ([4.1](#41-envío-al-formulario-de-validación-pre-radicación)).
+- Lo que no corresponde a Medicina Laboral nunca se radica solo. Si una persona confirma que no corresponde, se cierra sin radicar: desde ese momento no se llama a SGDEA por ese caso ([4.1](#41-envío-al-formulario-de-validación-pre-radicación)). Si decide radicarlo, elige el tipo de solicitud.
 
 ```mermaid
 flowchart LR
-    P2[Job P2 · análisis] --> NC{¿Sin motivos<br/>de revisión?}
+    P2[Análisis · P2] --> NC{¿Sin motivos<br/>de revisión?}
     NC -- Sí --> API[Radicación por API<br/>+ trazabilidad + adjuntos]
     NC -- No --> FV[Envío del caso prellenado<br/>al formulario de validación]
     API -- dato rechazado o<br/>radicación sin confirmar --> FV
@@ -280,7 +280,7 @@ Las rutas las define SGDEA y se configuran en `sgdea.yaml` sin cambiar el códig
 - `PUT /formulario-validacion/{solicitud_id}` (`rutas.formulario_validacion` en `sgdea.yaml`; null por defecto): `multipart/form-data` con la parte `caso` (JSON, `application/json`) y la parte `files` repetida con el soporte de la solicitud y los anexos, con los mismos nombres y límites de extensión que 3.1.2. Los bytes viajan aquí: no pasan por la carga previa.
 - Tiempo máximo: `RAD_SGDEA_TIMEOUT_RADICACION_S`.
 - Cuándo se envía: al decidir el envío, y de nuevo si llega lectura nueva (complemento o documento faltante), si SGDEA rechaza un dato o si una radicación no se pudo confirmar. Cada uno de estos reenvíos reinicia el conteo de intentos.
-- Un caso que la IA clasifica como «no corresponde» viaja con `tipoTramite`, `tipoGestion` y `subtipo` en null y la categoría en `noCorresponde` (no tiene código en SGDEA). Si el radicador confirma que no corresponde, el caso se cierra sin radicar ([`arquitectura.md`](arquitectura.md#estados-del-caso)): desde ese momento no se reenvía, no se radica ni se concilia, y no se llama a SGDEA.
+- Un caso que la IA clasifica como «no corresponde» viaja con `tipoTramite`, `tipoGestion` y `subtipo` en null y la categoría en `noCorresponde` (no tiene código en SGDEA). Si una persona confirma que no corresponde, el caso se cierra sin radicar ([`arquitectura.md`](arquitectura.md#estados-del-caso)): desde ese momento no se reenvía, no se radica ni se concilia, y no se llama a SGDEA. Si decide radicarlo, elige el tipo de solicitud desde la API o la pantalla de operación.
 - Los valores van en los códigos y formatos del DTO, con los mismos catálogos y conversiones que la radicación (3.1); `texto` lleva la forma legible (valor interno o nombre del tipo de documento, departamento o municipio). Un valor sin código va con `valor: null` y el motivo (`sin_codigo_sgdea`) en `advertencias`.
 
 ```json
@@ -462,10 +462,10 @@ Con `RAD_REPLICA_SGDEA_PROYECTO` (y `RAD_REPLICA_SGDEA_DATASET`), el sistema lee
 
 | Uso | Quién consulta | Tablas | Detalle |
 |---|---|---|---|
-| Reclasificaciones de PQRD pendientes | P1 | Las de la tabla siguiente | [`arquitectura.md`](arquitectura.md#reclasificaciones-de-pqrd) |
+| Reclasificaciones de PQRD pendientes (solo con `pqrd` en `RAD_FLUJOS_ACTIVOS`) | P1 | Las de la tabla siguiente | [`arquitectura.md`](arquitectura.md#reclasificaciones-de-pqrd) |
 | Radicados del formulario web del mismo afectado (cruce con el correo) | P2 | `public_medicina_laboral`, `public_medicina_laboral_afectado`, `public_medicina_laboral_remitente`, `public_medicina_laboral_solicitud` | [`arquitectura.md`](arquitectura.md#formulario-web) |
 | Correos, ubicación, dirección y teléfono con que se ha radicado a cada entidad | P2 y el servicio | `public_medicina_laboral`, `public_medicina_laboral_remitente`, `public_departamento`, `public_municipio` | [`arquitectura.md`](arquitectura.md#resolución-de-campos) |
-| Pestaña «Formulario web» de la interfaz | Interfaz web | Las del cruce, más `public_medicina_laboral_tipo_solicitud` | [`demo/README.md`](../demo/README.md#pestañas-de-la-bandeja) |
+| Revisión de los radicados web recientes (pestaña «Formulario web») | El servicio y la herramienta local de pantallas | Las del cruce, más `public_medicina_laboral_tipo_solicitud` | [`arquitectura.md`](arquitectura.md#formulario-web) |
 | Índices de ejemplos y de reclasificaciones decididas | `cli cargar-ejemplos`, `cli cargar-reclasificaciones` | Las del cruce; las de reclasificaciones | [`operacion.md`](operacion.md#índice-de-ejemplos-de-clasificación) |
 
 ### 6.1 Reclasificaciones de PQRD
@@ -481,4 +481,4 @@ La reclasificación se aprueba o se rechaza en SGDEA; el sistema solo entrega la
 | `public_documento_pqrd` | Nombre, formato y tamaño de los documentos del radicado (`DISPONIBLE`, de radicación o anexo). El contenido no está en la réplica |
 | `public_medicina_laboral` · `public_medicina_laboral_afectado` · `public_medicina_laboral_solicitud` · `public_medicina_laboral_remitente` | Radicados de Medicina Laboral del mismo afectado, su trámite y si llegaron del mismo remitente |
 
-Las consultas se etiquetan con `job=p1`. Hay una por corrida para la lista de pendientes y tres por cada reclasificación nueva (detalle, documentos y radicados relacionados). Todas corren en el proyecto de P1. La carga del índice de reclasificaciones parecidas (`cli cargar-reclasificaciones --desde --hasta`) hace una consulta más, sobre las mismas tablas, de las reclasificaciones aprobadas o rechazadas con su respuesta (`fecha_respuesta`, `motivo_rechazo`).
+Las consultas se etiquetan con `job=p1`. Hay una por corrida para la lista de pendientes y tres por cada reclasificación nueva (detalle, documentos y radicados relacionados). Todas corren en el proyecto del servicio. La carga del índice de reclasificaciones parecidas (`cli cargar-reclasificaciones --desde --hasta`) hace una consulta más, sobre las mismas tablas, de las reclasificaciones aprobadas o rechazadas con su respuesta (`fecha_respuesta`, `motivo_rechazo`).

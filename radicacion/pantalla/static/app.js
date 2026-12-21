@@ -1304,10 +1304,10 @@ function resumenCaso(c, datos, boton) {
   const pr = c.resultado.presentacion || {};
   const frase = t && t.evidencias.length ? a.campos.findIndex(f => f.campo === "tipo_tramite" && f.respaldo) : -1;
   const otraArea = pr.no_corresponde && pr.tramite !== "Medicina Laboral";
-  const cierre = c.radicacion && c.radicacion.estado === "cerrado" ? avisoCierre(c.radicacion, t) : "";
-  return `${cierre || (pr.no_corresponde ? avisoArea(pr.no_corresponde, t) : "")}<section class="tarjeta resumen" aria-label="Resumen del caso">
+  const cierre = c.radicacion && c.radicacion.estado === "cerrado" ? avisoCierre(c.radicacion) : "";
+  return `${cierre || (pr.no_corresponde ? avisoArea(pr.no_corresponde) : "")}<section class="tarjeta resumen" aria-label="Resumen del caso">
     <div class="resumen__clasificacion">${bloque("Trámite", pr.tramite || (t && t.nombre), otraArea ? pr.no_corresponde.replace(/^.*? — /, "") : "", frase)}
-      ${otraArea ? "" : bloque("Tipo de solicitud", pr.tipo_solicitud || (t && t.subtipo), "", -1)}</div>
+      ${otraArea ? "" : bloque("Tipo de solicitud", tipoPropuesto(pr) || (t && t.subtipo), "", -1)}</div>
     ${persona("Quien envía", "remitente")}
     ${persona("Afectado", "afectado")}
     <div class="resumen__bloque resumen__estado"><span class="resumen__cuenta"><b>${listos} de ${datos.total}</b> listos</span>
@@ -1342,7 +1342,7 @@ function vistaAnalisis(c) {
 
   const frases = ((t && t.evidencias) || []).map((e, j) => `<button type="button" class="frase" data-boton="clasificacion-${j}" ${al("click", "seleccionar", id, `clasificacion-${j}`)} title="${esc(e.cita)}">
       ${icono("comillas")}<span class="frase__texto">${esc(e.cita.replace(/\s+/g, " "))}</span><span class="frase__lugar">${e.ubicacion ? esc(["cuerpo", "campos"].includes(e.ubicacion.documento) ? "Correo" : e.ubicacion.nombre) : "Sin ubicar"}</span></button>`).join("");
-  const titulo = iaDePrueba(c) ? "Trámite (prueba)" : p.no_corresponde && p.tramite !== "Medicina Laboral" ? "Por qué no corresponde a Medicina Laboral" : "Por qué este trámite y tipo de solicitud";
+  const titulo = iaDePrueba(c) ? "Trámite (prueba)" : p.no_corresponde && p.tramite !== "Medicina Laboral" ? "Por qué parece no ser de Medicina Laboral" : "Por qué este trámite y tipo de solicitud";
   const porque = `<section class="tarjeta porque"><div class="tarjeta__cabeza"><h2>${icono("chispa")}${titulo}</h2>${t && t.confianza != null ? `<span class="porciento ${t.confianza < .9 ? "porciento--bajo" : ""}" title="Seguridad de la IA">${pct(t.confianza)}</span>` : ""}</div>
       ${rz.explicacion ? `<p>${esc(rz.explicacion)}</p>` : ""}
       ${frases ? `<div class="frases">${frases}</div>` : `<div class="aviso aviso--aviso">${icono("alerta")}<span>Sin frase que lo respalde: confirme el trámite.</span></div>`}
@@ -1697,30 +1697,32 @@ function pintarDatosVivo() {
   if (caja.dataset.html !== html) { caja.dataset.html = html; caja.innerHTML = html; }
 }
 
+function textoArea(texto, cabeza = "Posiblemente no es de Medicina Laboral") {
+  const m = /^No corresponde a Medicina Laboral(?: — (.+))?$/.exec(limpio(texto) || "");
+  return m ? [cabeza, m[1] ? minuscula(m[1]) : ""].filter(Boolean).join(" · ") : limpio(texto);
+}
 function etiquetaArea(texto) {
-  return `<span class="etiqueta etiqueta--falta etiqueta--area" title="${esc(texto)}">${icono("alerta")}${esc(texto)}</span>`;
+  const t = textoArea(texto);
+  return `<span class="etiqueta etiqueta--neutra etiqueta--area" title="${esc(t)}">${icono("info")}<span class="etiqueta__texto">${esc(t)}</span></span>`;
 }
-function avisoArea(texto, t) {
-  const porque = t && t.justificacion ? `<span class="aviso-area__porque">${esc(t.justificacion)}</span>` : "";
-  return `<div class="aviso aviso--aviso aviso--grande aviso-area" role="status">${icono("alerta")}<span><b>${esc(texto)}</b>${porque}
-    <span class="aviso-area__nota">No se radica solo: usted decide si lo cierra o lo radica. Los datos y porcentajes quedan abajo como referencia.</span></span></div>`;
+function avisoArea(texto) {
+  return `<div class="aviso aviso--neutra aviso-area" role="status">${icono("info")}<span><b>${esc(textoArea(texto))}.</b>
+    Usted decide: puede radicarlo eligiendo el tipo de solicitud o cerrarlo sin radicar.</span></div>`;
 }
-function avisoCierre(r, t) {
-  const porque = t && t.justificacion ? `<span class="aviso-area__porque">${esc(t.justificacion)}</span>` : "";
-  return `<div class="aviso aviso--neutra aviso--grande aviso-area" role="status">${icono("archivar")}<span><b>Cerrado sin radicar. ${esc(r.cierre || "No corresponde a Medicina Laboral")}.</b>${porque}
-    <span class="aviso-area__nota">Lo confirmó el radicador. No se envió nada al gestor documental. Los datos y porcentajes quedan abajo como referencia.</span></span></div>`;
+function avisoCierre(r) {
+  return `<div class="aviso aviso--neutra aviso-area" role="status">${icono("archivar")}<span><b>Cerrado sin radicar: ${esc(minuscula(textoArea(r.cierre || "No corresponde a Medicina Laboral", "No es de Medicina Laboral")))}.</b>
+    Lo confirmó el radicador; no se envió nada al gestor documental.</span></div>`;
 }
 function etiquetaCierre(texto) {
-  return `<span class="etiqueta etiqueta--neutra etiqueta--area" title="${esc(texto)}">${icono("archivar")}Cerrado sin radicar:${esc(minuscula(texto))}</span>`;
+  const t = `Cerrado sin radicar: ${minuscula(textoArea(texto, "No es de Medicina Laboral"))}`;
+  return `<span class="etiqueta etiqueta--neutra etiqueta--area" title="${esc(t)}">${icono("archivar")}<span class="etiqueta__texto">${esc(t)}</span></span>`;
 }
+// presentacion.tipo_solicitud también trae las opciones para elegir el tipo: el texto propuesto solo si es texto.
+function tipoPropuesto(p) { return typeof p.tipo_solicitud === "string" ? p.tipo_solicitud : ""; }
 function propuestaIA(p) {
-  return p.no_corresponde && p.tramite !== "Medicina Laboral" ? p.no_corresponde : [p.tramite, p.tipo_solicitud].filter(Boolean).join(" · ");
+  return p.no_corresponde && p.tramite !== "Medicina Laboral" ? textoArea(p.no_corresponde) : [p.tramite, tipoPropuesto(p)].filter(Boolean).join(" · ");
 }
-function avisoIA(p) {
-  const que = p.tramite !== "Medicina Laboral" ? `La IA indica que ${minuscula(p.no_corresponde)}` : limpio(p.no_corresponde);
-  return `${que}. Si usted decide radicarlo, elija el tipo de solicitud.`;
-}
-function minuscula(t) { t = limpio(t); return t ? t[0].toLowerCase() + t.slice(1) : t; }
+function minuscula(t) { t = limpio(t); return t && !/^\p{Lu}{2}/u.test(t) ? t[0].toLowerCase() + t.slice(1) : t; }
 
 function vistaDecision(c) {
   if (c.resultado && c.resultado.reclasificacion) { vistaPropuesta(c); return; }
@@ -1734,10 +1736,10 @@ function vistaDecision(c) {
   const pendiente = [datos.faltan.length ? `falta${datos.faltan.length > 1 ? "n" : ""} ${plural(datos.faltan.length, "dato")}` : "",
     (datos.revisar || []).length ? `${datos.revisar.length} por confirmar` : ""].filter(Boolean).join(" y ");
   const cerrado = !!c.radicacion && c.radicacion.estado === "cerrado";
-  const estadoCaso = auto ? ["ok", "check", "Lista para radicar."] : p.no_corresponde ? ["aviso", "alerta", avisoIA(p)]
-    : ["aviso", "alerta", `Revise antes de radicar${pendiente ? `: ${pendiente}` : ""}.`];
+  const revise = `Revise antes de radicar${pendiente ? `: ${pendiente}` : ""}.`;
+  const estadoCaso = auto ? ["ok", "check", "Lista para radicar."] : p.no_corresponde ? ["neutra", "info", revise] : ["aviso", "alerta", revise];
   app.innerHTML = `${avisoAsociados(c)}${c.resultado.analisis ? resumenCaso(c, datos, sinComparar(c) ? "" : botonPaso(c.id, "despues", "Comparar con lo radicado")) : ""}
-    ${cerrado ? "" : `<div class="aviso aviso--${estadoCaso[0]} aviso--grande">${icono(estadoCaso[1])}<span><b>${estadoCaso[2]}</b>${otras.map(x => `<br>${esc(limpio(x.texto))}`).join("")}</span></div>`}
+    ${cerrado ? "" : `<div class="aviso aviso--${estadoCaso[0]} ${p.no_corresponde ? "" : "aviso--grande"}">${icono(estadoCaso[1])}<span><b>${esc(estadoCaso[2])}</b>${otras.map(x => `<br>${esc(limpio(x.texto))}`).join("")}</span></div>`}
     ${panelRadicacion(c, auto, datos)}${panelFormulario(d, c)}${auto ? panelEnvio(d, c) : ""}`;
 }
 
@@ -1789,7 +1791,7 @@ function panelRadicacion(c, auto, datos) {
   } else {
     const faltan = !auto && datos.faltan.length;
     aviso = r.estado ? ["falta", "alerta", "No se radicó.", ` ${r.motivos.map(esc).join(". ")}`]
-      : otraArea && faltan ? ["aviso", "alerta", "La IA indica que no corresponde a Medicina Laboral.", " Puede cerrarlo sin radicar o, si decide radicarlo, elegir el tipo de solicitud y completar los datos."]
+      : otraArea && faltan ? ["neutra", "info", "Posiblemente no es de Medicina Laboral.", " Puede cerrarlo sin radicar o, si decide radicarlo, elegir el tipo de solicitud y completar los datos."]
       : faltan ? ["neutra", "pausa", `${datos.faltan.length > 1 ? "Faltan" : "Falta"} ${plural(datos.faltan.length, "dato")} para radicar.`, ""]
       : encendida ? ["aviso", "enviar", "Listo para radicar.", ""] : ["neutra", "pausa", "Radicar está apagado.", ""];
     if (!faltan) botones = encendida ? boton(`${icono("check")}Radicar`, al("click", "confirmarRadicar", c.id), otraArea ? "secundario" : "primario", "casos.radicar") : boton("Encender", al("click", "tocarLlave", "radicar"), "secundario", "interruptores");

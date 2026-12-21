@@ -38,7 +38,7 @@ class CitaIA(_Estricto):
     cita: str = Field(min_length=1, max_length=MAX_CITA)
 
 
-_MAX_JUSTIFICACION = 600
+_MAX_JUSTIFICACION = 1200
 
 
 class DatoIA(_Estricto):

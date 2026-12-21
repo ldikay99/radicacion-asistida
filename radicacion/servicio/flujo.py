@@ -37,8 +37,11 @@ class _Detenible(Presupuesto):
     def __init__(self, detenido: threading.Event) -> None:
         super().__init__()
         self._detenido = detenido
+        self.consultado = time.monotonic()
 
     def restante(self) -> float:
+        # Cada mensaje y cada caso consultan el tiempo antes de empezar: es la señal de que la vuelta avanza.
+        self.consultado = time.monotonic()
         return 0.0 if self._detenido.is_set() else super().restante()
 
 
@@ -46,8 +49,11 @@ class Ciclo:
 
     def __init__(self, nombre: str, job: str, candado: CandadoCorridas, vuelta: Vuelta, intervalo_s: float,
                  ttl_s: float, *, al_observar: Callable[[bool], None] = lambda bien: None,
-                 al_fallar: Callable[[str], None] = lambda error: None) -> None:
+                 al_fallar: Callable[[str], None] = lambda error: None, atasco_s: float = 0.0) -> None:
         self.nombre, self.job = nombre, job
+        self._atasco_s = atasco_s
+        self._avance: _Detenible | None = None
+        self._atasco_avisado = False
         self._candado, self._vuelta, self._intervalo, self._ttl = candado, vuelta, intervalo_s, ttl_s
         self._al_observar, self._al_fallar = al_observar, al_fallar
         self._detenido = threading.Event()
@@ -68,6 +74,17 @@ class Ciclo:
     @property
     def vivo(self) -> bool:
         return self._hilo is not None and self._hilo.is_alive()
+
+    @property
+    def atascado(self) -> bool:
+        avance = self._avance
+        if not self._atasco_s or avance is None or time.monotonic() - avance.consultado < self._atasco_s:
+            return False
+        if not self._atasco_avisado:
+            self._atasco_avisado = True
+            log.error("la tarea no avanza y el servicio deja de reportarse disponible tarea=%s segundos=%.0f",
+                      self.nombre, time.monotonic() - avance.consultado, extra={"alerta": ALERTA_CICLO})
+        return True
 
     def iniciar(self) -> None:
         self._hilo = threading.Thread(target=self._ciclo, name=f"ciclo-{self.nombre}", daemon=True)
@@ -136,24 +153,31 @@ class Ciclo:
             log.warning("falla de la tarea sin anotar en la auditoría error=%s", type(otro).__name__)
 
     def _turno(self, corrida: str) -> None:
-        presupuesto = PresupuestoExclusivo(_Detenible(self._detenido), self._candado, self.job, corrida, self._ttl)
+        avance = _Detenible(self._detenido)
+        presupuesto = PresupuestoExclusivo(avance, self._candado, self.job, corrida, self._ttl)
         with self._mutex:
             self._corrida, self._presupuesto = corrida, presupuesto
         log.info("la instancia toma el turno tarea=%s corrida=%s", self.nombre, corrida)
         try:
             with contexto_tarea(self.job, corrida):
-                self._vueltas(presupuesto)
+                self._vueltas(presupuesto, avance)
         finally:
+            self._avance = None
             self.soltar_turno()
 
-    def _vueltas(self, presupuesto: PresupuestoExclusivo) -> None:
+    def _vueltas(self, presupuesto: PresupuestoExclusivo, avance: _Detenible) -> None:
         while not self._detenido.is_set() and not presupuesto.perdido:
             seguir = False
+            avance.consultado = time.monotonic()
+            self._avance = avance
             try:
                 seguir = self._vuelta(presupuesto)
                 self.fallando = False
             except Exception as error:
                 self._falla("vuelta interrumpida", error)
+            finally:
+                # La espera entre vueltas no es trabajo: solo cuenta como atasco lo que pasa dentro de una vuelta.
+                self._avance = None
             self.vueltas += 1
             self.ultima_vuelta = time.time()
             if not seguir:
@@ -199,10 +223,12 @@ class Flujo:
         observar_kb = lambda bien: al_observar("base_conocimiento", bien)  # noqa: E731
         self.recepcion = Ciclo("recepcion", "p1", p1.kb, self.recibir, cfg.recepcion_intervalo_s,
                                cfg.candado_corrida_s, al_observar=observar_kb,
-                               al_fallar=lambda error: self._anotar_falla("recepcion", error))
+                               al_fallar=lambda error: self._anotar_falla("recepcion", error),
+                               atasco_s=cfg.servicio_atasco_s)
         self.analisis = Ciclo("analisis", "p2", p2.kb, self.analizar, cfg.recepcion_intervalo_s,
                               cfg.candado_corrida_s, al_observar=observar_kb,
-                              al_fallar=lambda error: self._anotar_falla("analisis", error))
+                              al_fallar=lambda error: self._anotar_falla("analisis", error),
+                              atasco_s=cfg.servicio_atasco_s)
         self.ciclos = (self.recepcion, self.analisis)
 
     def iniciar(self) -> None:

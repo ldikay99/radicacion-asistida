@@ -178,14 +178,15 @@ def test_un_original_en_cuarentena_no_se_entrega(operacion):
     c.kb.guardar_solicitud(solicitud)
     sano, hostil = solicitud.anexos
     ruta = f"/v1/casos/{solicitud.id}/documentos"
-    entregado = cliente.get(f"{ruta}/{sano.id}/original", headers=LECTURA)
+    assert cliente.get(f"{ruta}/{sano.id}/original", headers=LECTURA).status_code == 422
+    entregado = cliente.get(f"{ruta}/{sano.id}/original", headers={**LECTURA, **PERSONA})
     assert entregado.content == b"%PDF-1.4 dictamen" and entregado.headers["content-type"] == "application/octet-stream"
     assert entregado.headers["content-disposition"].startswith("attachment;")
-    assert cliente.get(f"{ruta}/{hostil.id}/original", headers=LECTURA).status_code == 404
-    assert cliente.get(f"{ruta}/otro/original", headers=LECTURA).status_code == 404
+    assert cliente.get(f"{ruta}/{hostil.id}/original", headers={**LECTURA, **PERSONA}).status_code == 404
+    assert cliente.get(f"{ruta}/otro/original", headers={**LECTURA, **PERSONA}).status_code == 404
     detalle = {d["id"]: d["original"] for d in cliente.get(f"/v1/casos/{solicitud.id}", headers=LECTURA).json()["documentos"]}
     assert detalle == {sano.id: True, hostil.id: False}
-    assert [(e.accion, e.actor) for e in c.auditoria.eventos(solicitud.id)] == [("original_entregado", "lector")]
+    assert [(e.accion, e.actor) for e in c.auditoria.eventos(solicitud.id)] == [("original_entregado", f"lector/{PERSONA['X-Persona']}")]
 
 
 def test_la_persona_radica_lo_que_la_ia_dijo_que_no_corresponde_eligiendo_el_tipo(operacion):

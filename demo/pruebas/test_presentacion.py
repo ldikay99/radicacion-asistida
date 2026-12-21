@@ -206,13 +206,18 @@ def test_razonamiento_sale_solo_de_lo_registrado():
         _campo("direccion_afectado", "Calle 1", fuente="institucional", metodo="fuente", confianza=0.9),
         _campo("nombre_remitente", "LUIS", confianza=0.6),
         codigos=["ia:fragmento_inexistente:nombre_remitente", "cita_rechazada:nombre_remitente"])
-    a["tipo"]["justificacion"] = "x" * 700
+    a["tipo"]["justificacion"] = "x" * 1300
     presentacion.resumen_datos(a)
     rz = presentacion.razonamiento({"analisis": a}, [{"clave": "verificacion", "consultas": [
         {"quien": "Afectado", "fuente": "ADRES", "resultado": "Registrada", "nivel": "neutra"}]}])
-    assert rz["explicacion"].startswith("xxx") and len(rz["explicacion"]) <= 601
+    assert rz["explicacion"].startswith("xxx") and len(rz["explicacion"]) <= 1201
     assert rz["descartes"] == [{"etiqueta": "Nombre de quien envía", "motivo": "frase no encontrada"}]
     assert rz["consultas"] == [{"texto": "Afectado en ADRES", "resultado": "Registrada", "nivel": "ok"}]
+
+
+def test_la_explicacion_de_la_ia_sale_sin_siglas():
+    assert presentacion.sin_siglas("La EPS remite el dictamen. PCL del afectado; ARLES no cambia.") == (
+        "La entidad promotora de salud remite el dictamen. Pérdida de capacidad laboral del afectado; ARLES no cambia.")
 
 
 def test_un_dato_pendiente_dice_que_le_pasa():

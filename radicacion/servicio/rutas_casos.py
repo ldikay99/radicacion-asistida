@@ -4,7 +4,7 @@ from collections.abc import Callable
 from typing import Annotated, Any
 from urllib.parse import quote
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response
+from fastapi import Depends, FastAPI, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from radicacion.dominio.modelos import EstadoSolicitud
@@ -16,7 +16,6 @@ from radicacion.servicio.api import CERRAR, INTERRUPTORES as PERMISO_INTERRUPTOR
 from radicacion.servicio.casos import CASO, CONSULTAS_REPLICA, CORREO, REPLICA
 from radicacion.servicio.trabajos import Estado, Prioridad, Trabajo
 
-_PERSONA = re.compile(r"[\w.@+-]{1,120}")
 _ID = re.compile(r"[A-Za-z0-9_.:=+/-]{1,512}")
 MAXIMO_LISTADO = 500
 
@@ -55,14 +54,8 @@ class PedidoInterruptor(BaseModel):
     motivo: str = Field(min_length=1, max_length=500)
 
 
-def persona(x_persona: Annotated[str | None, Header(description="Quién hace la operación en el sistema que llama")]
-            = None) -> str:
-    if x_persona is None or not _PERSONA.fullmatch(x_persona):
-        raise HTTPException(422, "X-Persona es obligatoria: hasta 120 letras, dígitos o . @ + - _")
-    return x_persona
-
-
-def agregar_rutas(api: FastAPI, servicio, autorizado: Callable[[str, Any], Callable[..., str]], envios, consultas) -> None:
+def agregar_rutas(api: FastAPI, servicio, autorizado: Callable[[str, Any], Callable[..., str]], envios, consultas,
+                  persona: Callable[..., str]) -> None:
     casos = servicio.casos
     lee, procesa = autorizado(LEER, consultas), autorizado(PROCESAR, envios)
     cierra, radica = autorizado(CERRAR, envios), autorizado(RADICAR, envios)
@@ -106,12 +99,13 @@ def agregar_rutas(api: FastAPI, servicio, autorizado: Callable[[str, Any], Calla
         return salida
 
     @api.get("/v1/casos/{solicitud_id}/documentos/{documento_id}/original", tags=["Casos"])
-    def original(solicitud_id: str, documento_id: str, quien: Annotated[str, Depends(lee)]) -> Response:
+    def original(solicitud_id: str, documento_id: str, quien: Annotated[str, Depends(lee)],
+                 pide: Annotated[str, Depends(persona)]) -> Response:
         archivo = casos.original(solicitud_valida(solicitud_id), documento_id)
         if archivo is None:
             raise HTTPException(404, "el documento no existe o está en cuarentena")
         contenido, nombre = archivo
-        casos.auditar(solicitud_id, "original_entregado", quien, documento=documento_id)
+        casos.auditar(solicitud_id, "original_entregado", actor(quien, pide), documento=documento_id)
         return Response(contenido, media_type="application/octet-stream", headers={
             "Content-Disposition": f"attachment; filename*=UTF-8''{quote(nombre, safe='')}",
             "Content-Security-Policy": "default-src 'none'; sandbox"})

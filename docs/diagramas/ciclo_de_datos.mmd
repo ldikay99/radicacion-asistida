@@ -2,29 +2,29 @@
 flowchart TD
     CAN(["Mensaje del buzón o reclasificación de PQRD de la réplica de SGDEA"])
 
-    subgraph P1["Job P1 · Recepción y lectura"]
+    subgraph P1["Recepción y lectura (P1)"]
         A1["1. Llegada y reanudación<br/>lee: referencias_recepcion (huella del id externo)<br/>si ya existe: lee solicitudes y continúa la misma solicitud<br/>reclasificación: lee la réplica de SGDEA (solo SELECT)"]
         A2["2. Registro de la solicitud<br/>el original no se guarda: queda su huella y procedencia<br/>escribe: solicitudes (MERGE)"]
         A3["3. Deduplicación<br/>escribe: referencias_recepcion (solo inserción)<br/>lee: referencias_recepcion por huella (contenido, hilo, original citado)<br/>duplicado: solicitudes.datos.duplicado_de (MERGE)"]
         A4["4. Lectura prioritaria y lectura completa<br/>lee: contenido registrado (una consulta) y originales retenidos en memoria<br/>escribe: fragmentos, paginas_leidas y datos_extraidos (solo inserción)<br/>escribe: estado de lectura de cada anexo en solicitudes (MERGE)"]
         A5["5. Lectura completa<br/>escribe: lecturas_completas (solo inserción)<br/>reclasificación: huella recibida en referencias_recepcion"]
         A6["6. Cola de análisis<br/>escribe: cola_analisis (MERGE: versión 1 al entrar,<br/>lectura_version + 1 con cada lectura nueva)"]
-        A7["6b. Relectura<br/>lee: solicitudes con relectura_pendiente y el original otra vez del buzón<br/>escribe: lo que quedó sin leer por tiempo"]
+        A7["6b. Relectura<br/>lee: solicitudes con relectura_pendiente y recupera el original del buzón por su huella<br/>escribe: lo que quedó sin leer por tiempo"]
     end
 
-    subgraph P2["Job P2 · Análisis y radicación"]
+    subgraph P2["Análisis y radicación (P2)"]
         B1["7. Solicitudes por analizar<br/>lee: cola_analisis y casos.lectura_evaluada"]
         B2["8. Reclamo del caso<br/>escribe: casos (MERGE condicionado por versión)"]
         B3["9. Contexto, sugerencia de la IA y validación<br/>lee en una consulta: solicitudes, fragmentos, datos_extraidos, lecturas_completas<br/>búsqueda y citas en memoria<br/>lee: parametros_negocio · consulta SGDEA (personas y empresas)<br/>opcional: ejemplos_clasificacion, ejemplos_lexico, ejemplos_reclasificacion<br/>y verificaciones_externas<br/>opcional: réplica de SGDEA (historial de la entidad y radicados web)"]
-        B4["10. Radicación por API, envío al formulario de SGDEA<br/>o propuesta de la reclasificación<br/>vuelve a pedir los originales al buzón y verifica su sha256<br/>escribe: casos (MERGE condicionado por versión)"]
+        B4["10. Radicación por API, envío al formulario de SGDEA<br/>o propuesta de la reclasificación<br/>recupera los originales del buzón y verifica su sha256<br/>escribe: casos (MERGE condicionado por versión)"]
         B5["11. Pendientes sin IA<br/>lee: casos por estado · escribe: casos"]
         B6["12. Conciliación con el radicado final<br/>lee: casos por conciliar · consulta SGDEA (radicados)<br/>escribe: casos (conciliación y comparación por campo)"]
-        B7["Cierre sin radicar (lo confirma el radicador)<br/>escribe: casos (estado final, sin llamar a SGDEA)"]
+        B7["Decisión de una persona (API o pantalla de operación)<br/>radicar lo confirmado: casos (MERGE) y radicación del paso 10<br/>cierre sin radicar: casos (estado final, sin llamar a SGDEA)"]
     end
 
     T1[("eventos_auditoria<br/>cada paso inserta su evento<br/>(solo inserción, sello HMAC)")]
-    T2[("candados_corrida<br/>cada corrida toma, renueva<br/>y libera la fila de su job")]
-    T3[("parametros_negocio<br/>el negocio inserta cada cambio;<br/>P2 solo lee")]
+    T2[("candados_corrida<br/>cada tarea toma, renueva<br/>y libera la fila de su etapa")]
+    T3[("parametros_negocio<br/>el negocio y el cambio de un interruptor<br/>insertan filas; el servicio lee")]
 
     CAN --> A1 --> A2 --> A3 --> A4 --> A5 --> A6
     A6 -- "cola por estados en BigQuery" --> B1

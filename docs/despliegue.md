@@ -1,6 +1,6 @@
 # Despliegue
 
-Una sola imagen de contenedor (`Dockerfile` de la raíz) desplegada como **un Cloud Run Service**: el microservicio de radicación asistida. Al arrancar lee el buzón, lee los anexos con OCR, analiza con la IA, radica o envía al formulario y atiende los pendientes, sin ninguna llamada externa; además atiende la API ([`servicio.md`](servicio.md)).
+Una sola imagen de contenedor (`Dockerfile` de la raíz) desplegada como **un Cloud Run Service**: el microservicio de radicación asistida. Al arrancar lee el buzón, lee los anexos con OCR, analiza con la IA, radica o envía al formulario y atiende los pendientes, sin ninguna llamada externa; además atiende la API y la pantalla de operación ([`servicio.md`](servicio.md)). Los interruptores arrancan apagados: hasta que una persona autorizada los enciende, el servicio no crea radicados ni mueve correos ([interruptores](servicio.md#interruptores)).
 
 ![Componentes en Google Cloud](diagramas/componentes_gcp.svg)
 
@@ -61,13 +61,13 @@ En Azure Repos, la validación de pull requests no la activa la sección `pr` de
 | Sonda de arranque | `GET /listo` cada 10 s, hasta 30 intentos: la revisión no recibe tráfico mientras el buzón, la base de conocimiento o la IA no respondan |
 | Sonda de vida | `GET /salud` cada 30 s; tras 3 fallas Cloud Run reinicia la instancia |
 | Cuenta de servicio | `<prefijo>-<ambiente>-servicio` ([permisos](#cuenta-de-servicio-permisos-mínimos)) |
-| Registro de trabajos de la API | `sqlite` en el disco en memoria de la instancia (`RAD_SERVICIO_REGISTRO=sqlite`, retención de 1 día). Son trabajos pasajeros: si la instancia se reinicia, se pierden y se vuelven a pedir; los casos no, están en BigQuery. Opción para escalar: Firestore (`registro_trabajos = "firestore"`), con su base y el bucket `<bucket_documentos>-servicio`, que comparten las instancias |
+| Registro de trabajos de la API | `sqlite` en el disco en memoria de la instancia (`RAD_SERVICIO_REGISTRO=sqlite`, retención de 1 día). Son trabajos pasajeros: si la instancia se reinicia, se pierden y se vuelven a pedir; los casos no, están en BigQuery. Opción para escalar: Firestore (`registro_trabajos = "firestore"`), con su base y un bucket para los trabajos de la API (`bucket_servicio`), que comparten las instancias |
 | Variables y secretos | [Variables](#variables) y [Secretos](#secretos) |
 
 ### Por qué una instancia mínima con CPU siempre asignada
 
 - Con CPU asignada solo durante las peticiones, Cloud Run restringe la CPU entre una y otra: las tareas del buzón y del análisis se detendrían.
-- Sin instancia mínima, sin peticiones no habría ninguna instancia y nadie leería el buzón. Con una siempre encendida no hace falta Cloud Scheduler ni ninguna llamada para que trabaje.
+- Sin instancia mínima, sin peticiones no habría ninguna instancia y nadie leería el buzón. Con una siempre encendida, el servicio trabaja sin ninguna llamada externa.
 - Con Firestore, las instancias adicionales atienden la API. La recepción y el análisis los hace una sola instancia a la vez (candados `p1` y `p2` en `candados_corrida`); si se apaga, otra toma el turno enseguida, y si muere sin avisar, al vencer el candado (`RAD_CANDADO_CORRIDA_S=600`).
 
 ### Dimensionamiento
@@ -88,7 +88,7 @@ Memoria en el peor caso: 1 GiB base + 4 lectores × 512 MB + 5 procesos aislados
 
 - **Desde la red interna.** Con ingreso interno, el servicio solo acepta tráfico de las redes VPC del proyecto (y de la VPC compartida o del perímetro de VPC Service Controls que lo incluyan): por ejemplo, un sistema en Compute Engine, GKE u otro Cloud Run con salida por la VPC. La dirección es la de la salida `servicio.direccion` de Terraform (`https://<nombre>-<hash>.<región>.run.app`), que la subred alcanza con el acceso privado a Google.
 - **Con identidad de Google.** Quien llama presenta un token de identidad de una cuenta de `invocadores`, con la dirección del servicio como audiencia. El token va en `X-Serverless-Authorization` y la clave del sistema en `Authorization`: Cloud Run valida el token y entrega `Authorization` al servicio. Alternativa: un balanceador de aplicaciones interno con un NEG sin servidor (`ingreso = INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER`) delante del servicio.
-- **Con clave y permiso.** Cada sistema lleva su clave de `RAD_SERVICIO_CLAVES` y solo hace lo que permite `RAD_SERVICIO_PERMISOS` ([claves y permisos](servicio.md#claves-y-permisos)).
+- **Con clave y permiso.** Cada sistema lleva su clave de `RAD_SERVICIO_CLAVES` y solo hace lo que permite `RAD_SERVICIO_PERMISOS` ([claves y permisos](servicio.md#claves-y-permisos)). Las claves que usan personas en la pantalla se emiten una por persona y se ligan a ella en `RAD_SERVICIO_PERSONAS`. Con un balanceador delante del servicio, `RAD_SERVICIO_SALTOS_PROXY=2`.
 - Las sondas de Cloud Run llegan sin clave a `/salud` y `/listo`, que no devuelven datos de casos.
 
 ### Ejecución en exclusión
@@ -113,7 +113,7 @@ Cada tarea del flujo toma su candado (`p1` recepción, `p2` análisis) en `canda
 
 ## Cuenta de servicio (permisos mínimos)
 
-Una cuenta para el servicio y una para el resguardo de auditoría. La del servicio reúne los permisos que tenían la recepción y el análisis cuando corrían por separado, y agrega escritura en `parametros_negocio` (los interruptores) y el registro de trabajos. Ninguna crea tablas en el dataset de la aplicación, cambia su estructura u opciones ni las borra: eso lo hacen los scripts de `infra/bigquery/` con la cuenta de quien administra el dataset. La del resguardo solo crea instantáneas en el dataset de resguardo.
+Una cuenta para el servicio y una para el resguardo de auditoría. La del servicio tiene los permisos de la recepción, el análisis y la API, incluida la escritura en `parametros_negocio` (los interruptores). Ninguna crea tablas en el dataset de la aplicación, cambia su estructura u opciones ni las borra: eso lo hacen los scripts de `infra/bigquery/` con la cuenta de quien administra el dataset. La del resguardo solo crea instantáneas en el dataset de resguardo.
 
 En BigQuery los permisos se conceden por tabla con roles personalizados; `roles/bigquery.jobUser` en el proyecto es necesario para ejecutar consultas. Los roles predefinidos `bigquery.dataEditor` y `bigquery.dataViewer` no se conceden por tabla: `dataEditor` incluye `bigquery.tables.update` y `bigquery.tables.delete` (cambiar el esquema, el vencimiento o las opciones de la tabla, o borrarla).
 
@@ -144,7 +144,7 @@ En BigQuery los permisos se conceden por tabla con roles personalizados; `roles/
 | Vertex AI: rol personalizado con `aiplatform.endpoints.predict` (o `roles/aiplatform.user`) | IA, vectores, conteo de tokens de `/listo` y, si está activa, visión sobre regiones dudosas |
 | Document AI (`roles/documentai.apiUser`) | Solo con `RAD_PROVEEDOR_OCR=documentai` |
 | Secret Manager (`roles/secretmanager.secretAccessor` por secreto) | Solo sus secretos |
-| Réplica de SGDEA (solo con `RAD_REPLICA_SGDEA_PROYECTO`) | Rol de tabla de lectura (`bigquery.tables.get`, `bigquery.tables.getData`) sobre `public_solicitud_reclasificacion`, `public_datos_reclasificacion`, `public_datos_reclasificacion_medicina_laboral`, `public_pqrd`, `public_pqrd_solicitud`, `public_iapqrd_radicados_pqrd`, `public_documento_pqrd`, `public_medicina_laboral`, `public_medicina_laboral_afectado`, `public_medicina_laboral_solicitud`, `public_medicina_laboral_remitente`, `public_departamento` y `public_municipio`: reclasificaciones de PQRD, historial de las entidades, verificación de radicados y formulario web. Las consultas corren en el proyecto del servicio, con su `roles/bigquery.jobUser` |
+| Réplica de SGDEA (solo con `RAD_REPLICA_SGDEA_PROYECTO`) | Rol de tabla de lectura (`bigquery.tables.get`, `bigquery.tables.getData`) sobre `public_solicitud_reclasificacion`, `public_datos_reclasificacion`, `public_datos_reclasificacion_medicina_laboral`, `public_pqrd`, `public_pqrd_solicitud`, `public_iapqrd_radicados_pqrd`, `public_documento_pqrd`, `public_medicina_laboral`, `public_medicina_laboral_afectado`, `public_medicina_laboral_solicitud`, `public_medicina_laboral_remitente`, `public_medicina_laboral_tipo_solicitud`, `public_departamento` y `public_municipio`: reclasificaciones de PQRD, historial de las entidades, verificación de radicados y formulario web. Las consultas corren en el proyecto del servicio, con su `roles/bigquery.jobUser` |
 
 Otras identidades:
 
@@ -246,6 +246,7 @@ La IA no tiene secreto: entra a Vertex AI con la cuenta de servicio. Cada secret
 - Una aplicación registrada con permiso de aplicación `Mail.ReadWrite` de Microsoft Graph.
 - Limitada por Application Access Policy (o RBAC de Exchange) a los buzones del proceso.
 - Por ambiente se configuran el buzón y sus carpetas (`RAD_BUZON`, `RAD_CARPETA_ENTRADA` y `RAD_CARPETA_PROCESADAS`).
+- **Requisito de operación:** el buzón tiene activos el filtro de adjuntos y de enlaces de Microsoft Defender for Office 365 (Safe Attachments, Safe Links y purga automática posterior a la entrega). El sistema no incluye antivirus por firmas ([alcance](seguridad.md#archivos-con-código-malicioso-alcance-de-la-protección)).
 
 ## Esquema de BigQuery
 

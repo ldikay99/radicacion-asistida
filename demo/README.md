@@ -1,6 +1,6 @@
 # Demostración de recepción y radicación
 
-Herramienta de pantalla para recorrer el flujo real sobre una bandeja de solicitudes: recepción, validación de seguridad, lectura con OCR, análisis con IA, validación de citas, nivel de confianza y decisión. No es un sandbox: con un buzón conectado trabaja sobre correos reales, y solo crea radicados reales cuando una persona enciende el interruptor [**Radicar**](#interruptores) y confirma cada caso. Sin buzón conectado se detiene antes de radicar.
+Herramienta local de pantallas para recorrer el flujo real sobre una bandeja de solicitudes: recepción, validación de seguridad, lectura con OCR, análisis con IA, validación de citas, nivel de confianza y decisión. No es un sandbox: con un buzón conectado trabaja sobre correos reales, y solo crea radicados reales cuando una persona enciende el interruptor [**Radicar**](#interruptores) y confirma cada caso. Sin buzón conectado se detiene antes de radicar. Las pantallas son las mismas de la pantalla de operación del servicio (`/operacion`, [`docs/servicio.md`](../docs/servicio.md#pantalla-de-operación)); esta herramienta corre en el equipo, sin claves y con sus propios interruptores.
 
 ## Arranque
 
@@ -31,13 +31,13 @@ El recorrido de un caso tiene los pasos **Lectura y análisis**, **Datos**, **Ra
 2. **Lectura y análisis:** mientras se procesa, la lectura y el análisis en vivo (ver abajo). Al final, el correo, cada anexo con el texto leído de cada página, y la revisión de seguridad.
 3. **Datos:** arriba, una franja con el trámite, quién envía, la persona afectada, cuántos datos están listos y los pendientes (al pulsar uno se va al dato). Debajo, dos columnas: el visor de documentos (correo, anexos y radicados anteriores en pestañas, con buscador) y los datos, cada uno con su origen y, si algo no cuadra, el motivo. Al pulsar un dato se abre su origen: el archivo y la página con el valor resaltado, la pestaña del registro de donde se trajo, o la frase de la que se entiende o se deduce.
 4. **Radicar:** si el caso va a revisión de una persona o se puede radicar sin revisión, el estado de la radicación y el formulario «Datos para radicar», que la persona puede editar (ver abajo). En la ruta automática se puede abrir la solicitud exacta que recibiría el gestor documental, mientras no haya datos corregidos.
-5. **Comparación:** con casos con `verdad.json`, lo propuesto frente a lo que se radicó: lo igual, lo distinto y lo que agregó la Persona. Con casos ficticios, se simula que una persona confirma casi todo y corrige un dato, y la conciliación real del sistema mide el acierto por campo.
+5. **Comparación:** con casos con `verdad.json`, lo propuesto frente a lo que se radicó: lo igual, lo distinto y lo que agregó la persona. Con casos ficticios, se simula que una persona confirma casi todo y corrige un dato, y la conciliación real del sistema mide el acierto por campo.
 
 Los conteos de datos que faltan o están por confirmar son los mismos en todas las pantallas.
 
 ### Pestañas de la bandeja
 
-Con casos de una carpeta externa (`--casos`) y la réplica de SGDEA configurada (`RAD_REPLICA_SGDEA_PROYECTO`), la bandeja suma a **Correos** las pestañas de la réplica. Cada una se carga por su cuenta: mientras consulta lo dice, y si el gestor documental tarda o no responde, muestra el aviso con **Reintentar** sin afectar a las demás.
+Con casos de una carpeta externa (`--casos`) y la réplica de SGDEA configurada (`RAD_REPLICA_SGDEA_PROYECTO`), la bandeja suma a **Correos** las pestañas de la réplica de los flujos activos (`RAD_FLUJOS_ACTIVOS`): **Formulario web** con Medicina Laboral y **Reclasificaciones de PQRD pendientes** solo con `pqrd`. Cada una se carga por su cuenta: mientras consulta lo dice, y si el gestor documental tarda o no responde, muestra el aviso con **Reintentar** sin afectar a las demás.
 
 | Pestaña | Qué muestra |
 |---|---|
@@ -57,7 +57,7 @@ En **Radicar**, cada dato del formulario se puede corregir: los campos que tiene
 
 ### Cerrar sin radicar
 
-En la ruta de revisión, la persona puede confirmar que el correo no corresponde a Medicina Laboral. Es el botón principal cuando la IA propone que no corresponde. Elige qué es (las categorías del catálogo `no_corresponde`, con la de la IA ya marcada) y confirma; el caso se cierra con la misma operación del producto ([`docs/arquitectura.md`](../docs/arquitectura.md#estados-del-caso)).
+En la ruta de revisión, la persona decide sobre un correo que la IA propone como «no corresponde»: lo cierra sin radicar o, si decide radicarlo, elige el tipo de solicitud en **Radicar**. Cerrar es el botón principal en ese caso. Elige qué es (las categorías del catálogo `no_corresponde`, con la de la IA ya marcada) y confirma; el caso se cierra con la misma operación del producto ([`docs/arquitectura.md`](../docs/arquitectura.md#estados-del-caso)).
 
 - No se envía nada al gestor documental, el caso no se puede radicar ni editar, y la bandeja lo muestra como «Cerrado sin radicar» con la categoría. Los datos, los porcentajes y el análisis siguen a la vista.
 - No depende de ningún interruptor: no se enciende **Radicar** y el correo no se mueve solo; con **Mover correos** encendido, sigue el botón para moverlo a mano.
@@ -127,7 +127,7 @@ Arriba, en todas las pantallas. Los tres arrancan apagados cada vez que se inici
 
 | Pieza | En la demostración |
 |---|---|
-| Recepción, seguridad, lectura, OCR, fragmentación, extracción, validación, confianza, reglas de asignación y armado del formulario | Código del producto (`job_p1`, `CorridaP2.analizar`) con los adaptadores locales |
+| Recepción, seguridad, lectura, OCR, fragmentación, extracción, validación, confianza, reglas de asignación y armado del formulario | Código del producto (`ProcesadorRecepcion`, `CorridaP2.analizar`) con los adaptadores locales |
 | Radicación | Casos ficticios: `RadicacionDemostracion`, donde el adaptador real de SGDEA arma la solicitud y un transporte local la registra y la detiene; nunca abre una conexión. Correos del buzón con **Radicar** encendido: el mismo adaptador sale al gestor documental (`radicacion_real.py`) |
 | Fuente institucional | Adaptador local del producto con los datos ficticios de `datos/institucional.yaml` |
 | Firma digital | Verificación real de P1; la firma y su autoridad certificadora son de demostración y se configuran como raíz de confianza |
@@ -166,4 +166,4 @@ Corren en Linux con Tesseract, siempre con la IA simulada y los registros públi
 
 ## Datos y licencias
 
-Los nombres, documentos, correos y números de los casos ficticios no corresponden a personas reales. La marca está en `static/marca/`; la fuente Poppins (`static/fuentes/`) se distribuye bajo la SIL Open Font License 1.1.
+Los nombres, documentos, correos y números de los casos ficticios no corresponden a personas reales. La marca está en `radicacion/pantalla/static/marca/`; la fuente Poppins (`radicacion/pantalla/static/fuentes/`) se distribuye bajo la SIL Open Font License 1.1.

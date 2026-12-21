@@ -908,11 +908,11 @@ details.lista-tarjeta > summary { cursor: pointer; font-weight: 600; color: var(
 .pqrd__grupo p { margin: 0.25rem 0 0; }
 
 .resumen__clasificacion { display: flex; flex-direction: column; gap: 0.625rem; min-width: 0; }
-.etiqueta--area { font-weight: 600; max-width: 100%; white-space: normal; }
-.aviso-area { margin-bottom: 0.875rem; align-items: flex-start; }
-.aviso-area > span { display: flex; flex-direction: column; gap: 0.25rem; }
-.aviso-area__porque { font-weight: 400; }
-.aviso-area__nota { font-size: 0.8125rem; font-weight: 400; opacity: 0.85; }
+.etiqueta--area { max-width: 100%; min-width: 0; }
+.etiqueta__texto { overflow: hidden; text-overflow: ellipsis; }
+.etiqueta--area svg { flex-shrink: 0; }
+.aviso-area { margin-bottom: 0.75rem; padding: 0.5rem 0.875rem; }
+.aviso-area b { font-weight: 600; }
 
 .ingreso-op { max-width: 28rem; margin: 3rem auto; display: grid; gap: 1rem; }
 .ingreso-op h1 { margin: 0; }

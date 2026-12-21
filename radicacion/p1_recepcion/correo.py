@@ -96,6 +96,7 @@ def _profundidad_excede(msg: Message, maximo: int) -> bool:
 
 
 _PROPORCION_MINIMA = 0.5
+TIEMPO_HTML_CUERPO_S = 60.0
 _URL = re.compile(r"<?\b(?:https?|mailto):[^\s<>]*>?", re.IGNORECASE)
 _PALABRA = re.compile(r"[^\W\d_]{3,}")
 _RELLENO = re.compile(
@@ -112,9 +113,22 @@ def _palabras(texto: str) -> int:
     return len(_PALABRA.findall(_URL.sub(" ", texto)))
 
 
+def _visible(html: str) -> str:
+    from radicacion.seguridad.archivos import MAX_MARCADO_EN_LINEA
+
+    if len(html) <= MAX_MARCADO_EN_LINEA:
+        return html_a_texto(html)
+    from radicacion.p1_recepcion.formatos import aislamiento
+
+    try:
+        return aislamiento.ejecutar_acotado(html_a_texto, html, tiempo_maximo=TIEMPO_HTML_CUERPO_S)
+    except (aislamiento.LimiteExcedido, MemoryError):
+        return ""
+
+
 def elegir_cuerpo(plano: str | None, html: str | None) -> tuple[str, str | None]:
     plano = (plano or "").replace("\r\n", "\n").strip()
-    visible = html_a_texto(html).replace("\r\n", "\n").strip() if html else ""
+    visible = _visible(html).replace("\r\n", "\n").strip() if html else ""
     if not visible:
         return plano, None
     palabras_plano, palabras_html = _palabras(plano), _palabras(visible)

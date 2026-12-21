@@ -195,13 +195,13 @@ def test_los_seguimientos_abiertos_de_un_sistema_tienen_tope(api, monkeypatch):
     abierto = threading.Thread(target=lambda: cliente.get(f"/v1/trabajos/{trabajo}/eventos"), daemon=True)
     abierto.start()
     fin = time.monotonic() + 10
-    while not servicio.siguiendo.get("a") and time.monotonic() < fin:
+    while not servicio.seguimientos.abiertos("a") and time.monotonic() < fin:
         time.sleep(0.02)
     otro = cliente.get(f"/v1/trabajos/{trabajo}/eventos")
     falso.seguir.set()
     abierto.join(10)
     assert otro.status_code == 429 and otro.headers["retry-after"] == "60"
-    assert servicio.siguiendo == {"a": 0} and cliente.get(f"/v1/trabajos/{trabajo}/eventos").status_code == 200
+    assert servicio.seguimientos.abiertos() == 0 and cliente.get(f"/v1/trabajos/{trabajo}/eventos").status_code == 200
 
 
 def test_un_cuerpo_que_llega_a_cuentagotas_se_corta(monkeypatch):

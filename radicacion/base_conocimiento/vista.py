@@ -98,6 +98,9 @@ class CacheVistas:
             self._vistas.move_to_end(solicitud_id)
         return vista
 
+    def descartar(self, solicitud_id: str) -> None:
+        self._vistas.pop(solicitud_id, None)
+
     def asegurar(self, solicitud_id: str) -> VistaSolicitud:
         vista = self.obtener(solicitud_id)
         if vista is None:

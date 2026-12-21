@@ -37,12 +37,20 @@ DEFINICIONES: dict[str, Definicion] = {d.nombre: d for d in (
     Definicion("umbral_confianza", float, 0.90, minimo=0.5, maximo=1.0),
     Definicion("asignacion_automatica_activa", bool, True),
     Definicion("dias_maximos_conciliacion", float, 15.0, minimo=1.0, maximo=180.0),
+    Definicion("proceso_automatico", bool, False),
+    Definicion("radicar_activo", bool, False),
+    Definicion("mover_correos", bool, False),
 )}
+INTERRUPTORES = {"automatico": "proceso_automatico", "radicar": "radicar_activo", "mover": "mover_correos"}
 
 
 @runtime_checkable
 class FuenteParametros(Protocol):
     def leer(self) -> dict[str, Any]: ...
+
+
+class ParametrosSoloLectura(RuntimeError):
+    pass
 
 
 class Parametros:
@@ -58,6 +66,25 @@ class Parametros:
     def obtener(self, nombre: str) -> Any:
         self._refrescar()
         return self._valores[nombre]
+
+    def vigente(self, nombre: str) -> Any:
+        with self._candado:
+            self._leido_en = None
+        return self.obtener(nombre)
+
+    def cambiar(self, nombre: str, valor: Any, usuario: str, motivo: str) -> bool:
+        definicion = DEFINICIONES[nombre]
+        valor = definicion.validar(valor)
+        if self.vigente(nombre) == valor:
+            return False
+        escribir = getattr(self._fuente, "escribir", None)
+        if escribir is None:
+            raise ParametrosSoloLectura(nombre)
+        escribir(nombre, valor, usuario, motivo)
+        with self._candado:
+            self._valores[nombre] = valor
+            self._leido_en = self._reloj()
+        return True
 
     @property
     def umbral_confianza(self) -> float:
@@ -91,6 +118,13 @@ class Parametros:
                     log.warning("parametro descartado nombre=%s motivo=%s", nombre, error)
 
 
+class ParametrosServicio(Parametros):
+
+    @property
+    def asignacion_automatica_activa(self) -> bool:
+        return bool(self.obtener("asignacion_automatica_activa") and self.obtener("proceso_automatico"))
+
+
 class ParametrosArchivo:
     """Fuente local: JSON {nombre: valor}; si el archivo no existe, no hay cambios sobre los valores por defecto."""
 
@@ -99,6 +133,13 @@ class ParametrosArchivo:
 
     def leer(self) -> dict[str, Any]:
         return json.loads(self._ruta.read_text(encoding="utf-8")) if self._ruta.is_file() else {}
+
+    def escribir(self, nombre: str, valor: Any, usuario: str, motivo: str) -> None:
+        valores = {**self.leer(), nombre: valor}
+        temporal = self._ruta.with_suffix(".tmp")
+        self._ruta.parent.mkdir(parents=True, exist_ok=True)
+        temporal.write_text(json.dumps(valores, ensure_ascii=False), encoding="utf-8")
+        temporal.replace(self._ruta)
 
 
 class ParametrosFijos:
@@ -109,3 +150,6 @@ class ParametrosFijos:
 
     def leer(self) -> dict[str, Any]:
         return dict(self.valores)
+
+    def escribir(self, nombre: str, valor: Any, usuario: str, motivo: str) -> None:
+        self.valores[nombre] = valor

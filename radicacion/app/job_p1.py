@@ -4,6 +4,7 @@ from __future__ import annotations
 import contextvars
 import logging
 import sys
+import threading
 import time
 from collections import Counter
 from collections.abc import Callable
@@ -55,12 +56,28 @@ class ProcesadorRecepcion:
         self.max_fallas_seguidas = max(1, max_fallas_seguidas)
         self.al_avanzar = al_avanzar
         self.solicitudes: list[str] = []
+        self._en_curso: dict[str, MensajeEntrada] = {}
+        self._mutex = threading.Lock()
 
-    def ejecutar(self, limite: int) -> dict[str, int]:
+    def soltar_en_curso(self, motivo: str) -> list[str]:
+        with self._mutex:
+            pendientes = list(self._en_curso.values())
+        soltados = []
+        for mensaje in pendientes:
+            try:
+                self.fuente.aplazar(mensaje, motivo)
+                soltados.append(mensaje.id_externo)
+            except Exception as error:
+                log.warning("no se pudo soltar el mensaje id_externo=%s error=%s", mensaje.id_externo,
+                            type(error).__name__)
+        return soltados
+
+    def ejecutar(self, limite: int, releer: bool = True) -> dict[str, int]:
         with en_fase("recepcion"):
             resumen = self._ejecutar(limite)
-        with en_fase("relectura"):
-            self._releer(resumen)
+        if releer:
+            with en_fase("relectura"):
+                self._releer(resumen)
         return {clave: resumen.get(clave, 0) for clave in CLAVES_RESUMEN}
 
     def _releer(self, resumen: Counter[str]) -> None:
@@ -141,6 +158,15 @@ class ProcesadorRecepcion:
         return reclamado
 
     def _atender(self, mensaje: MensajeEntrada) -> Atencion:
+        with self._mutex:
+            self._en_curso[mensaje.id_externo] = mensaje
+        try:
+            return self._atender_mensaje(mensaje)
+        finally:
+            with self._mutex:
+                self._en_curso.pop(mensaje.id_externo, None)
+
+    def _atender_mensaje(self, mensaje: MensajeEntrada) -> Atencion:
         inicio = time.monotonic()
         solicitud_id: str | None = None
         try:

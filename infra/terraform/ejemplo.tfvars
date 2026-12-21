@@ -45,30 +45,32 @@ region_vertex  = ""
 rol_vertex     = ""
 ocr_documentai = false
 
-# Cloud Run Jobs (solo si no los crea la plantilla del pipeline)
-crear_jobs = false
-imagen     = "us-east1-docker.pkg.dev/proyecto-ejemplo-dev/radicacion/radicacion:inicial"
+# Cloud Run Service
+imagen             = "us-east1-docker.pkg.dev/proyecto-ejemplo-dev/radicacion/radicacion:inicial"
+ingreso            = "INGRESS_TRAFFIC_INTERNAL_ONLY"
+instancias_minimas = 1
+instancias_maximas = 1
+registro_trabajos  = "sqlite"
+invocadores = [
+  "serviceAccount:sistema-consumidor@proyecto-ejemplo-dev.iam.gserviceaccount.com",
+]
+firma_entregas = false
 
-variables_p1 = {
-  RAD_GRAPH_TENANT_ID    = "00000000-0000-0000-0000-000000000000"
-  RAD_GRAPH_CLIENT_ID    = "00000000-0000-0000-0000-000000000000"
-  RAD_BUZON              = "radicacion@example.com"
-  RAD_CARPETA_ENTRADA    = "inbox"
-  RAD_CARPETA_PROCESADAS = "procesadas"
-}
-
-variables_p2 = {
+variables_servicio = {
+  RAD_GRAPH_TENANT_ID       = "00000000-0000-0000-0000-000000000000"
+  RAD_GRAPH_CLIENT_ID       = "00000000-0000-0000-0000-000000000000"
+  RAD_BUZON                 = "radicacion@example.com"
+  RAD_CARPETA_ENTRADA       = "inbox"
+  RAD_CARPETA_PROCESADAS    = "procesadas"
   RAD_SGDEA_URL             = "https://sgdea.example.com/api"
   RAD_SGDEA_TOKEN_URL       = "https://sso.example.com/realms/ejemplo/protocol/openid-connect/token"
   RAD_SGDEA_CLIENT_ID       = "radicacion"
   RAD_SGDEA_USUARIO_CREADOR = "0"
+  RAD_SERVICIO_CLAVES       = "{\"bandeja\":\"<sha256 de la clave>\"}"
+  RAD_SERVICIO_PERMISOS     = "{\"bandeja\":[\"casos.leer\",\"casos.procesar\",\"casos.cerrar\",\"casos.radicar\"]}"
 }
 
-red_p1 = {
-  modo = "ninguna"
-}
-
-red_p2 = {
+red = {
   modo   = "directa"
   red    = "projects/proyecto-ejemplo-dev/global/networks/red-ejemplo"
   subred = "projects/proyecto-ejemplo-dev/regions/us-east1/subnetworks/subred-ejemplo"
@@ -78,10 +80,3 @@ red_p2 = {
 cuentas_despliegue = [
   "serviceAccount:despliegue@proyecto-ejemplo-dev.iam.gserviceaccount.com",
 ]
-
-# Cloud Scheduler
-crear_disparadores    = true
-programacion_p1       = "*/5 * * * *"
-programacion_p2       = "*/2 * * * *"
-zona_horaria          = "Etc/UTC"
-disparadores_pausados = false

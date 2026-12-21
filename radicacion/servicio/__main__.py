@@ -32,7 +32,7 @@ def main() -> int:
 
     class Servidor(uvicorn.Server):
         def handle_exit(self, sig, frame) -> None:
-            servicio.gestor.interrumpir()
+            servicio.interrumpir()
             super().handle_exit(sig, frame)
 
     Servidor(uvicorn.Config(crear_api(cfg, servicio), host=host, port=int(os.environ.get("PORT", "8080")), log_config=None,

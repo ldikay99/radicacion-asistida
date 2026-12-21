@@ -4,7 +4,7 @@ Contrato con SGDEA: qué servicios llama el sistema de recepción y radicación,
 
 ## 1. Alcance y flujo
 
-- Solo el job P2 llama a los servicios de SGDEA. P1 (recepción y lectura) no los usa; solo lee la réplica de SGDEA en BigQuery para recibir las reclasificaciones de PQRD ([sección 6](#6-réplica-de-sgdea-en-bigquery)).
+- Solo el análisis (P2) y las operaciones de la API sobre los casos llaman a los servicios de SGDEA. La recepción (P1) no los usa; solo lee la réplica de SGDEA en BigQuery para recibir las reclasificaciones de PQRD ([sección 6](#6-réplica-de-sgdea-en-bigquery)).
 - Si el caso no tiene ningún motivo de revisión ([motivos](arquitectura.md#motivos-de-revisión); entre ellos, una confianza menor que `umbral_confianza`), el sistema radica por API y registra la trazabilidad y los adjuntos.
 - Si tiene alguno, si SGDEA rechaza un dato o si no se puede confirmar que una radicación por API quedó creada, envía el caso prellenado al **formulario de validación de SGDEA**. Allí el radicador confirma o corrige los datos, y SGDEA radica. Comportamiento sin formulario configurado en la [sección 4](#4-servicios-configurables).
 - La decisión del radicador no vuelve al sistema. Después, el sistema **concilia**: consulta en SGDEA la radicación final y la asocia al caso.
@@ -446,9 +446,9 @@ La ruta puede incluir parámetros de consulta. **Paginación:** si la ruta de b�
 - **La referencia viaja en texto existente:** al inicio de `descripcion` (que viaja completa, sin recortes) y en el `comentario` de la trazabilidad. Formato fijo: `[RAD-IA:<solicitud_id>]`. El id tiene la forma `sol_` + 16 caracteres hexadecimales.
 - **Catálogos locales.** El sistema no consulta catálogos por API: usa equivalencias locales, con 33 departamentos y 1.121 municipios por código DIVIPOLA, y Colombia como único país. Un valor sin código lleva el caso al formulario. Las equivalencias coinciden con los catálogos públicos de SGDEA (canal, tipo de remitente, tipo de solicitud, evento, tipo de documento, medio de respuesta, género, departamentos y municipios).
 - **Sin envíos en ráfaga.** La radicación va una a una y nunca se reintenta a ciegas un envío que pudo llegar.
-- **Volumen y frecuencia.** El job P2 corre cada 2 minutos, una ejecución a la vez y con llamadas secuenciales. Topes por corrida:
+- **Volumen y frecuencia.** El análisis corre en una sola instancia a la vez, cada 15 segundos o en cuanto llega un correo, con llamadas secuenciales; los pendientes y la conciliación, cada 5 minutos. Una persona puede además radicar un caso confirmado desde la API. Topes por vuelta:
 
-| Paso | Tope por corrida | Llamadas por caso |
+| Paso | Tope por vuelta | Llamadas por caso |
 |---|---|---|
 | Análisis | 50 solicitudes (`RAD_LOTE_ANALISIS`) | Personas: 1 por persona; más si el número tiene ceros a la izquierda o el tipo de documento es dudoso (con caché de 5 min). Empresas: 1 por NIT. Radicación: 1 reserva de soportes + 1 carga y 1 confirmación por soporte + 1 `POST` (2 si hay corrección de formato) + 1 trazabilidad + 1 o 2 documentos + 0 o 1 adjuntos. O bien 1 envío al formulario |
 | Pendientes | 100 casos por grupo (`RAD_LOTE_PENDIENTES`): aplazados, por verificar, adjuntos, formularios sin envío confirmado con el reintento vencido | 1 verificación por referencia, o 1 a 3 llamadas de adjuntos, o 1 envío al formulario |

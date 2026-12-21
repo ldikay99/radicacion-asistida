@@ -306,6 +306,24 @@ def test_obtener_fragmento_sin_solicitud_usa_ventana_de_particion(kb, cliente):
     assert parametros(config)["fragmento_id"].value == "f1"
 
 
+def test_obtener_fragmento_sin_solicitud_lee_solo_su_ubicacion_y_resuelve_en_la_vista(kb, cliente, monkeypatch):
+    cliente.fragmentos = [fila_fragmento("a1", OTRA, "Dictamen 2024-1", 1)]
+    responder = cliente._responder
+
+    def ubicar(sql, parametros):
+        if "@fragmento_id" in sql:
+            return [{"solicitud_id": OTRA, "fecha_recepcion": FECHA}]
+        return responder(sql, parametros)
+
+    monkeypatch.setattr(cliente, "_responder", ubicar)
+    fragmento = kb.obtener_fragmento("a1")
+    assert fragmento is not None and fragmento.solicitud_id == OTRA and fragmento.texto == "Dictamen 2024-1"
+    [ubicacion, contenido] = [sql for sql, _ in cliente.consultas]
+    assert ubicacion.startswith("SELECT solicitud_id, fecha_recepcion FROM") and "texto" not in ubicacion
+    assert "fecha_recepcion = @fecha_recepcion AND solicitud_id = @solicitud_id" in contenido
+    assert kb.obtener_fragmento("a1", OTRA) == fragmento and len(cliente.consultas) == 2
+
+
 def test_sin_libreria_falla_solo_al_usarla(monkeypatch):
     for modulo in ("google", "google.cloud", "google.cloud.bigquery"):
         monkeypatch.setitem(sys.modules, modulo, None)

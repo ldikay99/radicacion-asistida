@@ -44,10 +44,11 @@ RUN test -r /opt/tessdata/spa.traineddata && test -r /opt/tessdata/osd.trainedda
 # un volumen nuevo montado en ellas.
 ENV RAD_DIR_DATOS=/tmp/datos \
     RAD_DIR_ENTRADA=/entrada \
-    OMP_THREAD_LIMIT=1
+    OMP_THREAD_LIMIT=1 \
+    RAD_JOB=servicio \
+    RAD_FLUJO=true
 
-# Una imagen para los dos Cloud Run Jobs y el servicio; RAD_JOB elige cuál corre:
-#   RAD_JOB=p1  recepción y lectura      (equivale a python -m radicacion.app.job_p1)
-#   RAD_JOB=p2  análisis y radicación    (equivale a python -m radicacion.app.job_p2)
-#   RAD_JOB=servicio  servicio HTTP      (equivale a python -m radicacion.servicio)
+# Por defecto, el microservicio: la API y el flujo del buzón (recepción, lectura, análisis, radicación y pendientes).
+# RAD_JOB=p1 o RAD_JOB=p2 corren una sola etapa y terminan, para operación manual.
+EXPOSE 8080
 CMD ["python", "-m", "radicacion.app.ejecutar"]

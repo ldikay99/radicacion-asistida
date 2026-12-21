@@ -403,7 +403,7 @@ class Validador:
                             metodo=dato.metodo, verificado=True), "", fragmento
 
     def _con_casilla_de_sexo(self, dato: DatoExtraido, sid: str) -> DatoExtraido:
-        fragmento = self._kb.obtener_fragmento(dato.evidencia.fragmento_id)
+        fragmento = self._kb.obtener_fragmento(dato.evidencia.fragmento_id, sid)
         if fragmento is None or fragmento.solicitud_id != sid:
             return dato
         casilla = casilla_de_sexo(fragmento.texto, dato.evidencia.cita)

@@ -4,7 +4,7 @@
 
 | Ruta | Contenido |
 |---|---|
-| `radicacion/` | Paquete de producción: los dos jobs, el servicio, la línea de comandos y toda la lógica |
+| `radicacion/` | Paquete de producción: el servicio (API y flujo del buzón), las etapas P1 y P2, la línea de comandos y toda la lógica |
 | `demo/` | Interfaz web local sobre la misma lógica. No va en la imagen ni en el paquete |
 | `docs/` | Documentación, diagramas (`diagramas/`) e imágenes |
 | `infra/bigquery/` | Esquema y retención |
@@ -69,6 +69,7 @@ Dos excepciones al sentido de las flechas, ambas importaciones directas: `seguri
 | `repeticiones.py` · `lugares.py` | En cuántos documentos aparece un dato, y municipio escrito junto a una dirección |
 | `fuentes.py` · `verificacion.py` | Datos maestros institucionales y registros públicos |
 | `radicacion.py` · `radicador.py` · `conciliacion.py` | Radicación, formulario de validación y radicado final |
+| `correcciones.py` | Datos que corrige una persona antes de radicar: validación con el validador del campo y origen `persona` |
 
 ### Apoyo
 
@@ -81,7 +82,7 @@ Dos excepciones al sentido de las flechas, ambas importaciones directas: `seguri
 | `transversal/` | Auditoría, registros, alertas, avance en vivo y resiliencia |
 | `adaptadores/` | Implementaciones de los puertos: locales, Google Cloud, SGDEA y su réplica en BigQuery (reclasificaciones, formulario web e historial de las entidades), Microsoft Graph, IA, OCR y registros públicos (`registros/`) |
 | `evaluacion/` | Corpus, bancos de prueba (lectura, disposición, campos, casos reales) y métricas |
-| `servicio/` | API HTTP (`api.py`), trabajos por turnos (`gestor.py`), procesamiento (`procesador.py`), solicitudes recibidas y entregas |
+| `servicio/` | API HTTP (`api.py`) y operaciones sobre los casos (`rutas_casos.py`, `casos.py`), flujo del buzón con sus tareas y su apagado (`flujo.py`), salud (`salud.py`), trabajos por turnos (`gestor.py`), propuestas para otros sistemas (`procesador.py`), solicitudes recibidas y entregas |
 | `app/` | `job_p1`, `job_p2`, `ejecutar` (entrada de la imagen), `contenedor` (ensamblado), `exclusion`, `carga_ejemplos`, `carga_reclasificaciones` y `cli` ([comandos](operacion.md#línea-de-comandos)) |
 
 ## Interfaz web `demo`
@@ -110,7 +111,7 @@ Dos excepciones al sentido de las flechas, ambas importaciones directas: `seguri
 | Variable de entorno | `config.py` y [`configuracion.md`](configuracion.md) |
 | Tabla o columna | `infra/bigquery/esquema.sql`, `radicacion/base_conocimiento/tablas.py` (tabla nueva), los adaptadores de BigQuery y SQLite y [`modelo_datos.md`](modelo_datos.md); `tests/unit/test_esquema_coherente.py` falla si no coinciden |
 | Alerta o evento | `transversal/observabilidad.py` y [`operacion.md`](operacion.md) |
-| Endpoint del servicio | `servicio/api.py` y [`servicio.md`](servicio.md) |
+| Endpoint del servicio | `servicio/api.py` (solicitudes, trabajos, salud) o `servicio/rutas_casos.py` (casos del flujo), y [`servicio.md`](servicio.md) |
 
 ## Pruebas
 

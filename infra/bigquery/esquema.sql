@@ -1,5 +1,5 @@
 -- Base de conocimiento en BigQuery, versión 1 del esquema. Reemplazar ${PROYECTO}, ${DATASET} y ${REGION} y ejecutar con
--- `bq query --location=${REGION}`. Columnas, datos personales, costos y procedimiento: docs/modelo_datos.md.
+-- `bq query --use_legacy_sql=false --location=${REGION}`. Columnas, datos personales, costos y procedimiento: docs/modelo_datos.md.
 
 CREATE SCHEMA IF NOT EXISTS `${PROYECTO}.${DATASET}`
 OPTIONS (location = '${REGION}', description = 'Base de conocimiento de recepción y radicación');
@@ -127,7 +127,8 @@ CREATE TABLE IF NOT EXISTS `${PROYECTO}.${DATASET}.casos` (
 )
 PARTITION BY fecha_recepcion
 CLUSTER BY estado, conciliacion, solicitud_id
-OPTIONS (require_partition_filter = TRUE);
+OPTIONS (require_partition_filter = TRUE,
+         description = 'Un caso por solicitud con sus columnas de cola (MERGE parametrizado).');
 
 -- ----------------------------------------------------------------------------- candado de corridas
 -- Una fila por job: la ejecución que la tiene vigente trabaja en exclusión; las demás terminan.
@@ -194,7 +195,8 @@ CREATE TABLE IF NOT EXISTS `${PROYECTO}.${DATASET}.eventos_auditoria` (
 )
 PARTITION BY fecha_evento
 CLUSTER BY solicitud_id, etapa
-OPTIONS (require_partition_filter = TRUE);
+OPTIONS (require_partition_filter = TRUE,
+         description = 'Historial de decisiones con sello. Solo agregar.');
 
 -- Parámetros de negocio ajustables sin despliegue (solo los lee P2). Solo inserción: el valor vigente es la fila más
 -- reciente con vigente_desde <= ahora. Ejemplo de cambio:
@@ -206,7 +208,8 @@ CREATE TABLE IF NOT EXISTS `${PROYECTO}.${DATASET}.parametros_negocio` (
   vigente_desde  TIMESTAMP NOT NULL,
   usuario        STRING    NOT NULL,
   motivo         STRING    NOT NULL
-);
+)
+OPTIONS (description = 'Parámetros de negocio: vale la fila más reciente vigente. Solo agregar.');
 
 -- ----------------------------------------------------------------------------- ejemplos de clasificación
 -- Radicados históricos de SGDEA ya seudonimizados (sin nombres, documentos, correos, teléfonos ni direcciones) con la

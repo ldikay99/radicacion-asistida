@@ -19,6 +19,7 @@ ALERTA_P1_SIN_TIEMPO = "RAD-P1-SIN-TIEMPO"
 ALERTA_P1_REVISION = "RAD-P1-REVISION"
 ALERTA_P1_ORIGINAL_ALTERADO = "RAD-P1-ORIGINAL-ALTERADO"
 ALERTA_SERVICIO_ENTREGA = "RAD-SERVICIO-ENTREGA-AGOTADA"
+ALERTA_SERVICIO_CICLO = "RAD-SERVICIO-CICLO"
 ALERTA_P2_CORRIDA = "RAD-P2-CORRIDA-FALLIDA"
 ALERTA_P2_FASE = "RAD-P2-FASE-INTERRUMPIDA"
 ALERTA_P2_DETENIDA = "RAD-P2-DETENIDA"
@@ -131,6 +132,10 @@ CATALOGO: dict[str, CodigoEvento] = {e.codigo: e for e in (
     CodigoEvento(ALERTA_CONCILIACION_DESHABILITADA, "p2", "WARNING", True,
                  "La conciliación está deshabilitada: no hay consultas de radicados configuradas",
                  "Configurar `consultar_radicado` y `buscar_radicados` en `catalogos/sgdea.yaml`"),
+    CodigoEvento(ALERTA_SERVICIO_CICLO, "servicio", "ERROR", True,
+                 "Una tarea del flujo (recepción o análisis) falló en una vuelta o al consultar su candado; sigue sola "
+                 "en la vuelta siguiente y queda en la auditoría (`servicio.flujo`, `tarea_interrumpida`)",
+                 "Revisar el campo `exception`; si se repite, la disponibilidad de BigQuery, Microsoft Graph y SGDEA"),
     CodigoEvento(ALERTA_SERVICIO_ENTREGA, "servicio", "ERROR", True,
                  "La entrega de un resultado falló 12 veces y no se reintenta",
                  "Revisar el destino; el resultado sigue disponible para consulta"),

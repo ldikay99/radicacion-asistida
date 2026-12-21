@@ -39,6 +39,8 @@ class MensajeEntrada:
     marcas: tuple[str, ...] = ()
     reclamos: int = 0
     reintentos: int = 0
+    remitente: str | None = None
+    asunto: str | None = None
 
 
 @dataclass(frozen=True)

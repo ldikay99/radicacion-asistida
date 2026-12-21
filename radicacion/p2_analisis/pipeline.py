@@ -96,7 +96,14 @@ _MOTIVO_POR_DESENLACE = {Desenlace.RECHAZO_DATO: MotivoRevision.RECHAZO_DATO_SGD
                          Desenlace.RADICACION_AMBIGUA: MotivoRevision.RADICACION_AMBIGUA}
 
 
-class CierreNoPermitido(RuntimeError):
+class NoPermitido(RuntimeError):
+
+    @property
+    def motivo(self) -> str:
+        return str(self)
+
+
+class CierreNoPermitido(NoPermitido):
     """El caso no está en manos del radicador (radicado, en envío, propuesta o en proceso): no se cierra."""
 
 
@@ -167,6 +174,73 @@ class ProyectoAnalisis:
             self._continuar(caso)
         finally:
             caso = self.casos.liberar(solicitud_id)
+        return caso
+
+    def reanalizar(self, solicitud_id: str, actor: str) -> Caso | None:
+        previo = self._kb.obtener_caso(solicitud_id)
+        if previo is None and self._kb.obtener_solicitud(solicitud_id) is None:
+            raise NoPermitido("caso_inexistente")
+        if previo is not None and (cerrado_sin_radicar(previo) or _decidido(previo) or por_verificar(previo)):
+            raise NoPermitido(f"estado_{previo.estado.value}")
+        caso = self.casos.reclamar(solicitud_id)
+        if caso is None:
+            raise NoPermitido("caso_en_proceso")
+        self._auditar(solicitud_id, "p2.analisis", "reanalisis_pedido", actor=actor)
+        caso.huella_entrada = None
+        try:
+            self._analizar(caso)
+        except avance.Interrumpido:
+            self.casos.liberar(solicitud_id)
+            raise
+        except Exception as error:
+            if es_falla_transitoria(error):
+                self.casos.liberar(solicitud_id)
+                raise
+            self._error_del_caso(solicitud_id, error)
+        return self.casos.liberar(solicitud_id)
+
+    def radicar_confirmado(self, solicitud_id: str, actor: str, correcciones: dict[str, str | None]) -> Caso:
+        from radicacion.p2_analisis import correcciones as reglas_correccion
+
+        previo = self._kb.obtener_caso(solicitud_id)
+        if previo is None:
+            raise NoPermitido("caso_inexistente")
+        if ya_radicado(previo):
+            return previo
+        _exigir_confirmable(previo)
+        validas = reglas_correccion.validar(correcciones, previo)
+        if not self._parametros.vigente("radicar_activo"):
+            raise NoPermitido("radicacion_apagada")
+        caso = self.casos.reclamar(solicitud_id)
+        if caso is None:
+            raise NoPermitido("caso_en_proceso")
+        try:
+            if ya_radicado(caso):
+                return caso
+            _exigir_confirmable(caso)
+            solicitud = self._solicitud(solicitud_id)
+            corregidos = reglas_correccion.aplicar(caso, validas)
+            faltan = sorted(c.campo for c in caso.validacion.campos if c.obligatorio and not c.valor)
+            if faltan:
+                raise NoPermitido("faltan_datos:" + ",".join(faltan))
+            tipo, subtipo = formulario_radicador.clasificacion_final(caso)
+            datos = {**formulario_radicador.datos_finales(caso),
+                     **{c.campo: c.valor for c in caso.validacion.campos if c.campo in corregidos and c.valor}}
+            caso.asignacion = self._motor.asignar(tipo, subtipo, datos, self._texto_para_reglas(solicitud_id))
+            caso.origen_decision = OrigenDecision.RADICADOR
+            if caso.radicacion is not None and caso.radicacion.desenlace == Desenlace.RECHAZO_DATO:
+                caso.radicacion = None
+            caso.conciliacion = None
+            caso.proximo_envio_formulario = None
+            transicion(caso, EstadoSolicitud.ASIGNADA)
+            self.casos.guardar(caso)
+            self._auditar(solicitud_id, "p2.radicador", "radicacion_confirmada", actor=actor, corregidos=corregidos,
+                          regla_aplicada=caso.asignacion.regla_aplicada, codigo_oficina=caso.asignacion.codigo_oficina)
+            caso = self._radicar(caso, solicitud)
+        except ConflictoVersion:
+            raise NoPermitido("caso_en_proceso") from None
+        finally:
+            caso = self.casos.liberar(solicitud_id) or caso
         return caso
 
     def _analizar(self, previo: Caso) -> Caso:
@@ -546,7 +620,8 @@ class ProyectoAnalisis:
         except ConflictoVersion:
             return self._tras_conflicto(caso.solicitud_id, caso)
 
-    def cerrar_sin_radicar(self, solicitud_id: str, actor: str = "radicador", categoria: str | None = None) -> Caso:
+    def cerrar_sin_radicar(self, solicitud_id: str, actor: str = "radicador", categoria: str | None = None,
+                           motivo: str | None = None) -> Caso:
         """El radicador confirma que no corresponde a ML: estado final, la causa en la auditoría y nada al gestor."""
         previo = self._kb.obtener_caso(solicitud_id)
         if previo is None:
@@ -572,7 +647,7 @@ class ProyectoAnalisis:
             caso = self.casos.liberar(solicitud_id) or caso
         self._auditar(solicitud_id, "p2.radicador", "cerrada_sin_radicar", actor=actor, causa=CAUSA_CIERRE,
                       tipo_gestion=tipo.value if tipo else None, subtipo=subtipo, estado_previo=anterior.value,
-                      conciliacion_cancelada=conciliacion_pendiente)
+                      conciliacion_cancelada=conciliacion_pendiente, **({"motivo": motivo} if motivo else {}))
         return caso
 
     def _categoria_cierre(self, caso: Caso, categoria: str | None) -> tuple[TipoGestion | None, str | None]:
@@ -711,6 +786,18 @@ def _identidad_cambiada(previo: Caso, validacion: ResultadoValidacion) -> list[s
         cambiados.append(campo)
         nuevo.opciones = list(dict.fromkeys([nuevo.valor, valor, *nuevo.opciones]))
     return cambiados
+
+
+def _exigir_confirmable(caso: Caso) -> None:
+    if cerrado_sin_radicar(caso):
+        raise NoPermitido("estado_cerrada_sin_radicar")
+    r = caso.radicacion
+    if por_verificar(caso) or (r is not None and r.desenlace == Desenlace.RADICACION_AMBIGUA):
+        raise NoPermitido("por_verificar")
+    if _conciliada(caso):
+        raise NoPermitido("ya_conciliado")
+    if caso.estado not in EN_FORMULARIO or caso.validacion is None:
+        raise NoPermitido(f"estado_{caso.estado.value}")
 
 
 def _decidido(caso: Caso) -> bool:

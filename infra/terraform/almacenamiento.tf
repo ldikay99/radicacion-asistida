@@ -60,19 +60,17 @@ resource "google_storage_bucket" "documentos" {
   depends_on = [google_project_service.apis, google_kms_crypto_key_iam_member.gcs]
 }
 
-# P1 crea y lee objetos (sin borrar ni sobrescribir: la escritura usa if_generation_match=0). P2 solo lee.
-resource "google_storage_bucket_iam_member" "p1_creacion" {
+# El servicio crea y lee objetos, sin borrar ni sobrescribir (la escritura usa if_generation_match=0).
+resource "google_storage_bucket_iam_member" "creacion" {
   bucket = google_storage_bucket.documentos.name
   role   = "roles/storage.objectCreator"
-  member = google_service_account.job["p1"].member
+  member = google_service_account.servicio.member
 }
 
 resource "google_storage_bucket_iam_member" "lectura" {
-  for_each = local.cuentas_job
-
   bucket = google_storage_bucket.documentos.name
   role   = "roles/storage.objectViewer"
-  member = google_service_account.job[each.key].member
+  member = google_service_account.servicio.member
 }
 
 # Autoritativo para storage.googleapis.com en el proyecto: reemplaza la configuración existente de ese servicio con

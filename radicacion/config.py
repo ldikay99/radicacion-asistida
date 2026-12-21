@@ -192,6 +192,10 @@ class Config(BaseSettings):
     servicio_bucket: str | None = None
     servicio_trabajos_a_la_vez: int = Field(default=3, ge=1, le=32)
     servicio_retencion_dias: int = Field(default=7, ge=1)
+    servicio_permisos: dict[str, tuple[str, ...]] = {}
+    flujo: bool = False
+    recepcion_intervalo_s: float = Field(default=15.0, ge=1.0, le=3600.0)
+    pendientes_intervalo_s: float = Field(default=300.0, ge=10.0, le=86400.0)
 
     dir_datos: Path = RAIZ / ".datos"
     dir_entrada: Path = RAIZ / "muestras"

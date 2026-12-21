@@ -6,12 +6,12 @@ Cómo está construido el sistema y cómo decide cada caso. Los nombres, documen
 
 | Componente | Responsabilidad |
 |---|---|
-| **Job P1 · Recepción y lectura** | Reclamo de los mensajes, registro, validación de seguridad, decisión de lectura, fragmentación, extracción de datos con evidencia e indexación. Deja cada solicitud lista para análisis. No pide la sugerencia de la IA ni radica; solo usa vectores de búsqueda y, con `RAD_VISION_REGIONES=true`, la visión sobre recortes dudosos |
-| **Base de conocimiento** | Solicitudes, fragmentos indexados, datos extraídos, cola de análisis, casos y coordinación entre corridas. Los originales van al almacén de documentos y el historial de decisiones al registro de auditoría ([Base de conocimiento](#base-de-conocimiento)) |
-| **Job P2 · Análisis y radicación** | Recuperación del contenido de la solicitud, sugerencia de la IA, validación, nivel de confianza, asignación por reglas, radicación por API o envío al formulario de validación de SGDEA, propuesta de las reclasificaciones de PQRD, pendientes y conciliación con la radicación final |
-| **Servicio** | Opcional. La misma lectura y el mismo análisis por HTTP para otros sistemas: recibe, muestra el avance en vivo y entrega la propuesta. No radica ([`servicio.md`](servicio.md)) |
+| **Recepción y lectura (P1)** | Reclamo de los mensajes, registro, validación de seguridad, decisión de lectura, fragmentación, extracción de datos con evidencia e indexación. Deja cada solicitud lista para análisis. No pide la sugerencia de la IA ni radica; solo usa vectores de búsqueda y, con `RAD_VISION_REGIONES=true`, la visión sobre recortes dudosos |
+| **Base de conocimiento** | Solicitudes, fragmentos indexados, datos extraídos, cola de análisis, casos y coordinación entre instancias. Los originales van al almacén de documentos y el historial de decisiones al registro de auditoría ([Base de conocimiento](#base-de-conocimiento)) |
+| **Análisis y radicación (P2)** | Recuperación del contenido de la solicitud, sugerencia de la IA, validación, nivel de confianza, asignación por reglas, radicación por API o envío al formulario de validación de SGDEA, propuesta de las reclasificaciones de PQRD, pendientes y conciliación con la radicación final |
+| **API** | Operaciones de las personas sobre los casos (consultar, procesar ya, reprocesar, cerrar sin radicar, radicar lo confirmado, interruptores) y solicitudes de otros sistemas, que reciben la propuesta sin radicar ([`servicio.md`](servicio.md)) |
 
-P1 y P2 son dos Cloud Run Jobs independientes, con su propia programación. El comando `procesar` de la línea de comandos ejecuta P1 y luego P2 en el mismo proceso, sobre los mensajes de una carpeta. Se coordinan solo por estados en la base de conocimiento: P1 escribe solicitudes, fragmentos, datos extraídos y la cola de análisis; P2 escribe los casos. Los dos escriben en el historial de auditoría.
+Todo corre en un solo microservicio (Cloud Run Service): P1 y P2 son dos tareas periódicas del mismo proceso, cada una con su candado, y la API atiende a la vez ([`servicio.md`](servicio.md#flujo-del-buzón)). Las etapas se coordinan solo por estados en la base de conocimiento: P1 escribe solicitudes, fragmentos, datos extraídos y la cola de análisis; P2 escribe los casos. Las dos escriben en el historial de auditoría. Cuando P1 recibe algo, despierta a P2 sin esperar su intervalo. El comando `procesar` de la línea de comandos ejecuta P1 y luego P2, sobre los mensajes de una carpeta.
 
 ![Flujo general](diagramas/flujo_general.svg)
 
@@ -31,9 +31,9 @@ Las reglas que impiden radicar dos veces un mismo pedido, dentro de un canal y e
 ```mermaid
 sequenceDiagram
     participant C as Canal (buzón o réplica de SGDEA)
-    participant P1 as Job P1
+    participant P1 as Recepción (P1)
     participant KB as Base de conocimiento
-    participant P2 as Job P2
+    participant P2 as Análisis (P2)
     participant S as SGDEA
     participant RP as Registros públicos
     participant R as Radicador
@@ -41,7 +41,7 @@ sequenceDiagram
     P1->>P1: reclamo · registro · validación de seguridad · lectura
     P1->>KB: solicitud, fragmentos y datos extraídos
     P1->>KB: cola de análisis (versión de lectura 1, o + 1 con lectura nueva)
-    Note over P1,P2: programaciones independientes
+    Note over P1,P2: tareas del mismo servicio: P1 despierta a P2
     P2->>KB: solicitudes sin caso o con lectura nueva
     P2->>KB: reclamo del caso (vencimiento + versión)
     P2->>P2: sugerencia · validación · nivel de confianza
@@ -104,15 +104,15 @@ stateDiagram-v2
   5. mismo original por otra vía: el reenvío de un buzón propio (automático de la IA de PQRD o manual de otra área) y el correo que llegó directo se asocian en cualquier orden, dentro de `RAD_TRASLADO_VENTANA_HORAS`. Exigen el mismo remitente original, el mismo asunto normalizado, la hora citada a `RAD_TRASLADO_TOLERANCIA_MIN` y el mismo contenido (un anexo idéntico o el texto del más corto contenido en el otro), para no unir lotes distintos del mismo remitente. Un mensaje cuyo remitente falla la autenticación del correo no se asocia. El segundo queda como duplicado del primero y no se radica; los anexos que solo traía uno se suman al otro. Si el primero ya estaba radicado y el segundo trae anexos nuevos, estos se suben al radicado y el mensaje queda como complemento de radicado (`COMPLEMENTO-RADICADO`);
   6. mismo original que una reclasificación de PQRD ya recibida: el correo queda como duplicado de la reclasificación, con enlace en los dos sentidos, y no se radica solo ([Reclasificaciones de PQRD](#reclasificaciones-de-pqrd)).
 
-  Buscar y registrar las huellas van juntos bajo un candado por remitente y asunto originales, de modo que el original y su reenvío atendidos a la vez no quedan los dos como nuevos. Basta un candado del proceso porque la corrida de P1 ya es exclusiva (candado por corrida en la base).
+  Buscar y registrar las huellas van juntos bajo un candado por remitente y asunto originales, de modo que el original y su reenvío atendidos a la vez no quedan los dos como nuevos. Basta un candado del proceso porque la recepción ya es exclusiva entre instancias (candado `p1` en la base).
 
   Un duplicado se registra, se marca y va al formulario de validación sin consultar la IA (motivo `duplicado`).
 - **Fallas:** las de infraestructura (red, 429, 5xx, credencial, base ocupada) se aplazan hasta `RAD_CORREO_MAX_REINTENTOS`; las del caso pasan a revisión con su motivo. Un correo con más de 50 niveles de partes MIME anidadas no se procesa: pasa a `RAD:REVISION:mime_demasiado_profundo` y la corrida sigue.
-- **Presupuestos:** un mensaje solo se reclama si el tiempo restante de la corrida alcanza para atenderlo (`RAD_PRESUPUESTO_SOLICITUD_S`); el resto queda sin reclamar. Los mensajes se procesan en flujo; con `RAD_CONCURRENCIA_RECEPCION` mayor que 1, los de un mismo hilo nunca se atienden a la vez.
+- **Presupuestos:** en el servicio no hay tiempo máximo por vuelta: al apagarse deja de reclamar. Una etapa ejecutada por separado solo reclama un mensaje si el tiempo restante alcanza para atenderlo (`RAD_PRESUPUESTO_SOLICITUD_S`); el resto queda sin reclamar. Los mensajes se procesan en flujo; con `RAD_CONCURRENCIA_RECEPCION` mayor que 1, los de un mismo hilo nunca se atienden a la vez.
 
 ## Reclasificaciones de PQRD
 
-Cuando PQRD pide pasar un radicado a Medicina Laboral, la solicitud entra como una más, por el canal `reclasificacion_pqrd`. La fuente es la réplica de SGDEA en BigQuery, en solo lectura (`FuenteReclasificacionesSGDEA`), y se activa con `RAD_REPLICA_SGDEA_PROYECTO`. Después de la fuente principal, P1 la recorre en la misma corrida.
+Cuando PQRD pide pasar un radicado a Medicina Laboral, la solicitud entra como una más, por el canal `reclasificacion_pqrd`. La fuente es la réplica de SGDEA en BigQuery, en solo lectura (`FuenteReclasificacionesSGDEA`), y se activa con `RAD_REPLICA_SGDEA_PROYECTO`. El servicio la consulta cada `RAD_PENDIENTES_INTERVALO_S` como trabajo del registro, una sola consulta a la vez en todas las instancias, o cuando una persona pide reintentarla; una etapa P1 ejecutada por separado la recorre después del buzón.
 
 - **Qué se toma:** las solicitudes de `solicitud_reclasificacion` del trámite 8 (PQRD) al 12 (Medicina Laboral) que están en `PENDIENTE` o `EN_PROCESO`. El id externo es `sgdea-reclasificacion:<id>`, sin el estado: pasar de `PENDIENTE` a `EN_PROCESO` no es otra solicitud y no se vuelve a analizar ni a consultar la IA. Siguen pendientes hasta que una persona decide en SGDEA, así que las que ya terminaron la recepción se saltan y el lote (`RAD_LOTE_RECEPCION`) se llena con las que aún no entraron, de la más antigua a la más reciente (páginas de 100, hasta 10). Si ya se decidió entre la lista y la lectura, se omite.
 - **Qué entra:** el texto del radicado de PQRD como cuerpo; el asunto y el correo originales, si PQRD lo recibió por correo; y el formulario que PQRD dejó prellenado, como documento propio, «Prellenado por PQRD». Los códigos de SGDEA se traducen a los valores internos. También entran la lista de documentos del radicado de PQRD (nombre, formato y tamaño) y los radicados de Medicina Laboral del mismo afectado, desde 30 días antes del PQRD.
@@ -248,19 +248,20 @@ P2 atiende las solicitudes sin caso o con una versión de lectura mayor que la q
 
 ## Exclusión de corridas
 
-Cada job corre en exclusión con un candado por job en la tabla `candados_corrida`, así cada tabla recibe las escrituras de una sola ejecución por job:
+Cada etapa corre en exclusión con un candado por etapa (`p1`, `p2`) en la tabla `candados_corrida`, así cada tabla recibe las escrituras de una sola instancia por etapa:
 
-- Al iniciar, la ejecución toma el candado con un vencimiento (`RAD_CANDADO_CORRIDA_S`). Si lo encuentra tomado y vigente, termina de inmediato con código 0, sin trabajar (evento `RAD-P1-OMITIDA` o `RAD-P2-OMITIDA`).
-- Durante la corrida, un temporizador propio (hilo en segundo plano) renueva el vencimiento cada tercio de la vigencia, aunque el trabajo principal esté esperando una respuesta (IA, SGDEA, OCR). Una renovación fallida se reintenta antes; si pasa la vigencia menos un sexto sin una renovación exitosa, o si otra ejecución tomó el candado tras vencer, la corrida deja de tomar trabajo nuevo (alerta `RAD-P1-CANDADO-PERDIDO` o `RAD-P2-CANDADO-PERDIDO`).
-- Al terminar, detiene el temporizador y libera el candado. Si la ejecución se cae, el candado vence y la siguiente lo toma.
+- La tarea del servicio toma el candado con un vencimiento (`RAD_CANDADO_CORRIDA_S`) y lo conserva mientras la instancia vive: es su turno. Si lo encuentra tomado y vigente, espera `RAD_RECEPCION_INTERVALO_S` y vuelve a intentarlo. Una etapa ejecutada por separado que lo encuentra tomado termina de inmediato con código 0 (evento `RAD-P1-OMITIDA` o `RAD-P2-OMITIDA`).
+- Un temporizador propio (hilo en segundo plano) renueva el vencimiento cada tercio de la vigencia, aunque el trabajo principal esté esperando una respuesta (IA, SGDEA, OCR). Una renovación fallida se reintenta antes; si pasa la vigencia menos un sexto sin una renovación exitosa, o si otra instancia tomó el candado tras vencer, la tarea deja de tomar trabajo nuevo (alerta `RAD-P1-CANDADO-PERDIDO` o `RAD-P2-CANDADO-PERDIDO`), suelta el turno y vuelve a intentar tomarlo.
+- Al apagarse, el servicio detiene el temporizador y libera el candado; otra instancia lo toma en su siguiente intento. Si la instancia se cae, el candado vence y otra lo toma.
+- El candado es la primera barrera. Debajo, cada correo se reclama en el buzón, cada caso con su versión y cada trabajo de la API con su marca: aunque dos instancias trabajaran a la vez, ninguna toma lo que tiene la otra.
 
 ## Reclamo de casos
 
-Cada operación de P2 sobre un caso lo reclama antes: escribe `reclamado_por` (la corrida) y `reclamado_hasta` (15 minutos) exigiendo la versión leída. Toda escritura posterior también exige la versión.
+Cada operación sobre un caso (análisis, pendientes, conciliación y las de la API) lo reclama antes: escribe `reclamado_por` (el proceso) y `reclamado_hasta` (15 minutos) exigiendo la versión leída. Toda escritura posterior también exige la versión.
 
-- Dos corridas traslapadas nunca trabajan el mismo caso: la segunda no logra el reclamo y lo omite.
-- Si una corrida se cae a mitad, su reclamo vence y otra corrida retoma el caso.
-- Al terminar, la corrida libera el reclamo y registra la versión de lectura atendida.
+- Dos procesos nunca trabajan el mismo caso: el segundo no logra el reclamo y lo omite (o, en la API, responde `caso_en_proceso`).
+- Si un proceso se cae a mitad, su reclamo vence y otro retoma el caso. Al apagarse, el servicio libera los reclamos que tiene.
+- Al terminar, el proceso libera el reclamo y registra la versión de lectura atendida.
 
 ## Estados del caso
 
@@ -512,7 +513,7 @@ Tratamiento de cada respuesta HTTP en [`integracion_sgdea.md`](integracion_sgdea
 
 ## Corrida de P2
 
-Cada corrida tiene un presupuesto de tiempo (`RAD_TIMEOUT_CORRIDA_S` menos `RAD_MARGEN_CORRIDA_S`), y un caso solo se reclama si queda `RAD_PRESUPUESTO_CASO_S`:
+En el servicio, `analisis` corre en cada vuelta de la tarea de análisis, y `pendientes` y `conciliacion` cada `RAD_PENDIENTES_INTERVALO_S`; al apagarse no reclama más casos. Una etapa ejecutada por separado tiene un presupuesto de tiempo (`RAD_TIMEOUT_CORRIDA_S` menos `RAD_MARGEN_CORRIDA_S`), y un caso solo se reclama si queda `RAD_PRESUPUESTO_CASO_S`:
 
 | Fase | Qué hace | Lote | IA |
 |---|---|---|---|
@@ -576,7 +577,7 @@ Antes de los pasos 2 y 3 se descartan los radicados con la marca de otra solicit
 | Referencias de recepción | Huellas de deduplicación: id externo, contenido e hilo (escritas por P1) |
 | Cola de análisis | Solicitudes listas o con lectura nueva (escrita por P1) |
 | Casos | Estado de P2: análisis, reclamo, radicación y conciliación (escrito por P2) |
-| Candados de corrida | Un candado por job ([Exclusión de corridas](#exclusión-de-corridas)) |
+| Candados de corrida | Un candado por etapa ([Exclusión de corridas](#exclusión-de-corridas)) |
 | Verificaciones externas | Caché de los registros públicos por huella del documento o NIT (escrita por P2, solo con la verificación externa activa) |
 
 Los documentos originales se guardan sin modificar en el almacén de documentos (`AlmacenDocumentos`), y el historial de decisiones (sugerencias, validaciones, envíos al formulario, radicaciones y conciliaciones) en el registro de auditoría (`RegistroAuditoria`, de solo inserción); los dos son puertos aparte de la base de conocimiento. Los catálogos de trámites, áreas, reglas y campos van en la imagen ([`configuracion.md`](configuracion.md#catálogos)). Tablas, columnas y volumen en [`modelo_datos.md`](modelo_datos.md).
@@ -639,7 +640,7 @@ El valor no tiene tope al leer la respuesta: lo decide el validador del campo.
 
 ## Despliegue
 
-Una sola imagen (`Dockerfile`) para los dos jobs: `python -m radicacion.app.ejecutar` con la variable de entorno `RAD_JOB` en `p1` o `p2`, y para el servicio en `servicio` (con otro valor termina con código 2); cada job también se ejecuta con `python -m radicacion.app.job_p1` o `python -m radicacion.app.job_p2`. Cada job exige solo su configuración: P1 no requiere SGDEA y P2 no requiere Microsoft Graph. Con `RAD_AMBIENTE=local` se usan los adaptadores locales; con cualquier otro valor, los de Google Cloud. Los ambientes DEV, UAT y PRD los define el despliegue, con configuración por variables `RAD_*` ([`configuracion.md`](configuracion.md)). Recursos, permisos y release en [`despliegue.md`](despliegue.md).
+Una sola imagen (`Dockerfile`) para el microservicio: `python -m radicacion.app.ejecutar` con `RAD_JOB=servicio` (valor de la imagen) corre la API y, con `RAD_FLUJO=true`, la recepción y el análisis. `RAD_JOB=p1` o `p2` corre una sola etapa y termina, para operación manual (también `python -m radicacion.app.job_p1` o `python -m radicacion.app.job_p2`); con otro valor termina con código 2. Con `RAD_AMBIENTE=local` se usan los adaptadores locales; con cualquier otro valor, los de Google Cloud. Los ambientes DEV, UAT y PRD los define el despliegue, con configuración por variables `RAD_*` ([`configuracion.md`](configuracion.md)). Recursos, permisos y despliegue en [`despliegue.md`](despliegue.md).
 
 ## Seguridad
 

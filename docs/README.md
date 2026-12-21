@@ -6,7 +6,7 @@ Presentación del producto y arranque local en el [`README.md`](../README.md) de
 |---|---|
 | [Arquitectura](arquitectura.md) | Componentes, canales de entrada (correo, reclasificaciones de PQRD y formulario web), deduplicación entre canales, lectura, estados del caso, resolución de campos, radicación sin duplicados y conciliación |
 | [Estructura](estructura.md) | Qué hay en cada carpeta y módulo, y dónde va un cambio |
-| [Servicio](servicio.md) | Endpoints HTTP del servicio (recibir, seguir el avance, reprocesar, cancelar y entregar resultados) y de la interfaz web |
+| [Servicio](servicio.md) | El microservicio: flujo del buzón, operaciones sobre los casos con sus permisos, solicitudes de otros sistemas, salud y apagado, y endpoints de la interfaz web |
 | [Modelo de datos](modelo_datos.md) | Motores de base de datos, tablas, colecciones, llaves, volumen, costo, retención y creación del esquema |
 | [Integración con SGDEA](integracion_sgdea.md) | Servicios que se consumen, contratos, códigos por trámite, restricciones y réplica de SGDEA en BigQuery |
 | [Seguridad](seguridad.md) | Amenazas, validación de anexos, firmas, defensa de la IA, identidad de quien envía, datos personales y auditoría |
@@ -33,7 +33,7 @@ Cada diagrama tiene su fuente Mermaid (`.mmd`) junto al SVG en [`diagramas/`](di
 | Diagrama | Muestra |
 |---|---|
 | [Flujo general](diagramas/flujo_general.svg) | De los canales de entrada a la radicación, la propuesta o el cierre sin radicar |
-| [Componentes en Google Cloud](diagramas/componentes_gcp.svg) | Jobs, almacenes y servicios externos |
+| [Componentes en Google Cloud](diagramas/componentes_gcp.svg) | El servicio, almacenes y servicios externos |
 | [Lectura por página](diagramas/lectura_por_pagina.svg) | Texto nativo, OCR, relectura y visión |
 | [Validación de anexos](diagramas/validacion_de_anexos.svg) | Controles antes de leer un archivo |
 | [Estados del caso](diagramas/estados_del_caso.svg) | Transiciones de un caso, incluidos la propuesta y el cierre sin radicar |

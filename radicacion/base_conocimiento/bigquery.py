@@ -265,15 +265,16 @@ SELECT {solicitud} AS solicitud,
             return vista.lista_fragmentos() if vista else []
 
     def obtener_fragmento(self, fragmento_id: str, solicitud_id: str | None = None) -> Fragmento | None:
-        """Con ``solicitud_id`` se resuelve en la vista de la solicitud; sin él recorre la ventana de fechas."""
-        if solicitud_id is not None:
-            return self.por_ids(solicitud_id, [fragmento_id]).get(fragmento_id)
-        filas = self._bq.consultar(
-            f"SELECT {', '.join(_COLUMNAS_FRAGMENTO)} FROM {self._tabla(tablas.FRAGMENTOS)} "  # nosec B608
-            f"WHERE {_PARTICION_VENTANA} AND fragmento_id = @fragmento_id "
-            "ORDER BY insertado_en DESC LIMIT 1",
-            [self._param_desde(), escalar("fragmento_id", "STRING", fragmento_id)], "fragmento_ventana")
-        return _fragmento(filas[0]) if filas else None
+        if solicitud_id is None:
+            # Sin clúster por fragmento_id: leer solo las columnas de ubicación mantiene la ventana bajo el tope de bytes.
+            filas = self._bq.consultar(
+                f"SELECT solicitud_id, fecha_recepcion FROM {self._tabla(tablas.FRAGMENTOS)} "  # nosec B608
+                f"WHERE {_PARTICION_VENTANA} AND fragmento_id = @fragmento_id LIMIT 1",
+                [self._param_desde(), escalar("fragmento_id", "STRING", fragmento_id)], "fragmento_ventana")
+            if not filas:
+                return None
+            solicitud_id = self._recordar_fecha(filas[0])
+        return self.por_ids(solicitud_id, [fragmento_id]).get(fragmento_id)
 
     def buscar(self, solicitud_id: str, consulta: str, k: int = 8) -> list[Fragmento]:
         """Búsqueda híbrida y correctiva limitada a la solicitud (ver ``recuperacion``)."""
@@ -561,7 +562,16 @@ SELECT {solicitud} AS solicitud,
             "AND (c.solicitud_id IS NULL OR COALESCE(c.lectura_evaluada, 0) < q.lectura_version) "
             "ORDER BY q.actualizado_en, q.solicitud_id LIMIT @limite",
             [self._param_desde(), escalar("limite", "INT64", limite)], "cola")
-        return [PendienteAnalisis(self._recordar_fecha(f), int(f["lectura_version"])) for f in filas]
+        pendientes = [PendienteAnalisis(self._recordar_fecha(f), int(f["lectura_version"])) for f in filas]
+        # Otra instancia del servicio pudo escribir lectura nueva: lo que se analiza se lee de la tabla, no de memoria.
+        for pendiente in pendientes:
+            self.olvidar(pendiente.solicitud_id)
+        return pendientes
+
+    def olvidar(self, solicitud_id: str) -> None:
+        with self._mutex:
+            self._vistas.descartar(solicitud_id)
+            self._casos.pop(solicitud_id, None)
 
     def _recordar_fecha(self, fila: Any) -> str:
         """Guarda la partición de la solicitud listada: las lecturas siguientes no la vuelven a buscar."""

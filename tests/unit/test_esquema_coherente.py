@@ -39,8 +39,7 @@ from radicacion.puertos import FiltroCaso
 SOL = "sol_esquema"
 FECHA = date(2026, 12, 1)
 MOMENTO = datetime(2026, 12, 1, 8, tzinfo=UTC)
-# Columnas que diligencia la entidad a mano (registro del cambio de un parámetro); la aplicación no las usa.
-MANUALES = {("parametros_negocio", "usuario"), ("parametros_negocio", "motivo")}
+MANUALES: set[tuple[str, str]] = set()
 # La base local guarda el modelo completo en `datos` y numera las filas con `secuencia`.
 LOCALES = {"solicitudes": {"id"}, "fragmentos": {"secuencia", "id"}, "datos_extraidos": {"secuencia"},
            "referencias_recepcion": {"secuencia"}, "verificaciones_externas": {"secuencia"},
@@ -66,6 +65,25 @@ def esquema() -> dict[str, dict[str, tuple[str, bool]]]:
 
 
 ESQUEMA = esquema()
+SIN_PARTICION = {tablas.CANDADOS_CORRIDA, tablas.PARAMETROS_NEGOCIO, tablas.EJEMPLOS_CLASIFICACION,
+                 tablas.EJEMPLOS_LEXICO, tablas.EJEMPLOS_RECLASIFICACION}
+AGRUPABLES = {"STRING", "INT64", "BOOL", "DATE", "TIMESTAMP"}
+
+
+def opciones() -> dict[str, dict[str, Any]]:
+    texto = RAIZ.joinpath("infra", "bigquery", "esquema.sql").read_text(encoding="utf-8")
+    resultado = {}
+    for nombre, cola in re.findall(r"CREATE TABLE IF NOT EXISTS `\$\{PROYECTO\}\.\$\{DATASET\}\.(\w+)` \(.*?\n\)(.*?);",
+                                   texto, re.DOTALL):
+        particion = re.search(r"PARTITION BY (\w+)", cola)
+        cluster = re.search(r"CLUSTER BY ([\w, ]+)", cola)
+        resultado[nombre] = {"particion": particion[1] if particion else None,
+                             "cluster": [c.strip() for c in cluster[1].split(",")] if cluster else [],
+                             "filtro": "require_partition_filter = TRUE" in cola, "descripcion": "description =" in cola}
+    return resultado
+
+
+OPCIONES = opciones()
 
 
 class Registro:
@@ -104,7 +122,7 @@ class Registro:
 CASO = Caso(solicitud_id=SOL, estado=EstadoSolicitud.EN_ANALISIS, validacion=ResultadoValidacion(
     valido=True, campos=[EstadoCampo(campo="documento_afectado", valor="ab-12345")]))
 SIN_CONSULTA = {"buscar", "candidatos", "por_ids", "primeros", "huella_documento", "recuperador", "proyecto",
-                "dataset", "ventana_dias"}
+                "dataset", "ventana_dias", "olvidar"}
 
 
 def ejercitar_base(kb: BaseConocimientoBigQuery) -> set[str]:
@@ -167,7 +185,10 @@ def registro(monkeypatch) -> Registro:
     auditoria.registrar(EventoAuditoria(solicitud_id=SOL, etapa="p1", accion="lectura", actor="sistema"))
     auditoria.eventos(SOL)
     auditoria.verificar_rango(FECHA, FECHA)
-    ParametrosBigQuery("proyecto-prueba", "kb", cliente, job="p2").leer()
+    auditoria.verificar_contra_resguardo("kb_resguardo", FECHA, FECHA, FECHA)
+    parametros = ParametrosBigQuery("proyecto-prueba", "kb", cliente, job="p2")
+    parametros.leer()
+    parametros.escribir("radicar_activo", False, "bandeja/radicador.uno", "mantenimiento")
     ejemplos = EjemplosBigQuery("proyecto-prueba", "kb", cliente)
     ejemplos.ids()
     ejemplos.guardar([EjemploIndexado("e1", "texto", "medicina_laboral", "controversia", "afectado", "2026-08-04")],
@@ -184,7 +205,8 @@ def registro(monkeypatch) -> Registro:
 
 
 def identificadores(sql: str) -> tuple[list[str], set[str], set[str]]:
-    referidas = re.findall(r"`[^`]*\.(\w+)`", sql)
+    # La instantánea del resguardo (eventos_auditoria_AAAAMMDD) tiene el esquema de su tabla.
+    referidas = [re.sub(r"_\d{8}$", "", t) for t in re.findall(r"`[^`]*\.(\w+)`", sql)]
     limpio = re.sub(r"`[^`]*`|'[^']*'|@\w+", " ", sql)
     limpio = re.sub(r"\bdatos(\.\w+)+", "datos", limpio)
     alias = set(re.findall(r"\bAS\s+([a-z_]\w*)", limpio))
@@ -256,3 +278,45 @@ def test_base_local_con_los_mismos_nombres_que_bigquery():
     paginas = {c[1] for c in kb._consultar(f"PRAGMA table_info({tablas.PAGINAS_LEIDAS})")} - {"secuencia"}
     assert paginas == set(ESQUEMA[tablas.PAGINAS_LEIDAS]) - {"fecha_recepcion", "insertado_en"}
     kb.cerrar()
+
+
+def test_particion_cluster_y_opciones_de_cada_tabla():
+    assert set(OPCIONES) == set(ESQUEMA)
+    assert {t for t, o in OPCIONES.items() if o["particion"] is None} == SIN_PARTICION
+    for tabla, o in OPCIONES.items():
+        assert o["descripcion"], tabla
+        if o["particion"] is not None:
+            assert ESQUEMA[tabla][o["particion"]] == ("DATE", True), tabla
+            assert o["filtro"], tabla
+        assert len(o["cluster"]) <= 4, tabla
+        for columna in o["cluster"]:
+            assert ESQUEMA[tabla][columna][0] in AGRUPABLES, (tabla, columna)
+
+
+def test_retencion_cubre_exactamente_las_tablas_particionadas():
+    texto = RAIZ.joinpath("infra", "bigquery", "retencion.sql").read_text(encoding="utf-8")
+    sentencias = re.findall(r"ALTER TABLE `\$\{PROYECTO\}\.\$\{DATASET\}\.(\w+)`\s+SET OPTIONS "
+                            r"\(partition_expiration_days = \$\{RETENCION_(\w+)\}\);", texto)
+    assert len(sentencias) == texto.count("ALTER TABLE")
+    assert sorted(t for t, _ in sentencias) == sorted(t for t, o in OPCIONES.items() if o["particion"])
+    assert all(v == t.upper() for t, v in sentencias)
+
+
+def test_cada_consulta_filtra_la_particion_de_cada_tabla_que_lee(registro):
+    filtro = r"\b(?:\w+\.)?{}\s*(?:(?:=|>=|<=)\s*@\w+|BETWEEN\s+@\w+\s+AND\s+@\w+|IN\s+UNNEST\(@\w+\))"
+    for sql, _ in registro.consultas:
+        referidas, _, _ = identificadores(sql)
+        por_columna: dict[str, int] = {}
+        for tabla in referidas:
+            if OPCIONES[tabla]["particion"]:
+                por_columna[OPCIONES[tabla]["particion"]] = por_columna.get(OPCIONES[tabla]["particion"], 0) + 1
+        for columna, lecturas in por_columna.items():
+            assert len(re.findall(filtro.format(columna), sql)) >= lecturas, (columna, sql)
+
+
+def test_permisos_de_terraform_sobre_tablas_del_esquema():
+    texto = RAIZ.joinpath("infra", "terraform", "main.tf").read_text(encoding="utf-8")
+    bloque = re.search(r"permisos_tablas = \{(.*?)\n  \}\n", texto, re.DOTALL)[1]
+    permisos = dict(re.findall(r"(\w+)\s+= \"(\w+)\"", bloque))
+    assert set(permisos) == set(ESQUEMA)
+    assert set(permisos.values()) <= {"lectura", "escritura", "escritura_sin_lectura"}

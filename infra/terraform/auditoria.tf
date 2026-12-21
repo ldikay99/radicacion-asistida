@@ -168,6 +168,6 @@ resource "google_monitoring_alert_policy" "auditoria_modificada" {
 
   documentation {
     mime_type = "text/markdown"
-    content   = "Se modificaron, borraron o reemplazaron filas de `eventos_auditoria` por una vía distinta de la inserción de los jobs, o cambió o se borró la tabla, su dataset, el dataset de resguardo o una instantánea. Revisar en el registro de auditoría quién hizo el cambio (`protoPayload.authenticationInfo.principalEmail`), el evento (`tableDataChange`, `tableCreation`, `tableChange`, `tableDeletion`, `datasetChange` o `datasetDeletion` en `protoPayload.metadata`) y su trabajo (`jobName`); comparar con la última instantánea del dataset de resguardo y verificar los sellos con `cli auditoria`."
+    content   = "Se modificaron, borraron o reemplazaron filas de `eventos_auditoria` por una vía distinta de la inserción del servicio, o cambió o se borró la tabla, su dataset, el dataset de resguardo o una instantánea. Revisar en el registro de auditoría quién hizo el cambio (`protoPayload.authenticationInfo.principalEmail`), el evento (`tableDataChange`, `tableCreation`, `tableChange`, `tableDeletion`, `datasetChange` o `datasetDeletion` en `protoPayload.metadata`) y su trabajo (`jobName`); comparar con la última instantánea del dataset de resguardo y verificar los sellos con `cli auditoria`."
   }
 }

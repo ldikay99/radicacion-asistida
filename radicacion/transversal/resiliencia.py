@@ -17,6 +17,10 @@ class CircuitoAbierto(RuntimeError):
     ...
 
 
+class RadicacionApagada(CircuitoAbierto):
+    """El interruptor de radicación está apagado: el caso espera, como con el gestor caído."""
+
+
 def calcular_espera(intento: int, espera_base: float, espera_max: float, azar: Callable[[], float] = random.random) -> float:
     """Espera del intento n (desde 0): mitad fija + mitad aleatoria de base·2^n, con tope."""
     tope = min(espera_max, espera_base * (2 ** intento))

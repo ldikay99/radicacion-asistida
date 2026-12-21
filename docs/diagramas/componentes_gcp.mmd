@@ -4,26 +4,29 @@ flowchart LR
         BUZ["Buzón del proceso"]
     end
 
+    SIS["Sistemas internos<br/>clave por sistema y permiso por operación"]
+
     subgraph GCP["Proyecto de Google Cloud · un ambiente: desarrollo, pruebas o producción"]
         direction LR
-        SCH["Cloud Scheduler<br/>un disparador por job"]
         AR["Artifact Registry<br/>una sola imagen"]
 
-        subgraph JOBS["Cloud Run Jobs · misma imagen<br/>(creados por el módulo con crear_jobs o por el release)"]
+        subgraph SRV["Cloud Run Service · ingreso interno · 1 instancia siempre encendida · CPU siempre asignada"]
             direction TB
-            J1["Job P1 · Recepción y lectura<br/>1 tarea · 2 vCPU · 8 GiB<br/>OCR local en el contenedor"]
-            J2["Job P2 · Análisis y radicación<br/>1 tarea · 2 vCPU · 2 GiB"]
+            API["API<br/>casos, interruptores, réplica<br/>y solicitudes de otros sistemas<br/>registro de trabajos local"]
+            P1["Recepción y lectura (P1)<br/>OCR local en procesos aislados"]
+            P2["Análisis y radicación (P2)<br/>pendientes y conciliación"]
         end
 
         GCS[("Cloud Storage<br/>documentos originales")]
+        FS[("Firestore · opcional<br/>registro de trabajos<br/>para varias instancias")]
         BQ[("BigQuery<br/>base de conocimiento, cola, casos,<br/>auditoría, candados y parámetros")]
-        SM["Secret Manager<br/>credenciales y llave de auditoría"]
+        SM["Secret Manager<br/>credenciales y llaves"]
         VX["Vertex AI<br/>modelo de IA y vectores de<br/>búsqueda por significado"]
         DAI["Document AI · opcional<br/>OCR en la nube (ocr_documentai)"]
         KMS["Cloud KMS · opcional<br/>llaves de cifrado de Storage y BigQuery"]
         DTS["BigQuery Data Transfer · opcional<br/>instantáneas de la auditoría"]
         MON["Cloud Monitoring · opcional<br/>alerta de cambios en la auditoría"]
-        VPC["Red privada (VPC) · opcional (red_p1 y red_p2)<br/>salida hacia servicios internos"]
+        VPC["Red privada (VPC)<br/>salida hacia servicios internos"]
     end
 
     subgraph INT["Servicios internos"]
@@ -37,29 +40,29 @@ flowchart LR
         RP["Registros públicos<br/>personas y empresas"]
     end
 
-    SCH -- "ejecuta" --> J1
-    SCH -- "ejecuta" --> J2
-    AR -. "imagen" .-> JOBS
+    SIS -- "HTTPS interno · identidad de Google" --> API
+    AR -. "imagen" .-> SRV
 
-    J1 -- "Microsoft Graph · HTTPS<br/>lectura y marcado de mensajes" --> BUZ
-    J1 -- "guarda originales" --> GCS
-    J1 -- "solicitudes, fragmentos,<br/>datos y cola" --> BQ
-    J1 -- "vectores · visión opcional" --> VX
-    J1 -. "OCR opcional" .-> DAI
+    P1 -- "Microsoft Graph · HTTPS<br/>lectura y marcado de mensajes" --> BUZ
+    P1 -- "guarda originales" --> GCS
+    P1 -- "solicitudes, fragmentos,<br/>datos y cola" --> BQ
+    P1 -- "vectores · visión opcional" --> VX
+    P1 -. "OCR opcional" .-> DAI
+    P1 -- "despierta" --> P2
 
-    J2 -- "lee originales" --> GCS
-    J2 -- "casos e historial" --> BQ
-    J2 -- "sugerencia y vectores" --> VX
-    J1 -. "salida de red opcional" .-> VPC
-    J2 -- "HTTPS" --> VPC
+    P2 -- "lee originales" --> GCS
+    P2 -- "casos e historial" --> BQ
+    P2 -- "sugerencia y vectores" --> VX
+    API -. "trabajos y avance" .-> FS
+    API -- "casos, interruptores" --> BQ
+    P2 -- "HTTPS" --> VPC
     VPC -- "HTTPS" --> SG
     VPC -- "HTTPS" --> KC
-    J2 -. "HTTPS · identidad: nombres,<br/>tipo y número, razón social" .-> RP
-    J1 -. "reclasificaciones de PQRD" .-> REP
-    J2 -. "historial de la entidad<br/>y radicados web" .-> REP
+    P2 -. "HTTPS · identidad: nombres,<br/>tipo y número, razón social" .-> RP
+    P1 -. "reclasificaciones de PQRD" .-> REP
+    P2 -. "historial de la entidad<br/>y radicados web" .-> REP
 
-    SM -. "secretos" .-> J1
-    SM -.-> J2
+    SM -. "secretos" .-> SRV
     KMS -. "cifrado" .-> GCS
     KMS -.-> BQ
     DTS -. "instantánea programada" .-> BQ

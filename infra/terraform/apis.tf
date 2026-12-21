@@ -4,7 +4,6 @@ locals {
       "aiplatform.googleapis.com",
       "bigquery.googleapis.com",
       "bigquerydatatransfer.googleapis.com",
-      "cloudscheduler.googleapis.com",
       "iam.googleapis.com",
       "logging.googleapis.com",
       "monitoring.googleapis.com",
@@ -13,6 +12,7 @@ locals {
       "storage.googleapis.com",
     ],
     var.ocr_documentai ? ["documentai.googleapis.com"] : [],
+    var.registro_trabajos == "firestore" ? ["firestore.googleapis.com"] : [],
     var.llave_kms_documentos != "" || var.llave_kms_bigquery != "" ? ["cloudkms.googleapis.com"] : [],
   ))
 }

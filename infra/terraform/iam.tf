@@ -1,21 +1,10 @@
 # ----------------------------------------------------------------------------- cuentas de servicio
 
-resource "google_service_account" "job" {
-  for_each = local.cuentas_job
-
+resource "google_service_account" "servicio" {
   project      = var.proyecto
-  account_id   = "${local.base}-${each.key}"
-  display_name = "Radicación ${upper(each.key)} (${var.ambiente})"
-  description  = "Cuenta de ejecución del Cloud Run Job ${upper(each.key)}."
-
-  depends_on = [google_project_service.apis]
-}
-
-resource "google_service_account" "disparador" {
-  project      = var.proyecto
-  account_id   = "${local.base}-disparador"
-  display_name = "Radicación disparador (${var.ambiente})"
-  description  = "Cuenta de Cloud Scheduler: ejecuta los jobs P1 y P2."
+  account_id   = "${local.base}-servicio"
+  display_name = "Radicación servicio (${var.ambiente})"
+  description  = "Cuenta de ejecución del Cloud Run Service de radicación asistida."
 
   depends_on = [google_project_service.apis]
 }
@@ -94,19 +83,15 @@ resource "google_project_iam_custom_role" "rol" {
 # ----------------------------------------------------------------------------- permisos de proyecto
 
 resource "google_project_iam_member" "consultas_bigquery" {
-  for_each = local.cuentas_job
-
   project = var.proyecto
   role    = "roles/bigquery.jobUser"
-  member  = google_service_account.job[each.key].member
+  member  = google_service_account.servicio.member
 }
 
 resource "google_project_iam_member" "vertex" {
-  for_each = local.cuentas_job
-
   project = var.proyecto
   role    = var.rol_vertex != "" ? var.rol_vertex : google_project_iam_custom_role.rol["invocacion_modelos"].id
-  member  = google_service_account.job[each.key].member
+  member  = google_service_account.servicio.member
 }
 
 resource "google_project_iam_member" "documentai" {
@@ -114,7 +99,16 @@ resource "google_project_iam_member" "documentai" {
 
   project = var.proyecto
   role    = "roles/documentai.apiUser"
-  member  = google_service_account.job["p1"].member
+  member  = google_service_account.servicio.member
+}
+
+# Registro de trabajos del servicio en Firestore (compartido entre instancias).
+resource "google_project_iam_member" "firestore" {
+  count = local.firestore ? 1 : 0
+
+  project = var.proyecto
+  role    = "roles/datastore.user"
+  member  = google_service_account.servicio.member
 }
 
 resource "google_project_iam_member" "consultas_resguardo" {
@@ -125,20 +119,12 @@ resource "google_project_iam_member" "consultas_resguardo" {
   member  = google_service_account.resguardo[0].member
 }
 
-# ----------------------------------------------------------------------------- uso de las cuentas de los jobs
-
-locals {
-  despliegue = merge([
-    for job in local.cuentas_job : {
-      for miembro in var.cuentas_despliegue : "${job}.${miembro}" => { job = job, miembro = miembro }
-    }
-  ]...)
-}
+# ----------------------------------------------------------------------------- uso de la cuenta del servicio
 
 resource "google_service_account_iam_member" "despliegue" {
-  for_each = local.despliegue
+  for_each = toset(var.cuentas_despliegue)
 
-  service_account_id = google_service_account.job[each.value.job].name
+  service_account_id = google_service_account.servicio.name
   role               = "roles/iam.serviceAccountUser"
-  member             = each.value.miembro
+  member             = each.value
 }

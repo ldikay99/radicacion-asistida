@@ -1,8 +1,7 @@
 output "cuentas_servicio" {
   description = "Correo de cada cuenta de servicio."
   value = merge(
-    { for job, cuenta in google_service_account.job : job => cuenta.email },
-    { disparador = google_service_account.disparador.email },
+    { servicio = google_service_account.servicio.email },
     var.resguardo_auditoria ? { resguardo = google_service_account.resguardo[0].email } : {},
   )
 }
@@ -27,12 +26,18 @@ output "secretos" {
   value       = { for variable, s in local.secretos : variable => google_secret_manager_secret.secreto[variable].secret_id }
 }
 
-output "jobs" {
-  description = "Nombre de cada Cloud Run Job."
-  value       = local.nombres_jobs
+output "servicio" {
+  description = "Nombre y dirección interna del Cloud Run Service."
+  value = {
+    nombre    = google_cloud_run_v2_service.servicio.name
+    direccion = google_cloud_run_v2_service.servicio.uri
+  }
 }
 
-output "disparadores" {
-  description = "Nombre de cada disparador de Cloud Scheduler."
-  value       = { for job, d in google_cloud_scheduler_job.disparador : job => d.name }
+output "registro_servicio" {
+  description = "Base de Firestore y bucket del registro de trabajos de la API."
+  value = local.firestore ? {
+    base_firestore = local.base_firestore
+    bucket         = google_storage_bucket.servicio[0].name
+  } : null
 }

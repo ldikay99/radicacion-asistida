@@ -4,18 +4,18 @@ Cómo se opera el sistema en cada ambiente. Los identificadores y documentos de 
 
 ## Cómo opera
 
-Dos Cloud Run Jobs programados ([`despliegue.md`](despliegue.md#cloud-run-jobs)); cada uno corre en exclusión, así que una ejecución encimada termina sin trabajar.
+Un Cloud Run Service siempre encendido ([`despliegue.md`](despliegue.md#cloud-run-service)) con dos tareas periódicas, cada una en exclusión entre instancias por su candado ([`servicio.md`](servicio.md#flujo-del-buzón)), y la API.
 
-| Job | Hace | Se retoma así |
+| Tarea | Hace | Se retoma así |
 |---|---|---|
-| P1 | Reclama los mensajes del buzón, los valida y los lee, y deja cada solicitud en la cola de análisis ([`arquitectura.md`](arquitectura.md#cola-de-análisis)) | Un reclamo sin cierre vence y otra corrida lo retoma; si la solicitud ya estaba registrada, se reanuda sin crear otra (`reanudadas`). Lo que no se leyó por tiempo se relee en corridas posteriores, hasta `RAD_MAX_INTENTOS_LECTURA` intentos y `RAD_LOTE_RELECTURA` solicitudes por corrida, y solo si la corrida no se cortó por tiempo ni por fallas; lo que deja texto nuevo vuelve a la cola |
-| P2 | Analiza las solicitudes de la cola, decide la ruta, radica o envía al formulario, atiende los pendientes y concilia | Cada caso se reclama por versión. Radicaciones aplazadas o por verificar, adjuntos sin confirmar y formularios sin envío se retoman en la fase `pendientes`. Sin información nueva no se vuelve a llamar a la IA |
+| P1 | Reclama los mensajes del buzón, los valida y los lee, y deja cada solicitud en la cola de análisis ([`arquitectura.md`](arquitectura.md#cola-de-análisis)) | Un reclamo sin cierre vence y otra vuelta lo retoma; si la solicitud ya estaba registrada, se reanuda sin crear otra (`reanudadas`). Al apagarse, el servicio devuelve al buzón los correos que estaba leyendo. Lo que no se leyó por tiempo se relee en vueltas posteriores, hasta `RAD_MAX_INTENTOS_LECTURA` intentos y `RAD_LOTE_RELECTURA` solicitudes por vuelta, y solo si la vuelta no se cortó por fallas; lo que deja texto nuevo vuelve a la cola |
+| P2 | Analiza las solicitudes de la cola, decide la ruta, radica o envía al formulario, atiende los pendientes y concilia | Cada caso se reclama por versión. Radicaciones aplazadas o por verificar, adjuntos sin confirmar y formularios sin envío se retoman en la fase `pendientes`, cada `RAD_PENDIENTES_INTERVALO_S`. Sin información nueva no se vuelve a llamar a la IA |
 
 **Ruta de cada caso.** Un caso se radica por API solo si no tiene ningún motivo de revisión ([lista](arquitectura.md#motivos-de-revisión)); entre ellos, que la confianza ajustada o la de la IA quede por debajo de `umbral_confianza`. Solo Medicina Laboral tiene ruta de radicación por API ([`integracion_sgdea.md`](integracion_sgdea.md#31-radicación)). El resto va al formulario de validación de SGDEA (estados `enviada_formulario` o `esperando_documento`), donde una persona radica; el sistema no espera respuesta y concilia después con el radicado final. Un caso enviado al formulario no se radica por API.
 
-**Parámetros que cambian la ruta sin desplegar** ([sección](#parámetros-de-negocio)): `umbral_confianza` y `asignacion_automatica_activa`. Con esta última en `false`, todo caso va al formulario con el motivo `asignacion_automatica_desactivada`.
+**Parámetros que cambian la ruta sin desplegar** ([sección](#parámetros-de-negocio)): `umbral_confianza` y `asignacion_automatica_activa`. Con esta última en `false`, todo caso va al formulario con el motivo `asignacion_automatica_desactivada`. Los interruptores `automatico`, `radicar` y `mover` arrancan apagados: sin ellos ningún caso se radica sin revisión, no se crea ningún radicado y no se mueven correos. Los enciende una persona autorizada ([`servicio.md`](servicio.md#interruptores)).
 
-**Intervención de una persona.** En producción corrige en el formulario de validación de SGDEA; el sistema compara después lo sugerido con lo radicado (acierto por campo, [`arquitectura.md`](arquitectura.md#conciliación)). La edición de datos antes de radicar y los interruptores de [Herramienta de pantalla](#herramienta-de-pantalla) son de esa herramienta, no de los jobs.
+**Intervención de una persona.** En producción corrige en el formulario de validación de SGDEA; el sistema compara después lo sugerido con lo radicado (acierto por campo, [`arquitectura.md`](arquitectura.md#conciliación)). Desde otro sistema, con la API del servicio, la persona también consulta el caso, lo reprocesa, lo cierra sin radicar o lo radica con los datos que corrigió ([`servicio.md`](servicio.md#casos-del-flujo)).
 
 ## Estados que requieren atención
 
@@ -26,7 +26,7 @@ Dos Cloud Run Jobs programados ([`despliegue.md`](despliegue.md#cloud-run-jobs))
 | Radicación por verificar | No se reenvía nunca: se busca el radicado por la referencia de la solicitud ([`arquitectura.md`](arquitectura.md#radicación-sin-duplicados)). Agotadas las verificaciones, el caso va al formulario con advertencia (`RAD-RADICACION-AMBIGUA`) y el radicador comprueba en SGDEA antes de radicar |
 | Caso `esperando_documento` | El radicador pide el documento a la persona; al llegar como complemento, P1 deja lectura nueva y P2 reevalúa |
 | Caso `propuesta` | Reclasificación de PQRD: el radicador la aprueba o la rechaza en SGDEA con la propuesta a la vista. El sistema no hace nada más ([`arquitectura.md`](arquitectura.md#reclasificaciones-de-pqrd)) |
-| Caso que no corresponde a Medicina Laboral | Si el radicador lo confirma: `gcloud run jobs execute JOB_P2 --region="$REGION" --wait --args="python,-m,radicacion.app.cli,cerrar-sin-radicar,SOLICITUD,--por,USUARIO"` (opcional `--categoria`, del catálogo `no_corresponde`). Queda `cerrada_sin_radicar`: no se envía nada a SGDEA ni se concilia. Un correo nuevo del mismo hilo entra como solicitud nueva con el motivo `hilo_cerrado_sin_radicar` |
+| Caso que no corresponde a Medicina Laboral | Si el radicador lo confirma: `POST /v1/casos/{id}/cerrar-sin-radicar` con el motivo ([`servicio.md`](servicio.md#cerrar-sin-radicar)), o `cli cerrar-sin-radicar SOLICITUD --por USUARIO` (opcional `--categoria`, del catálogo `no_corresponde`). Queda `cerrada_sin_radicar`: no se envía nada a SGDEA ni se concilia. Un correo nuevo del mismo hilo entra como solicitud nueva con el motivo `hilo_cerrado_sin_radicar` |
 | Caso `error` | Error propio del caso (`RAD-P2-ERROR-CASO`): revisar `exception`; se reevalúa con lectura nueva |
 | Motivo `ia_no_disponible` | La IA no respondió; la causa está en el evento de auditoría `falla_ia`. `cli probar-ia` hace una consulta de prueba a la IA configurada |
 | Casos `sin_conciliar` | Buscar el radicado en SGDEA ([`RAD-SIN-CONCILIAR`](#catálogo-de-eventos-y-alertas)) |
@@ -34,7 +34,7 @@ Dos Cloud Run Jobs programados ([`despliegue.md`](despliegue.md#cloud-run-jobs))
 
 ## Registros
 
-Cada job escribe una línea JSON por registro en la salida de errores; Cloud Logging la recibe como `jsonPayload`. Los controles de enmascarado están en [`seguridad.md`](seguridad.md#7-datos-personales).
+El servicio escribe una línea JSON por registro en la salida de errores; Cloud Logging la recibe como `jsonPayload`. Los controles de enmascarado están en [`seguridad.md`](seguridad.md#7-datos-personales).
 
 | Campo | Contenido |
 |---|---|
@@ -43,7 +43,7 @@ Cada job escribe una línea JSON por registro en la salida de errores; Cloud Log
 | `time` | Momento UTC |
 | `logger` | Módulo que emite el registro |
 | `logging.googleapis.com/sourceLocation` | Archivo, línea y función de origen |
-| `job` | `p1` o `p2` |
+| `job` | `p1` o `p2`: la tarea (recepción o análisis) o la etapa ejecutada por separado |
 | `corrida_id` | Identificador de la corrida (`p1_…`, `p2_…`); agrupa todos los registros de una ejecución |
 | `evento` | Código estable del catálogo, cuando el registro lo tiene |
 | `alerta` | Mismo código que `evento` cuando el registro requiere atención |
@@ -90,17 +90,17 @@ Al terminar, cada corrida que trabaja escribe un registro `INFO` con `evento` y 
 
 Una fase interrumpida (por ejemplo, BigQuery no responde al listar) no impide las demás fases de la corrida.
 
-## Códigos de salida de los jobs
+## Códigos de salida
 
-| Código | P1 | P2 |
+| Código | Servicio | Etapa ejecutada por separado (`RAD_JOB=p1` o `p2`) |
 |---|---|---|
-| `0` | Corrida terminada, o ejecución omitida por el candado | Corrida terminada, o ejecución omitida por el candado |
-| `1` | Falla al arrancar (`RAD-P1-CORRIDA-FALLIDA`), o corrida con errores sin ningún mensaje atendido | Falla al arrancar (`RAD-P2-CORRIDA-FALLIDA`), o corrida cuyos errores igualan o superan los casos atendidos en sus tres fases |
-| `2` | `RAD_JOB` vacío o distinto de `p1`, `p2` y `servicio`, o `RAD_AMBIENTE` vacía (punto de entrada de la imagen) | Igual que P1 |
+| `0` | Apagado ordenado (`SIGTERM`) | Corrida terminada, o ejecución omitida por el candado |
+| `1` | No arranca: configuración incompleta o inválida (`el servicio no arranca`) | Falla al arrancar (`RAD-P1-CORRIDA-FALLIDA` o `RAD-P2-CORRIDA-FALLIDA`), o corrida con errores sin nada atendido |
+| `2` | `RAD_JOB` distinto de `p1`, `p2` y `servicio`, o `RAD_AMBIENTE` vacía (punto de entrada de la imagen) | Igual |
 
 ## Línea de comandos
 
-`python -m radicacion.app.cli <comando>`. En Google Cloud se ejecuta con la imagen del job, por ejemplo `gcloud run jobs execute JOB_P2 --region="$REGION" --wait --args="python,-m,radicacion.app.cli,<comando>,..."`.
+`python -m radicacion.app.cli <comando>`. En Google Cloud se ejecuta con la imagen, la cuenta y la configuración del servicio, por ejemplo como un Cloud Run Job de operación con `--args="python,-m,radicacion.app.cli,<comando>,..."`. Las operaciones de las personas sobre los casos van por la API ([`servicio.md`](servicio.md#casos-del-flujo)).
 
 | Comando | Para qué | Detalle |
 |---|---|---|
@@ -126,7 +126,7 @@ Fechas en formato `AAAA-MM-DD`.
 
 Definido en `radicacion/transversal/observabilidad.py` (`CATALOGO`); `RAD-P1-ORIGINAL-ALTERADO` lo emite la lectura de P1 (`radicacion/p1_recepcion/lectura.py`) y `RAD-SERVICIO-ENTREGA-AGOTADA`, el servicio (`radicacion/servicio/entregas.py`). Los códigos son estables.
 
-| Código | Job | Severidad | Significado | Acción |
+| Código | Etapa | Severidad | Significado | Acción |
 |---|---|---|---|---|
 | `RAD-P1-RESUMEN` | P1 | INFO | Resumen de la corrida | — |
 | `RAD-P2-RESUMEN` | P2 | INFO | Resumen de la corrida | — |
@@ -159,24 +159,25 @@ Definido en `radicacion/transversal/observabilidad.py` (`CATALOGO`); `RAD-P1-ORI
 | `RAD-P2-OMITIDA` | P2 | INFO | Otra ejecución tenía el candado; esta terminó sin trabajar | Ninguna; si es frecuente, la programación es más corta que las corridas |
 | `RAD-CONCILIACION-DESHABILITADA` | P2 | WARNING | No hay consultas de radicados configuradas | Configurar `rutas.consultar_radicado` y `rutas.buscar_radicados` en `radicacion/campos/catalogos/sgdea.yaml` |
 | `RAD-SERVICIO-ENTREGA-AGOTADA` | Servicio | ERROR | La entrega de un resultado falló 12 veces y no se reintenta | Revisar el destino; el resultado sigue disponible para consulta |
+| `RAD-SERVICIO-CICLO` | Servicio | ERROR | Una tarea del flujo (recepción o análisis) falló en una vuelta o al consultar su candado; sigue sola en la vuelta siguiente y queda en la auditoría (`servicio.flujo`, `tarea_interrumpida`) | Revisar el campo `exception`; si se repite, la disponibilidad de BigQuery, Microsoft Graph y SGDEA |
 
 
 ## Consultas en Cloud Logging
 
-Reemplazar `JOB_P1` y `JOB_P2` por los nombres de los Cloud Run Jobs del ambiente.
+Reemplazar `SERVICIO` por el nombre del Cloud Run Service del ambiente.
 
 ```text
 # Resúmenes de P2
-resource.type="cloud_run_job" AND resource.labels.job_name="JOB_P2" AND jsonPayload.evento="RAD-P2-RESUMEN"
+resource.type="cloud_run_revision" AND resource.labels.service_name="SERVICIO" AND jsonPayload.evento="RAD-P2-RESUMEN"
 
-# Todas las alertas de los dos jobs
-resource.type="cloud_run_job" AND resource.labels.job_name=("JOB_P1" OR "JOB_P2") AND jsonPayload.alerta:*
+# Todas las alertas del servicio
+resource.type="cloud_run_revision" AND resource.labels.service_name="SERVICIO" AND jsonPayload.alerta:*
 
-# Todo lo de una corrida
-resource.type="cloud_run_job" AND jsonPayload.corrida_id="p2_0123456789abcdef"
+# Todo lo de un turno de una tarea
+resource.type="cloud_run_revision" AND jsonPayload.corrida_id="p2_0123456789abcdef"
 
 # Historia de un caso en los registros
-resource.type="cloud_run_job" AND jsonPayload.solicitud_id="sol_0123456789abcdef"
+resource.type="cloud_run_revision" AND jsonPayload.solicitud_id="sol_0123456789abcdef"
 ```
 
 ## Auditoría de un caso
@@ -198,21 +199,21 @@ La integridad del historial se verifica con `python -m radicacion.app.cli audito
 
 | Métrica | Tipo | Filtro | Valor / etiquetas |
 |---|---|---|---|
-| `rad_alertas` | Contador | `resource.type="cloud_run_job" AND jsonPayload.alerta:*` | Etiquetas: `alerta` = `EXTRACT(jsonPayload.alerta)`, `job` = `EXTRACT(jsonPayload.job)` |
-| `rad_p1_recibidas` | Distribución | `resource.type="cloud_run_job" AND jsonPayload.evento="RAD-P1-RESUMEN"` | `EXTRACT(jsonPayload.resumen.recibidas)` |
+| `rad_alertas` | Contador | `resource.type="cloud_run_revision" AND jsonPayload.alerta:*` | Etiquetas: `alerta` = `EXTRACT(jsonPayload.alerta)`, `job` = `EXTRACT(jsonPayload.job)` |
+| `rad_p1_recibidas` | Distribución | `resource.type="cloud_run_revision" AND jsonPayload.evento="RAD-P1-RESUMEN"` | `EXTRACT(jsonPayload.resumen.recibidas)` |
 | `rad_p1_duracion_s` | Distribución | `… jsonPayload.evento="RAD-P1-RESUMEN"` | `EXTRACT(jsonPayload.resumen.duracion_s)` |
-| `rad_p2_radicados` | Distribución | `resource.type="cloud_run_job" AND jsonPayload.evento="RAD-P2-RESUMEN"` | `EXTRACT(jsonPayload.resumen.radicados)` |
+| `rad_p2_radicados` | Distribución | `resource.type="cloud_run_revision" AND jsonPayload.evento="RAD-P2-RESUMEN"` | `EXTRACT(jsonPayload.resumen.radicados)` |
 | `rad_p2_enviados_formulario` | Distribución | `… jsonPayload.evento="RAD-P2-RESUMEN"` | `EXTRACT(jsonPayload.resumen.enviados_formulario)` |
 | `rad_p2_llamadas_ia` | Distribución | `… jsonPayload.evento="RAD-P2-RESUMEN"` | `EXTRACT(jsonPayload.resumen.llamadas_ia)` |
 | `rad_p2_duracion_s` | Distribución | `… jsonPayload.evento="RAD-P2-RESUMEN"` | `EXTRACT(jsonPayload.resumen.duracion_s)` |
-| `rad_resumenes` | Contador | `resource.type="cloud_run_job" AND jsonPayload.evento=~"^RAD-P[12]-RESUMEN$"` | Etiqueta: `job` = `EXTRACT(jsonPayload.job)` |
+| `rad_resumenes` | Contador | `resource.type="cloud_run_revision" AND jsonPayload.evento=~"^RAD-P[12]-RESUMEN$"` | Etiqueta: `job` = `EXTRACT(jsonPayload.job)` |
 
 Ejemplo de creación:
 
 ```bash
 gcloud logging metrics create rad_alertas \
   --description="Alertas de radicación por código" \
-  --log-filter='resource.type="cloud_run_job" AND jsonPayload.alerta:*'
+  --log-filter='resource.type="cloud_run_revision" AND jsonPayload.alerta:*'
 # Agregar las etiquetas alerta y job desde la consola o con --config-from-file
 ```
 
@@ -224,9 +225,10 @@ La tasa de radicación automática de un periodo es `suma(rad_p2_radicados) / (s
 
 | Alerta | Tipo | Condición | Notificar |
 |---|---|---|---|
-| Corrida fallida | Basada en logs | `resource.type="cloud_run_job" AND jsonPayload.alerta=~"CORRIDA-FALLIDA$"` | Inmediato |
-| Ejecución del job fallida | Métrica | `run.googleapis.com/job/completed_execution_count` con `result="failed"` > 0 en 15 min | Inmediato |
-| Job sin corridas | Ausencia de métrica | `rad_resumenes` con `job="p2"` ausente 30 min (`job="p1"`: 60 min) | Inmediato |
+| Servicio que no arranca | Basada en logs | `resource.type="cloud_run_revision" AND severity=CRITICAL AND jsonPayload.message:"el servicio no arranca"` | Inmediato |
+| Sin instancia | Métrica | `run.googleapis.com/container/instance_count` del servicio en 0 durante 5 min | Inmediato |
+| Tarea del flujo con fallas | Métrica | `rad_alertas` con `alerta="RAD-SERVICIO-CICLO"` ≥ 3 en 15 min | Inmediato |
+| Sonda de vida fallida | Basada en logs | Reinicios de la instancia por la sonda de `/salud` en los registros de Cloud Run | Inmediato |
 | SGDEA rechaza la configuración | Basada en logs | `jsonPayload.alerta="RAD-SGDEA-CONFIGURACION"` | Inmediato |
 | Modelo de IA no disponible | Basada en logs | `jsonPayload.alerta="RAD-IA-MODELO-NO-DISPONIBLE"` | Inmediato |
 | Fase de P2 interrumpida | Métrica | `rad_alertas` con `alerta="RAD-P2-FASE-INTERRUMPIDA"` ≥ 3 en 30 min | Inmediato |
@@ -238,13 +240,13 @@ La tasa de radicación automática de un periodo es `suma(rad_p2_radicados) / (s
 | Envíos al formulario agotados | Métrica | `rad_alertas` con `alerta="RAD-FORMULARIO-AGOTADO"` > 0 en 24 h | Diario |
 | Buzón no disponible | Métrica | `rad_alertas` con `alerta="RAD-P1-FUENTE"` ≥ 3 en 1 h | Horario |
 | Retraso acumulado | Métrica | `rad_alertas` con `alerta=("RAD-P1-SIN-TIEMPO" OR "RAD-P2-SIN-TIEMPO")` ≥ 3 en 1 h | Horario |
-| Auditoría modificada | Basada en logs | `RAD-AUDITORIA-MODIFICADA`: cualquier cambio en `eventos_auditoria` distinto de la inserción de los jobs; filtro y recuperación en [`despliegue.md`](despliegue.md#protección-de-la-auditoría) | Inmediato |
+| Auditoría modificada | Basada en logs | `RAD-AUDITORIA-MODIFICADA`: cualquier cambio en `eventos_auditoria` distinto de la inserción del servicio; filtro y recuperación en [`despliegue.md`](despliegue.md#protección-de-la-auditoría) | Inmediato |
 | Uso de IA fuera de lo esperado | Métrica | suma de `rad_p2_llamadas_ia` en 24 h mayor que el doble del promedio de los últimos 7 días | Diario |
 
 Filtro listo para una alerta basada en logs de severidad alta:
 
 ```text
-resource.type="cloud_run_job" AND resource.labels.job_name=("JOB_P1" OR "JOB_P2") AND jsonPayload.alerta:* AND severity>=ERROR
+resource.type="cloud_run_revision" AND resource.labels.service_name="SERVICIO" AND jsonPayload.alerta:* AND severity>=ERROR
 ```
 
 ## Parámetros de negocio
@@ -264,7 +266,7 @@ Se ajustan sin desplegar; P2 los relee cada 5 minutos en GCP (cada 5 segundos en
 
 ## Índice de ejemplos de clasificación
 
-Radicados históricos de SGDEA, seudonimizados, que orientan la clasificación ([`arquitectura.md`](arquitectura.md#base-de-conocimiento)). Se carga con `cli cargar-ejemplos`, que lee la réplica de SGDEA en BigQuery solo con consultas `SELECT` (`RAD_REPLICA_SGDEA_PROYECTO`, `RAD_REPLICA_SGDEA_DATASET`), seudonimiza cada descripción en memoria, descarta las que traen instrucciones ocultas o un tipo de solicitud fuera del catálogo, calcula los vectores con el modelo configurado (`RAD_PROYECTO_GCP`) y guarda en el índice: con `RAD_AMBIENTE=local`, un archivo SQLite (`--destino`, o `RAD_RUTA_EJEMPLOS`); en otro ambiente, la tabla `ejemplos_clasificacion` del dataset. La cuenta que la ejecuta necesita lectura en la réplica e inserción en la tabla; los jobs solo leen.
+Radicados históricos de SGDEA, seudonimizados, que orientan la clasificación ([`arquitectura.md`](arquitectura.md#base-de-conocimiento)). Se carga con `cli cargar-ejemplos`, que lee la réplica de SGDEA en BigQuery solo con consultas `SELECT` (`RAD_REPLICA_SGDEA_PROYECTO`, `RAD_REPLICA_SGDEA_DATASET`), seudonimiza cada descripción en memoria, descarta las que traen instrucciones ocultas o un tipo de solicitud fuera del catálogo, calcula los vectores con el modelo configurado (`RAD_PROYECTO_GCP`) y guarda en el índice: con `RAD_AMBIENTE=local`, un archivo SQLite (`--destino`, o `RAD_RUTA_EJEMPLOS`); en otro ambiente, la tabla `ejemplos_clasificacion` del dataset. La cuenta que la ejecuta necesita lectura en la réplica, lectura y escritura en la tabla (consulta los ejemplos ya cargados y su modelo), escritura en `ejemplos_lexico` y `roles/bigquery.jobUser` en `RAD_PROYECTO_GCP`; el servicio solo lee.
 
 ```bash
 python -m radicacion.app.cli cargar-ejemplos --desde AAAA-MM-DD --hasta AAAA-MM-DD \
@@ -299,7 +301,7 @@ Reemplazar `PROYECTO`, `DATASET` y `REGION` (en minúsculas para `region-…`). 
 
 ### Costo por job, fase y consulta
 
-Cada consulta de los jobs lleva las etiquetas `job` (`p1`, `p2`, `carga`), `fase` (`recepcion`, `relectura`, `analisis`, `pendientes`, `conciliacion`, `candado`, `general`) y `consulta` (operación: `contenido`, `caso`, `guardar_caso`, `cola`, `referencias`, …), y el tope `RAD_BIGQUERY_MAX_BYTES`:
+Cada consulta del servicio lleva las etiquetas `job` (`p1`, `p2`, `carga`), `fase` (`recepcion`, `relectura`, `analisis`, `pendientes`, `conciliacion`, `candado`, `general`) y `consulta` (operación: `contenido`, `caso`, `guardar_caso`, `cola`, `referencias`, …), y el tope `RAD_BIGQUERY_MAX_BYTES`:
 
 ```sql
 SELECT
@@ -351,7 +353,7 @@ ORDER BY documento_id, pagina;
 
 ## Supresión de los datos de una persona
 
-La hace una persona autorizada por la entidad, con una cuenta con permiso de borrado (DML) en el dataset y de borrado de objetos en el bucket; las cuentas de servicio de los jobs no lo tienen. Se registra la solicitud de supresión y su resultado por fuera del sistema.
+La hace una persona autorizada por la entidad, con una cuenta con permiso de borrado (DML) en el dataset y de borrado de objetos en el bucket; la cuenta del servicio no lo tiene. Se registra la solicitud de supresión y su resultado por fuera del sistema.
 
 **1. Encontrar las solicitudes de la persona por su documento o NIT.** `documento` va sin separadores (letras y dígitos, en mayúsculas; un NIT, sin dígito de verificación). La consulta busca el número en los datos que extraen las reglas de P1 (`datos_extraidos`, con los nombres de regla `documento_identidad`, `nit`, `nit_sin_rotulo` y `nit_junta`), en los campos del caso (`casos.datos`: sugerencia de la IA, datos verificados, campos de radicación y valores finales de la conciliación, con los nombres del esquema de campos `documento_afectado`, `documento_remitente`, `nit_remitente` y `nit_junta`) y en el texto leído (`fragmentos`, que incluye el cuerpo y los campos del formulario web). Recorre las tablas completas (consulta de una vez, con costo):
 
@@ -542,7 +544,7 @@ El comando imprime el resumen, escribe el informe JSON (agregados, calibración,
 
 La prueba `tests/integracion/test_banco_ocr_linea_base.py` corre el perfil rápido con la comparación global y comprueba que se midió el trabajador aislado; se omite si faltan Tesseract, el idioma configurado (`spa`) o las fuentes.
 
-**Referencia oficial.** La línea base versionada se genera dentro de la imagen de producción, con su versión de Tesseract y sus modelos, y se actualiza cuando un cambio del motor se acepta. La imagen trae la línea base versionada pero no las fuentes: las fuentes y la carpeta de la línea base se montan, y la corrida usa el usuario del anfitrión para poder escribir en la carpeta montada. Con dos vCPU por documento, como el job de P1:
+**Referencia oficial.** La línea base versionada se genera dentro de la imagen de producción, con su versión de Tesseract y sus modelos, y se actualiza cuando un cambio del motor se acepta. La imagen trae la línea base versionada pero no las fuentes: las fuentes y la carpeta de la línea base se montan, y la corrida usa el usuario del anfitrión para poder escribir en la carpeta montada. Con dos vCPU por documento:
 
 ```bash
 docker build -t radicacion:local .
@@ -583,7 +585,7 @@ El perfil completo lee cada escenario con la solicitud (para comparar escenarios
 | Revisión | Debía ir: escenario ilegible, campo manuscrito o lectura errada (CER > 0,10, un campo impreso no leído o un valor errado). Fue: página de baja calidad, marcada para revisión o con error de lectura. Se informan las cuatro combinaciones |
 | Calibración | Por tramo de confianza de la página: páginas, confianza media, CER medio, lecturas erradas y brecha (confianza media menos 1 − CER; positiva es exceso de confianza) |
 | Errores con confianza alta | Lecturas erradas con confianza ≥ 0,80; silenciosos: además no fueron a revisión |
-| Tiempo | Segundos de lectura por página (mediana y p95), con los trabajadores aislados ya arrancados (como entre solicitudes de un job). El motor corre con `OMP_THREAD_LIMIT=1`; los tiempos dependen de la máquina y de la carga |
+| Tiempo | Segundos de lectura por página (mediana y p95), con los trabajadores aislados ya arrancados (como entre solicitudes del servicio). El motor corre con `OMP_THREAD_LIMIT=1`; los tiempos dependen de la máquina y de la carga |
 | Memoria | Pico por documento del proceso de lectura (residente) y de Tesseract; del trabajador aislado, la memoria virtual pico (`VmPeak`, la que limita `RLIMIT_AS`) y la residente pico (`VmHWM`), el límite configurado y la proporción pico/límite (1 o más: el documento agota el límite) |
 
 Los resultados se agrupan en total, por familia, por escenario y por plantilla, con las peores páginas y la lista de errores silenciosos. La línea base guarda solo agregados.
@@ -758,22 +760,21 @@ El resumen de texto trae solo conteos: por campo (verdad, correctos, acierto, fa
 
 ## Herramienta de pantalla
 
-Pantallas, pestañas, buzones, interruptores (Proceso automático, Radicar, Mover correos), edición de datos y cierre sin radicar en [`demo/README.md`](../demo/README.md). Los interruptores no son parámetros de negocio ni afectan a los jobs.
+Pantallas, pestañas, buzones, interruptores (Proceso automático, Radicar, Mover correos), edición de datos y cierre sin radicar en [`demo/README.md`](../demo/README.md). Los interruptores de esa herramienta son propios de ella; los del servicio son parámetros de negocio ([`servicio.md`](servicio.md#interruptores)).
 
 ## Prueba local de la imagen
 
-Los dos jobs corren con la imagen y `RAD_AMBIENTE=local` (SQLite, disco, IA y SGDEA simulados, OCR real). En la imagen, P1 lee las solicitudes de `/entrada` (`RAD_DIR_ENTRADA`) y los dos jobs comparten la base local en `/tmp/datos` (`RAD_DIR_DATOS`). Las dos carpetas son del usuario `10001` de la imagen, y un volumen nuevo montado en ellas queda con ese dueño. Las solicitudes de prueba son las sintéticas de `muestras/` (`python muestras/generar_muestras.py`) y se copian al volumen de entrada con la misma imagen. Desde la raíz del repositorio:
+El servicio corre con la imagen y `RAD_AMBIENTE=local` (SQLite, disco, IA y SGDEA simulados, OCR real). La carpeta `/entrada` (`RAD_DIR_ENTRADA`) hace de buzón y la base local queda en `/tmp/datos` (`RAD_DIR_DATOS`). Las dos carpetas son del usuario `10001` de la imagen, y un volumen nuevo montado en ellas queda con ese dueño. Las solicitudes de prueba son las sintéticas de `muestras/` (`python muestras/generar_muestras.py`) y se copian al volumen de entrada con la misma imagen. Desde la raíz del repositorio:
 
 ```bash
 python muestras/generar_muestras.py
 docker build -t radicacion:local .
 docker run --rm -v "$PWD/muestras:/muestras:ro" -v rad_entrada:/entrada radicacion:local \
   sh -c 'cp /muestras/*.json /muestras/*.eml /entrada/ && cp -r /muestras/anexos /entrada/'
-docker run --rm -e RAD_JOB=p1 -e RAD_AMBIENTE=local \
-  -v rad_entrada:/entrada -v rad_datos:/tmp/datos --memory 8g --cpus 2 radicacion:local
-docker run --rm -e RAD_JOB=p2 -e RAD_AMBIENTE=local -v rad_datos:/tmp/datos --memory 2g --cpus 2 radicacion:local
+docker run --rm -e RAD_AMBIENTE=local -e RAD_PROVEEDOR_OCR=tesseract -p 127.0.0.1:8080:8080 \
+  -v rad_entrada:/entrada -v rad_datos:/tmp/datos --memory 16g --cpus 4 radicacion:local
 ```
 
-Para repetir la prueba desde cero: `docker volume rm rad_entrada rad_datos`.
+Sin claves, el servicio solo escucha dentro del contenedor; para consultarlo desde el equipo se configura `RAD_SERVICIO_CLAVES`. En los registros aparecen `RAD-P1-RESUMEN` y `RAD-P2-RESUMEN` en cuanto las tareas atienden las muestras. `Ctrl+C` lo apaga en orden. Para repetir la prueba desde cero: `docker volume rm rad_entrada rad_datos`.
 
-Cada corrida termina con `RAD-P1-RESUMEN` o `RAD-P2-RESUMEN`; una segunda ejecución del mismo job mientras la primera corre termina con código 0 y `RAD-P1-OMITIDA` o `RAD-P2-OMITIDA`.
+Una etapa sola: `-e RAD_JOB=p1` o `-e RAD_JOB=p2`. Termina con `RAD-P1-RESUMEN` o `RAD-P2-RESUMEN`, o con código 0 y `RAD-P1-OMITIDA` o `RAD-P2-OMITIDA` si otro proceso tiene el candado.

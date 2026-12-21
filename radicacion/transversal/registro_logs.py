@@ -7,6 +7,7 @@ import sys
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from typing import Any, TextIO
 from uuid import uuid4
@@ -16,6 +17,7 @@ from radicacion.seguridad.pii import enmascarar, enmascarar_dict
 _ATRIBUTOS_ESTANDAR = frozenset(vars(logging.LogRecord("", 0, "", 0, "", None, None)).keys()) | {"message", "asctime"}
 _MARCA_HANDLER = "_radicacion_json"
 _CONTEXTO: dict[str, str] = {}
+_CONTEXTO_TAREA: ContextVar[dict[str, str] | None] = ContextVar("contexto_tarea", default=None)
 # Identificadores de operación, no datos personales: sin ellos no se recupera un radicado recibido y no guardado.
 _SIN_ENMASCARAR = frozenset({"numero_radicado", "id_sgdea", "solicitud_id", "anexo_id", "corrida_id", "job", "evento",
                              "alerta", "fase"})
@@ -65,7 +67,7 @@ class FiltroPII(logging.Filter):
 
 class FiltroContexto(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
-        for clave, valor in tuple(_CONTEXTO.items()):
+        for clave, valor in tuple({**_CONTEXTO, **(_CONTEXTO_TAREA.get() or {})}.items()):
             if not hasattr(record, clave):
                 setattr(record, clave, valor)
         alerta = getattr(record, "alerta", None)
@@ -85,6 +87,15 @@ def contexto_corrida(job: str) -> Iterator[str]:
     finally:
         _CONTEXTO.clear()
         _CONTEXTO.update(previo)
+
+
+@contextmanager
+def contexto_tarea(job: str, corrida_id: str) -> Iterator[None]:
+    marca = _CONTEXTO_TAREA.set({"job": job, "corrida_id": corrida_id})
+    try:
+        yield
+    finally:
+        _CONTEXTO_TAREA.reset(marca)
 
 
 class FormateadorJSON(logging.Formatter):

@@ -291,6 +291,11 @@ class Conciliador:
             fallas = fallas + 1 if resultado == "errores" else 0
         return {clave: resumen.get(clave, 0) for clave in CLAVES_RESUMEN}
 
+    def conciliar_ahora(self, solicitud_id: str) -> str:
+        if not self._puerto.habilitada:
+            return "deshabilitada"
+        return self._atender(solicitud_id, ahora())
+
     def _atender(self, solicitud_id: str, momento: datetime) -> str:
         try:
             caso = self._casos.reclamar(solicitud_id)

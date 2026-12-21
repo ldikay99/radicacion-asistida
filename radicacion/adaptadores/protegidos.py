@@ -6,7 +6,14 @@ from collections.abc import Callable
 
 from radicacion.dominio.modelos import Caso, Desenlace, ResultadoRadicacion, Solicitud
 from radicacion.puertos import Embeddings, ProveedorIA, SistemaRadicacion
-from radicacion.transversal.resiliencia import CortaCircuitos, calcular_espera, es_falla_transitoria, reintentar
+from radicacion.transversal.resiliencia import (
+    CircuitoAbierto,
+    CortaCircuitos,
+    RadicacionApagada,
+    calcular_espera,
+    es_falla_transitoria,
+    reintentar,
+)
 
 
 class IAProtegida:
@@ -23,6 +30,13 @@ class IAProtegida:
             self.generar_con_herramientas = self._con_herramientas
         if hasattr(ia, "con_semilla"):
             self.con_semilla = self._con_semilla
+
+    def comprobar(self) -> None:
+        if self._circuito.estado == CortaCircuitos.ABIERTO:
+            raise CircuitoAbierto(f"{self.nombre}: circuito abierto")
+        comprobar = getattr(self._ia, "comprobar", None)
+        if comprobar is not None:
+            comprobar()
 
     def _con_semilla(self, indice: int) -> IAProtegida:
         """La variante del proveedor (otra semilla) con el mismo circuito y los mismos reintentos."""
@@ -82,6 +96,21 @@ class RadicacionProtegida:
         if resultado.desenlace in (Desenlace.APLAZADO, Desenlace.ERROR_CONFIGURACION):
             raise _Fallida(resultado)
         return resultado
+
+
+class RadicacionConInterruptor:
+
+    def __init__(self, sgdea: SistemaRadicacion, activo: Callable[[], bool]) -> None:
+        self._sgdea = sgdea
+        self._activo = activo
+
+    def radicar(self, caso: Caso, solicitud: Solicitud) -> ResultadoRadicacion:
+        previo = caso.radicacion
+        en_marcha = previo is not None and ((previo.exitoso and previo.numero_radicado) or
+                                            previo.desenlace == Desenlace.POR_VERIFICAR)
+        if not en_marcha and not self._activo():
+            raise RadicacionApagada("radicar_activo")
+        return self._sgdea.radicar(caso, solicitud)
 
 
 class _Fallida(Exception):

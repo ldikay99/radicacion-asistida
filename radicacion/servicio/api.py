@@ -22,9 +22,11 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from radicacion.config import Config
 from radicacion.dominio.modelos import Canal
 from radicacion.servicio.almacenamiento import Almacenamiento, construir_almacenamiento
+from radicacion.servicio.casos import Casos, del_flujo
 from radicacion.servicio.entregas import Entregas, destino_publico, validar_destinos
 from radicacion.servicio.gestor import Gestor
-from radicacion.servicio.procesador import Procesador
+from radicacion.servicio.procesador import Procesador, SolicitudSinProcesar
+from radicacion.servicio.salud import OK, Salud
 from radicacion.servicio.solicitudes import SolicitudInvalida, Solicitudes
 from radicacion.servicio.trabajos import Estado, Prioridad, SolicitudRecibida, Trabajo
 
@@ -46,6 +48,11 @@ _CABECERAS = ((b"x-content-type-options", b"nosniff"), (b"cache-control", b"no-s
               (b"x-frame-options", b"DENY"), (b"content-security-policy", b"default-src 'none'; frame-ancestors 'none'"))
 _TRANSPORTE_SEGURO = (b"strict-transport-security", b"max-age=31536000; includeSubDomains")
 
+
+SOLICITUDES, LEER, PROCESAR, CERRAR, RADICAR, INTERRUPTORES = (
+    "solicitudes", "casos.leer", "casos.procesar", "casos.cerrar", "casos.radicar", "interruptores")
+PERMISOS = (SOLICITUDES, LEER, PROCESAR, CERRAR, RADICAR, INTERRUPTORES)
+PERMISOS_POR_DEFECTO = (SOLICITUDES,)
 
 # Los canales internos los asigna el propio sistema; quien llama no puede declararlos.
 _CANALES_EXTERNOS = frozenset({Canal.CORREO, Canal.FORMULARIO_WEB, Canal.VENTANILLA, Canal.OTRO})
@@ -100,13 +107,18 @@ class Servicio:
     """Une el registro de trabajos, el procesamiento y las entregas en una carpeta de trabajo."""
 
     def __init__(self, cfg: Config, *, http: Any = None, procesador: Any = None,
-                 almacenamiento: Almacenamiento | None = None) -> None:
+                 almacenamiento: Almacenamiento | None = None, flujo: Any = None) -> None:
         local = cfg.ambiente == "local"
         self.claves = cfg.servicio_claves
         if not self.claves and not local:
             raise ServicioMalConfigurado("RAD_SERVICIO_CLAVES es obligatoria fuera del ambiente local")
         if any(not _HUELLA.fullmatch(h) for h in self.claves.values()):
             raise ServicioMalConfigurado("RAD_SERVICIO_CLAVES lleva el sha256 de cada clave, no la clave")
+        if set(cfg.servicio_permisos) - set(self.claves) or \
+                any(set(p) - set(PERMISOS) for p in cfg.servicio_permisos.values()):
+            raise ServicioMalConfigurado(f"RAD_SERVICIO_PERMISOS: cada sistema de RAD_SERVICIO_CLAVES con permisos "
+                                         f"de {', '.join(PERMISOS)}")
+        self.permisos = {n: frozenset(cfg.servicio_permisos.get(n, PERMISOS_POR_DEFECTO)) for n in self.claves}
         llave = cfg.servicio_llave_firma.get_secret_value().encode() if cfg.servicio_llave_firma else b""
         self.destinos = validar_destinos(cfg.servicio_destinos, local=local)
         if self.destinos and len(llave) < LARGO_LLAVE:
@@ -123,23 +135,92 @@ class Servicio:
         self.registro = guarda.trabajos
         self.solicitudes = Solicitudes(guarda.solicitudes, guarda.archivos)
         self.procesador = procesador or Procesador(cfg, self.solicitudes, guarda.archivos, carpeta)
-        self.gestor = Gestor(self.registro, self.procesador.atender, personas=cfg.servicio_trabajos_a_la_vez, fondo=1,
-                             publicar=self.procesador.publicar, pausa_lote_s=guarda.pausa_avance_s)
+        if flujo is None and cfg.flujo:
+            from radicacion.servicio.flujo import Flujo
+            flujo = Flujo(cfg, al_observar=lambda nombre, bien: self.salud.anotar(nombre, bien),
+                          al_tocar_pendientes=self.pedir_replicas)
+        self.flujo = flujo
+        self.casos = Casos(flujo, guarda.archivos) if flujo is not None else None
+        self.salud = Salud({"registro": lambda: self.registro.trabajo(""), **self._comprobaciones()})
+        self.apagando = threading.Event()
+        self.gestor = Gestor(self.registro, self._atender, personas=cfg.servicio_trabajos_a_la_vez, fondo=1,
+                             publicar=self._publicar, pausa_lote_s=guarda.pausa_avance_s)
         self._entregas = guarda.entregas
         self.entregas = Entregas(guarda.entregas, self.destinos, llave, self.contenido_de_entrega, http=http,
                                  comprobar=None if local else destino_publico)
         self._fin = threading.Event()
         self.siguiendo: dict[str, int] = {}
 
+    def _comprobaciones(self) -> dict[str, Any]:
+        if self.flujo is None:
+            return {}
+        p1, p2 = self.flujo.p1, self.flujo.p2
+        comprobar_ia = getattr(p2.ia, "comprobar", None) or (lambda: None)
+        return {"buzon": p1.fuente.comprobar, "base_conocimiento": lambda: p2.kb.obtener_caso("comprobacion"),
+                "ia": comprobar_ia}
+
     def iniciar(self) -> None:
         if self.destinos:
             self.entregas.iniciar()
         threading.Thread(target=self._purgar_cada_tanto, name="purga", daemon=True).start()
+        if self.flujo is not None:
+            self.flujo.iniciar()
+
+    def interrumpir(self) -> None:
+        self.apagando.set()
+        self.gestor.interrumpir()
+        if self.flujo is not None:
+            self.flujo.interrumpir()
 
     def detener(self) -> None:
+        self.apagando.set()
         self._fin.set()
+        if self.flujo is not None:
+            self.flujo.detener()
         self.entregas.detener()
         self.gestor.detener()
+
+    def vivo(self) -> bool:
+        self.registro.trabajo("")
+        return not self.apagando.is_set() and (self.flujo is None or all(c.vivo for c in self.flujo.ciclos))
+
+    def listo(self) -> dict[str, Any]:
+        componentes = self.salud.estado()
+        tareas = {c.nombre: {"estado": "con_turno" if c.con_turno else "en_espera" if c.vivo else "detenida",
+                             "fallando": c.fallando, "ultima_vuelta": c.ultima_vuelta, "ultima_falla": c.ultima_falla}
+                  for c in self.flujo.ciclos} if self.flujo is not None else {}
+        bien = all(v == OK for v in componentes.values()) and not self.apagando.is_set() and \
+            all(t["estado"] != "detenida" and not t["fallando"] for t in tareas.values())
+        return {"estado": "listo" if bien else "no_listo", "componentes": componentes, "tareas": tareas}
+
+    def pedir_flujo(self, clave: str, prioridad: Prioridad = Prioridad.PERSONA,
+                    despues_de: str | None = None) -> tuple[Trabajo, bool]:
+        return self.gestor.solicitar(clave, hashlib.sha256(clave.encode()).hexdigest(), prioridad,
+                                     despues_de=despues_de)
+
+    def pedir_replicas(self, prioridad: Prioridad = Prioridad.FONDO) -> dict[str, tuple[Trabajo, bool]]:
+        pedidos = {}
+        for nombre in self.casos.consultas if self.casos is not None else ():
+            clave = f"replica:{nombre}"
+            ultimo = self.registro.ultimo(clave)
+            pedidos[nombre] = self.pedir_flujo(clave, prioridad, ultimo.id if ultimo and not ultimo.activo else None)
+        return pedidos
+
+    def _atender(self, trabajo: Trabajo) -> None:
+        if not del_flujo(trabajo.clave):
+            self.procesador.atender(trabajo)
+        elif self.casos is None:
+            raise SolicitudSinProcesar("flujo_apagado")
+        else:
+            self.casos.atender(trabajo)
+
+    def _publicar(self, trabajo: Trabajo) -> None:
+        (self.casos if del_flujo(trabajo.clave) else self.procesador).publicar(trabajo)
+
+    def resultado(self, trabajo: Trabajo) -> dict[str, Any] | None:
+        if del_flujo(trabajo.clave):
+            return self.casos.resultado(trabajo) if self.casos is not None else None
+        return self.procesador.resultado(trabajo)
 
     def purgar(self) -> None:
         antes_de = time.time() - self.cfg.servicio_retencion_dias * 86400
@@ -166,7 +247,7 @@ class Servicio:
         trabajo = self.registro.trabajo(trabajo_id)
         if trabajo is None:
             return None
-        resultado = self.procesador.resultado(trabajo)
+        resultado = self.resultado(trabajo)
         if trabajo.estado == Estado.TERMINADO and resultado is None:
             return None
         return {"trabajo": trabajo.id, "solicitud": trabajo.clave, "estado": trabajo.estado.value,
@@ -287,8 +368,21 @@ def crear_api(cfg: Config, servicio: Servicio | None = None) -> FastAPI:
             raise HTTPException(429, "demasiadas peticiones", headers={"Retry-After": "60"})
         return quien
 
+    def puede(quien: str, permiso: str) -> bool:
+        return quien == "local" or permiso in servicio.permisos.get(quien, ())
+
+    def exigir(quien: str, permiso: str) -> str:
+        if not puede(quien, permiso):
+            raise HTTPException(403, "la clave no tiene permiso para esta operación")
+        return quien
+
+    def autorizado(permiso: str, limite: Limite):
+        def dependencia(quien: Annotated[str, Depends(cliente)]) -> str:
+            return _con_cupo(limite, exigir(quien, permiso))
+        return dependencia
+
     def quien_envia(quien: Annotated[str, Depends(cliente)]) -> str:
-        return _con_cupo(envios, quien)
+        return _con_cupo(envios, exigir(quien, SOLICITUDES))
 
     def quien_consulta(quien: Annotated[str, Depends(cliente)]) -> str:
         return _con_cupo(consultas, quien)
@@ -299,10 +393,14 @@ def crear_api(cfg: Config, servicio: Servicio | None = None) -> FastAPI:
             raise HTTPException(404, "la solicitud no existe")
         return recibida
 
-    def trabajo_de(trabajo_id: str, quien: str) -> Trabajo:
+    def trabajo_de(trabajo_id: str, quien: str, permiso_flujo: str = LEER) -> Trabajo:
         trabajo = servicio.registro.trabajo(trabajo_id)
+        if trabajo is not None and del_flujo(trabajo.clave):
+            if puede(quien, permiso_flujo):
+                return trabajo
+            raise HTTPException(404, "el trabajo no existe")
         recibida = servicio.solicitudes.obtener(trabajo.clave) if trabajo else None
-        if recibida is None or recibida.cliente != quien:
+        if recibida is None or recibida.cliente != quien or not puede(quien, SOLICITUDES):
             raise HTTPException(404, "el trabajo no existe")
         return trabajo
 
@@ -314,9 +412,18 @@ def crear_api(cfg: Config, servicio: Servicio | None = None) -> FastAPI:
         return {**servicio.estado(trabajo), "nuevo": nuevo}
 
     @api.get("/salud", include_in_schema=False)
-    def salud() -> dict[str, str]:
-        servicio.registro.trabajo("")
-        return {"estado": "disponible"}
+    def salud(respuesta: Response) -> dict[str, str]:
+        if servicio.vivo():
+            return {"estado": "disponible"}
+        respuesta.status_code = 503
+        return {"estado": "no_disponible"}
+
+    @api.get("/listo", include_in_schema=False)
+    def listo(respuesta: Response) -> dict[str, Any]:
+        estado = servicio.listo()
+        if estado["estado"] != "listo":
+            respuesta.status_code = 503
+        return estado
 
     @api.post("/v1/solicitudes", response_model=Recibida, status_code=202, tags=["Recibir"])
     def recibir(
@@ -377,7 +484,7 @@ def crear_api(cfg: Config, servicio: Servicio | None = None) -> FastAPI:
 
     @api.post("/v1/trabajos/{trabajo_id}/cancelar", response_model=EstadoTrabajo, tags=["Recibir"])
     def cancelar(trabajo_id: str, quien: Annotated[str, Depends(quien_consulta)]) -> dict[str, Any]:
-        servicio.gestor.cancelar(trabajo_de(trabajo_id, quien).id)
+        servicio.gestor.cancelar(trabajo_de(trabajo_id, quien, PROCESAR).id)
         return servicio.estado(trabajo_de(trabajo_id, quien))
 
     @api.get("/v1/trabajos/{trabajo_id}/eventos", response_class=StreamingResponse, tags=["Consultar"])
@@ -398,6 +505,9 @@ def crear_api(cfg: Config, servicio: Servicio | None = None) -> FastAPI:
         return StreamingResponse(seguido(), media_type="text/event-stream",
                                  headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
+    if servicio.casos is not None:
+        from radicacion.servicio.rutas_casos import agregar_rutas
+        agregar_rutas(api, servicio, autorizado, envios, consultas)
     return api
 
 

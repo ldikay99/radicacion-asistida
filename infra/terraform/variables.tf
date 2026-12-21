@@ -6,7 +6,7 @@ variable "proyecto" {
 }
 
 variable "region" {
-  description = "Región del ambiente: jobs, disparadores, dataset, bucket y secretos."
+  description = "Región del ambiente: servicio, dataset, buckets, Firestore y secretos."
   type        = string
 }
 
@@ -213,13 +213,13 @@ variable "sgdea_grant" {
 }
 
 variable "verificacion_externa" {
-  description = "Activa en P2 la verificación externa de identidad (RAD_VERIFICACION_EXTERNA=true). Las fuentes van en variables_p2."
+  description = "Activa la verificación externa de identidad (RAD_VERIFICACION_EXTERNA=true). Las fuentes van en variables_servicio."
   type        = bool
   default     = false
 }
 
 variable "llaves_auditoria_anteriores" {
-  description = "Crea el secreto de RAD_LLAVES_AUDITORIA_ANTERIORES (lista JSON con las llaves de auditoría retiradas) y lo entrega a P2. Se activa al rotar RAD_LLAVE_AUDITORIA, con el valor ya cargado."
+  description = "Crea el secreto de RAD_LLAVES_AUDITORIA_ANTERIORES (lista JSON con las llaves de auditoría retiradas) y lo entrega al servicio. Se activa al rotar RAD_LLAVE_AUDITORIA, con el valor ya cargado."
   type        = bool
   default     = false
 }
@@ -261,67 +261,88 @@ variable "rol_vertex" {
 }
 
 variable "ocr_documentai" {
-  description = "P1 usa Document AI (RAD_PROVEEDOR_OCR=documentai): concede roles/documentai.apiUser a P1."
+  description = "El OCR usa Document AI (RAD_PROVEEDOR_OCR=documentai): concede roles/documentai.apiUser al servicio."
   type        = bool
   default     = false
 }
 
-# ----------------------------------------------------------------------------- Cloud Run Jobs
+# ----------------------------------------------------------------------------- Cloud Run Service
 
-variable "crear_jobs" {
-  description = "Crea los dos Cloud Run Jobs. Con false, los jobs los crea la plantilla del release con los mismos nombres."
-  type        = bool
-  default     = false
-}
-
-variable "nombre_job_p1" {
-  description = "Nombre del job P1. Vacío: <prefijo>-<ambiente>-p1."
-  type        = string
-  default     = ""
-}
-
-variable "nombre_job_p2" {
-  description = "Nombre del job P2. Vacío: <prefijo>-<ambiente>-p2."
+variable "nombre_servicio" {
+  description = "Nombre del Cloud Run Service. Vacío: <prefijo>-<ambiente>-servicio."
   type        = string
   default     = ""
 }
 
 variable "imagen" {
-  description = "Imagen inicial de los jobs (solo con crear_jobs). Después la actualiza el release."
+  description = "Imagen inicial del servicio. Después la actualiza el despliegue de la plataforma; Terraform no la revierte."
   type        = string
   default     = ""
 }
 
-variable "tiempo_maximo_s" {
-  description = "Tiempo máximo de la tarea, en segundos (igual a RAD_TIMEOUT_CORRIDA_S)."
+variable "ingreso" {
+  description = "Ingreso del servicio: solo la red interna o, además, un balanceador interno. Nunca público."
+  type        = string
+  default     = "INGRESS_TRAFFIC_INTERNAL_ONLY"
+
+  validation {
+    condition     = contains(["INGRESS_TRAFFIC_INTERNAL_ONLY", "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER"], var.ingreso)
+    error_message = "ingreso: INGRESS_TRAFFIC_INTERNAL_ONLY o INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER."
+  }
+}
+
+variable "invocadores" {
+  description = "Miembros (serviceAccount:, group:) con roles/run.invoker: los sistemas que llaman a la API desde la red interna."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for m in var.invocadores : !contains(["allUsers", "allAuthenticatedUsers"], m)])
+    error_message = "invocadores: el servicio no se expone a allUsers ni a allAuthenticatedUsers."
+  }
+}
+
+variable "instancias_minimas" {
+  description = "Instancias siempre encendidas: al menos 1 para que el buzón se lea sin peticiones."
   type        = number
-  default     = 3600
+  default     = 1
+
+  validation {
+    condition     = var.instancias_minimas >= 1
+    error_message = "instancias_minimas debe ser al menos 1."
+  }
 }
 
-variable "variables_p1" {
-  description = "Variables RAD_* no secretas de P1 (configuracion.md). Las que fija este módulo tienen prioridad."
+variable "instancias_maximas" {
+  description = "Instancias máximas. Con registro_trabajos = sqlite, 1. Recepción y análisis los hace una sola a la vez (candado); las demás atienden la API."
+  type        = number
+  default     = 1
+
+  validation {
+    condition     = var.instancias_maximas >= var.instancias_minimas
+    error_message = "instancias_maximas no puede ser menor que instancias_minimas."
+  }
+}
+
+variable "variables_servicio" {
+  description = "Variables RAD_* no secretas del servicio (configuracion.md). Las que fija este módulo tienen prioridad."
   type        = map(string)
   default     = {}
 
   validation {
-    condition     = alltrue([for k in keys(var.variables_p1) : startswith(k, "RAD_") && !contains(["RAD_GRAPH_CLIENT_SECRET", "RAD_LLAVE_AUDITORIA", "RAD_LLAVES_AUDITORIA_ANTERIORES", "RAD_LLAVE_SEUDONIMO", "RAD_SGDEA_CLIENT_SECRET", "RAD_SGDEA_CONTRASENA", "RAD_SERVICIO_LLAVE_FIRMA"], k)])
-    error_message = "variables_p1: solo variables RAD_* y ningún secreto."
+    condition     = alltrue([for k in keys(var.variables_servicio) : startswith(k, "RAD_") && !contains(["RAD_GRAPH_CLIENT_SECRET", "RAD_LLAVE_AUDITORIA", "RAD_LLAVES_AUDITORIA_ANTERIORES", "RAD_LLAVE_SEUDONIMO", "RAD_SGDEA_CLIENT_SECRET", "RAD_SGDEA_CONTRASENA", "RAD_SERVICIO_LLAVE_FIRMA", "RAD_VERIFICACION_EXTERNA"], k)])
+    error_message = "variables_servicio: solo variables RAD_* y ningún secreto (RAD_VERIFICACION_EXTERNA va en verificacion_externa)."
   }
 }
 
-variable "variables_p2" {
-  description = "Variables RAD_* no secretas de P2 (configuracion.md). Las que fija este módulo tienen prioridad."
-  type        = map(string)
-  default     = {}
-
-  validation {
-    condition     = alltrue([for k in keys(var.variables_p2) : startswith(k, "RAD_") && !contains(["RAD_GRAPH_CLIENT_SECRET", "RAD_LLAVE_AUDITORIA", "RAD_LLAVES_AUDITORIA_ANTERIORES", "RAD_LLAVE_SEUDONIMO", "RAD_SGDEA_CLIENT_SECRET", "RAD_SGDEA_CONTRASENA", "RAD_SERVICIO_LLAVE_FIRMA", "RAD_VERIFICACION_EXTERNA"], k)])
-    error_message = "variables_p2: solo variables RAD_* y ningún secreto (RAD_VERIFICACION_EXTERNA va en verificacion_externa)."
-  }
+variable "firma_entregas" {
+  description = "Crea el secreto de RAD_SERVICIO_LLAVE_FIRMA (obligatorio si RAD_SERVICIO_DESTINOS tiene destinos)."
+  type        = bool
+  default     = false
 }
 
-variable "red_p1" {
-  description = "Salida de red de P1. modo: ninguna, conector (Serverless VPC Access) o directa (Direct VPC egress)."
+variable "red" {
+  description = "Salida de red del servicio hacia SGDEA y Keycloak. modo: ninguna, conector (Serverless VPC Access) o directa (Direct VPC egress)."
   type = object({
     modo      = optional(string, "ninguna")
     conector  = optional(string, "")
@@ -333,69 +354,48 @@ variable "red_p1" {
   default = {}
 
   validation {
-    condition     = contains(["ninguna", "conector", "directa"], var.red_p1.modo) && contains(["ALL_TRAFFIC", "PRIVATE_RANGES_ONLY"], var.red_p1.salida)
-    error_message = "red_p1: modo ninguna, conector o directa; salida ALL_TRAFFIC o PRIVATE_RANGES_ONLY."
+    condition     = contains(["ninguna", "conector", "directa"], var.red.modo) && contains(["ALL_TRAFFIC", "PRIVATE_RANGES_ONLY"], var.red.salida)
+    error_message = "red: modo ninguna, conector o directa; salida ALL_TRAFFIC o PRIVATE_RANGES_ONLY."
   }
 }
 
-variable "red_p2" {
-  description = "Salida de red de P2 hacia SGDEA y Keycloak. modo: ninguna, conector (Serverless VPC Access) o directa (Direct VPC egress)."
-  type = object({
-    modo      = optional(string, "ninguna")
-    conector  = optional(string, "")
-    red       = optional(string, "")
-    subred    = optional(string, "")
-    etiquetas = optional(list(string), [])
-    salida    = optional(string, "ALL_TRAFFIC")
-  })
-  default = {}
+variable "registro_trabajos" {
+  description = "Registro de trabajos de la API (RAD_SERVICIO_REGISTRO): sqlite (disco de la instancia: exige instancias_maximas = 1; los trabajos se pierden al reemplazarla) o firestore (varias instancias)."
+  type        = string
+  default     = "sqlite"
 
   validation {
-    condition     = contains(["ninguna", "conector", "directa"], var.red_p2.modo) && contains(["ALL_TRAFFIC", "PRIVATE_RANGES_ONLY"], var.red_p2.salida)
-    error_message = "red_p2: modo ninguna, conector o directa; salida ALL_TRAFFIC o PRIVATE_RANGES_ONLY."
+    condition     = contains(["firestore", "sqlite"], var.registro_trabajos)
+    error_message = "registro_trabajos: firestore o sqlite."
   }
 }
 
-variable "proteccion_borrado_jobs" {
-  description = "Protección contra borrado de los jobs creados por este módulo."
+variable "crear_firestore" {
+  description = "Con registro_trabajos = firestore, crea la base de Firestore. Con false, la base ya existe con el nombre de base_firestore."
+  type        = bool
+  default     = true
+}
+
+variable "base_firestore" {
+  description = "Base de Firestore del registro de trabajos (RAD_SERVICIO_BASE_FIRESTORE). Vacío: <prefijo>-<ambiente>-servicio."
+  type        = string
+  default     = ""
+}
+
+variable "bucket_servicio" {
+  description = "Bucket de las solicitudes y resultados de la API (RAD_SERVICIO_BUCKET). Vacío: <bucket_documentos>-servicio."
+  type        = string
+  default     = ""
+}
+
+variable "proteccion_borrado_servicio" {
+  description = "Protección contra borrado del servicio."
   type        = bool
   default     = true
 }
 
 variable "cuentas_despliegue" {
-  description = "Miembros que despliegan los jobs (p. ej. la identidad del release): reciben iam.serviceAccountUser sobre las cuentas de P1 y P2."
+  description = "Miembros que despliegan el servicio (la identidad del despliegue): reciben iam.serviceAccountUser sobre su cuenta."
   type        = list(string)
   default     = []
-}
-
-# ----------------------------------------------------------------------------- Cloud Scheduler
-
-variable "crear_disparadores" {
-  description = "Crea los disparadores y el permiso de ejecución sobre los jobs. Los jobs deben existir."
-  type        = bool
-  default     = true
-}
-
-variable "programacion_p1" {
-  description = "Programación (cron) del disparador de P1."
-  type        = string
-  default     = "*/5 * * * *"
-}
-
-variable "programacion_p2" {
-  description = "Programación (cron) del disparador de P2."
-  type        = string
-  default     = "*/2 * * * *"
-}
-
-variable "zona_horaria" {
-  description = "Zona horaria de los disparadores."
-  type        = string
-  default     = "Etc/UTC"
-}
-
-variable "disparadores_pausados" {
-  description = "Crea o deja los disparadores en pausa."
-  type        = bool
-  default     = false
 }

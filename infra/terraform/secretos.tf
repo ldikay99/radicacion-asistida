@@ -17,12 +17,12 @@ resource "google_secret_manager_secret" "secreto" {
 }
 
 resource "google_secret_manager_secret_iam_member" "acceso" {
-  for_each = local.acceso_secretos
+  for_each = local.secretos
 
   project   = var.proyecto
-  secret_id = google_secret_manager_secret.secreto[each.value.variable].secret_id
+  secret_id = google_secret_manager_secret.secreto[each.key].secret_id
   role      = "roles/secretmanager.secretAccessor"
-  member    = google_service_account.job[each.value.job].member
+  member    = google_service_account.servicio.member
 }
 
 # Autoritativo para secretmanager.googleapis.com en el proyecto, igual que google_project_iam_audit_config.storage.

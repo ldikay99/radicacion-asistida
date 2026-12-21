@@ -9,7 +9,7 @@
 
 <p align="center">
   <img alt="Python 3.12" src="https://img.shields.io/badge/Python-3.12-173748">
-  <img alt="Google Cloud Run Jobs" src="https://img.shields.io/badge/Google%20Cloud-Run%20Jobs-173748">
+  <img alt="Google Cloud Run" src="https://img.shields.io/badge/Google%20Cloud-Run%20Service-173748">
   <img alt="BigQuery" src="https://img.shields.io/badge/BigQuery-base%20de%20conocimiento-173748">
   <img alt="OCR local" src="https://img.shields.io/badge/OCR-Tesseract%20local-FF7500">
   <img alt="Licencias permisivas" src="https://img.shields.io/badge/dependencias-licencias%20permisivas-FF7500">
@@ -38,21 +38,22 @@
 | **Reclasificaciones de PQRD** pendientes | Las toma de la réplica de SGDEA, en solo lectura, las analiza como cualquier solicitud y **propone aprobarlas o rechazarlas**. La decisión la toma el radicador en SGDEA. |
 | **Formulario web** | Llega ya radicado. El sistema lo consulta en la réplica para que un correo con el mismo pedido no se radique otra vez, y la interfaz muestra lo que les falta o no cuadra. |
 
-Otros sistemas pueden usar la misma lectura y el mismo análisis por un servicio HTTP opcional, que entrega la propuesta y no radica ([`docs/servicio.md`](docs/servicio.md)).
+Otros sistemas pueden enviar sus propias solicitudes por la API y reciben la propuesta, sin radicar ([`docs/servicio.md`](docs/servicio.md#solicitudes-de-otros-sistemas)).
 
 ## Cómo funciona
 
 ![Flujo general](docs/diagramas/flujo_general.svg)
 
-Una sola imagen ejecuta tres procesos, elegidos con `RAD_JOB`:
+Un solo microservicio (Cloud Run Service) que arranca solo y trabaja en tiempo real:
 
-| `RAD_JOB` | Proceso |
+| Parte | Qué hace |
 |---|---|
-| `p1` | **Recepción y lectura** (Cloud Run Job): reclama los mensajes y las reclasificaciones, deduplica, valida la seguridad de los anexos, lee y extrae datos por reglas con su cita. No consulta a la IA ni radica. |
-| `p2` | **Análisis y radicación** (Cloud Run Job): pide a la IA la clasificación y los datos, valida, calcula la confianza, asigna el área por reglas y radica por API, envía al formulario de validación o deja la propuesta de la reclasificación. También atiende pendientes y concilia. |
-| `servicio` | **Servicio HTTP** opcional: lectura y análisis para otros sistemas, con avance en vivo. |
+| **Recepción y lectura** | Lee el buzón cada pocos segundos, reclama cada correo, deduplica, valida la seguridad de los anexos, los lee (OCR en procesos aislados) y extrae datos por reglas con su cita. |
+| **Análisis y radicación** | Pide a la IA la clasificación y los datos, valida, calcula la confianza, asigna el área por reglas y radica por API, envía al formulario de validación o deja la propuesta de la reclasificación. |
+| **Pendientes** | Radicaciones aplazadas, verificación en la réplica, anexos por subir, reenvíos al formulario, conciliación, reclasificaciones de PQRD y formulario web, como tareas periódicas. |
+| **API** | Las personas, desde otros sistemas, consultan los casos, piden procesar o reprocesar, cierran sin radicar, radican lo confirmado y cambian los interruptores, con permiso por operación y auditoría. Otros sistemas envían solicitudes y siguen su avance en vivo. |
 
-P1 y P2 son independientes y se coordinan por los estados de la base de conocimiento. Detalle en [`docs/arquitectura.md`](docs/arquitectura.md).
+Varias instancias se coordinan por candados en la base de conocimiento: una sola recibe y una sola analiza a la vez, y ningún correo ni caso se toma dos veces. Detalle en [`docs/arquitectura.md`](docs/arquitectura.md) y [`docs/servicio.md`](docs/servicio.md).
 
 ## Garantías
 
@@ -90,9 +91,10 @@ Con `RAD_AMBIENTE=local` (por defecto) se usan SQLite, disco y servicios de SGDE
 
 ```bash
 python muestras/generar_muestras.py                 # solicitudes sintéticas en muestras/
-python -m radicacion.app.cli procesar               # job P1 y luego job P2 sobre muestras/
+python -m radicacion.app.cli procesar               # recepción y luego análisis sobre muestras/
 python -m radicacion.app.cli bandeja                # casos enviados al formulario de validación
 python -m radicacion.app.cli estado <solicitud_id>  # caso completo
+RAD_AMBIENTE=local RAD_FLUJO=true RAD_DIR_ENTRADA=muestras python -m radicacion.servicio   # el microservicio
 RAD_AMBIENTE=local python -m demo                   # interfaz web en http://localhost:8080
 ```
 
@@ -116,12 +118,12 @@ Carpetas de pruebas en [`docs/estructura.md`](docs/estructura.md#pruebas) y banc
 |---|---|
 | [Arquitectura](docs/arquitectura.md) | Canales, lectura, estados del caso, deduplicación, resolución de campos y conciliación |
 | [Estructura](docs/estructura.md) | Carpetas, capas, módulos y dónde va un cambio |
-| [Servicio](docs/servicio.md) | Endpoints HTTP del servicio y de la interfaz web |
+| [Servicio](docs/servicio.md) | Flujo, operaciones de la API, permisos, salud y apagado, y endpoints de la interfaz web |
 | [Modelo de datos](docs/modelo_datos.md) | Tablas, datos personales, volumen, costo, retención y esquema |
 | [Integración con SGDEA](docs/integracion_sgdea.md) | Servicios de SGDEA, contratos, restricciones y réplica en BigQuery |
 | [Seguridad](docs/seguridad.md) | Amenazas, validación de anexos, firmas, defensa de la IA y auditoría |
 | [Configuración](docs/configuracion.md) | Variables de entorno, parámetros de negocio y catálogos |
-| [Despliegue](docs/despliegue.md) | Integración continua, recursos de Google Cloud, permisos, secretos y red |
+| [Despliegue](docs/despliegue.md) | El Cloud Run Service, integración continua, recursos de Google Cloud, permisos, secretos y red |
 | [Operación](docs/operacion.md) | Línea de comandos, registros, alertas, consultas y evaluación de calidad |
 | [Interfaz web](demo/README.md) | Arranque, pantallas, pestañas, buzones e interruptores |
 

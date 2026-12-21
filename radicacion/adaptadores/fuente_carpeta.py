@@ -49,6 +49,22 @@ class FuenteCarpeta:
             yield replace(mensaje, reintentos=reintentos)
             entregados += 1
 
+    def obtener(self, id_externo: str) -> MensajeEntrada | None:
+        for archivo in self._archivos():
+            mensaje = self._mensaje(archivo)
+            if mensaje.id_externo != id_externo:
+                continue
+            with self._lock:
+                if id_externo in self._procesadas() or id_externo in self._reclamados:
+                    return None
+                self._ubicaciones[id_externo] = archivo
+            return mensaje
+        return None
+
+    def comprobar(self) -> None:
+        if not self.dir.is_dir():
+            raise FileNotFoundError("carpeta de entrada")
+
     def reclamar(self, mensaje: MensajeEntrada) -> MensajeEntrada | None:
         with self._lock:
             if mensaje.id_externo in self._procesadas() or mensaje.id_externo in self._reclamados:

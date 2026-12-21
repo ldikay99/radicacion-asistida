@@ -26,7 +26,7 @@ _REINTENTABLES = {429, 500, 502, 503, 504}
 _CONFLICTO = frozenset({409, 412})
 _INTENTOS_ESCRITURA = 3
 _TAMANO_PAGINA = 50
-_SELECT = "id,categories,conversationId,lastModifiedDateTime,receivedDateTime"
+_SELECT = "id,categories,conversationId,lastModifiedDateTime,receivedDateTime,from,subject"
 _MOTIVO_VALIDO = re.compile(r"[^A-Za-z0-9_.-]")
 
 ETIQUETAS = {
@@ -138,8 +138,10 @@ class FuenteGraph:
     """Implementa `FuenteRecepcion` sobre una carpeta del buzón, en orden de llegada."""
 
     def __init__(self, cfg: ConfigGraph, cliente: httpx.Client | None = None, dormir=time.sleep,
-                 reloj: Callable[[], datetime] = lambda: datetime.now(timezone.utc)) -> None:
+                 reloj: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+                 mover: Callable[[], bool] = lambda: True) -> None:
         self._cfg = cfg
+        self._puede_mover = mover
         self._http = cliente or httpx.Client(timeout=cfg.timeout_s)
         self._dormir = dormir
         self._reloj = reloj
@@ -172,6 +174,16 @@ class FuenteGraph:
                     return
             reiniciar = entregas_en_pagina and self._cfg.carpeta_procesadas
             url = inicio if reiniciar else pagina.get("@odata.nextLink")
+
+    def obtener(self, id_externo: str) -> MensajeEntrada | None:
+        mensaje_id = self._id(id_externo)
+        r = self._pedir("GET", f"{self._ruta(mensaje_id)}?$select={_SELECT}", aceptar=frozenset({404}))
+        if r.status_code == 404:
+            return None
+        return self._candidato({**r.json(), "id": mensaje_id}, reubicar=False)
+
+    def comprobar(self) -> None:
+        self._pedir("GET", f"/users/{self._buzon}/mailFolders/{quote(self._cfg.carpeta_entrada)}?$select=id")
 
     def reclamar(self, mensaje: MensajeEntrada) -> MensajeEntrada | None:
         """Escribe EN-PROCESO con If-Match. None si otro proceso lo cambió o si agotó los reclamos."""
@@ -244,15 +256,15 @@ class FuenteGraph:
                 break
         else:
             return None
-        if cierre.ingreso is None or not self._cfg.carpeta_procesadas:
+        if cierre.ingreso is None or not self._cfg.carpeta_procesadas or not self._puede_mover():
             return mensaje.id_externo
         return self._mover(mensaje_id)
 
-    def _candidato(self, item: dict) -> MensajeEntrada | None:
+    def _candidato(self, item: dict, reubicar: bool = True) -> MensajeEntrada | None:
         marcas = tuple(item.get("categories") or ())
         desenlace = self.categorias.desenlace(marcas)
         if desenlace:
-            if desenlace != "revision" and self._cfg.carpeta_procesadas:
+            if reubicar and desenlace != "revision" and self._cfg.carpeta_procesadas and self._puede_mover():
                 self._reubicar(item["id"])
             return None
         reclamos = self.categorias.contador(marcas, "en_proceso")
@@ -261,7 +273,9 @@ class FuenteGraph:
         return MensajeEntrada(id_externo=PREFIJO_ID + item["id"], hilo=item.get("conversationId"),
                               recibido_en=_momento(item.get("receivedDateTime")),
                               version=item.get("@odata.etag"), marcas=marcas, reclamos=reclamos,
-                              reintentos=self.categorias.contador(marcas, "reintento"))
+                              reintentos=self.categorias.contador(marcas, "reintento"),
+                              remitente=((item.get("from") or {}).get("emailAddress") or {}).get("address"),
+                              asunto=item.get("subject"))
 
     def _propio(self, marcas: list[str], mensaje: MensajeEntrada) -> bool:
         if self.categorias.desenlace(marcas):

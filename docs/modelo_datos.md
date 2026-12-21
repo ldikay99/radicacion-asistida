@@ -8,7 +8,7 @@ Fuente de verdad: `infra/bigquery/esquema.sql`, `infra/bigquery/retencion.sql`, 
 
 | Motor | Tipo | Dónde | Por qué |
 |---|---|---|---|
-| **BigQuery** (GoogleSQL) | Relacional analítico, administrado por Google y sin versión que mantener | Jobs en Google Cloud | Los jobs trabajan por lotes; guarda historial y auditoría sin servidor que operar, y sirve para reportes |
+| **BigQuery** (GoogleSQL) | Relacional analítico, administrado por Google y sin versión que mantener | El servicio en Google Cloud | El servicio trabaja por vueltas cortas; guarda historial y auditoría sin servidor que operar, y sirve para reportes |
 | **SQLite 3**, con FTS5; la versión que trae Python | Relacional, en un archivo | Ambiente local, pruebas, interfaz web y servicio de una sola instancia | No requiere instalación ni nube |
 | **Firestore**, modo nativo | Documentos, no relacional | Servicio con varias instancias | Muchos pedidos a la vez sobre una misma solicitud: cada cambio se escribe solo si el documento sigue como se leyó |
 
@@ -121,8 +121,8 @@ Fuente: [`diagramas/ciclo_de_datos.mmd`](diagramas/ciclo_de_datos.mmd).
 | 11. Pendientes | P2 | `casos` | Lista por estado y escribe con `MERGE` condicionado por versión |
 | 12. Conciliación | P2 | `casos` · SGDEA | Lista los vencidos; consulta SGDEA; `MERGE` condicionado por versión |
 | Transversal | P1 y P2 | `eventos_auditoria` | Inserta un evento por decisión |
-| Transversal | P1 y P2 | `candados_corrida` | `UPDATE` de la fila del job al iniciar, cada tercio de la vigencia y al terminar |
-| Transversal | Negocio · P2 | `parametros_negocio` | El negocio inserta; P2 lee los valores vigentes al usarlos y los conserva 300 s en el proceso |
+| Transversal | P1 y P2 | `candados_corrida` | `UPDATE` de la fila de la etapa al tomar el turno, cada tercio de la vigencia y al soltarlo |
+| Transversal | Negocio · servicio | `parametros_negocio` | El negocio inserta, y el servicio cuando una persona cambia un interruptor; el servicio lee los valores vigentes y los conserva 30 s |
 
 ## Convenciones comunes
 
@@ -135,9 +135,9 @@ Fuente: [`diagramas/ciclo_de_datos.mmd`](diagramas/ciclo_de_datos.mmd).
 - **Escritura de contenido.** `insert_rows_json` (streaming), solo agregar; cada fila lleva un `row_id` (sha256) para la deduplicación de BigQuery, que es de mejor esfuerzo. La lectura toma la última versión con `QUALIFY ROW_NUMBER()`. No hay `UPDATE` ni `DELETE` sobre esas tablas en la operación normal. El streaming se cobra: con más volumen, la alternativa es la Storage Write API o las cargas por lotes.
 - **Escritura de estado.** `MERGE` parametrizado sobre una partición (`solicitudes`, `cola_analisis`, `casos`); `UPDATE` condicionado en `candados_corrida`.
 - **Seguridad del SQL.** Solo consultas parametrizadas; los nombres de proyecto, dataset y tabla se validan antes de llegar al SQL (`identificadores.py`).
-- **Nombres y coherencia.** El dataset es `RAD_DATASET_BIGQUERY`; los nombres de tabla salen solo de `radicacion/base_conocimiento/tablas.py`. La prueba `tests/unit/test_esquema_coherente.py` ejecuta los adaptadores contra un cliente falso y comprueba que cada columna que escriben o consultan existe en `esquema.sql` con su tipo, que cada columna del esquema se usa y que la base local lleva los mismos nombres. Las únicas columnas que la aplicación no usa son `parametros_negocio.usuario` y `parametros_negocio.motivo`, que diligencia el negocio.
-- **Tope y etiquetas de costo.** Toda consulta de los jobs (base de conocimiento, auditoría y parámetros) pasa por `EjecutorBigQuery` (`consultas_bigquery.py`): lleva `maximum_bytes_billed` (`RAD_BIGQUERY_MAX_BYTES`, 1 GiB por omisión) y las etiquetas `job` (`p1`, `p2` o `carga`), `fase` (`recepcion`, `relectura`, `analisis`, `pendientes`, `conciliacion`, `candado` o `general`) y `consulta` (operación del adaptador: `contenido`, `caso`, `guardar_caso`, `cola`, `referencias`, …). La consulta de costo por etiqueta está en [`operacion.md`](operacion.md#costo-por-job-fase-y-consulta).
-- **Exclusión.** Cada job corre con un candado ([`candados_corrida`](#candados_corrida)), así cada tabla recibe las escrituras de una sola ejecución por job. Dentro de P1 el paralelismo es interno (`RAD_CONCURRENCIA_RECEPCION`, 1 por omisión) y los mensajes de un mismo hilo nunca se atienden a la vez. Un conflicto de escritura concurrente de BigQuery (`could not serialize access`, `concurrent update`) se trata como falla transitoria: el mensaje o el caso queda para la siguiente corrida.
+- **Nombres y coherencia.** El dataset es `RAD_DATASET_BIGQUERY`; los nombres de tabla salen solo de `radicacion/base_conocimiento/tablas.py`. La prueba `tests/unit/test_esquema_coherente.py` ejecuta los adaptadores contra un cliente falso y comprueba que cada columna que escriben o consultan existe en `esquema.sql` con su tipo, que cada columna del esquema se usa y que la base local lleva los mismos nombres. `parametros_negocio.usuario` y `parametros_negocio.motivo` solo los escribe el cambio de un interruptor desde la API; la aplicación no los lee.
+- **Tope y etiquetas de costo.** Toda consulta del servicio (base de conocimiento, auditoría y parámetros) pasa por `EjecutorBigQuery` (`consultas_bigquery.py`): lleva `maximum_bytes_billed` (`RAD_BIGQUERY_MAX_BYTES`, 1 GiB por omisión) y las etiquetas `job` (`p1`, `p2` o `carga`), `fase` (`recepcion`, `relectura`, `analisis`, `pendientes`, `conciliacion`, `candado` o `general`) y `consulta` (operación del adaptador: `contenido`, `caso`, `guardar_caso`, `cola`, `referencias`, …). La consulta de costo por etiqueta está en [`operacion.md`](operacion.md#costo-por-job-fase-y-consulta).
+- **Exclusión.** Cada etapa corre con un candado ([`candados_corrida`](#candados_corrida)), así cada tabla recibe las escrituras de una sola instancia por etapa. Dentro de P1 el paralelismo es interno (`RAD_CONCURRENCIA_RECEPCION`, 1 por omisión) y los mensajes de un mismo hilo nunca se atienden a la vez. Un conflicto de escritura concurrente de BigQuery (`could not serialize access`, `concurrent update`) se trata como falla transitoria: el mensaje o el caso queda para la vuelta siguiente.
 
 ## Tablas
 
@@ -189,7 +189,7 @@ El HTML original del cuerpo (`cuerpo_html`) solo sirve a la validación de segur
 
 **Escritura:** `MERGE` sin condición de versión (gana la última escritura). Una solicitud la escribe solo P1, que corre en exclusión; las escrituras de complementos y del estado de lectura de los anexos se serializan dentro del proceso.
 
-**Datos personales:** sí, en `datos` (remitente y su nombre visible, asunto, cuerpo, campos del formulario y nombres de los anexos). Protección: policy tag `dato_personal_sensible`, acceso solo a las cuentas de servicio de los jobs, lectura siempre acotada a una solicitud; la IA no consulta BigQuery.
+**Datos personales:** sí, en `datos` (remitente y su nombre visible, asunto, cuerpo, campos del formulario y nombres de los anexos). Protección: policy tag `dato_personal_sensible`, acceso solo a la cuenta del servicio, lectura siempre acotada a una solicitud; la IA no consulta BigQuery.
 
 ### `fragmentos`
 
@@ -374,7 +374,7 @@ Estructura de `datos` (`Caso`):
 
 **Escritura y concurrencia:** `MERGE` condicionado por versión: actualiza solo si `datos.version` guardada es la esperada (con versión 0 también inserta). Cada escritura sube la versión; si no se aplica, la operación se considera un conflicto y no se escribe. Antes de trabajar un caso, P2 lo reclama (`reclamado_por`, `reclamado_hasta`) con la misma condición: dos corridas traslapadas nunca trabajan el mismo caso, y un reclamo vencido se puede retomar.
 
-**Huella del documento.** Permite encontrar otros casos con conciliación pendiente del mismo afectado (`conciliaciones_pendientes_por_documento`) sin guardar ni consultar el documento en claro. Es un HMAC-SHA256 con la llave `RAD_LLAVE_SEUDONIMO` (Secret Manager, 32 bytes o más, solo para P2): sin la llave no se puede recalcular a partir de un número de documento. La calcula solo la aplicación (`BaseConocimientoBigQuery.huella_documento`), en cada escritura del caso. Si cambia la llave, las huellas de los casos con conciliación pendiente se recalculan con P2 detenido y la llave nueva configurada: `gcloud run jobs execute JOB_P2 --region="$REGION" --wait --args="python,-m,radicacion.app.cli,recalcular-huellas"` (imprime los casos actualizados; se puede repetir).
+**Huella del documento.** Permite encontrar otros casos con conciliación pendiente del mismo afectado (`conciliaciones_pendientes_por_documento`) sin guardar ni consultar el documento en claro. Es un HMAC-SHA256 con la llave `RAD_LLAVE_SEUDONIMO` (Secret Manager, 32 bytes o más, solo para P2): sin la llave no se puede recalcular a partir de un número de documento. La calcula solo la aplicación (`BaseConocimientoBigQuery.huella_documento`), en cada escritura del caso. Si cambia la llave, las huellas de los casos con conciliación pendiente se recalculan con el servicio detenido y la llave nueva configurada: `python -m radicacion.app.cli recalcular-huellas` con la imagen, la cuenta y la configuración del servicio (imprime los casos actualizados; se puede repetir).
 
 **Datos personales:** sí. En `datos`: valores y citas de la sugerencia y de la validación (documentos, nombres, contacto, ubicación, género, fecha de nacimiento cuando vienen de la fuente institucional), valores finales y usuario de la conciliación (`dato_personal_sensible`). `huella_documento` es un seudónimo (`seudonimo`). Lectura por caso; los listados no leen el JSON.
 
@@ -471,15 +471,15 @@ Estructura de `datos` (`Caso`):
 
 **Propósito.** Parámetros de negocio ajustables sin despliegue, con historial: cada cambio es una fila con autor y motivo.
 
-**Escribe:** el negocio, con su usuario (inserción manual). **Lee:** P2, al usar un parámetro, con una vigencia de 300 s en el proceso (P1 no los usa).
+**Escribe:** el negocio, con su usuario (inserción manual), y el servicio cuando una persona cambia un interruptor con la API ([`servicio.md`](servicio.md#interruptores)). **Lee:** el servicio, con una vigencia de 30 s en el proceso.
 
 | Columna | Tipo | Obligatoria | Descripción |
 |---|---|---|---|
-| `nombre` | STRING | Sí | `umbral_confianza`, `asignacion_automatica_activa` o `dias_maximos_conciliacion` (rangos y valores por defecto en [`configuracion.md`](configuracion.md#parámetros-de-negocio)) |
+| `nombre` | STRING | Sí | `umbral_confianza`, `asignacion_automatica_activa`, `dias_maximos_conciliacion`, `proceso_automatico`, `radicar_activo` o `mover_correos` (rangos y valores por defecto en [`configuracion.md`](configuracion.md#parámetros-de-negocio)) |
 | `valor` | JSON | Sí | Número o booleano |
 | `vigente_desde` | TIMESTAMP | Sí | Desde cuándo rige |
-| `usuario` | STRING | Sí | Quién hizo el cambio (registro del negocio; la aplicación no lo lee) |
-| `motivo` | STRING | Sí | Por qué (registro del negocio; la aplicación no lo lee) |
+| `usuario` | STRING | Sí | Quién hizo el cambio; desde la API, `<sistema>/<persona>` (la aplicación no lo lee) |
+| `motivo` | STRING | Sí | Por qué, con los datos personales enmascarados si viene de la API (la aplicación no lo lee) |
 
 **Llave lógica:** `nombre, vigente_desde`. El valor vigente de cada parámetro es la fila más reciente con `vigente_desde <= ahora`. Un valor de tipo inválido o fuera de rango se descarta y se conserva el último válido.
 
@@ -553,7 +553,7 @@ Estructura de `datos` (`Caso`):
 | Referencias de recepción | 3 por solicitud (contenido, id externo e hilo) |
 | Eventos de auditoría | 15 por solicitud: 5 de P1, unos 7 del análisis y 3 de conciliación (supuesto) |
 | JSON de `solicitudes.datos` y de `casos.datos` | 20 KB cada uno (supuesto; depende del cuerpo y del número de campos) |
-| Programación | P1 cada 5 minutos (288 corridas por día) y P2 cada 2 minutos (720 corridas por día), todos los días |
+| Vueltas del servicio | Recepción y análisis cada 15 s (`RAD_RECEPCION_INTERVALO_S`: 5.760 vueltas por día cada una), pendientes y conciliación cada 300 s (288), parámetros cada 30 s (2.880) y renovación de cada candado cada 200 s (432), todos los días |
 | Tamaño de fila | Bytes lógicos de BigQuery: STRING = 2 + bytes UTF-8; INT64, FLOAT64, DATE y TIMESTAMP = 8; BOOL = 1 |
 
 ### Filas y tamaño por tabla
@@ -578,23 +578,22 @@ Estructura de `datos` (`Caso`):
 
 `solicitudes`, `cola_analisis` y `casos` no crecen con las actualizaciones (`MERGE`): una fila por solicitud. El volumen de BigQuery lo domina el vector de `fragmentos`.
 
-### Consultas por corrida
+### Consultas por vuelta
 
 BigQuery factura en demanda un mínimo de 10 MB por tabla referenciada en cada consulta. Con particiones pequeñas y lecturas acotadas a una solicitud, casi todas las consultas del sistema quedan en ese mínimo: el costo lo define el **número de consultas por tabla**, no el tamaño de los datos. Se usa como unidad **U = 10 MB por tabla referenciada**; para las sentencias DML se supone el mismo mínimo. Además, cada consulta tarda del orden de 1 a 2 s, así que el número de consultas también define la duración de un caso.
 
-**Costo fijo por corrida (aunque no haya trabajo):**
+**Costo fijo de las vueltas (aunque no haya trabajo):**
 
-| Job | Sentencias | Tablas y columnas | Particiones | Unidades |
+| Etapa | Sentencias | Tablas y columnas | Particiones | Unidades |
 |---|---|---|---|---|
-| P1 | `UPDATE` al tomar y al liberar el candado (más uno cada 400 s) | `candados_corrida` | Sin partición | 2 U |
-| P1 | Solicitudes por releer (partes sin leer por tiempo), si la corrida no se cortó | `solicitudes` (`solicitud_id`, `fecha_recepcion`, `relectura_pendiente`) | Ventana de 730 días | 1 U |
-| P2 | `UPDATE` al tomar y al liberar el candado | `candados_corrida` | Sin partición | 2 U |
-| P2 | Solicitudes por analizar | `cola_analisis` (`solicitud_id`, `fecha_recepcion`, `lectura_version`, `actualizado_en`) unida con `casos` (`solicitud_id`, `fecha_recepcion`, `lectura_evaluada`) | Ventana de 730 días | 2 U |
-| P2 | Pendientes: aplazados, radicados con adjuntos pendientes y formularios sin envío | `casos` (columnas de estado) | Ventana de 730 días, agrupada por estado | 3 U (+1 U por grupo con resultados, que lee `datos` de los casos listados) |
-| P2 | Casos por conciliar | `casos` (`solicitud_id`, `fecha_recepcion`, `conciliacion`, `proxima_conciliacion`) | Ventana de 730 días | 1 U |
-| P2 | Parámetros de negocio, cuando la corrida decide un caso o concilia | `parametros_negocio` | Sin partición | 0 o 1 U |
+| P1, cada vuelta | Solicitudes por releer (partes sin leer por tiempo) | `solicitudes` (`solicitud_id`, `fecha_recepcion`, `relectura_pendiente`) | Ventana de 730 días | 1 U |
+| P2, cada vuelta | Solicitudes por analizar | `cola_analisis` (`solicitud_id`, `fecha_recepcion`, `lectura_version`, `actualizado_en`) unida con `casos` (`solicitud_id`, `fecha_recepcion`, `lectura_evaluada`) | Ventana de 730 días | 2 U |
+| P2, cada vuelta de pendientes | Pendientes: aplazados, radicados con adjuntos pendientes y formularios sin envío | `casos` (columnas de estado) | Ventana de 730 días, agrupada por estado | 3 U (+1 U por grupo con resultados, que lee `datos` de los casos listados) |
+| P2, cada vuelta de pendientes | Casos por conciliar | `casos` (`solicitud_id`, `fecha_recepcion`, `conciliacion`, `proxima_conciliacion`) | Ventana de 730 días | 1 U |
+| P1 y P2 | `UPDATE` de renovación del candado | `candados_corrida` | Sin partición | 1 U cada una |
+| Servicio | Parámetros de negocio | `parametros_negocio` | Sin partición | 1 U |
 
-Fijo por día: P1 288 × 3 U ≈ 8,6 GB; P2 720 × 8 U ≈ 57,6 GB (hasta 64,8 GB con los parámetros).
+Fijo por día: vueltas 5.760 × 3 U ≈ 173 GB; pendientes 288 × 4 U ≈ 11,5 GB; candados 2 × 432 U ≈ 8,6 GB; parámetros 2.880 U ≈ 28,8 GB. En total ≈ 222 GB. La palanca es `RAD_RECEPCION_INTERVALO_S`: con 60 s, las vueltas bajan a ≈ 43 GB por día.
 
 **Por caso en el análisis de P2:**
 
@@ -603,6 +602,7 @@ Fijo por día: P1 288 × 3 U ≈ 8,6 GB; P2 720 × 8 U ≈ 57,6 GB (hasta 64,8 G
 | Reclamo, escrituras del caso y liberación | `casos` | 1 lectura y 4 o 5 `MERGE` (el caso escrito se relee de memoria) |
 | Solicitud, fragmentos con su vector, datos extraídos y lectura completa | `solicitudes`, `fragmentos`, `datos_extraidos`, `lecturas_completas` | 1 consulta |
 | Fragmentos citados por los datos de P1 y por la IA, padres y verificación de citas | `fragmentos` | En memoria |
+| Fragmento citado por la IA con un id que no es de la solicitud: se ubica su solicitud | `fragmentos` (`fragmento_id`, `solicitud_id`; ventana de 730 días, unos 50 bytes por fragmento: ≈ 0,7 GB con la ventana llena) | 0 o 1 |
 | Búsqueda híbrida (una consulta por campo y por trámite, con expansión y respaldo) | `fragmentos` | En memoria |
 | Motivos de anexos en cuarentena (solo con anexos bloqueados) | `eventos_auditoria` (ventana de 400 días) | 0 o 1 |
 | Ejemplos de clasificación, con `RAD_EJEMPLOS_CLASIFICACION=true`: lectura completa del índice la primera vez que la corrida clasifica; las búsquedas siguientes, en memoria | `ejemplos_clasificacion` | 1 por corrida (≈ 180 MB) |
@@ -630,14 +630,14 @@ En unidades: unas 10 U por caso (casos 6 U, contenido 4 U) → 360 × 100 MB ≈
 
 | Componente | Bytes facturados por día |
 |---|---|
-| Fijo (P1 y P2, también en días no hábiles) | ≈ 66 a 73 GB |
+| Fijo (vueltas del servicio, también en días no hábiles) | ≈ 222 GB |
 | P1 por solicitud | ≈ 36 GB |
 | P2 análisis | ≈ 36 GB |
 | P2 conciliación | ≈ 126 GB |
-| Ejemplos de clasificación (opcional) | hasta ≈ 65 GB (una lectura por corrida con casos; 360 corridas en el peor caso) |
-| **Total por día hábil** | **≈ 0,27 TB** |
+| Ejemplos de clasificación (opcional) | hasta ≈ 65 GB (una lectura por vuelta con casos; 360 vueltas en el peor caso) |
+| **Total por día hábil** | **≈ 0,42 TB** |
 
-El total lo dominan la conciliación y el costo fijo de las corridas de P2. Las palancas principales, en ese orden, son la frecuencia de P2 (cada 5 minutos en lugar de cada 2 baja el fijo de P2 de ≈ 58 GB a ≈ 23 GB por día) y el número de intentos de conciliación. Cuando la ventana de 730 días se llena, los listados de cola leen del orden de 10 a 20 MB cada uno (unos 181.000 casos × 70 a 85 bytes de columnas de estado); siguen cerca de la unidad.
+El total lo dominan el costo fijo de las vueltas y la conciliación. Las palancas principales, en ese orden, son el intervalo de las vueltas (`RAD_RECEPCION_INTERVALO_S`: con 60 s en lugar de 15 el fijo baja de ≈ 222 GB a ≈ 92 GB por día, a cambio de hasta un minuto de espera por correo) y el número de intentos de conciliación. Cuando la ventana de 730 días se llena, los listados de cola leen del orden de 10 a 20 MB cada uno (unos 181.000 casos × 70 a 85 bytes de columnas de estado); siguen cerca de la unidad.
 
 Las filas recién insertadas por streaming pasan un tiempo en el búfer de streaming antes de quedar en almacenamiento agrupado. P2 lee el contenido pocos minutos después de que P1 lo escribe; si la poda por agrupamiento no aplica a esas filas, la consulta de contenido de un caso puede leer los bloques de toda la partición del día (hasta unos 194 MB en lugar de 10 MB por tabla); es una sola consulta por caso. La consulta de costo por etiqueta de [`operacion.md`](operacion.md#costo-por-job-fase-y-consulta) muestra los bytes facturados por `consulta`.
 
@@ -645,9 +645,12 @@ Las filas recién insertadas por streaming pasan un tiempo en el búfer de strea
 
 ```text
 Bytes facturados por día  = Σ consultas y DML  max(bytes leídos, 10 MB × tablas referenciadas)
-                          ≈ 10 MB × [ N_P1 × 3 + N_P2 × 8 + S × 10 + S × 10 + S_f × I × 7 ]
+                          ≈ 10 MB × [ V × 3 + N_P × 4 + K + R + S × 10 + S × 10 + S_f × I × 7 ]
 
-  N_P1, N_P2  corridas por día de cada job (288 y 720 con la programación sugerida)
+  V           vueltas de recepción y análisis por día (86.400 / RAD_RECEPCION_INTERVALO_S: 5.760 con 15 s)
+  N_P         vueltas de pendientes por día (86.400 / RAD_PENDIENTES_INTERVALO_S: 288 con 300 s)
+  K           renovaciones de candados por día (864 con RAD_CANDADO_CORRIDA_S=600)
+  R           lecturas de parámetros por día (2.880)
   S           solicitudes del día (P1 por solicitud y P2 por caso)
   S_f         casos con conciliación (enviados al formulario o radicados con lectura del radicado final)
   I           intentos de conciliación por caso
@@ -718,3 +721,5 @@ Reglas de coherencia al fijar los plazos:
    El script crea el dataset, las quince tablas y las filas iniciales de `candados_corrida` (`p1` y `p2`). Se puede repetir: todas las sentencias son `IF NOT EXISTS` y las filas fijas se insertan solo si no existen.
 
 3. Aplicar fuera del script: policy tags sobre las columnas de la tabla de niveles de [Tablas](#tablas) (por cada tabla: `bq show --schema --format=prettyjson PROYECTO:DATASET.tabla > tabla.json`, agregar `"policyTags": {"names": ["<id del policy tag>"]}` a cada columna y `bq update PROYECTO:DATASET.tabla tabla.json`), permisos por cuenta de servicio ([`despliegue.md`](despliegue.md#cuentas-de-servicio-permisos-mínimos)), time travel del dataset y, cuando la entidad lo defina, la retención (`infra/bigquery/retencion.sql`).
+
+4. Cargar los índices opcionales con la cuenta de quien administra el dataset, antes de activarlos en P2: `cli cargar-ejemplos` si se usará `RAD_EJEMPLOS_CLASIFICACION=true` y `cli cargar-reclasificaciones` si se configura `RAD_REPLICA_SGDEA_PROYECTO` ([`operacion.md`](operacion.md#índice-de-ejemplos-de-clasificación)). `parametros_negocio` puede quedar vacía: rigen los valores por defecto.

@@ -1,7 +1,7 @@
 -- =============================================================================
 -- Vencimiento de particiones por tabla (retención). Los plazos los define la entidad (tabla de retención documental
 -- y concepto jurídico); el código no fija ninguno. Reemplazar cada variable por un número de días o por NULL
--- (sin vencimiento) y ejecutar con `bq query --location=<región del dataset>`; procedimiento y reglas de coherencia
+-- (sin vencimiento) y ejecutar con `bq query --use_legacy_sql=false --location=<región del dataset>`; procedimiento y reglas de coherencia
 -- en docs/modelo_datos.md (Retención). Se puede repetir: cada sentencia deja la opción en el valor indicado.
 -- Las siete tablas de una solicitud comparten la partición fecha_recepcion: deben llevar el mismo plazo.
 -- =============================================================================

@@ -38,6 +38,10 @@ class IAGemini:
         self._tokens_razonamiento = tokens_razonamiento
         self._cliente: Any = None
 
+    def comprobar(self) -> None:
+        genai, types = self._sdk()
+        self._obtener_cliente(genai, types).models.count_tokens(model=self.modelo, contents="comprobacion")
+
     def generar(self, instrucciones_sistema: str, contenido_usuario: str) -> str:
         genai, types = self._sdk()
         respuesta = self._pedir(

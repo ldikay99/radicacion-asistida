@@ -1,27 +1,140 @@
 # Servicio
 
-El mismo proceso de lectura y análisis, disponible para otros sistemas: reciben una solicitud por HTTP, la siguen en vivo y obtienen la propuesta de radicación. **El servicio no radica**: entrega la propuesta, y quien la recibe decide.
+Un solo proceso, `RAD_JOB=servicio`, que hace todo el trabajo de radicación asistida:
+
+- **Flujo del buzón (`RAD_FLUJO=true`):** lee el buzón cada `RAD_RECEPCION_INTERVALO_S` segundos y, por cada correo, lo recibe, valida su seguridad, lo lee (con OCR aislado cuando hace falta), lo analiza con la IA y, según el umbral de confianza y la radicación automática, lo radica en el gestor documental o lo envía al formulario de validación. Cada `RAD_PENDIENTES_INTERVALO_S` segundos atiende los pendientes: radicaciones aplazadas, verificación en la réplica, anexos por subir, reenvíos al formulario, conciliación, reclasificaciones de PQRD y radicados del formulario web.
+- **Operaciones sobre los casos del flujo:** consultarlos, procesar ya un correo, reprocesar un caso, cerrarlo sin radicar, radicar lo que una persona confirmó, los interruptores y las consultas a la réplica ([Casos del flujo](#casos-del-flujo)).
+- **Solicitudes de otros sistemas:** reciben una solicitud por HTTP, la siguen en vivo y obtienen la propuesta. **Estas no se radican**: quien la recibe decide ([Solicitudes de otros sistemas](#solicitudes-de-otros-sistemas)).
 
 ```bash
-RAD_AMBIENTE=local RAD_JOB=servicio python -m radicacion.app.ejecutar     # o python -m radicacion.servicio
+RAD_AMBIENTE=local RAD_FLUJO=true python -m radicacion.app.ejecutar     # RAD_JOB=servicio es el valor de la imagen
 ```
 
-Escucha en el puerto de `PORT` (por defecto, 8080). Sin claves configuradas solo atiende al propio equipo (`127.0.0.1`); fuera de `RAD_AMBIENTE=local` no arranca sin ellas. Con `RAD_AMBIENTE=local`, la descripción interactiva de la API queda en `/docs`. Configuración (claves, destinos, registro, retención) en [`configuracion.md`](configuracion.md).
+Escucha en el puerto de `PORT` (por defecto, 8080). Sin claves configuradas solo atiende al propio equipo (`127.0.0.1`); fuera de `RAD_AMBIENTE=local` no arranca sin ellas. Con `RAD_AMBIENTE=local`, la descripción interactiva de la API queda en `/docs`. Configuración en [`configuracion.md`](configuracion.md#variables-de-entorno) y despliegue en [`despliegue.md`](despliegue.md).
 
-## Operaciones
+## Claves y permisos
 
-Todas llevan `Authorization: Bearer <clave>` (la clave se compara por su sha256 con `RAD_SERVICIO_CLAVES`), y cada sistema solo ve sus propias solicitudes. Una solicitud o trabajo de otro sistema responde `404`.
+Toda operación, salvo `/salud` y `/listo`, lleva `Authorization: Bearer <clave>`. La clave se compara por su sha256 con `RAD_SERVICIO_CLAVES` (sistema → sha256 de su clave). Cada sistema tiene los permisos de `RAD_SERVICIO_PERMISOS`; un sistema sin entrada allí solo tiene `solicitudes`.
 
-| Operación | Para qué | Entrada | Salida |
+| Permiso | Permite |
+|---|---|
+| `solicitudes` | Enviar solicitudes, consultar las propias y su avance |
+| `casos.leer` | Listar y consultar casos, documentos, correos sin procesar, interruptores, consultas a la réplica y el avance de los trabajos del flujo |
+| `casos.procesar` | Procesar ya un correo, reprocesar un caso, reintentar una consulta a la réplica y cancelar un trabajo del flujo |
+| `casos.cerrar` | Cerrar un caso sin radicar |
+| `casos.radicar` | Radicar un caso confirmado por una persona |
+| `interruptores` | Encender o apagar los interruptores |
+
+Las operaciones que cambian algo llevan además `X-Persona`: quién la hace en el sistema que llama (hasta 120 letras, dígitos o `. @ + - _`). En la auditoría queda como `<sistema>/<persona>`.
+
+El servicio no tiene ingreso público ([despliegue](despliegue.md#acceso)): además de la clave, quien llama necesita el permiso de invocación de Cloud Run y estar en la red interna.
+
+## Casos del flujo
+
+Un caso es un correo del buzón, una reclasificación de PQRD o, en el servicio, una solicitud registrada en la base de conocimiento; se identifica por su `solicitud_id` (`sol_…`).
+
+| Método y ruta | Permiso | Entrada | Salida |
 |---|---|---|---|
-| `POST /v1/solicitudes` | Recibir una solicitud y ponerla en turno | `multipart/form-data` ([Recibir](#recibir)) y `Idempotency-Key` opcional | `202` con el estado del trabajo y `nuevo` |
-| `GET /v1/solicitudes/{id}` | Estado del último trabajo de la solicitud | | Estado del trabajo |
-| `GET /v1/solicitudes/{id}/resultado` | Última propuesta terminada, aunque haya un reproceso en curso | | `trabajo`, `solicitud`, `estado`, `error` y `resultado` |
-| `POST /v1/solicitudes/{id}/reprocesar` | Volver a leer y analizar | JSON `{"despues_de": "<último trabajo conocido>"}` (obligatorio) | `202` o `200` con el estado y `nuevo` |
-| `GET /v1/trabajos/{id}` | Estado de un trabajo | | Estado del trabajo |
-| `GET /v1/trabajos/{id}/eventos` | Avance en vivo | `Last-Event-ID` opcional | Server-Sent Events |
-| `POST /v1/trabajos/{id}/cancelar` | Detener un trabajo | | `200` con el estado |
-| `GET /salud` | Disponibilidad (sin clave; consulta el registro de trabajos) | | `{"estado": "disponible"}` |
+| `GET /v1/casos` | `casos.leer` | Consulta: `estado` (repetible, por defecto todos) y `limite` (1 a 500, 100) | Lista de [resúmenes](#resumen-de-un-caso), los que llevan más tiempo sin cambios primero |
+| `GET /v1/casos/{id}` | `casos.leer` | | [Detalle](#detalle-de-un-caso) |
+| `GET /v1/casos/{id}/documentos/{documento}` | `casos.leer` | `documento`: `cuerpo`, `campos` o el id del anexo | Cada página leída: `documento`, `pagina`, `lectura` (origen del texto, estado, confianza, si requiere revisión, giro), `texto` y `sospechoso` |
+| `GET /v1/casos/{id}/documentos/{anexo}/original` | `casos.leer` | | El archivo tal como llegó, como descarga (`application/octet-stream`). Los anexos en cuarentena no se entregan. Cada entrega queda en la auditoría |
+| `POST /v1/casos/{id}/reprocesar` | `casos.procesar` | JSON `{"despues_de": "<último trabajo conocido>"}` (opcional) y `X-Persona` | `202` o `200` con el [trabajo](#respuestas) y `nuevo` |
+| `POST /v1/casos/{id}/cerrar-sin-radicar` | `casos.cerrar` | JSON `{"motivo": "...", "categoria": "..."}` y `X-Persona` | Resumen del caso |
+| `POST /v1/casos/{id}/radicar` | `casos.radicar` | JSON `{"correcciones": {"campo": "valor" o null}}` y `X-Persona` | Resumen del caso, con `numero_radicado` |
+| `GET /v1/correos` | `casos.leer` | Consulta: `limite` (1 a 500, 50) | Correos del buzón sin procesar: `id`, `recibido_en`, `remitente`, `asunto` y `reintentos` |
+| `POST /v1/correos/procesar` | `casos.procesar` | JSON `{"correo": "<id>"}` y `X-Persona` | `202` o `200` con el trabajo y `nuevo` |
+| `GET /v1/interruptores` | `casos.leer` | | `{"automatico": bool, "radicar": bool, "mover": bool}` |
+| `PUT /v1/interruptores/{interruptor}` | `interruptores` | JSON `{"activo": bool, "motivo": "..."}` y `X-Persona` | Estado de los interruptores |
+| `GET /v1/replica/{consulta}` | `casos.leer` | `consulta`: `reclasificaciones` o `formulario_web` | `cargando`, `error`, `trabajo` y `resultado` de la última consulta terminada |
+| `POST /v1/replica/{consulta}/reintentar` | `casos.procesar` | `X-Persona` | `202` o `200` con el trabajo y `nuevo` |
+
+El avance de procesar, reprocesar y reintentar se sigue con las operaciones de [trabajos](#trabajos): `GET /v1/trabajos/{id}`, `GET /v1/trabajos/{id}/eventos` y `POST /v1/trabajos/{id}/cancelar`.
+
+### Procesar y reprocesar
+
+- **Procesar ya** toma enseguida un correo de `/v1/correos`, sin esperar la vuelta del flujo: lo reclama en el buzón, lo recibe, lo lee y lo analiza; según el caso y los interruptores, lo radica o lo envía al formulario. El mismo correo pedido otra vez devuelve el mismo trabajo, en curso o terminado. Si el flujo lo está procesando en ese momento, el trabajo falla con `correo_en_proceso`; si ya se había procesado, analiza la solicitud existente.
+- **Reprocesar** vuelve a analizar con la IA lo leído, aunque no haya información nueva. No aplica a un caso radicado, con asignación automática, por verificar o cerrado (`409`). Sin `despues_de`, si ya hubo un reproceso se devuelve ese; con el último trabajo conocido (`trabajo` del [detalle](#detalle-de-un-caso)) se lanza uno nuevo.
+- Cada caso se toma con su marca y su versión: un proceso de otra instancia o de otro hilo no lo mezcla. El avance de un trabajo solo trae los eventos de ese trabajo.
+
+### Cerrar sin radicar
+
+La persona confirma que el caso no corresponde a Medicina Laboral. `motivo` (hasta 500 caracteres) dice por qué y queda en la auditoría con los datos personales enmascarados; `categoria`, opcional, es una del catálogo `no_corresponde` (si no se da, se toma la de la IA cuando la propone). Solo aplica a un caso en el formulario de validación, sin radicar ni conciliar. Repetirlo devuelve el caso cerrado sin otro evento. No depende de ningún interruptor y nada va al gestor documental.
+
+### Radicar lo confirmado
+
+Una persona confirma un caso de revisión (en el formulario de validación) y, si hace falta, corrige datos:
+
+1. Cada corrección se valida con el validador del campo (formato, longitud, dígito de verificación, fecha no futura, municipio del departamento, códigos que el gestor documental acepta). Solo se corrigen los campos con código en el gestor documental, salvo el trámite y el tipo de solicitud. Un valor inválido responde `422` con el campo y el motivo; `null` deja el dato vacío.
+2. Antes de enviar, se busca en el gestor documental el radicado final del caso (conciliación): si una persona ya lo radicó allí, responde `409 ya_radicado_en_el_gestor`; si la consulta no responde o es ambigua, `409 gestor_sin_confirmar`.
+3. Con el interruptor `radicar` apagado no sale nada: `409 radicacion_apagada`.
+4. Lo corregido reemplaza lo sugerido (origen `persona`, confianza 1), el área se asigna con los datos finales y el caso se radica con la misma marca de referencia, la marca de envío en curso y la verificación en la réplica que la radicación automática. Si falta un dato obligatorio, `409 faltan_datos:<campos>`.
+
+Repetir el pedido devuelve el mismo número de radicado, sin otro envío. Pedidos simultáneos sobre el mismo caso: uno radica y los demás responden `409 caso_en_proceso` o el mismo número.
+
+### Interruptores
+
+**Arrancan apagados.** Un servicio recién desplegado, sin filas en `parametros_negocio`, lee y analiza todo y envía cada caso al formulario de validación, pero no crea ningún radicado ni mueve correos. Solo una persona autorizada los enciende, con `PUT /v1/interruptores/{interruptor}` (permiso `interruptores`) o con una fila en `parametros_negocio`.
+
+Se guardan en `parametros_negocio` (la fila lleva `usuario` y `motivo`) y rigen para todas las instancias en menos de 30 segundos. Cada cambio queda en la auditoría. Pedir el valor que ya tiene no registra nada.
+
+| Interruptor | Parámetro | Apagado (valor inicial) | Encendido |
+|---|---|---|---|
+| `automatico` | `proceso_automatico` | Ningún caso se radica sin revisión: todos van al formulario de validación con el motivo `asignacion_automatica_desactivada` | Un caso sin motivos de revisión que alcanza `umbral_confianza` se radica solo (si además `asignacion_automatica_activa` está en `true` y `radicar` encendido) |
+| `radicar` | `radicar_activo` | No se crea ningún radicado, ni de la ruta automática ni confirmado por una persona (`409 radicacion_apagada`). Un caso de la ruta automática queda `aplazada` con el motivo `radicacion_apagada` y se radica al encenderlo. Un radicado ya creado termina de subir sus anexos y lo incierto se sigue verificando | Los casos se radican en el gestor documental |
+| `mover` | `mover_correos` | El correo queda en la carpeta de entrada con su categoría de desenlace | Al cerrar un correo, se mueve a `RAD_CARPETA_PROCESADAS` |
+
+La lectura del buzón y el análisis no dependen de los interruptores: los controla `RAD_FLUJO`.
+
+### Consultas a la réplica
+
+| Consulta | Qué hace | Resultado |
+|---|---|---|
+| `reclasificaciones` | Recibe las reclasificaciones de PQRD pendientes de la réplica del gestor documental y las deja para análisis | `consultado_en`, `recibidas`, `solicitudes` y `propuestas` (las reclasificaciones con propuesta, en resumen) |
+| `formulario_web` | Trae los radicados del formulario web de los últimos `RAD_FORMULARIO_WEB_DIAS` días con lo que les falta, lo que no cuadra y los posibles repetidos | `consultado_en`, `dias`, `total` y `lista` |
+
+El flujo las pide cada `RAD_PENDIENTES_INTERVALO_S`; `reintentar` las pide ya. Corren como trabajos del registro: una sola a la vez en todas las instancias. Sin réplica configurada (`RAD_REPLICA_SGDEA_PROYECTO`), responden `404`.
+
+### Resumen de un caso
+
+`solicitud`, `referencia` (la marca que va en el radicado), `estado`, `estado_desde`, `tipo_gestion`, `subtipo`, `confianza` (ajustada), `motivos_revision`, `numero_radicado` (si está radicado) y `en_proceso` (si lo tiene tomado un proceso).
+
+### Detalle de un caso
+
+| Campos | Contenido |
+|---|---|
+| `solicitud_id`, `referencia`, `canal`, `recibido_en`, `asunto`, `estado`, `estado_desde`, `origen_decision` | El caso |
+| `tipo_gestion`, `subtipo`, `confianza_ia`, `confianza_ajustada`, `sugerencia_ia` | Clasificación |
+| `campos` | Cada dato con su valor, origen (`fuente`, `metodo`), documento, página y cita, validación, advertencias, confianza y opciones |
+| `porcentajes` | `datos` (datos listos sobre los que aplican), `tramite` (confianza de la IA al clasificar), `lectura` (calidad media de las páginas; el texto digital cuenta completo), `caso` (confianza del caso; vacía mientras falte un dato) y `umbral` |
+| `analisis` | Tipo, subtipo, confianza, justificación, discrepancias y evidencias de la IA |
+| `motivos_revision`, `datos_pendientes`, `observaciones`, `campos_senalados`, `advertencias` | Por qué va a revisión y qué falta |
+| `radicacion`, `cierre`, `conciliacion`, `propuesta` | Lo que pasó con el gestor documental, el cierre sin radicar, el radicado final y la propuesta de una reclasificación |
+| `anexos`, `documentos`, `documentos_en_espera` | Anexos con su estado de lectura, páginas leídas, cuarentena y si el original se puede descargar |
+| `historial` | Eventos de la auditoría del caso (etapa, acción, actor, momento y detalle sin datos personales en claro) |
+| `trabajo` | Último reproceso pedido, para `despues_de` |
+
+### Errores de los casos
+
+| Código | Cuándo |
+|---|---|
+| `403` | La clave no tiene el permiso de la operación |
+| `404` | El caso, el documento o el interruptor no existe; el original está en cuarentena; la réplica no está configurada |
+| `409` | La operación no aplica al estado del caso. `detail` es un código: `estado_<estado>`, `caso_en_proceso`, `por_verificar`, `ya_conciliado`, `ya_radicado_en_el_gestor`, `gestor_sin_confirmar`, `radicacion_apagada`, `faltan_datos:<campos>`, `categoria_desconocida` |
+| `422` | Falta `X-Persona` o no es válida, falta `motivo`, una corrección no es válida (`detail` con `campo` y `motivo`) o el cuerpo tiene campos desconocidos |
+
+Las demás respuestas (`401`, `413`, `429`, `500`) son las de la [tabla general](#respuestas).
+
+## Solicitudes de otros sistemas
+
+| Método y ruta | Permiso | Entrada | Salida |
+|---|---|---|---|
+| `POST /v1/solicitudes` | `solicitudes` | `multipart/form-data` ([Recibir](#recibir)) e `Idempotency-Key` opcional | `202` con el estado del trabajo y `nuevo` |
+| `GET /v1/solicitudes/{id}` | Dueño | | Estado del último trabajo de la solicitud |
+| `GET /v1/solicitudes/{id}/resultado` | Dueño | | Última propuesta terminada, aunque haya un reproceso en curso: `trabajo`, `solicitud`, `estado`, `error` y `resultado` |
+| `POST /v1/solicitudes/{id}/reprocesar` | `solicitudes` y dueño | JSON `{"despues_de": "<último trabajo conocido>"}` (obligatorio) | `202` o `200` con el estado y `nuevo` |
+
+Cada sistema solo ve sus propias solicitudes: una de otro sistema responde `404`. Se leen y analizan en una carpeta propia del trabajo, con los mismos componentes del flujo, pero sin salida al gestor documental: el resultado es una propuesta.
 
 ### Recibir
 
@@ -43,41 +156,7 @@ curl -H "Authorization: Bearer $CLAVE" -H "Idempotency-Key: correo-8841" \
 
 Límites: `remitente` 320 caracteres, `asunto` 1.000, `cuerpo` 2.000.000, `campos` 200 entradas e `Idempotency-Key` 255. `canal` es `correo`, `formulario_web`, `ventanilla` u `otro` (por defecto), y `recibido_en` lleva zona horaria. Los anexos de un correo van dentro de `mensaje`.
 
-### Respuestas
-
-Las operaciones sobre un trabajo devuelven su estado:
-
-| Campo | Contenido |
-|---|---|
-| `trabajo`, `solicitud` | Identificadores (`tra_…`, `sol_…`) |
-| `estado` | Ver la tabla de estados |
-| `antes` | Trabajos que van antes en el turno |
-| `intentos` | Veces que se ha tomado |
-| `creado_en`, `iniciado_en`, `terminado_en` | Segundos desde 1970 |
-| `error` | Motivo, si falló |
-| `entrega` | `pendiente`, `entregada` o `agotada`, si se pidió un destino |
-| `nuevo` | Solo al recibir o reprocesar: `false` si ya existía un trabajo para ese contenido |
-
-| Estado | Significado |
-|---|---|
-| `en_turno` | Espera ser tomado |
-| `en_proceso` | Se está leyendo y analizando |
-| `terminado` | Hay propuesta |
-| `fallido` | No se pudo procesar |
-| `cancelado` | Se detuvo con `cancelar` |
-| `reemplazado` | Llegó el mismo identificador con otro contenido |
-
-| Código | Cuándo |
-|---|---|
-| `202` | El trabajo está en turno o en proceso. `Location` lleva `/v1/trabajos/{id}` |
-| `200` | Consultas, `cancelar`, y recibir o reprocesar algo que ya había cerrado |
-| `401` | Clave ausente o inválida |
-| `404` | No existe, es de otro sistema o, en `/resultado`, todavía no hay propuesta |
-| `413` | La petición supera `RAD_TAMANO_MAXIMO_TOTAL_MB` (con el tamaño declarado o al leerla) |
-| `408` | El cuerpo de la petición llegó demasiado despacio (más de 30 s sin datos o más de 300 s en total) |
-| `429` | El sistema superó su cupo por minuto (300 envíos, 3.000 consultas) o sus 20 seguimientos abiertos; `Retry-After` dice cuándo reintentar |
-| `422` | Entrada inválida: sin `mensaje` ni `datos`, con ambos, anexos sueltos junto a `mensaje`, campos desconocidos, `prioridad` distinta de `persona` o `fondo`, `Idempotency-Key` de más de 255 caracteres, reproceso sin `despues_de`, destino sin configurar o más de `RAD_MAX_ANEXOS` anexos. La respuesta dice el campo y el motivo, nunca el valor enviado |
-| `500` | Falla inesperada: `{"detail": "error interno"}`, sin más datos |
+### Propuesta
 
 `/resultado` devuelve `trabajo`, `solicitud`, `estado`, `error` y `resultado`, con esta propuesta:
 
@@ -91,20 +170,77 @@ Las operaciones sobre un trabajo devuelven su estado:
 | `datos_pendientes`, `observaciones` | Lo que falta o se ajustó |
 | `anexos`, `documentos_en_espera` | Anexos con su estado de lectura, y los que impiden completar el caso |
 
-## Un proceso por solicitud
+### Enviar
 
-Pedir lo mismo varias veces nunca lanza el proceso más de una vez:
+Con `destino`, el resultado se envía por `POST` a la dirección configurada con ese nombre en `RAD_SERVICIO_DESTINOS`. Quien llama solo indica el nombre, nunca una dirección. El cuerpo es el mismo de `GET /v1/solicitudes/{id}/resultado`.
+
+| Encabezado | Contenido |
+|---|---|
+| `X-Radicacion-Entrega` | Identificador del trabajo. Se repite en los reintentos: sirve para descartar duplicados |
+| `X-Radicacion-Momento` | Segundos desde 1970 al enviar |
+| `X-Radicacion-Firma` | `sha256=` y el HMAC-SHA256 de `<momento>.<cuerpo>` con la llave compartida |
+
+Se entrega cuando el trabajo termina o falla, no cuando se cancela. Cada envío espera 20 segundos. Si la respuesta no es 2xx se repite a los 15 segundos, y la espera se duplica hasta una hora. Tras 12 intentos la entrega queda `agotada`, con la alerta `RAD-SERVICIO-ENTREGA-AGOTADA`, y el resultado sigue disponible para consulta.
+
+## Trabajos
+
+Procesar un correo, reprocesar un caso, consultar la réplica y atender una solicitud de otro sistema son trabajos del registro.
+
+| Método y ruta | Permiso | Salida |
+|---|---|---|
+| `GET /v1/trabajos/{id}` | Dueño de la solicitud, o `casos.leer` para los del flujo | Estado del trabajo |
+| `GET /v1/trabajos/{id}/eventos` | Igual | Avance en vivo (Server-Sent Events); `Last-Event-ID` opcional |
+| `POST /v1/trabajos/{id}/cancelar` | Dueño de la solicitud, o `casos.procesar` para los del flujo | `200` con el estado |
+
+Un trabajo que la clave no puede ver responde `404`, igual que uno que no existe.
+
+### Respuestas
+
+| Campo | Contenido |
+|---|---|
+| `trabajo`, `solicitud` | Identificadores. En un trabajo del flujo, `solicitud` es `correo:<id>`, `caso:<id>` o `replica:<consulta>` |
+| `estado` | Ver la tabla de estados |
+| `antes` | Trabajos que van antes en el turno |
+| `intentos` | Veces que se ha tomado |
+| `creado_en`, `iniciado_en`, `terminado_en` | Segundos desde 1970 |
+| `error` | Motivo, si falló (por ejemplo `correo_no_disponible`, `correo_en_proceso`, `correo_a_revision`, `replica_no_disponible`, `estado_<estado>`) |
+| `entrega` | `pendiente`, `entregada` o `agotada`, si se pidió un destino |
+| `nuevo` | Solo al pedir: `false` si ya existía un trabajo para lo mismo |
+
+| Estado | Significado |
+|---|---|
+| `en_turno` | Espera ser tomado |
+| `en_proceso` | Se está procesando |
+| `terminado` | Terminó |
+| `fallido` | No se pudo procesar |
+| `cancelado` | Se detuvo con `cancelar` |
+| `reemplazado` | Llegó el mismo identificador con otro contenido |
+
+| Código | Cuándo |
+|---|---|
+| `202` | El trabajo está en turno o en proceso. `Location` lleva `/v1/trabajos/{id}` |
+| `200` | Consultas, `cancelar`, y pedir algo que ya había cerrado |
+| `401` | Clave ausente o inválida |
+| `403` | La clave no tiene el permiso de la operación |
+| `404` | No existe, es de otro sistema o, en `/resultado`, todavía no hay propuesta |
+| `408` | El cuerpo de la petición llegó demasiado despacio (más de 30 s sin datos o más de 300 s en total) |
+| `413` | La petición supera `RAD_TAMANO_MAXIMO_TOTAL_MB` (con el tamaño declarado o al leerla) |
+| `422` | Entrada inválida. La respuesta dice el campo y el motivo, nunca el valor enviado |
+| `429` | El sistema superó su cupo por minuto (300 envíos y operaciones, 3.000 consultas) o sus 20 seguimientos abiertos; `Retry-After` dice cuándo reintentar |
+| `500` | Falla inesperada: `{"detail": "error interno"}`, sin más datos |
+
+### Un proceso por pedido
 
 | Situación | Respuesta |
 |---|---|
 | Ya está en turno o en proceso | El mismo trabajo, con `nuevo: false` |
-| Ya cerró: terminado, fallido o cancelado | Ese trabajo, con `nuevo: false`. Para repetirlo se usa `reprocesar` |
+| Ya cerró: terminado, fallido o cancelado | Ese trabajo, con `nuevo: false`. Para repetirlo se usa `reprocesar` o `reintentar` |
 | Mismo `Idempotency-Key` con otro contenido | El trabajo activo queda `reemplazado` y se crea uno con el contenido nuevo |
 | Reprocesar | El trabajo activo, si lo hay. Si no, uno nuevo, solo cuando `despues_de` es el último trabajo; si ya hay uno posterior, ese |
 
-Cada trabajo se toma con una marca única que se renueva mientras se procesa. Si el proceso se cae, la marca vence y otro lo retoma; el que la perdió no puede escribir avance ni publicar resultado. Al apagar el servicio, lo que estaba en curso vuelve al turno y se retoma al encender. Cada corrida trabaja en su propia carpeta, así que un reproceso no toca los demás casos ni el resultado anterior, que sigue disponible hasta que el nuevo termina bien.
+Cada trabajo se toma con una marca única que se renueva mientras se procesa. Si el proceso se cae, la marca vence y otro lo retoma; el que la perdió no puede escribir avance ni publicar resultado.
 
-## Avance en vivo
+### Avance en vivo
 
 `GET /v1/trabajos/{id}/eventos` responde con Server-Sent Events, uno por cada cosa que ocurre y en el momento en que ocurre. Cada evento lleva `momento` y un `id`, que se envía como `Last-Event-ID` para retomar después de un corte. Sin novedades, cada 15 segundos llega una señal de vida.
 
@@ -122,23 +258,48 @@ Cada trabajo se toma con una marca única que se renueva mientras se procesa. Si
 | `paso` | Decisión registrada en la auditoría |
 | `fin` | Terminó; lleva el estado del trabajo |
 
-## Enviar
+## Flujo del buzón
 
-Con `destino`, el resultado se envía por `POST` a la dirección configurada con ese nombre en `RAD_SERVICIO_DESTINOS`. Quien llama solo indica el nombre, nunca una dirección. El cuerpo es el mismo de `GET /v1/solicitudes/{id}/resultado`.
+Con `RAD_FLUJO=true`, al arrancar el servicio empiezan dos tareas, sin ninguna llamada externa:
 
-| Encabezado | Contenido |
+| Tarea | Candado | Cada vuelta | Cada `RAD_PENDIENTES_INTERVALO_S` |
+|---|---|---|---|
+| Recepción | `p1` | Reclama hasta `RAD_LOTE_RECEPCION` correos del buzón (`RAD_CONCURRENCIA_RECEPCION` a la vez), los valida, los lee y relee lo que quedó sin leer. Si recibió algo, despierta al análisis | Pide las consultas a la réplica |
+| Análisis | `p2` | Analiza las solicitudes listas: radica por API o envía al formulario | Pendientes (aplazadas, por verificar, anexos por subir, formularios sin enviar) y conciliación |
+
+- Cada tarea toma el candado de su etapa en `candados_corrida` (BigQuery; SQLite en local) y lo conserva mientras la instancia vive, renovándolo cada `RAD_CANDADO_CORRIDA_S`/3: en todas las instancias, una sola recibe y una sola analiza. Las demás esperan y la reemplazan si se apaga o si el candado vence sin renovarse.
+- Debajo del candado siguen las exclusiones de siempre: el reclamo de cada correo en el buzón (categoría con `If-Match`), la toma de cada caso con versión, la marca de envío en curso antes de radicar y la marca de referencia en el radicado. Ningún correo ni caso se toma dos veces y nada se radica dos veces.
+- Si la vuelta llenó el lote, la siguiente empieza enseguida; si no, espera `RAD_RECEPCION_INTERVALO_S`.
+- Una vuelta que falla queda en los registros (`RAD-SERVICIO-CICLO`) y en la auditoría (`servicio.flujo`, `tarea_interrumpida`, con la tarea y el tipo de error), y la tarea sigue en la vuelta siguiente.
+- Al terminar una vuelta con actividad se registra su resumen (`RAD-P1-RESUMEN` o `RAD-P2-RESUMEN`).
+
+**Sondeo y no notificaciones de cambio.** Las notificaciones de Microsoft Graph exigen una dirección pública que Microsoft llame sin identidad de Google: abrirían el servicio a internet. El sondeo cada 15 segundos da una espera de segundos, con unas 5.800 consultas al día al buzón, muy por debajo de los límites de Graph.
+
+## Salud y apagado
+
+| Ruta | Para qué | Responde |
+|---|---|---|
+| `GET /salud` | Vida del proceso (sonda de vida de Cloud Run) | `200 {"estado": "disponible"}` si el registro de trabajos responde y las tareas del flujo siguen vivas; `503 {"estado": "no_disponible"}` al apagarse o si una tarea se detuvo |
+| `GET /listo` | Si puede trabajar (sonda de arranque) | `200` o `503` con `estado` (`listo` o `no_listo`), `componentes` y `tareas` |
+
+`componentes`, cada uno `ok` o `falla`:
+
+| Componente | Cómo se sabe |
 |---|---|
-| `X-Radicacion-Entrega` | Identificador del trabajo. Se repite en los reintentos: sirve para descartar duplicados |
-| `X-Radicacion-Momento` | Segundos desde 1970 al enviar |
-| `X-Radicacion-Firma` | `sha256=` y el HMAC-SHA256 de `<momento>.<cuerpo>` con la llave compartida |
+| `registro` | Consulta al registro de trabajos |
+| `buzon` | El último listado del buzón respondió; si pasó más de un minuto, consulta la carpeta de entrada |
+| `base_conocimiento` | La última consulta del candado y del análisis respondió; si pasó más de un minuto, consulta la base |
+| `ia` | El circuito de la IA no está abierto y el modelo responde a un conteo de tokens, sin costo |
 
-Se entrega cuando el trabajo termina o falla, no cuando se cancela. Cada envío espera 20 segundos. Si la respuesta no es 2xx se repite a los 15 segundos, y la espera se duplica hasta una hora. Tras 12 intentos la entrega queda `agotada`, con la alerta `RAD-SERVICIO-ENTREGA-AGOTADA`, y el resultado sigue disponible para consulta.
+`tareas` dice, por tarea, si tiene el turno (`con_turno`), espera a otra instancia (`en_espera`) o se detuvo (`detenida`); si su última vuelta falló (`fallando`) y cuándo fueron su última vuelta y su última falla. Está `listo` si todos los componentes están `ok` y ninguna tarea está detenida ni fallando. No llevan datos de casos ni mensajes de error.
+
+**Apagado ordenado.** Al recibir `SIGTERM`, el servicio deja de tomar correos, casos y trabajos, y `/salud` y `/listo` responden `503`. Espera hasta 4 segundos a que termine lo que está en curso; lo que no alcanza lo devuelve: cada correo en lectura vuelve al buzón (como un aplazamiento, que otra instancia retoma enseguida), cada caso tomado se libera, los trabajos de la API vuelven al turno y se sueltan los candados. Lo que se cortara sin aviso (la instancia muere) lo retoma otra instancia cuando vence su marca: el candado a los `RAD_CANDADO_CORRIDA_S`, el correo a los 30 minutos, el caso a los 15 y el trabajo a los 60 segundos.
 
 ## Datos y retención
 
-Las solicitudes, el avance y los resultados contienen datos personales. Cada hora se borran los trabajos que cerraron hace más de `RAD_SERVICIO_RETENCION_DIAS` días, con su avance y su resultado, y las solicitudes de esa antigüedad que ya no tienen trabajos. Nunca se borra un trabajo activo.
+Las solicitudes, el avance y los resultados contienen datos personales. Cada hora se borran los trabajos que cerraron hace más de `RAD_SERVICIO_RETENCION_DIAS` días, con su avance y su resultado, y las solicitudes de esa antigüedad que ya no tienen trabajos. Nunca se borra un trabajo activo. Los casos del flujo quedan en la base de conocimiento ([`modelo_datos.md`](modelo_datos.md)).
 
-Dónde quedan depende de `RAD_SERVICIO_REGISTRO`:
+Dónde quedan los trabajos depende de `RAD_SERVICIO_REGISTRO`. El despliegue usa `sqlite` con una sola instancia: son trabajos pasajeros y, si la instancia se reinicia, se pierden y se vuelven a pedir; los casos no se pierden, están en la base de conocimiento. `firestore` queda para escalar a varias instancias.
 
 | | `sqlite` | `firestore` |
 |---|---|---|
@@ -147,9 +308,7 @@ Dónde quedan depende de `RAD_SERVICIO_REGISTRO`:
 | Instancias | Una; varios procesos del mismo equipo pueden compartirlo | Las que se necesiten |
 | Si la instancia se pierde | Se pierde lo guardado | Otra instancia retoma lo que estaba en curso |
 
-Con Firestore, cada cambio se escribe solo si el documento sigue como se leyó: ante pedidos simultáneos gana uno y los demás devuelven ese mismo trabajo. Cualquier instancia muestra el avance y el resultado de las demás.
-
-Al apagar una instancia, lo que tenía en curso vuelve al turno y no se publica nada incompleto. Si se cae sin avisar, otra lo retoma cuando vence la marca, a los 60 segundos. Tras 3 tomas sin cerrar, el trabajo queda `fallido` con `intentos_agotados`.
+Con Firestore, cada cambio se escribe solo si el documento sigue como se leyó: ante pedidos simultáneos gana uno y los demás devuelven ese mismo trabajo. Cualquier instancia muestra el avance y el resultado de las demás. Tras 3 tomas sin cerrar, el trabajo queda `fallido` con `intentos_agotados`.
 
 ### Archivos
 
@@ -158,7 +317,7 @@ En disco, dentro de `RAD_DIR_DATOS/servicio/archivos/`; en Cloud Storage, con la
 | Ruta | Contenido |
 |---|---|
 | `entradas/{solicitud}/{huella}.tar` | Lo recibido: `mensaje.eml`, o `solicitud.json` y `anexos/` |
-| `resultados/{trabajo}-{intento}.json` | La propuesta |
+| `resultados/{trabajo}-{intento}.json` | La propuesta o el resultado del trabajo del flujo |
 
 ### Tablas en SQLite
 
@@ -166,7 +325,7 @@ Los instantes son segundos desde 1970.
 
 | Tabla | Columnas | Llave e índices |
 |---|---|---|
-| `trabajos` | `id`, `clave` (solicitud), `huella`, `prioridad` (0 persona, 1 fondo), `estado`, `intentos`, `testigo`, `vence_en`, `creado_en`, `iniciado_en`, `terminado_en`, `error` | `id`. Único por `clave` entre los activos: impide dos trabajos a la vez de una solicitud. Índices por turno y por `clave` |
+| `trabajos` | `id`, `clave` (solicitud o trabajo del flujo), `huella`, `prioridad` (0 persona, 1 fondo), `estado`, `intentos`, `testigo`, `vence_en`, `creado_en`, `iniciado_en`, `terminado_en`, `error` | `id`. Único por `clave` entre los activos: impide dos trabajos a la vez de lo mismo. Índices por turno y por `clave` |
 | `eventos` | `trabajo_id`, `n`, `tipo`, `momento`, `datos` (JSON) | `trabajo_id`, `n` |
 | `solicitudes` | `id`, `cliente`, `huella`, `destino`, `recibida_en` | `id` |
 | `entregas` | `trabajo_id`, `destino`, `estado`, `intentos`, `proximo_en`, `error` | `trabajo_id` |
@@ -177,7 +336,7 @@ Los instantes son segundos desde 1970.
 |---|---|---|
 | `servicio_trabajos` | Identificador del trabajo | Los de `trabajos`, sin los vacíos. `turno` ordena la espera y solo existe en turno; `testigo` y `vence_en`, solo en proceso. `entrega` (destino, estado, intentos y error) y `entrega_en`, si hay destino |
 | `servicio_trabajos/{trabajo}/avance` | `{desde}-{parte}` | `desde`, `hasta` y `partes` del lote, y `datos`: los eventos en JSON comprimido, en partes de hasta 900.000 bytes |
-| `servicio_claves` | Huella de la solicitud | `clave` y `ultimo`, su último trabajo. El activo, si lo hay, siempre es ese |
+| `servicio_claves` | Huella de la clave | `clave` y `ultimo`, su último trabajo. El activo, si lo hay, siempre es ese |
 | `servicio_solicitudes` | Huella de la solicitud | `id`, `cliente`, `huella`, `destino` y `recibida_en` |
 
 No hay índices compuestos.

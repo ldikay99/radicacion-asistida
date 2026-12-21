@@ -14,11 +14,12 @@ from radicacion.dominio.modelos import (
     ahora,
 )
 from radicacion.puertos import SistemaRadicacion
-from radicacion.transversal.resiliencia import CircuitoAbierto
+from radicacion.transversal.resiliencia import CircuitoAbierto, RadicacionApagada
 
 log = logging.getLogger(__name__)
 
 MOTIVO_EN_CURSO = "radicacion_en_curso"
+MOTIVO_APAGADA = "radicacion_apagada"
 
 
 def ya_radicado(caso: Caso | None) -> bool:
@@ -91,4 +92,6 @@ def radicar(caso: Caso, solicitud: Solicitud, sgdea: SistemaRadicacion) -> Caso:
 
 
 def _motivo_excepcion(error: Exception) -> str:
+    if isinstance(error, RadicacionApagada):
+        return MOTIVO_APAGADA
     return "circuito_abierto" if isinstance(error, CircuitoAbierto) else "falla_inesperada"

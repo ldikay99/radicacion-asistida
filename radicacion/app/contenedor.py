@@ -57,21 +57,22 @@ REGISTROS_EMPRESAS: dict[str, tuple[str, str]] = {
 _LLAVE_LOCAL = b"huella-de-verificaciones-del-ambiente-local"
 
 
-def construir_p1(cfg: Config | None = None) -> ContenedorP1:
+def construir_p1(cfg: Config | None = None, parametros=None, infra=None) -> ContenedorP1:
     cfg = cfg or cargar()
     if cfg.ambiente == "local":
         from radicacion.adaptadores.fuente_carpeta import FuenteCarpeta
-        kb, almacen, auditoria = _locales(cfg)
+        kb, almacen, auditoria = infra or _locales(cfg)
         fuente = FuenteCarpeta(cfg.dir_entrada, max_reintentos=cfg.correo_max_reintentos)
         return _ensamblar_p1(cfg, fuente, kb, almacen, auditoria)
     from radicacion.adaptadores.fuente_graph import ConfigGraph, FuenteGraph
     _exigir(cfg, (*_PARAMETROS_GCP, *_PARAMETROS_P1))
-    kb, almacen, auditoria = _gcp(cfg, "p1")
-    return _ensamblar_p1(cfg, FuenteGraph(ConfigGraph.desde_config(cfg)), kb, almacen, auditoria)
+    kb, almacen, auditoria = infra or _gcp(cfg, "p1")
+    mover = (lambda: parametros.obtener("mover_correos")) if parametros is not None else (lambda: True)
+    return _ensamblar_p1(cfg, FuenteGraph(ConfigGraph.desde_config(cfg), mover=mover), kb, almacen, auditoria)
 
 
 def construir_p2(cfg: Config | None = None, parametros=None, *, formulario=None, sgdea=None,
-                 conciliacion=None) -> ContenedorP2:
+                 conciliacion=None, infra=None, interruptores: bool = False) -> ContenedorP2:
     cfg = cfg or cargar()
     if cfg.ambiente == "local":
         from radicacion.adaptadores.conciliacion_local import ConciliacionSimulada
@@ -80,26 +81,43 @@ def construir_p2(cfg: Config | None = None, parametros=None, *, formulario=None,
         from radicacion.adaptadores.sgdea_simulado import SGDEASimulado
         from radicacion.parametros import Parametros, ParametrosArchivo
 
-        kb, almacen, auditoria = _locales(cfg)
+        kb, almacen, auditoria = infra or _locales(cfg)
         return _ensamblar_p2(
             cfg, kb, almacen, auditoria, formulario=formulario or FormularioLocal(cfg.dir_datos),
             sgdea=sgdea or SGDEASimulado(), fuente_institucional=FuenteInstitucionalLocal(),
             conciliacion=conciliacion or ConciliacionSimulada(cfg.dir_datos / "sgdea_radicados.json"),
-            parametros=parametros or Parametros(ParametrosArchivo(cfg.dir_datos / "parametros.json"), ttl_s=5))
+            parametros=parametros or Parametros(ParametrosArchivo(cfg.dir_datos / "parametros.json"), ttl_s=5),
+            interruptores=interruptores)
 
     from radicacion.adaptadores.parametros_bigquery import ParametrosBigQuery
     from radicacion.parametros import Parametros
 
     _exigir(cfg, (*_PARAMETROS_GCP, *_PARAMETROS_P2, *_PARAMETROS_SGDEA))
     config_sgdea(cfg)
-    kb, almacen, auditoria = _gcp(cfg, "p2")
+    kb, almacen, auditoria = infra or _gcp(cfg, "p2")
     radicacion, fuente_institucional, consulta, formulario_sgdea = construir_sgdea(cfg, almacen, auditoria)
     return _ensamblar_p2(cfg, kb, almacen, auditoria, formulario=formulario or formulario_sgdea,
                          sgdea=sgdea or radicacion,
                          fuente_institucional=fuente_institucional, conciliacion=conciliacion or consulta,
                          parametros=parametros or Parametros(ParametrosBigQuery(
                              cfg.proyecto_gcp, cfg.dataset_bigquery, job="p2",
-                             max_bytes_facturados=cfg.bigquery_max_bytes)))
+                             max_bytes_facturados=cfg.bigquery_max_bytes)), interruptores=interruptores)
+
+
+def infraestructura(cfg: Config):
+    if cfg.ambiente == "local":
+        return _locales(cfg)
+    _exigir(cfg, (*_PARAMETROS_GCP, *_PARAMETROS_P2))
+    return _gcp(cfg, "p2")
+
+
+def parametros_de_negocio(cfg: Config, vigencia_s: float):
+    from radicacion.parametros import ParametrosArchivo, ParametrosServicio
+    if cfg.ambiente == "local":
+        return ParametrosServicio(ParametrosArchivo(cfg.dir_datos / "parametros.json"), ttl_s=vigencia_s)
+    from radicacion.adaptadores.parametros_bigquery import ParametrosBigQuery
+    return ParametrosServicio(ParametrosBigQuery(cfg.proyecto_gcp, cfg.dataset_bigquery, job="p2",
+                                         max_bytes_facturados=cfg.bigquery_max_bytes), ttl_s=vigencia_s)
 
 
 def _secreto(valor: SecretStr | None) -> str:
@@ -243,14 +261,18 @@ def construir_formulario_web(cfg: Config, job: str = "p1"):
 
 
 def _ensamblar_p2(cfg: Config, kb, almacen, auditoria, *, formulario, sgdea, fuente_institucional, conciliacion,
-                  parametros, ia=None, ejemplos=_SIN_DAR, reclasificaciones=_SIN_DAR) -> ContenedorP2:
-    from radicacion.adaptadores.protegidos import RadicacionProtegida
+                  parametros, ia=None, ejemplos=_SIN_DAR, reclasificaciones=_SIN_DAR,
+                  interruptores: bool = False) -> ContenedorP2:
+    from radicacion.adaptadores.protegidos import RadicacionConInterruptor, RadicacionProtegida
     from radicacion.p2_analisis.conciliacion import Conciliador
     from radicacion.p2_analisis.pipeline import ProyectoAnalisis
     from radicacion.reglas.motor import MotorReglas
 
     ia = ia if ia is not None else _ia(cfg)
-    p2 = ProyectoAnalisis(cfg, kb, ia, formulario, RadicacionProtegida(sgdea, _circuito(cfg, "sgdea")),
+    salida = RadicacionProtegida(sgdea, _circuito(cfg, "sgdea"))
+    if interruptores:
+        salida = RadicacionConInterruptor(salida, lambda: parametros.obtener("radicar_activo"))
+    p2 = ProyectoAnalisis(cfg, kb, ia, formulario, salida,
                           fuente_institucional, auditoria, MotorReglas(cfg.dir_catalogos), parametros=parametros,
                           leer_radicado_final=cfg.conciliar_automaticas and conciliacion.habilitada,
                           ejemplos=construir_ejemplos(cfg) if ejemplos is _SIN_DAR else ejemplos,

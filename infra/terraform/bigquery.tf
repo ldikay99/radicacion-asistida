@@ -66,14 +66,14 @@ resource "google_bigquery_job" "esquema" {
 
 # ----------------------------------------------------------------------------- permisos por tabla
 
-resource "google_bigquery_table_iam_member" "jobs" {
-  for_each = local.permisos_tablas_planos
+resource "google_bigquery_table_iam_member" "servicio" {
+  for_each = local.permisos_tablas
 
   project    = var.proyecto
   dataset_id = google_bigquery_dataset.conocimiento.dataset_id
-  table_id   = each.value.tabla
-  role       = google_project_iam_custom_role.rol[local.rol_tabla[each.value.rol]].id
-  member     = google_service_account.job[each.value.job].member
+  table_id   = each.key
+  role       = google_project_iam_custom_role.rol[local.rol_tabla[each.value]].id
+  member     = google_service_account.servicio.member
 
   depends_on = [google_bigquery_job.esquema]
 }

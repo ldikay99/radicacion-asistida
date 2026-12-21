@@ -92,6 +92,7 @@ _CLAVES_SIN_ENMASCARAR = {"numero_radicado", "regla_aplicada", "codigo_oficina",
 OBS_RADICADO_WEB = "radicado_web"
 EN_FORMULARIO = frozenset({EstadoSolicitud.ENVIADA_FORMULARIO, EstadoSolicitud.ESPERANDO_DOCUMENTO})
 CAUSA_CIERRE = MotivoRevision.NO_CORRESPONDE_AL_AREA.value
+FLUJO_NO_ACTIVO = "flujo_no_activo"
 _MOTIVO_POR_DESENLACE = {Desenlace.RECHAZO_DATO: MotivoRevision.RECHAZO_DATO_SGDEA,
                          Desenlace.RADICACION_AMBIGUA: MotivoRevision.RADICACION_AMBIGUA}
 
@@ -119,6 +120,7 @@ class ProyectoAnalisis:
                  reclasificaciones: EjemplosClasificacion | None = None,
                  radicados_web: RadicadosFormularioWeb | None = None) -> None:
         self._cfg = cfg
+        self._activos = cfg.tipos_activos
         self._parametros = parametros or Parametros(ParametrosFijos())
         self._kb = kb
         self._ia = ia
@@ -208,6 +210,7 @@ class ProyectoAnalisis:
         if ya_radicado(previo):
             return previo
         _exigir_confirmable(previo)
+        self._exigir_activo(previo)
         validas = reglas_correccion.validar(correcciones, previo)
         if not self._parametros.vigente("radicar_activo"):
             raise NoPermitido("radicacion_apagada")
@@ -223,6 +226,7 @@ class ProyectoAnalisis:
             faltan = sorted(c.campo for c in caso.validacion.campos if c.obligatorio and not c.valor)
             if faltan:
                 raise NoPermitido("faltan_datos:" + ",".join(faltan))
+            self._exigir_activo(caso)
             tipo, subtipo = formulario_radicador.clasificacion_final(caso)
             datos = {**formulario_radicador.datos_finales(caso),
                      **{c.campo: c.valor for c in caso.validacion.campos if c.campo in corregidos and c.valor}}
@@ -298,7 +302,8 @@ class ProyectoAnalisis:
                       datos_pendientes=validacion.datos_pendientes, observaciones=validacion.observaciones)
         motivos = motivos_radicador(validacion, sugerencia, self._parametros,
                                     _hallazgos_seguridad(solicitud, fragmentos),
-                                    duplicado=bool(solicitud.duplicado_de), ia_no_disponible=ia_no_disponible)
+                                    duplicado=bool(solicitud.duplicado_de), ia_no_disponible=ia_no_disponible,
+                                    activos=self._activos)
         if documentos_solo_por_enlace(solicitud) and MotivoRevision.DOCUMENTOS_SOLO_POR_ENLACE.value not in motivos:
             motivos.append(MotivoRevision.DOCUMENTOS_SOLO_POR_ENLACE.value)
         if anexos_sin_lectura_completa(solicitud):
@@ -474,7 +479,7 @@ class ProyectoAnalisis:
         referencia = referencia_solicitud(caso.solicitud_id)
         try:
             self._formulario.enviar(caso, solicitud, formulario_radicador.armar_resumen(
-                caso, solicitud, self._catalogo, referencia))
+                caso, solicitud, self._catalogo, referencia, self._activos))
         except Exception as error:
             return self._envio_fallido(caso, error)
         momento = ahora()
@@ -509,6 +514,9 @@ class ProyectoAnalisis:
         return caso
 
     def _asignar_y_radicar(self, caso: Caso, solicitud: Solicitud) -> Caso:
+        tipo = formulario_radicador.clasificacion_final(caso)[0]
+        if tipo not in self._activos and not ya_radicado(caso) and not por_verificar(caso):
+            return self._flujo_no_activo(caso, solicitud, tipo)
         if caso.asignacion is None:
             tipo, subtipo = formulario_radicador.clasificacion_final(caso)
             caso.asignacion = self._motor.asignar(tipo, subtipo, formulario_radicador.datos_finales(caso),
@@ -522,6 +530,17 @@ class ProyectoAnalisis:
         if not trabajo_pendiente(caso):
             return caso
         return self._radicar(caso, solicitud)
+
+    def _exigir_activo(self, caso: Caso) -> None:
+        if formulario_radicador.clasificacion_final(caso)[0] not in self._activos:
+            raise NoPermitido(FLUJO_NO_ACTIVO)
+
+    def _flujo_no_activo(self, caso: Caso, solicitud: Solicitud, tipo: TipoGestion) -> Caso:
+        self._auditar(caso.solicitud_id, "p2.radicacion", "omitida_flujo_no_activo", tipo_gestion=tipo.value)
+        causa = MotivoRevision.NO_CORRESPONDE_AL_AREA.value
+        caso.motivos_revision = [causa, *(m for m in caso.motivos_revision if m != causa)]
+        caso.origen_decision = OrigenDecision.RADICADOR
+        return self._enviar_a_radicador(caso, solicitud, self._kb.lectura_completa(caso.solicitud_id))
 
     def _radicar(self, caso: Caso, solicitud: Solicitud) -> Caso:
         previo, estado_previo = caso.radicacion, caso.estado
@@ -657,7 +676,8 @@ class ProyectoAnalisis:
                 raise CierreNoPermitido("categoria_desconocida")
             return TipoGestion.NO_CORRESPONDE, categoria
         s = caso.sugerencia
-        return (s.tipo_gestion, s.subtipo) if no_corresponde_al_area(s) or subtipo_sin_uso(s) else (None, None)
+        return (s.tipo_gestion, s.subtipo) if no_corresponde_al_area(s, self._activos) or subtipo_sin_uso(s) \
+            else (None, None)
 
     def _registrar_complemento(self, caso: Caso) -> Caso:
         r = caso.radicacion

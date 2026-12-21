@@ -36,7 +36,8 @@ def valores_sugeridos(caso: Caso) -> dict[str, str]:
     return {c.campo: c.valor for c in caso.validacion.campos if c.valor is not None}
 
 
-def armar_resumen(caso: Caso, solicitud: Solicitud | None, catalogo: Catalogo, referencia: str) -> dict:
+def armar_resumen(caso: Caso, solicitud: Solicitud | None, catalogo: Catalogo, referencia: str,
+                  activos: frozenset[TipoGestion] = frozenset({TipoGestion.MEDICINA_LABORAL})) -> dict:
     """Lo que ve el radicador: referencia de la solicitud (debe quedar en el texto del radicado)."""
     tipo, subtipo = clasificacion_final(caso)
     validacion = caso.validacion or ResultadoValidacion(valido=False)
@@ -67,7 +68,7 @@ def armar_resumen(caso: Caso, solicitud: Solicitud | None, catalogo: Catalogo, r
                     "lectura": a.lectura.value if a.lectura else None} for a in (solicitud.anexos if solicitud else [])],
         "documentos_en_espera": [a.id for a in (solicitud.anexos if solicitud and espera else [])
                                  if a.lectura in _LECTURA_EN_ESPERA and not a.bloqueado],
-        "opciones": _opciones(catalogo),
+        "opciones": _opciones(catalogo, activos),
     }
 
 
@@ -86,8 +87,8 @@ def _campo_resumen(c: EstadoCampo, catalogo: Catalogo) -> dict:
     }
 
 
-def _opciones(catalogo: Catalogo) -> dict:
-    tipos = dict(catalogo.tipos)
+def _opciones(catalogo: Catalogo, activos: frozenset[TipoGestion]) -> dict:
+    tipos = {t: d for t, d in catalogo.tipos.items() if t in activos}
     if catalogo.no_corresponde is not None:
         tipos[TipoGestion.NO_CORRESPONDE] = catalogo.no_corresponde
     return {

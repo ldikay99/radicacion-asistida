@@ -81,6 +81,9 @@ def formulario_web(motor: Motor) -> dict | None:
     return f.estado() if f is not None else None
 
 
+CONSULTAS = ("reclasificaciones", "formulario_web")
+
+
 def _consulta(motor: Motor, cual: str):
     return {"reclasificaciones": motor.reclasificaciones, "formulario_web": getattr(motor, "formulario_web", None)}.get(cual)
 
@@ -358,6 +361,8 @@ def crear_manejador(motor: Motor, umbral: float, ia_real: bool, aviso: str | Non
                 elif len(partes) == 3 and partes[:2] == ["api", "reintentar"] and _consulta(motor, partes[2]):
                     _consulta(motor, partes[2]).reintentar()
                     self._json(pendientes_pqrd(motor) if partes[2] == "reclasificaciones" else formulario_web(motor))
+                elif len(partes) == 3 and partes[:2] == ["api", "reintentar"] and partes[2] in CONSULTAS:
+                    self._json({"error": "flujo no activo"}, 404)
                 elif len(partes) == 3 and partes[:2] == ["api", "llaves"]:
                     consulta = parse_qs(url.query)
                     encender = consulta.get("activa", [""])[0] == "si"

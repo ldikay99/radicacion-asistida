@@ -20,7 +20,7 @@ from radicacion.adaptadores.sgdea_radicacion import (
     motivos_bloqueo_desde_auditoria,
 )
 from radicacion.campos.sgdea import cargar_catalogo_sgdea
-from radicacion.dominio.modelos import Desenlace, EstadoSolicitud, ResultadoRadicacion
+from radicacion.dominio.modelos import Desenlace, EstadoSolicitud, ResultadoRadicacion, TipoGestion
 from radicacion.p2_analisis.radicador import clasificacion_final, datos_finales
 
 ENVIANDO, RADICADO, POR_VERIFICAR, SIN_RADICAR = "enviando", "radicado", "por_verificar", "sin_radicar"
@@ -169,13 +169,16 @@ def desde_configuracion(cfg, llaves: Llaves, dir_trabajo: Path) -> RadicacionRea
         config = config_sgdea(cfg)
     except ConfiguracionIncompleta:
         return None
-    return RadicacionReal(llaves, Registro(dir_trabajo / "radicaciones.json"), config, cfg.sgdea_usuario_creador)
+    return RadicacionReal(llaves, Registro(dir_trabajo / "radicaciones.json"), config, cfg.sgdea_usuario_creador,
+                          activos=cfg.tipos_activos)
 
 
 class RadicacionReal:
     def __init__(self, llaves: Llaves, registro: Registro, config: ConfigSGDEA, usuario_creador: int, *,
-                 transporte: httpx.BaseTransport | None = None) -> None:
+                 transporte: httpx.BaseTransport | None = None,
+                 activos: frozenset[TipoGestion] = frozenset({TipoGestion.MEDICINA_LABORAL})) -> None:
         self.registro = registro
+        self._activos = activos
         self._usuario = usuario_creador
         self._catalogo = cargar_catalogo_sgdea()
         rutas = self._catalogo.rutas
@@ -195,6 +198,8 @@ class RadicacionReal:
             raise NoSeRadica("Este correo se cerró sin radicar: no corresponde a Medicina Laboral.")
         caso = caso.model_copy(deep=True)
         corregidos = aplicar(caso, ediciones or {})
+        if clasificacion_final(caso)[0] not in self._activos:
+            raise NoSeRadica("Flujo no activo: este correo no es de Medicina Laboral y no se radica.")
         if caso.asignacion is None or corregidos:
             tipo, subtipo = clasificacion_final(caso)
             texto = "\n".join(f.texto for f in e.kb.fragmentos(solicitud_id) if not f.sospechoso)
@@ -202,7 +207,7 @@ class RadicacionReal:
                                                if c.campo in corregidos and c.valor}}
             caso.asignacion = asignar(tipo, subtipo, datos, texto)
         conector = RadicacionSGDEA(self._cliente, e.almacen, e.catalogo, ParametrosRadicacion(self._usuario),
-                                   motivos_bloqueo=motivos_bloqueo_desde_auditoria(e.auditoria))
+                                   motivos_bloqueo=motivos_bloqueo_desde_auditoria(e.auditoria), activos=self._activos)
         self._salida.empezar()
         previo = self.registro.apartar(caso_id, huella)
         caso.radicacion = ResultadoRadicacion.model_validate(previo["resultado"]) \

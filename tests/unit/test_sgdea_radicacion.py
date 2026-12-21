@@ -206,7 +206,8 @@ def test_tipo_de_documento_sin_codigo_sgdea_va_al_formulario_con_motivo(tmp_path
 def test_tipo_de_gestion_sin_tramite_sgdea_no_se_envia(tmp_path):
     servidor = SGDEAFalso()
     a = almacen(tmp_path)
-    resultado = radicacion(servidor, a).radicar(caso(tipo=TipoGestion.PQRD, subtipo="peticion"), solicitud(a))
+    conector = radicacion(servidor, a, activos=frozenset({TipoGestion.MEDICINA_LABORAL, TipoGestion.TUTELA}))
+    resultado = conector.radicar(caso(tipo=TipoGestion.TUTELA, subtipo="fallo"), solicitud(a))
     assert resultado.desenlace == Desenlace.RECHAZO_DATO
     assert resultado.rechazos[0].motivo == "tramite_sin_radicacion_sgdea" and servidor.llamadas == []
 

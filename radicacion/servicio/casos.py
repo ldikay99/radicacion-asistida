@@ -8,7 +8,7 @@ from dataclasses import asdict
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
-from radicacion.dominio.modelos import Caso, EstadoSolicitud, EventoAuditoria, Solicitud, referencia_solicitud
+from radicacion.dominio.modelos import Canal, Caso, EstadoSolicitud, EventoAuditoria, Solicitud, referencia_solicitud
 from radicacion.p2_analisis.pipeline import NoPermitido
 from radicacion.p2_analisis.radicacion import cerrado_sin_radicar, por_verificar, ya_radicado
 from radicacion.p2_analisis.radicador import armar_resumen
@@ -23,6 +23,7 @@ from radicacion.servicio.trabajos import Archivos, Trabajo
 CORREO, CASO, REPLICA = "correo:", "caso:", "replica:"
 RECLASIFICACIONES, FORMULARIO_WEB = "reclasificaciones", "formulario_web"
 CONSULTAS_REPLICA = (RECLASIFICACIONES, FORMULARIO_WEB)
+CANAL_DE_LA_CONSULTA = {RECLASIFICACIONES: Canal.RECLASIFICACION_PQRD, FORMULARIO_WEB: Canal.FORMULARIO_WEB}
 _SIN_EXPONER = ("opciones",)
 
 
@@ -231,6 +232,8 @@ class Casos:
                 "lista": [_plano(asdict(r)) for r in radicados]}
 
     def _replica(self, nombre: str):
+        if nombre in CANAL_DE_LA_CONSULTA and not self.cfg.revision_activa(nombre):
+            return None
         if nombre == RECLASIFICACIONES:
             return self.flujo.p1.reclasificaciones
         if nombre == FORMULARIO_WEB:

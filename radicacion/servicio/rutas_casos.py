@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from radicacion.dominio.modelos import EstadoSolicitud
 from radicacion.p2_analisis.correcciones import CorreccionNoValida
-from radicacion.p2_analisis.pipeline import NoPermitido
+from radicacion.p2_analisis.pipeline import FLUJO_NO_ACTIVO, NoPermitido
 from radicacion.parametros import INTERRUPTORES, ParametrosSoloLectura
 from radicacion.servicio.api import CERRAR, INTERRUPTORES as PERMISO_INTERRUPTORES, LEER, PROCESAR, RADICAR
 from radicacion.servicio.casos import CASO, CONSULTAS_REPLICA, CORREO, REPLICA
@@ -71,6 +71,8 @@ def agregar_rutas(api: FastAPI, servicio, autorizado: Callable[[str, Any], Calla
         return {**servicio.estado(trabajo), "nuevo": nuevo}
 
     def rechazo(error: NoPermitido) -> HTTPException:
+        if str(error) == FLUJO_NO_ACTIVO:
+            return HTTPException(403, "flujo no activo: el tipo de gestión de este caso no se radica")
         return HTTPException(404 if str(error) == "caso_inexistente" else 409, str(error))
 
     def solicitud_valida(solicitud_id: str) -> str:
@@ -191,6 +193,8 @@ def agregar_rutas(api: FastAPI, servicio, autorizado: Callable[[str, Any], Calla
         return en_turno(trabajo, nuevo, respuesta)
 
     def _consulta(consulta: str) -> str:
+        if consulta in CONSULTAS_REPLICA and not servicio.cfg.revision_activa(consulta):
+            raise HTTPException(404, f"flujo no activo: la consulta {consulta} no está habilitada")
         if consulta not in CONSULTAS_REPLICA or consulta not in casos.consultas:
             raise HTTPException(404, "la consulta no existe o la réplica no está configurada")
         return f"{REPLICA}{consulta}"

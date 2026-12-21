@@ -196,10 +196,11 @@ def cliente(servidor: SGDEAFalso, catalogo: CatalogoSGDEA | None = None, reloj: 
 
 
 def radicacion(servidor: SGDEAFalso, almacen: AlmacenDocumentosLocal, catalogo: CatalogoSGDEA | None = None,
-               motivos_bloqueo=None, **parametros) -> RadicacionSGDEA:
+               motivos_bloqueo=None, activos=frozenset({TipoGestion.MEDICINA_LABORAL}),
+               **parametros) -> RadicacionSGDEA:
     p = ParametrosRadicacion(**{"usuario_creador": 77, **parametros})
     return RadicacionSGDEA(cliente(servidor, catalogo), almacen, CATALOGO, p, codigos=codigos,
-                           motivos_bloqueo=motivos_bloqueo)
+                           motivos_bloqueo=motivos_bloqueo, activos=activos)
 
 
 def caso(valores: dict[str, str | None] | None = None, tipo: TipoGestion = TipoGestion.MEDICINA_LABORAL,

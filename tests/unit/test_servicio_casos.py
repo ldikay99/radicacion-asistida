@@ -6,12 +6,12 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from fastapi.testclient import TestClient
-from p2_apoyo import TEXTO_ML_CONTROVERSIA, registrar
+from p2_apoyo import TEXTO_ML_CONTROVERSIA, TEXTO_PQRD, registrar
 
 from radicacion.dominio.modelos import Anexo, Canal, EstadoSolicitud, Solicitud
 from radicacion.servicio.api import PERMISOS, Servicio, ServicioMalConfigurado, crear_api
 from radicacion.servicio.flujo import Flujo
-from tests.unit.test_servicio_api import _Falso
+from tests.unit.test_servicio_api import TODOS_LOS_FLUJOS, _Falso
 from tests.unit.test_servicio_flujo import _cfg, _correo, _hasta
 
 LECTURA, OPERACION = {"Authorization": "Bearer clave-lector"}, {"Authorization": "Bearer clave-operador"}
@@ -185,3 +185,40 @@ def test_un_original_en_cuarentena_no_se_entrega(operacion):
     detalle = {d["id"]: d["original"] for d in cliente.get(f"/v1/casos/{solicitud.id}", headers=LECTURA).json()["documentos"]}
     assert detalle == {sano.id: True, hostil.id: False}
     assert [(e.accion, e.actor) for e in c.auditoria.eventos(solicitud.id)] == [("original_entregado", "lector")]
+
+
+def test_un_caso_de_un_flujo_no_activo_se_ve_completo_y_no_se_radica(operacion):
+    cliente, servicio = operacion
+    c = servicio.flujo.p2
+    sid = registrar(c.kb, [TEXTO_PQRD])
+    assert c.p2.analizar(sid).motivos_revision[0] == "no_corresponde_al_area"
+    detalle = cliente.get(f"/v1/casos/{sid}", headers=LECTURA).json()
+    assert detalle["tipo_gestion"]["valor"] == "pqrd" and detalle["porcentajes"]["tramite"] >= 0.9
+    assert any(campo["valor"] for campo in detalle["campos"])
+    rechazo = cliente.post(f"/v1/casos/{sid}/radicar", json={}, headers={**OPERACION, **PERSONA})
+    assert rechazo.status_code == 403 and rechazo.json()["detail"].startswith("flujo no activo")
+    assert c.sgdea.llamadas == 0 and c.kb.obtener_caso(sid).estado == EstadoSolicitud.ENVIADA_FORMULARIO
+
+
+def test_con_solo_medicina_laboral_las_reclasificaciones_se_apagan_y_la_revision_web_sigue(tmp_path, monkeypatch):
+    consulta = "reclasificaciones"
+    import radicacion.adaptadores.fuente_formulario_web as web
+    import radicacion.adaptadores.fuente_reclasificaciones as reclasificaciones
+
+    monkeypatch.setattr(Flujo, "iniciar", lambda self: None)
+    monkeypatch.setattr(web, "FuenteFormularioWebSGDEA", lambda *a, **k: object())
+    monkeypatch.setattr(reclasificaciones, "FuenteReclasificacionesSGDEA", lambda *a, **k: object())
+
+    def servir(carpeta, **cambios):
+        carpeta.mkdir()
+        cfg = _cfg(carpeta, servicio_claves=_claves("operador"), servicio_permisos={"operador": PERMISOS},
+                   replica_sgdea_proyecto="replica-sintetica", **cambios)
+        return cfg, Servicio(cfg, procesador=_Falso())
+    cfg, servicio = servir(tmp_path / "solo_ml")
+    with TestClient(crear_api(cfg, servicio)) as cliente:
+        for metodo, ruta in (("get", f"/v1/replica/{consulta}"), ("post", f"/v1/replica/{consulta}/reintentar")):
+            r = getattr(cliente, metodo)(ruta, headers={**OPERACION, **PERSONA})
+            assert r.status_code == 404 and r.json()["detail"].startswith("flujo no activo")
+    assert servicio.casos.consultas == ("formulario_web",)
+    cfg, servicio = servir(tmp_path / "todos", flujos_activos=TODOS_LOS_FLUJOS)
+    assert consulta in servicio.casos.consultas

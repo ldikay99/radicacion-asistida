@@ -445,6 +445,8 @@ def crear_api(cfg: Config, servicio: Servicio | None = None) -> FastAPI:
         try:
             validados = None if datos is None else \
                 DatosSolicitud.model_validate_json(datos).model_dump(mode="json", exclude_none=True)
+            if validados is not None and mensaje is None and not cfg.canal_activo(validados["canal"]):
+                raise HTTPException(403, f"flujo no activo: el canal {validados['canal']} no está habilitado")
             recibida = servicio.solicitudes.guardar(
                 quien, mensaje=mensaje.file if mensaje else None, datos=validados,
                 anexos=[(a.filename, a.file) for a in anexos or []], id_externo=idempotency_key, destino=destino)

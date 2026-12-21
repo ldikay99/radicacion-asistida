@@ -51,6 +51,9 @@ class _Falso:
         self.vigente = vigente
 
 
+TODOS_LOS_FLUJOS = "medicina_laboral,pqrd,tutela,ente_control,notificacion_judicial,denuncia"
+
+
 def _cfg(tmp_path, **cambios) -> Config:
     return Config(dir_datos=tmp_path / "datos", proveedor_ocr="simulado", proveedor_ia="simulado", **cambios)
 
@@ -291,7 +294,7 @@ def test_nombres_de_anexo_seguros(recibido, limpio):
 
 def test_de_punta_a_punta_con_la_lectura_y_el_analisis_reales(servicio_en, tmp_path):
     """Dos solicitudes a la vez, cada una con su anexo: cada resultado trae lo suyo y ninguna se radica."""
-    cfg = _cfg(tmp_path)
+    cfg = _cfg(tmp_path, flujos_activos=TODOS_LOS_FLUJOS)
     with TestClient(crear_api(cfg)) as cliente:
         def recibir(n: int) -> dict:
             datos = {"canal": "formulario_web", "asunto": "Calificación", "cuerpo": "Solicito la calificación de PCL.",
@@ -371,3 +374,17 @@ def test_los_trabajos_comparten_la_ia_y_los_indices_de_historicos(tmp_path, monk
         with pytest.raises(Corte):
             procesador._procesar(tmp_path / f"corrida{n}")
     assert armados == [1] and recibidos[0] is recibidos[1] and "ia" in recibidos[0]
+
+
+@pytest.mark.parametrize("canal", ["formulario_web", "ventanilla", "otro"])
+def test_un_canal_de_un_flujo_no_activo_se_rechaza_sin_guardarse(tmp_path, canal):
+    datos = {"datos": json.dumps({"canal": canal, "asunto": "x", "cuerpo": "Solicito calificación."})}
+    falso = _Falso()
+    with TestClient(crear_api(_cfg(tmp_path), Servicio(_cfg(tmp_path), procesador=falso))) as cliente:
+        rechazada = cliente.post("/v1/solicitudes", data=datos)
+        correo = _enviar(cliente)
+    assert rechazada.status_code == 403 and rechazada.json()["detail"].startswith("flujo no activo")
+    assert correo.status_code == 202 and sum(falso.veces.values()) <= 1
+    todos = _cfg(tmp_path / "todos", flujos_activos=TODOS_LOS_FLUJOS)
+    with TestClient(crear_api(todos, Servicio(todos, procesador=_Falso()))) as cliente:
+        assert cliente.post("/v1/solicitudes", data=datos).status_code == 202

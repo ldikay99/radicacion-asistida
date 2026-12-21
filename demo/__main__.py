@@ -112,7 +112,8 @@ def main(argv: list[str] | None = None) -> int:
     if externos is not None and (replica := construir_reclasificaciones(cfg)) is not None:
         motor.reclasificaciones = Reclasificaciones(motor, replica, motor.dir / "reclasificaciones")
         motor.reclasificaciones.iniciar()
-    if externos is not None and (replica_web := construir_formulario_web(cfg)) is not None:
+    if externos is not None and cfg.revision_activa("formulario_web") and \
+            (replica_web := construir_formulario_web(cfg)) is not None:
         motor.formulario_web = FormularioWeb(motor, replica_web, dias=cfg.formulario_web_dias,
                                              usuario_web=cfg.formulario_web_usuario)
         motor.formulario_web.iniciar()

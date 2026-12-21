@@ -24,6 +24,8 @@ Todo corre en un solo microservicio (Cloud Run Service): P1 y P2 son dos tareas 
 | Formulario web | Réplica de SGDEA en BigQuery, solo lectura | Llega ya radicado: no se analiza ni se radica. Sirve para que un correo con el mismo pedido no se radique otra vez ([Formulario web](#formulario-web)) |
 | Servicio HTTP | Otros sistemas | Lectura y análisis con avance en vivo; entrega la propuesta y no radica ([`servicio.md`](servicio.md)) |
 
+`RAD_FLUJOS_ACTIVOS` decide qué tipos de gestión se radican y qué canales entran; por defecto, solo Medicina Laboral y el correo ([`configuracion.md`](configuracion.md#variables-de-entorno)).
+
 Las reglas que impiden radicar dos veces un mismo pedido, dentro de un canal y entre canales, están en [Un pedido, un radicado](#un-pedido-un-radicado).
 
 ## Secuencia

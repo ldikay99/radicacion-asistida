@@ -27,6 +27,7 @@ _LEGIBLES = frozenset({EstadoLecturaAnexo.LEIDO, EstadoLecturaAnexo.INCOMPLETO})
 SIN_ESPERA = frozenset({MotivoRevision.HALLAZGO_SEGURIDAD.value, MotivoRevision.DUPLICADO.value,
                         MotivoRevision.NO_CORRESPONDE_AL_AREA.value})
 SUBTIPO_SIN_USO = "otro"
+SOLO_MEDICINA_LABORAL = frozenset({TipoGestion.MEDICINA_LABORAL})
 _OBLIGAN_REVISION = (
     ("fuente:identidad_no_confirmada", MotivoRevision.IDENTIDAD_NO_CONFIRMADA),
     ("identidad_en_conflicto", MotivoRevision.IDENTIDAD_EN_CONFLICTO),
@@ -43,9 +44,10 @@ _OBLIGAN_REVISION = (
 
 def motivos_radicador(validacion: ResultadoValidacion, sugerencia: SugerenciaIA | None, parametros: Parametros,
                       hallazgos_seguridad: bool = False, *, duplicado: bool = False,
-                      ia_no_disponible: bool = False) -> list[str]:
+                      ia_no_disponible: bool = False,
+                      activos: frozenset[TipoGestion] = SOLO_MEDICINA_LABORAL) -> list[str]:
     motivos: list[MotivoRevision] = []
-    if no_corresponde_al_area(sugerencia):
+    if no_corresponde_al_area(sugerencia, activos):
         motivos.append(MotivoRevision.NO_CORRESPONDE_AL_AREA)
     elif subtipo_sin_uso(sugerencia):
         motivos.append(MotivoRevision.SUBTIPO_SIN_USO)
@@ -80,10 +82,11 @@ def motivos_radicador(validacion: ResultadoValidacion, sugerencia: SugerenciaIA 
     return [m.value for m in motivos]
 
 
-def no_corresponde_al_area(sugerencia: SugerenciaIA | None) -> bool:
+def no_corresponde_al_area(sugerencia: SugerenciaIA | None,
+                           activos: frozenset[TipoGestion] = SOLO_MEDICINA_LABORAL) -> bool:
     if sugerencia is None or sugerencia.tipo_gestion == TipoGestion.NO_DETERMINADO:
         return False
-    return sugerencia.tipo_gestion != TipoGestion.MEDICINA_LABORAL
+    return sugerencia.tipo_gestion not in activos
 
 
 def subtipo_sin_uso(sugerencia: SugerenciaIA | None) -> bool:

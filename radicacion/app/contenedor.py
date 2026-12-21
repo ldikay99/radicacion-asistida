@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pydantic import SecretStr
 
 from radicacion.config import IA_SIMULADA, IA_VERTEX, Config, cargar
+from radicacion.dominio.modelos import Canal
 
 log = logging.getLogger(__name__)
 
@@ -242,7 +243,7 @@ def _ensamblar_p1(cfg: Config, fuente, kb, almacen, auditoria) -> ContenedorP1:
 
 
 def construir_reclasificaciones(cfg: Config, recibidas=None):
-    if not cfg.replica_sgdea_proyecto:
+    if not cfg.replica_sgdea_proyecto or not cfg.canal_activo(Canal.RECLASIFICACION_PQRD):
         return None
     from radicacion.adaptadores.fuente_reclasificaciones import FuenteReclasificacionesSGDEA
     from radicacion.reglas.catalogo import cargar_catalogo
@@ -433,7 +434,7 @@ def construir_sgdea(cfg: Config, almacen, auditoria=None, http=None):
                                       max_intentos_adjuntos=cfg.sgdea_max_intentos_adjuntos)
     motivos_bloqueo = motivos_bloqueo_desde_auditoria(auditoria) if auditoria else None
     radicacion = RadicacionSGDEA(cliente, almacen, catalogo, parametros, motivos_bloqueo=motivos_bloqueo,
-                                 verificacion=construir_verificacion_replica(cfg))
+                                 verificacion=construir_verificacion_replica(cfg), activos=cfg.tipos_activos)
     circuito = CortaCircuitos(cfg.fallas_para_abrir_circuito, cfg.segundos_reapertura_circuito,
                               excepciones=(ErrorSGDEA,), nombre="sgdea_fuente")
     return (radicacion, FuenteInstitucionalSGDEA(cliente, circuito, historial=construir_historial_correos(cfg)),

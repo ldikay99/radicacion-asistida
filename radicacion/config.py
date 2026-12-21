@@ -8,8 +8,11 @@ from importlib.util import find_spec
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr, field_validator
+import yaml
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from radicacion.dominio.modelos import Canal, TipoGestion
 
 RAIZ = Path(__file__).resolve().parent.parent
 MIN_PRESUPUESTO_OCR_PAGINA_S = 10.0
@@ -39,6 +42,9 @@ IA_VERTEX = "gemini"
 # `vertex` es el nombre anterior del mismo proveedor: Gemini en Vertex AI.
 PROVEEDORES_IA = (IA_SIMULADA, IA_VERTEX, "vertex")
 VERIFICAR_CUANDO = ("no_encontrada", "no_identificada", "fuente_no_disponible", "tipo_inferido")
+FLUJOS_POR_DEFECTO = TipoGestion.MEDICINA_LABORAL.value
+# Canales que traen otro flujo: entran solo con ese flujo activo. El correo del buzón siempre entra.
+FLUJO_DEL_CANAL = {Canal.RECLASIFICACION_PQRD: TipoGestion.PQRD}
 
 
 class Config(BaseSettings):
@@ -65,7 +71,27 @@ class Config(BaseSettings):
         if faltan:
             raise ValueError("; ".join(faltan))
 
+    @property
+    def tipos_activos(self) -> frozenset[TipoGestion]:
+        return frozenset(TipoGestion(t) for t in self.flujos_activos.split(","))
+
+    def canal_activo(self, canal: Canal | str) -> bool:
+        canal = Canal(canal)
+        if canal in (Canal.CORREO, Canal.HILO_CERRADO_SIN_RADICAR):
+            return True
+        if canal in FLUJO_DEL_CANAL:
+            return FLUJO_DEL_CANAL[canal] in self.tipos_activos
+        # Formulario, ventanilla u otro sistema no son de un solo flujo: entran cuando no queda ninguno apagado.
+        return self.tipos_activos >= tipos_del_catalogo(self.dir_catalogos)
+
+    def revision_activa(self, consulta: str) -> bool:
+        # La revisión del formulario web lee radicados de Medicina Laboral que ya creó la web: no recibe solicitudes.
+        if consulta == "formulario_web":
+            return TipoGestion.MEDICINA_LABORAL in self.tipos_activos
+        return self.canal_activo(Canal.RECLASIFICACION_PQRD)
+
     ambiente: str = "local"
+    flujos_activos: str = FLUJOS_POR_DEFECTO
 
     tamano_maximo_anexo_mb: int = 200
     tamano_maximo_total_mb: int = 1024
@@ -208,6 +234,17 @@ class Config(BaseSettings):
             raise ValueError(f"RAD_AMBIENTE debe ser {', '.join(AMBIENTES)} (recibido: {valor!r})")
         return valor
 
+    @model_validator(mode="after")
+    def _flujos(self) -> "Config":
+        pedidos = [t.strip().casefold() for t in self.flujos_activos.split(",") if t.strip()]
+        catalogo = {t.value for t in tipos_del_catalogo(self.dir_catalogos)}
+        desconocidos = [t for t in pedidos if t not in catalogo]
+        if not pedidos or desconocidos:
+            raise ValueError(f"RAD_FLUJOS_ACTIVOS admite tipos de gestión del catálogo ({', '.join(sorted(catalogo))}) "
+                             f"separados por coma; no {desconocidos or self.flujos_activos!r}")
+        self.flujos_activos = ",".join(dict.fromkeys(pedidos))
+        return self
+
     @field_validator("presupuesto_ocr_pagina_s")
     @classmethod
     def _presupuesto_ocr(cls, valor: float) -> float:
@@ -267,6 +304,11 @@ class Config(BaseSettings):
         if faltantes:
             raise ValueError(f"archivos de firma inexistentes: {faltantes}")
         return rutas
+
+
+def tipos_del_catalogo(dir_catalogos: Path) -> frozenset[TipoGestion]:
+    with open(Path(dir_catalogos) / "tipos_gestion.yaml", encoding="utf-8") as f:
+        return frozenset(TipoGestion(t) for t in yaml.safe_load(f)["tipos"])
 
 
 def variables_desconocidas(entorno: Mapping[str, str]) -> list[str]:

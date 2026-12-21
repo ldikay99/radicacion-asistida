@@ -146,8 +146,10 @@ class RadicacionSGDEA:
     def __init__(self, cliente: ClienteSGDEA, almacen: AlmacenDocumentos, catalogo: Catalogo,
                  parametros: ParametrosRadicacion, *, codigos: Codigos = codigo_sgdea,
                  motivos_bloqueo: MotivosBloqueo | None = None, verificacion: VerificacionRadicacion | None = None,
-                 reloj: Callable[[], datetime] = ahora) -> None:
+                 reloj: Callable[[], datetime] = ahora,
+                 activos: frozenset[TipoGestion] = frozenset({TipoGestion.MEDICINA_LABORAL})) -> None:
         self._cliente = cliente
+        self._activos = activos
         self._almacen = almacen
         self._catalogo = catalogo
         self._cat: CatalogoSGDEA = cliente.catalogo
@@ -203,6 +205,8 @@ class RadicacionSGDEA:
 
     def _radicar(self, caso: Caso, solicitud: Solicitud) -> ResultadoRadicacion:
         tipo, subtipo = clasificacion_final(caso)
+        if tipo not in self._activos:
+            return _rechazo([CampoRechazado(campo="tipo_tramite", motivo="flujo_no_activo")], [])
         tramite = self._cat.tramite(tipo)
         if tramite is None:
             return _rechazo([CampoRechazado(campo="tipo_tramite", motivo="tramite_sin_radicacion_sgdea")], [])

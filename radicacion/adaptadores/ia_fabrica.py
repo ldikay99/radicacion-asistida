@@ -21,5 +21,5 @@ def proveedor(cfg: Config) -> ProveedorIA:
         from radicacion.adaptadores.ia_simulada import IASimulada
         return IASimulada(cfg.dir_catalogos)
     from radicacion.adaptadores.ia_gemini import IAGemini
-    return IAGemini(modelo=cfg.modelo_ia, proyecto=cfg.proyecto_gcp, region=cfg.region_gcp, timeout_s=cfg.timeout_ia_s,
-                    intentos=INTENTOS_IA)
+    return IAGemini(modelo=cfg.modelo_ia, proyecto=cfg.proyecto_gcp, region=cfg.ubicacion_de_ia,
+                    timeout_s=cfg.timeout_ia_s, intentos=INTENTOS_IA)

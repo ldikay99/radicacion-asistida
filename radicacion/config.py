@@ -45,6 +45,10 @@ class Config(BaseSettings):
     model_config = SettingsConfigDict(env_prefix=PREFIJO, env_file=".env", extra="ignore")
 
     @property
+    def ubicacion_de_ia(self) -> str:
+        return self.ubicacion_ia or self.region_gcp
+
+    @property
     def ia_configurada(self) -> bool:
         return self.proveedor_ia != IA_SIMULADA and not self.credenciales_ia_faltantes
 
@@ -102,6 +106,7 @@ class Config(BaseSettings):
     modelo_ia: str = "gemini-2.5-flash"
     proyecto_gcp: str | None = None
     region_gcp: str = "us-east1"
+    ubicacion_ia: str | None = None         # sin valor: la de region_gcp
     timeout_ia_s: float = 30.0
     ejemplos_clasificacion: bool = False
     ejemplos_clasificacion_k: int = 5
@@ -213,7 +218,7 @@ class Config(BaseSettings):
             raise ValueError("max_intentos_lectura debe ser al menos 1 (la primera lectura)")
         return valor
 
-    @field_validator("region_gcp", "documentai_region", "graph_tenant_id")
+    @field_validator("region_gcp", "ubicacion_ia", "documentai_region", "graph_tenant_id")
     @classmethod
     def _parte_de_direccion(cls, valor: str | None) -> str | None:
         # Estos valores forman el host o la ruta de una llamada saliente.

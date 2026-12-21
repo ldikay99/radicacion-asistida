@@ -32,7 +32,8 @@ Validación al arrancar, fuera de `local`:
 | `RAD_DIR_DATOS` | No | `/tmp/datos` en la imagen | Directorio de trabajo; con `RAD_SERVICIO_REGISTRO=sqlite`, también el registro del servicio | `/tmp/datos` |
 | `PORT` | No | `8080` | Puerto del servicio (Cloud Run lo fija) | `8080` |
 | `RAD_PROYECTO_GCP` | P1, P2; servicio con `firestore`, con `documentai` o con la IA real | — | Proyecto de Google Cloud | `proyecto-prd` |
-| `RAD_REGION_GCP` | No | `us-east1` | Región de Vertex AI: IA, vectores y visión | `us-east1` |
+| `RAD_REGION_GCP` | No | `us-east1` | Región de Vertex AI: vectores; también IA y visión si no se fija `RAD_UBICACION_IA` | `us-east1` |
+| `RAD_UBICACION_IA` | No | La de `RAD_REGION_GCP` | Ubicación de Vertex AI para la IA y la visión (`RAD_MODELO_IA`), aparte de los vectores. Los modelos Gemini 3 en adelante solo responden en `global`: elegirla define dónde se procesa el contenido de las solicitudes | `us-east1` |
 | `RAD_DATASET_BIGQUERY` | P1, P2 | — | Dataset de la base de conocimiento | `radicacion_prd` |
 | `RAD_BUCKET_DOCUMENTOS` | P1, P2 | — | Bucket de los documentos originales | `proyecto-prd-radicacion-documentos` |
 | `RAD_REPLICA_SGDEA_PROYECTO` | No | — | Proyecto de la réplica de SGDEA en BigQuery, en solo lectura. Con él, P2 y el servicio saben con qué correos y con qué ubicación, dirección y teléfono se ha radicado a cada entidad ([`arquitectura.md`](arquitectura.md#resolución-de-campos)), P1 recibe las reclasificaciones de PQRD pendientes ([`arquitectura.md`](arquitectura.md#reclasificaciones-de-pqrd)) y P2 cruza cada correo con los radicados del formulario web ([`arquitectura.md`](arquitectura.md#formulario-web)). Sin él, no se usa esa historia, no se reciben reclasificaciones y el cruce no se hace (queda auditado). También lo usan `cli cargar-ejemplos` y `cli cargar-reclasificaciones`. Permiso: [`despliegue.md`](despliegue.md#cuentas-de-servicio-permisos-mínimos) | `proyecto-replica` |
@@ -91,7 +92,7 @@ Validación al arrancar, fuera de `local`:
 | `RAD_DOCUMENTAI_REGION` | No | `us` | `us` o `eu` | `us` |
 | `RAD_VISION_REGIONES` | No | `false` | Visión de la IA sobre recortes de baja confianza, siempre para revisión humana | `false` |
 | `RAD_PROVEEDOR_IA` | P2, Servicio | `simulado` (solo local) | `gemini`: la IA en Vertex AI con la identidad de la máquina ([IA](#ia-en-vertex-ai)); `vertex` es el mismo proveedor | `gemini` |
-| `RAD_MODELO_IA` | No | `gemini-2.5-flash` | Modelo de la IA en Vertex AI; también el de la visión | `gemini-2.5-flash` |
+| `RAD_MODELO_IA` | No | `gemini-2.5-flash` | Modelo de la IA en Vertex AI; también el de la visión. Hasta Gemini 2.5 el razonamiento de cada ronda va como presupuesto en tokens; desde Gemini 3, como nivel (`LOW` hasta 256 tokens, `MEDIUM` hasta 4.096, `HIGH` por encima) | `gemini-2.5-flash` |
 | `RAD_TIMEOUT_IA_S` | No | `30` | Tiempo máximo por llamada a la IA y a los vectores de Vertex AI | `30` |
 | `RAD_EJEMPLOS_CLASIFICACION` | No | `false` | Agrega a la clasificación los radicados históricos parecidos ([`arquitectura.md`](arquitectura.md#resolución-de-campos), «Casos históricos parecidos») | `false` |
 | `RAD_EJEMPLOS_CLASIFICACION_K` | No | `5` | Casos históricos por solicitud | `5` |

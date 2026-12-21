@@ -5,6 +5,7 @@ import json
 import logging
 from typing import Any
 
+from radicacion.adaptadores.ia_gemini import avisar_modelo_no_encontrado, config_razonamiento
 from radicacion.puertos import LecturaRegion
 
 log = logging.getLogger(__name__)
@@ -37,12 +38,10 @@ class VisionGemini:
                 contents=[tipos.Part.from_bytes(data=contenido, mime_type=mime), INSTRUCCION],
                 config=tipos.GenerateContentConfig(
                     temperature=0, response_mime_type="application/json", response_schema=_ESQUEMA,
-                    max_output_tokens=256, thinking_config=tipos.ThinkingConfig(thinking_budget=0),
+                    max_output_tokens=256, thinking_config=config_razonamiento(tipos, self.version, 0),
                 ),
             )
         except Exception as error:
-            from radicacion.adaptadores.ia_gemini import avisar_modelo_no_encontrado
-
             avisar_modelo_no_encontrado(error, self.version, self._region)
             raise
         return interpretar(getattr(respuesta, "text", None) or "", self.version)

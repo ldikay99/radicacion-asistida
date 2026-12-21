@@ -126,7 +126,8 @@ CATALOGO: dict[str, CodigoEvento] = {e.codigo: e for e in (
     CodigoEvento(ALERTA_IA_MODELO, "p2", "CRITICAL", True,
                  "Vertex AI responde que el modelo de IA configurado no existe en la región (retirado o mal escrito); "
                  "sin IA los casos van al formulario. También lo emite la segunda lectura de P1",
-                 "Cambiar `RAD_MODELO_IA` a un modelo vigente en la región de `RAD_REGION_GCP` y volver a desplegar"),
+                 "Cambiar `RAD_MODELO_IA` a un modelo vigente en la ubicación de la IA (`RAD_UBICACION_IA` o "
+                 "`RAD_REGION_GCP`) y volver a desplegar"),
     CodigoEvento(ALERTA_CONCILIACION_DESHABILITADA, "p2", "WARNING", True,
                  "La conciliación está deshabilitada: no hay consultas de radicados configuradas",
                  "Configurar `consultar_radicado` y `buscar_radicados` en `catalogos/sgdea.yaml`"),

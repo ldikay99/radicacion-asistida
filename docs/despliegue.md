@@ -112,7 +112,7 @@ La misma imagen con `RAD_JOB=servicio`, como Cloud Run Service ([`servicio.md`](
 | BigQuery Data Transfer Service | La consulta programada que crea la instantánea diaria de `eventos_auditoria` |
 | Cloud Storage | Un bucket para los documentos originales, con cifrado, versionado y retención configurables ([Infraestructura como código](#infraestructura-como-código-opcional)) |
 | Secret Manager | Los secretos de la tabla [Secretos](#secretos) |
-| Vertex AI | Modelo de IA y vectores de búsqueda por significado, en `RAD_REGION_GCP` |
+| Vertex AI | Modelo de IA y vectores de búsqueda por significado, en `RAD_REGION_GCP`; la IA, en `RAD_UBICACION_IA` si se fija |
 | Cloud Monitoring | Métrica basada en registros y alerta `RAD-AUDITORIA-MODIFICADA` |
 | Cloud Run Service y Firestore | Opcionales: el [servicio](#servicio-opcional), con su base y su bucket |
 

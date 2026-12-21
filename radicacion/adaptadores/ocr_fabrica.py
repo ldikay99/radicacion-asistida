@@ -30,4 +30,4 @@ def construir_vision(cfg: Config) -> LectorRegiones | None:
         raise ValueError("RAD_VISION_REGIONES requiere RAD_PROYECTO_GCP")
     from radicacion.adaptadores.vision_gemini import VisionGemini
 
-    return VisionGemini(cfg.modelo_ia, cfg.proyecto_gcp, cfg.region_gcp, cfg.timeout_ia_s)
+    return VisionGemini(cfg.modelo_ia, cfg.proyecto_gcp, cfg.ubicacion_de_ia, cfg.timeout_ia_s)

@@ -154,7 +154,7 @@ Definido en `radicacion/transversal/observabilidad.py` (`CATALOGO`); `RAD-P1-ORI
 | `RAD-SIN-CONCILIAR` | P2 | ERROR | Venció el plazo de conciliación sin radicado final | Buscar el radicado en SGDEA; revisar `dias_maximos_conciliacion` |
 | `RAD-P2-DETENIDA` | P2 | ERROR | Fallas transitorias seguidas detuvieron una fase | Revisar la IA, SGDEA y BigQuery |
 | `RAD-P2-SIN-TIEMPO` | P2 | WARNING | Quedaron casos sin atender por tiempo | Si se repite, aumentar la frecuencia o revisar los lotes |
-| `RAD-IA-MODELO-NO-DISPONIBLE` | P2 (y la segunda lectura de P1) | CRITICAL | Vertex AI responde que el modelo de `RAD_MODELO_IA` no existe en la región (retirado o mal escrito); sin IA los casos van al formulario | Cambiar `RAD_MODELO_IA` a un modelo vigente en la región de `RAD_REGION_GCP` y volver a desplegar |
+| `RAD-IA-MODELO-NO-DISPONIBLE` | P2 (y la segunda lectura de P1) | CRITICAL | Vertex AI responde que el modelo de `RAD_MODELO_IA` no existe en la región (retirado o mal escrito); sin IA los casos van al formulario | Cambiar `RAD_MODELO_IA` a un modelo vigente en la ubicación de la IA (`RAD_UBICACION_IA` o `RAD_REGION_GCP`) y volver a desplegar |
 | `RAD-P2-CANDADO-PERDIDO` | P2 | WARNING | La corrida perdió el candado de exclusión y dejó de tomar trabajo | Si se repite, aumentar `RAD_CANDADO_CORRIDA_S` |
 | `RAD-P2-OMITIDA` | P2 | INFO | Otra ejecución tenía el candado; esta terminó sin trabajar | Ninguna; si es frecuente, la programación es más corta que las corridas |
 | `RAD-CONCILIACION-DESHABILITADA` | P2 | WARNING | No hay consultas de radicados configuradas | Configurar `rutas.consultar_radicado` y `rutas.buscar_radicados` en `radicacion/campos/catalogos/sgdea.yaml` |

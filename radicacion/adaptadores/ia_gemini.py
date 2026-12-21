@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any
 
 from radicacion.adaptadores.consumo_ia import anotar
@@ -12,6 +13,10 @@ from radicacion.transversal.resiliencia import es_falla_transitoria, reintentar
 log = logging.getLogger(__name__)
 ESPERA_BASE_S = 2.0
 _REINTENTOS_VACIA = 2
+_VERSION_GEMINI = re.compile(r"gemini-(\d+)")
+# Gemini 3 en adelante rechaza el presupuesto en tokens y pide un nivel: LOW es el más bajo que admiten todos
+# los Flash 3.x y MEDIUM, el de fábrica de 3.8 Flash. La equivalencia es propia; Google no publica una.
+_NIVELES = ((256, "LOW"), (4096, "MEDIUM"))
 
 
 class IAGemini:
@@ -44,7 +49,7 @@ class IAGemini:
                 temperature=0, top_p=1, top_k=1, seed=self._semilla,
                 response_mime_type="application/json",
                 max_output_tokens=self._max_tokens,
-                thinking_config=types.ThinkingConfig(thinking_budget=self._tokens_razonamiento),
+                thinking_config=config_razonamiento(types, self.modelo, self._tokens_razonamiento),
                 tools=None,
                 automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
             ),
@@ -76,7 +81,7 @@ class IAGemini:
             config = types.GenerateContentConfig(
                 system_instruction=instrucciones_sistema, temperature=0, top_p=1, top_k=1, seed=self._semilla,
                 max_output_tokens=self._max_tokens,
-                thinking_config=types.ThinkingConfig(thinking_budget=razonamiento),
+                thinking_config=config_razonamiento(types, self.modelo, razonamiento),
                 tools=[types.Tool(function_declarations=declaraciones)],
                 tool_config=types.ToolConfig(function_calling_config=types.FunctionCallingConfig(
                     mode="NONE" if ultima else ("ANY" if ronda == 0 else "AUTO"))),
@@ -143,6 +148,21 @@ class IAGemini:
             self._cliente = crear_cliente(genai, proyecto=self._proyecto, region=self._region,
                                           http_options=types.HttpOptions(timeout=self._timeout_ms))
         return self._cliente
+
+
+def usa_nivel_de_razonamiento(modelo: str) -> bool:
+    version = _VERSION_GEMINI.match(modelo or "")
+    return bool(version) and int(version.group(1)) >= 3
+
+
+def nivel_de_razonamiento(presupuesto: int) -> str:
+    return next((nivel for tope, nivel in _NIVELES if presupuesto <= tope), "HIGH")
+
+
+def config_razonamiento(types: Any, modelo: str, presupuesto: int) -> Any:
+    if usa_nivel_de_razonamiento(modelo):
+        return types.ThinkingConfig(thinking_level=getattr(types.ThinkingLevel, nivel_de_razonamiento(presupuesto)))
+    return types.ThinkingConfig(thinking_budget=presupuesto)
 
 
 def avisar_modelo_no_encontrado(error: BaseException, modelo: str, region: str) -> None:

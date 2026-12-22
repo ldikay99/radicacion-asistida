@@ -35,6 +35,8 @@ def test_una_respuesta_automatica_y_lo_demas_no_se_radican_solos(tipo, subtipo):
     ("telefono_remitente", "fijo_sin_indicativo", False), ("direccion_afectado", "sin_nomenclatura", False),
     ("tipo_evento", "evento_sin_siniestro_confirmado", False), ("tipo_evento", "varios_valores", True),
     ("correo_remitente", "varios_correos_registrados", True), ("correo_afectado", "x", True),
+    ("telefono_remitente", "contacto_de_entidad_no_confirmada", True),
+    ("nit_junta", "nit_no_corresponde", True), ("nit_remitente", "nit_no_corresponde_al_remitente", True),
     ("documento_afectado", "x", True), ("nombre_afectado", "x", True)])
 def test_solo_frena_lo_grave(campo, advertencia, frena):
     validador = Validador(None, CATALOGO, None)

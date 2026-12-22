@@ -25,6 +25,9 @@ from radicacion.dominio.modelos import (
     TipoGestion,
 )
 from radicacion.p2_analisis.capas import (
+    BUZON_SIN_VINCULO,
+    CONTACTO_SIN_CONFIRMAR,
+    DOMINIO_PARECIDO,
     FUENTES_VERIFICADAS,
     ConfianzaFuentes,
     Opcion,
@@ -69,6 +72,10 @@ AVISAN_SIN_FRENAR = frozenset({
     "genero_afectado", "radicado_referenciado", "nit_remitente", "nit_junta", "fecha_nacimiento_afectado"})
 PESO_DE_AVISO = 0.25
 _AVISOS_SIN_FRENO = frozenset({"evento_sin_siniestro_confirmado"})
+# Ponen en duda quién es la persona o la entidad: frenan en cualquier campo.
+_DE_IDENTIDAD = frozenset({
+    CONTACTO_SIN_CONFIRMAR, BUZON_SIN_VINCULO, DOMINIO_PARECIDO, "nit_no_corresponde", "nit_no_corresponde_al_remitente",
+    "identidad_no_confirmada", "otra_persona_con_mas_respaldo", "parece_nit"})
 _ROL_POR_IA = frozenset({"nit_remitente", "nit_junta"})
 _NIT_DE_REGLAS = frozenset({"nit", "nit_junta", "nit_sin_rotulo"})
 _MAX_PRECARGA = 4
@@ -77,6 +84,8 @@ __all__ = ["ConfianzaFuentes", "EntradaValidacion", "Topes", "Validador"]
 
 
 def _solo_avisa(c: EstadoCampo) -> bool:
+    if _DE_IDENTIDAD & set(c.advertencias):
+        return False
     return c.campo in AVISAN_SIN_FRENAR or bool(c.advertencias) and set(c.advertencias) <= _AVISOS_SIN_FRENO
 
 

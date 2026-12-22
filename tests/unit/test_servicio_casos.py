@@ -92,6 +92,31 @@ def test_radicar_lo_confirmado_una_sola_vez_con_lo_corregido(operacion):
     assert ("radicacion_confirmada", actor) in _acciones(servicio, sid)
 
 
+def test_la_pantalla_corrige_datos_con_permiso_y_solo_se_guardan_al_radicar(operacion):
+    cliente, servicio = operacion
+    sid = _en_revision(servicio)
+    base, escribe = f"/v1/casos/{sid}/correcciones", {**OPERACION, **PERSONA}
+    antes = servicio.flujo.p2.kb.obtener_caso(sid).model_dump_json()
+    assert "direccion_afectado" in cliente.get(f"/v1/casos/{sid}/vista", headers=LECTURA).json()["editables"]
+    pedido = {"campo": "telefono_afectado", "valor": "300 123 4567"}
+    assert cliente.post(f"{base}/validar", json=pedido, headers={**LECTURA, **PERSONA}).status_code == 403
+    bien = cliente.post(f"{base}/validar", json=pedido, headers=escribe).json()
+    assert (bien["valor"], bien["igual_al_sugerido"]) == ("3001234567", False)
+    for campo, valor in (("fecha_dictamen", "2999-01-01"), ("tipo_tramite", "x"), ("no_existe", "x")):
+        malo = cliente.post(f"{base}/validar", json={"campo": campo, "valor": valor}, headers=escribe)
+        assert malo.status_code == 422 and "_" not in malo.json()["detail"][0]["texto"], campo
+    lista = cliente.post(f"{base}/opciones", json={"campo": "tipo_evento"}, headers=escribe).json()["opciones"]
+    assert {v for v, _ in lista} == {"accidente", "enfermedad"}
+    municipios = cliente.post(f"{base}/opciones", json={"campo": "municipio_afectado", "correcciones": {
+        "departamento_afectado": "11"}}, headers=escribe).json()["opciones"]
+    assert [v for v, _ in municipios] == ["11001"]
+    assert servicio.flujo.p2.kb.obtener_caso(sid).model_dump_json() == antes
+    assert cliente.post("/v1/casos/sol_nada/correcciones/validar", json=pedido, headers=escribe).status_code == 404
+    assert cliente.post(f"/v1/casos/{sid}/radicar", json={"correcciones": {"telefono_afectado": bien["valor"]}},
+                        headers=escribe).status_code == 200
+    assert cliente.post(f"{base}/validar", json=pedido, headers=escribe).status_code == 409
+
+
 def test_con_radicar_apagado_no_sale_nada_y_el_cambio_queda_auditado(operacion):
     cliente, servicio = operacion
     sid = _en_revision(servicio)
@@ -107,6 +132,19 @@ def test_con_radicar_apagado_no_sale_nada_y_el_cambio_queda_auditado(operacion):
     assert (rechazo.status_code, rechazo.json()["detail"]) == (409, "radicacion_apagada")
     assert servicio.flujo.p2.sgdea.llamadas == 0
     assert cliente.put("/v1/interruptores/otro", json=apagar, headers={**OPERACION, **PERSONA}).status_code == 404
+
+
+def test_los_ajustes_se_cambian_con_permiso_y_quedan_auditados(operacion):
+    cliente, servicio = operacion
+    ruta, pedido = "/v1/ajustes", {"dato": 0.8, "motivo": "prueba"}
+    assert cliente.get(ruta, headers=LECTURA).json() == {"automatico": 0.99, "dato": 0.9}
+    assert cliente.put(ruta, json=pedido, headers={**LECTURA, **PERSONA}).status_code == 403
+    for _ in range(2):
+        r = cliente.put(ruta, json=pedido, headers={**OPERACION, **PERSONA})
+        assert r.status_code == 200 and r.json() == {"automatico": 0.99, "dato": 0.8}
+    cambios = [e for e in servicio.flujo.p2.auditoria.eventos("") if e.accion == "ajuste_cambiado"]
+    assert [(e.detalle["ajuste"], e.detalle["antes"], e.detalle["valor"]) for e in cambios] == [("dato", 0.9, 0.8)]
+    assert cliente.put(ruta, json={"automatico": 0.2, "motivo": "x"}, headers={**OPERACION, **PERSONA}).status_code == 422
 
 
 def test_cerrar_sin_radicar_dice_quien_y_por_que_y_no_se_repite(operacion):
@@ -141,7 +179,7 @@ def test_procesar_ya_un_correo_con_avance_en_vivo_y_un_solo_proceso(operacion):
     solicitud = servicio.resultado(servicio.registro.trabajo(pedidos[0]["trabajo"]))["solicitud"]
     detalle = cliente.get(f"/v1/casos/{solicitud}", headers=LECTURA).json()
     assert detalle["estado"] in ("enviada_formulario", "esperando_documento", "radicada")
-    assert set(detalle["porcentajes"]) == {"datos", "tramite", "lectura", "caso", "umbral"}
+    assert set(detalle["porcentajes"]) == {"datos", "tramite", "lectura", "caso", "umbral", "minimo"}
     assert detalle["historial"] and detalle["documentos"] == [] and detalle["referencia"] == f"[RAD-IA:{solicitud}]"
     assert cliente.get(f"/v1/casos/{solicitud}/documentos/cuerpo", headers=LECTURA).json()[0]["texto"]
     assert cliente.get("/v1/correos", headers=LECTURA).json() == []

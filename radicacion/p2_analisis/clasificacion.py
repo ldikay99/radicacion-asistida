@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import re
 from collections import Counter
 from collections.abc import Sequence
 
@@ -188,19 +187,6 @@ def _nombre_subtipo(catalogo: Catalogo | None, ejemplo: EjemploClasificacion) ->
     return subtipo.nombre if subtipo else None
 
 
-_CAMPOS_DE_PERSONA = ("nombre_afectado", "nombre_remitente")
-
-
-def sin_nombres(texto: str, datos) -> str:
-    # La explicación se lee junto a los datos: un nombre de persona extraído nunca se repite en ella.
-    palabras = {p.casefold() for d in datos if d.campo in _CAMPOS_DE_PERSONA
-                for p in re.findall(r"[^\W\d_]{3,}", d.valor or "")}
-    if not palabras:
-        return texto
-    limpio = re.sub(r"[^\W\d_]{3,}", lambda m: "[nombre]" if m.group(0).casefold() in palabras else m.group(0), texto)
-    return re.sub(r"\[nombre\](?:\s+\[nombre\])+", "[nombre]", limpio)
-
-
 def combinar(extraccion: SugerenciaIA | None, clasificacion: SugerenciaIA | None) -> SugerenciaIA | None:
     if clasificacion is None:
         # Sin la clasificación nadie revisó si corresponde al área: la del pedido de datos queda en duda.
@@ -223,6 +209,6 @@ def combinar(extraccion: SugerenciaIA | None, clasificacion: SugerenciaIA | None
     return extraccion.model_copy(update={
         "tipo_gestion": clasificacion.tipo_gestion, "subtipo": clasificacion.subtipo,
         "confianza": confianza,
-        "justificacion": sin_nombres(clasificacion.justificacion, extraccion.datos),
+        "justificacion": clasificacion.justificacion,
         "evidencias_clasificacion": list(clasificacion.evidencias_clasificacion),
         "discrepancias": discrepancias})

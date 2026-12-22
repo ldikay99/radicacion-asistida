@@ -179,6 +179,7 @@ Fuente: `radicacion/parametros.py`. Se ajustan sin desplegar: el servicio los re
 | Parámetro | Tipo y rango | Descripción | Por defecto |
 |---|---|---|---|
 | `umbral_confianza` | Número de 0,5 a 1,0 | Confianza ajustada mínima para la radicación automática | `0.90` |
+| `minimo_dato` | Número de 0,5 a 1,0 | Confianza mínima de cada dato: si alguno queda por debajo, el caso va a revisión aunque su confianza general alcance | `0.90` |
 | `asignacion_automatica_activa` | `true` o `false` | `false` envía todas las solicitudes al formulario de validación | `true` |
 | `dias_maximos_conciliacion` | Número de 1 a 180 | Días para encontrar el radicado final; vencido el plazo, el caso queda `sin_conciliar` con alerta `RAD-SIN-CONCILIAR` | `15` |
 | `proceso_automatico` | `true` o `false` | Interruptor `automatico` del servicio: con `false` ningún caso se radica sin revisión y todos van al formulario | `false` |

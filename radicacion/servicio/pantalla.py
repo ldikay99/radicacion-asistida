@@ -15,6 +15,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import RedirectResponse, StreamingResponse
 
 from radicacion.dominio.modelos import EstadoSolicitud, Solicitud
+from radicacion.p2_analisis.correcciones import editables
 from radicacion.p2_analisis.radicacion import cerrado_sin_radicar, por_verificar, ya_radicado
 from radicacion.puertos import OriginalNoDisponible
 from radicacion.servicio.casos import CASO
@@ -83,9 +84,6 @@ class Pantalla:
         self._documentos = _Memoria(4)
         self._imagenes = self.e.originales.memoria
         self._correos: tuple[float, list[dict]] = (0.0, [])
-
-    def umbral(self) -> float:
-        return self.servicio.casos.flujo.parametros.umbral_confianza
 
     def _ultimo(self, sid: str):
         return self.servicio.registro.ultimo(f"{CASO}{sid}")
@@ -207,7 +205,7 @@ class Pantalla:
         if palabras:
             items = [i for i in items if all(p in self._plegar(" ".join(str(x or "") for x in (
                 i["de"]["nombre"], i["de"]["correo"], i["asunto"], i["extracto"]))) for p in palabras)]
-        return {"operacion": True, "ia": self.ia, "umbral": self.umbral(), "origen": "externo", "aviso": None,
+        return {"operacion": True, "ia": self.ia, "ajustes": self.servicio.casos.ajustes(), "origen": "externo", "aviso": None,
                 "bandeja": items[:cantidad], "coinciden": len(items), "buzon": None, "llaves": None,
                 "automatico": None, "reclasificaciones": None, "formulario_web": None, "pqrd": pqrd,
                 "resumen": self.presentacion.resumen_bandeja(items)}
@@ -235,7 +233,7 @@ class Pantalla:
             "pasos": [] if en_curso else self.vista.linea_de_tiempo(eventos, nombres=nombres),
             "resultado": None if en_curso else self._resultado(solicitud, eventos), "despues": None,
             "radicacion": self.radicacion(caso), "mensaje": self.item(solicitud, caso), "ediciones": {},
-            "editables": []})
+            "editables": sorted(editables()) if caso is not None and caso.validacion is not None else []})
 
     def estado(self, sid: str, trabajo) -> dict:
         activo = bool(trabajo and trabajo.activo)

@@ -162,8 +162,8 @@ ADVERTENCIAS = {
     "remitente_registrado_como_afectado": "Se usa el documento del afectado",
     "remitente_sin_documento": "Quien envía no da documento",
     "siniestro_con_varios_tipos_de_evento": "El siniestro tiene varios tipos: elija",
-    "siniestro_unico_registrado": "Único siniestro del afectado: confírmelo",
-    "siniestro_mas_reciente_registrado": "El más reciente de sus siniestros: elija",
+    "siniestro_unico_registrado": "Sugerido: no está en la solicitud",
+    "siniestro_mas_reciente_registrado": "Sugerido entre varios: elija",
     "correo_de_otra_persona": "Lleva el nombre de otra persona: confírmelo",
 }
 REGLAS = {
@@ -753,7 +753,8 @@ def _decision(e, caso, solicitud) -> dict:
         caso.origen_decision.value == "automatica"
     faltantes = [etiqueta(c.campo) for c in (v.campos if v else []) if c.obligatorio and not c.valor]
     sin_evidencia = [etiqueta(c) for c in (v.datos_pendientes if v else []) if etiqueta(c) not in faltantes]
-    salida = {"confianza": confianza, "umbral": umbral, "ruta": "automatica" if automatica else "radicador",
+    salida = {"confianza": confianza, "umbral": umbral, "minimo": e.parametros.minimo_dato,
+              "ruta": "automatica" if automatica else "radicador",
               "motivos": [MOTIVOS.get(m, _humano(m)) for m in caso.motivos_revision],
               "motivos_codigos": list(caso.motivos_revision),
               "incompleto": incompleto(confianza, faltantes, sin_evidencia),

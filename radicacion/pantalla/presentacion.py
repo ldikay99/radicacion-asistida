@@ -401,7 +401,7 @@ _POR_DATO = {"identidad_no_confirmada": ("fuente:identidad_no_confirmada:", "doc
 def _datos_del_motivo(codigo: str, observaciones: list[str], d: dict,
                       campos: list[dict]) -> tuple[list[str], str] | None:
     if codigo == "dato_bajo_el_minimo":
-        umbral = d.get("umbral") or 0
+        umbral = d.get("minimo", d.get("umbral")) or 0
         bajos = sorted((f for f in campos if f.get("valor") and f.get("confianza") is not None
                         and f["confianza"] < umbral), key=lambda f: f["confianza"])
         return ([bajos[0].get("etiqueta") or vista.etiqueta(bajos[0]["campo"])],
@@ -540,7 +540,8 @@ def porcentajes(r: dict, datos: dict) -> dict:
                  for p in doc.get("paginas") or [] if p.get("fragmentos")]
     return {"datos": _listos(datos), "tramite": tipo.get("confianza"),
             "lectura": round(sum(calidades) / len(calidades), 3) if calidades else None,
-            "caso": None if d.get("incompleto") else d.get("confianza"), "umbral": d.get("umbral")}
+            "caso": None if d.get("incompleto") else d.get("confianza"), "umbral": d.get("umbral"),
+            "minimo": d.get("minimo", d.get("umbral"))}
 
 
 def _listos(datos: dict) -> float | None:

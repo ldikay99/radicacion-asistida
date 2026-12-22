@@ -151,7 +151,7 @@ def _p2(cfg: Config, trabajo: Path, corpus: CorpusCampos, ids: dict[str, str | N
     kb = BaseConocimientoSQLite(datos / "conocimiento.db", EmbeddingsLocal())
     fuente = corpus.fuente(modo)
     sgdea = SGDEASimulado()
-    parametros = Parametros(ParametrosFijos({"umbral_confianza": umbral, "asignacion_automatica_activa": True}))
+    parametros = Parametros(ParametrosFijos({"umbral_confianza": umbral, "minimo_dato": umbral, "asignacion_automatica_activa": True}))
     p2 = ProyectoAnalisis(cfg.model_copy(update={"dir_datos": datos}), kb, IACampos(cfg.dir_catalogos, ia),
                           FormularioLocal(datos), sgdea, fuente, AuditoriaJSONL(datos / "auditoria.jsonl"),
                           MotorReglas(cfg.dir_catalogos), parametros=parametros)

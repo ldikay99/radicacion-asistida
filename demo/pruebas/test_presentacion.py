@@ -355,7 +355,7 @@ def test_los_porcentajes_del_caso_salen_siempre_y_el_total_solo_cuando_se_puede_
     r = {"analisis": a, "documentos": {"anx": {"paginas": paginas}},
          "decision": {"confianza": 0.0, "umbral": 0.9, "incompleto": {"titulo": "x"}}}
     datos = presentacion.resumen_datos(a)
-    assert presentacion.porcentajes(r, datos) == {"datos": 0.75, "tramite": 0.95, "lectura": 0.9, "caso": None, "umbral": 0.9}
+    assert presentacion.porcentajes(r, datos) == {"datos": 0.75, "tramite": 0.95, "lectura": 0.9, "caso": None, "umbral": 0.9, "minimo": 0.9}
     r["decision"] = {"confianza": 0.6, "umbral": 0.9, "incompleto": None}
     assert presentacion.porcentajes(r, datos)["caso"] == 0.6
     vacio = {"total": 0, "atencion": 0}

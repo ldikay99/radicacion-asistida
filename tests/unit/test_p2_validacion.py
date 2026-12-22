@@ -341,6 +341,20 @@ def test_sin_siniestro_escrito_se_propone_el_unico_registrado_por_confirmar():
     assert c["tipo_evento"].confianza <= 0.6
 
 
+def test_un_evento_sugerido_por_el_historial_nunca_se_radica_solo_aunque_se_bajen_los_porcentajes():
+    from radicacion.p2_analisis.confianza import motivos_radicador
+    from radicacion.parametros import Parametros, ParametrosFijos
+
+    kb, sid, f = preparar(["Afectada Marta Sintética Dos, cédula 52123456, controversia del dictamen junta regional"])
+    s = sugerencia(f.id, datos=[dato("documento_afectado", "52123456", f.id, "cédula 52123456"),
+                                dato("nombre_afectado", "Marta Sintética Dos", f.id, "Afectada Marta Sintética Dos")],
+                   cita="controversia del dictamen junta regional")
+    r = validar(kb, sid, s)
+    assert "revision:tipo_evento:siniestro_unico_registrado" in r.frenos
+    minimos = Parametros(ParametrosFijos({"umbral_confianza": 0.5, "minimo_dato": 0.5}))
+    assert "hallazgos_por_revisar" in motivos_radicador(r, s, minimos)
+
+
 def test_siniestro_registrado_no_se_propone_si_el_evento_citado_es_otro_o_la_identidad_no_se_confirma():
     kb, sid, f = preparar(["Afectada Marta Sintética Dos, cédula 52123456, accidente de trabajo, controversia junta regional"])
     s = sugerencia(f.id, datos=[dato("documento_afectado", "52123456", f.id, "cédula 52123456"),

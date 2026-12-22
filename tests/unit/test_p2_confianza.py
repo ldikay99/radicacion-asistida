@@ -33,6 +33,14 @@ def test_umbral(confianza, automatica):
     assert (motivos_radicador(val(confianza), sug(), CFG) == []) is automatica
 
 
+def test_el_minimo_por_dato_es_independiente_del_porcentaje_del_caso():
+    debil = val(0.95).model_copy(update={"minima": 0.8})
+    assert motivos_radicador(debil, sug(), CFG) == ["dato_bajo_el_minimo"]
+    assert motivos_radicador(debil, sug(), Parametros(ParametrosFijos({"minimo_dato": 0.75}))) == []
+    exigente = Parametros(ParametrosFijos({"umbral_confianza": 0.99, "minimo_dato": 0.5}))
+    assert motivos_radicador(debil, sug(), exigente) == ["confianza_bajo_umbral"]
+
+
 def test_umbral_configurable():
     assert motivos_radicador(val(0.8), sug(), Parametros(ParametrosFijos({"umbral_confianza": 0.75}))) == []
 

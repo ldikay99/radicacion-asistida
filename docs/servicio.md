@@ -24,7 +24,7 @@ Toda operación, salvo `/salud` y `/listo`, lleva `Authorization: Bearer <clave>
 | `casos.procesar` | Procesar ya un correo, reprocesar un caso, reintentar una consulta a la réplica y cancelar un trabajo del flujo |
 | `casos.cerrar` | Cerrar un caso sin radicar |
 | `casos.radicar` | Radicar un caso confirmado por una persona |
-| `interruptores` | Encender o apagar los interruptores |
+| `interruptores` | Encender o apagar los interruptores y cambiar los ajustes |
 
 Las operaciones que cambian algo, la descarga de un original y la cancelación de un trabajo del flujo llevan además `X-Persona`: quién la hace en el sistema que llama (hasta 120 letras, dígitos o `. @ + - _`). En la auditoría queda como `<sistema>/<persona>`. El sistema sale de la clave; la persona la declara quien llama. Con `RAD_SERVICIO_PERSONAS`, cada clave solo admite las personas ligadas a ella (`403` con cualquier otra): una clave por persona hace que nadie pueda firmar por otro.
 
@@ -39,6 +39,8 @@ El servicio sirve su propia pantalla en `/operacion` (la raíz `/` lleva allí).
 **Entrar.** La pantalla pide la clave de acceso y el usuario de la persona. La clave es una de `RAD_SERVICIO_CLAVES` y define lo que se puede hacer; el usuario queda en la auditoría de cada acción como `<sistema>/<usuario>`. La clave se guarda solo en la pestaña: se olvida al cerrarla o con «Cerrar sesión». Para una persona que solo consulta basta `casos.leer`; para operar, `casos.leer`, `casos.procesar`, `casos.cerrar` y, si corresponde, `casos.radicar` e `interruptores`.
 
 **No corresponde.** Si la IA indica que un caso no corresponde a Medicina Laboral, o su tipo no está en `RAD_FLUJOS_ACTIVOS`, la pantalla lo muestra como aviso, con lo que es. La persona lo cierra sin radicar o, si decide radicarlo, elige el tipo de solicitud en el formulario y radica.
+
+**Corregir datos.** Antes de radicar, quien tiene `casos.radicar` puede escribir otro valor, elegirlo de la lista o tomar el que trae la solicitud. Cada cambio se valida al momento y se puede deshacer. Las correcciones están en la pestaña hasta radicar: si se recarga la página o el caso se vuelve a leer, se pierden. Al radicar quedan en el caso con origen `persona` y en la auditoría.
 
 **Lo que se ve según la clave.** Sin `casos.procesar` no aparecen Procesar ni Reprocesar. Sin `casos.radicar` o `casos.cerrar`, esos botones se ven deshabilitados con la razón. Sin `interruptores`, los interruptores se ven pero no se pueden mover. La bandeja muestra «Correos» y, con la réplica del gestor documental configurada y Medicina Laboral activa, «Formulario web». «Reclasificaciones de PQRD» solo aparece si `pqrd` está en `RAD_FLUJOS_ACTIVOS`: la pantalla muestra las consultas que `GET /v1/sesion` informa activas.
 
@@ -66,10 +68,14 @@ Un caso es un correo del buzón, una reclasificación de PQRD o, en el servicio,
 | `GET /v1/casos/{id}/documentos/{anexo}/original` | `casos.leer` | `X-Persona` | El archivo tal como llegó, como descarga (`application/octet-stream`): se vuelve a pedir al buzón por el id inmutable del mensaje y se entrega solo si su sha256 es el registrado; si ya no está en el buzón, `404`. Los anexos en cuarentena no se entregan. Cada entrega queda en la auditoría a nombre de quien la pide |
 | `POST /v1/casos/{id}/reprocesar` | `casos.procesar` | JSON `{"despues_de": "<último trabajo conocido>"}` (opcional) y `X-Persona` | `202` o `200` con el [trabajo](#respuestas) y `nuevo` |
 | `POST /v1/casos/{id}/cerrar-sin-radicar` | `casos.cerrar` | JSON `{"motivo": "...", "categoria": "..."}` y `X-Persona` | Resumen del caso |
+| `POST /v1/casos/{id}/correcciones/validar` | `casos.radicar` | JSON `{"campo": "...", "valor": "...", "correcciones": {}}`. Solo valida, no guarda | `valor` normalizado, `mostrar`, `aviso` e `igual_al_sugerido`; `422` si no sirve |
+| `POST /v1/casos/{id}/correcciones/opciones` | `casos.radicar` | JSON `{"campo": "...", "correcciones": {}}` | `opciones`: valores de un dato con lista cerrada |
 | `POST /v1/casos/{id}/radicar` | `casos.radicar` | JSON `{"correcciones": {"campo": "valor" o null}, "tipo_solicitud": "..."}` y `X-Persona`; `tipo_solicitud` solo si el caso no trae uno radicable | Resumen del caso, con `numero_radicado` |
 | `GET /v1/correos` | `casos.leer` | Consulta: `limite` (1 a 500, 50) | Correos del buzón sin procesar: `id`, `recibido_en`, `remitente`, `asunto` y `reintentos` |
 | `POST /v1/correos/procesar` | `casos.procesar` | JSON `{"correo": "<id>"}` y `X-Persona` | `202` o `200` con el trabajo y `nuevo` |
 | `GET /v1/interruptores` | `casos.leer` | | `{"automatico": bool, "radicar": bool, "mover": bool}` |
+| `GET /v1/ajustes` | `casos.leer` | | `{"automatico": 0.9, "dato": 0.9}` |
+| `PUT /v1/ajustes` | `interruptores` | JSON `{"automatico": 0.5 a 1, "dato": 0.5 a 1, "motivo": "..."}` y `X-Persona`; cada ajuste es opcional | Los ajustes vigentes |
 | `PUT /v1/interruptores/{interruptor}` | `interruptores` | JSON `{"activo": bool, "motivo": "..."}` y `X-Persona` | Estado de los interruptores |
 | `GET /v1/replica/{consulta}` | `casos.leer` | `consulta`: `reclasificaciones` o `formulario_web` | `cargando`, `error`, `trabajo` y `resultado` de la última consulta terminada |
 | `POST /v1/replica/{consulta}/reintentar` | `casos.procesar` | `X-Persona` | `202` o `200` con el trabajo y `nuevo` |
@@ -97,6 +103,10 @@ Una persona confirma un caso de revisión (en el formulario de validación) y, s
 5. Lo corregido reemplaza lo sugerido (origen `persona`, confianza 1), el área se asigna con los datos finales y el caso se radica con la misma marca de referencia, la marca de envío en curso y la verificación en la réplica que la radicación automática. Si falta un dato obligatorio, `409 faltan_datos:<campos>`.
 
 Repetir el pedido devuelve el mismo número de radicado, sin otro envío. Pedidos simultáneos sobre el mismo caso: uno radica y los demás responden `409 caso_en_proceso` o el mismo número.
+
+### Ajustes
+
+Dos porcentajes deciden si un caso puede radicarse sin revisión: `automatico`, el del caso completo, y `dato`, el mínimo de cada dato. Se cambian en la pantalla o con la API, aplican a los casos que se analicen después y cada cambio queda en la auditoría con la persona, el valor anterior y el nuevo. Lo que no corresponde al área o no tiene un dato obligatorio va a revisión con cualquier porcentaje.
 
 ### Interruptores
 

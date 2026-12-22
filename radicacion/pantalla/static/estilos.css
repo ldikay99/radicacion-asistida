@@ -772,6 +772,18 @@ details.tarjeta.plegable { padding: 0.75rem 1.125rem; }
 .ingreso__botones { display: flex; flex-wrap: wrap; align-items: center; gap: 0.625rem 0.875rem; }
 .llaves { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .llaves:empty { display: none; }
+.llave--ajustes { padding: 0.375rem 0.875rem; }
+.llave--ajustes[hidden] { display: none; }
+.ajustes { width: min(26rem, 100%); }
+.ajuste { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.75rem 0; border-bottom: 1px solid var(--linea); }
+.ajuste label { display: flex; flex-direction: column; gap: 0.125rem; }
+.ajuste__control { display: flex; align-items: center; gap: 0.375rem; flex-shrink: 0; }
+.ajuste__paso { width: 2.25rem; height: 2.25rem; border-radius: 50%; border: 1px solid var(--linea); background: var(--blanco); color: var(--naranja-oscuro); font-size: 1.125rem; font-weight: 700; cursor: pointer; }
+.ajuste__paso:hover { background: var(--naranja-suave); }
+.ajuste__valor { display: inline-flex; align-items: baseline; font-size: 1.25rem; font-weight: 700; color: var(--azul); }
+.ajuste__valor input { width: 2.75rem; border: 0; background: none; font: inherit; color: inherit; text-align: right; padding: 0.25rem 0.125rem; border-radius: 0.375rem; }
+.ajustes__pie { font-size: max(0.6875rem, 0.8125rem); }
+.ajustes__pie--error { color: var(--falta) !important; font-weight: 600; }
 .llave { display: inline-flex; align-items: center; gap: 0.5625rem; font-size: max(0.6875rem, 0.8125rem); font-weight: 600; min-height: 2.25rem; padding: 0.375rem 0.875rem 0.375rem 0.5rem; cursor: pointer;
          color: var(--blanco); background: rgba(60, 25, 0, .34); border: 1px solid rgba(255, 255, 255, .45); border-radius: 999px; }
 .llave:hover { background: rgba(60, 25, 0, .48); }
@@ -851,6 +863,7 @@ details.tarjeta.plegable { padding: 0.75rem 1.125rem; }
 .campo__caja--corregido { border-color: var(--ok-borde, #8CC9A0); background: #F6FCF8; }
 .campo__pct { font-size: max(0.6875rem, 0.75rem); font-weight: 600; color: var(--gris); white-space: nowrap; }
 .campo__pie { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem 0.625rem; min-height: 1.125rem; }
+.campo__otro { font-size: max(0.6875rem, 0.75rem); line-height: 1.4; color: var(--aviso); }
 .campo__error { font-size: max(0.6875rem, 0.75rem); color: var(--falta); }
 .campo__error:empty { display: none; }
 details.formulario__seccion > summary { cursor: pointer; font-weight: 600; color: var(--azul-medio); margin-bottom: 0.75rem; }

@@ -19,6 +19,7 @@ from demo.llaves import AUTOMATICO, LlaveApagada, LlaveNoDisponible
 from demo.motor import Motor
 from demo.radicacion_real import CERRADO, NoSeRadica
 from radicacion.adaptadores.buzon_lectura import BuzonNoDisponible
+from radicacion.parametros import AJUSTES
 from radicacion.texto import plegar
 
 log = logging.getLogger(__name__)
@@ -193,7 +194,11 @@ def _estatico(partes: list[str]) -> Path | None:
     return ruta if ruta.suffix in _SERVIDOS and ruta.is_relative_to(ESTATICOS.resolve()) else None
 
 
-def crear_manejador(motor: Motor, umbral: float, ia_real: bool, aviso: str | None = None, sesion: str | None = None):
+def _ajustes(motor: Motor) -> dict[str, float]:
+    return {nombre: motor.ajustes.vigente(p) for nombre, p in AJUSTES.items()}
+
+
+def crear_manejador(motor: Motor, ia_real: bool, aviso: str | None = None, sesion: str | None = None):
     sesion = sesion or secrets.token_urlsafe(32)
 
     class Manejador(BaseHTTPRequestHandler):
@@ -298,7 +303,7 @@ def crear_manejador(motor: Motor, umbral: float, ia_real: bool, aviso: str | Non
                     visibles, coinciden = _pagina(motor, items, consulta)
                     self._json({"ia": {"real": ia_real, "rotulo": "IA activa" if ia_real
                                        else "IA apagada (prueba)"},
-                                "umbral": umbral, "origen": "externo" if motor.externos else "ficticio",
+                                "ajustes": _ajustes(motor), "origen": "externo" if motor.externos else "ficticio",
                                 "aviso": aviso, "bandeja": visibles, "coinciden": coinciden,
                                 "buzon": motor.buzon.estado() if motor.buzon else None, "llaves": motor.llaves.estado(),
                                 "automatico": motor.automatico.estado(), "reclasificaciones": pendientes_pqrd(motor),
@@ -363,6 +368,12 @@ def crear_manejador(motor: Motor, umbral: float, ia_real: bool, aviso: str | Non
                     self._json(pendientes_pqrd(motor) if partes[2] == "reclasificaciones" else formulario_web(motor))
                 elif len(partes) == 3 and partes[:2] == ["api", "reintentar"] and partes[2] in CONSULTAS:
                     self._json({"error": "flujo no activo"}, 404)
+                elif partes == ["api", "ajustes"]:
+                    consulta = parse_qs(url.query)
+                    for nombre in AJUSTES:
+                        if nombre in consulta:
+                            motor.ajustes.cambiar(AJUSTES[nombre], int(consulta[nombre][0]) / 100, "demo", "pantalla")
+                    self._json(_ajustes(motor))
                 elif len(partes) == 3 and partes[:2] == ["api", "llaves"]:
                     consulta = parse_qs(url.query)
                     encender = consulta.get("activa", [""])[0] == "si"
@@ -481,11 +492,9 @@ def crear_servidor(motor: Motor, host: str = "127.0.0.1", puerto: int = 8080, *,
                    aviso: str | None = None) -> ThreadingHTTPServer:
     """Servidor listo para `serve_forever`. Exige el ambiente local (lo hace también el motor)."""
     cfg = entorno.exigir_local()
-    from radicacion.parametros import Parametros, ParametrosFijos
-    umbral = Parametros(ParametrosFijos()).umbral_confianza
     sesion = secrets.token_urlsafe(32)
     servidor = ThreadingHTTPServer((solo_este_equipo(host), puerto), crear_manejador(
-        motor, umbral, entorno.ia_real(cfg, casos_externos=motor.externos), aviso, sesion))
+        motor, entorno.ia_real(cfg, casos_externos=motor.externos), aviso, sesion))
     servidor.daemon_threads = True
     servidor.sesion = sesion
     return servidor

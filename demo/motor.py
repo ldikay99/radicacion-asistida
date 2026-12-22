@@ -37,6 +37,7 @@ from radicacion.p1_recepcion.registro import (
     mismo_original,
     original_de,
 )
+from radicacion.parametros import Parametros, ParametrosArchivo, ParametrosFijos
 from radicacion.servicio.gestor import Gestor
 from radicacion.servicio.trabajos import Prioridad, Trabajo
 from radicacion.transversal import avance
@@ -148,6 +149,7 @@ class Motor:
         self.buzon = buzon
         self.reclasificaciones = None
         self.llaves = llaves or Llaves()
+        self.ajustes = Parametros(ParametrosArchivo(self.dir / "ajustes.json"), ttl_s=0)
         self.real = radicacion_real
         self.radicaciones = radicacion_real.registro if radicacion_real else Registro(self.dir / "radicaciones.json")
         self.ediciones = Ediciones(self.dir / "ediciones.json")
@@ -253,7 +255,8 @@ class Motor:
         """Contexto vivo de la corrida; el de una corrida de la caché se reconstruye al primer uso."""
         if corrida.contexto.get("perezoso"):
             cfg = entorno.configuracion(corrida.carpeta, self.raiz_firma, casos_externos=self.externos)
-            corrida.contexto = {"ensamblado": ensamblar_p2(cfg, origen=self._radicado(corrida.caso_id)),
+            corrida.contexto = {"ensamblado": ensamblar_p2(cfg, origen=self._radicado(corrida.caso_id),
+                                                           parametros=self.ajustes),
                                 "solicitud_id": corrida.contexto["solicitud_id"]}
         return corrida.contexto
 
@@ -577,7 +580,7 @@ class Motor:
         caso = self.casos[corrida.caso_id]
         cfg = entorno.configuracion(corrida.carpeta, self.raiz_firma, casos_externos=self.externos, de_fondo=de_fondo)
         verificacion = self.verificacion()
-        ensamblado = ensamblar_p2(cfg, origen=self._radicado(caso.id),
+        ensamblado = ensamblar_p2(cfg, origen=self._radicado(caso.id), parametros=self.ajustes,
                                   verificacion=VerificacionCronometrada(
                                       verificacion, corrida.ruta_tiempos_verificacion) if verificacion else None)
         corrida.contexto = {"ensamblado": ensamblado, "solicitud_id": None}
@@ -852,7 +855,7 @@ class VerificacionCronometrada:
 
 
 def ensamblar_p2(cfg, *, radicacion: RadicacionDemostracion | None = None, origen: str | None = None,
-                 verificacion=None) -> Ensamblado:
+                 verificacion=None, parametros: Parametros | None = None) -> Ensamblado:
     """P2 local como en `radicacion.app.contenedor`."""
     from radicacion.app.contenedor import originales_locales
     from radicacion.adaptadores.conciliacion_local import ConciliacionSimulada
@@ -863,7 +866,6 @@ def ensamblar_p2(cfg, *, radicacion: RadicacionDemostracion | None = None, orige
     from radicacion.base_conocimiento.sqlite_local import BaseConocimientoSQLite
     from radicacion.p2_analisis.conciliacion import Conciliador
     from radicacion.p2_analisis.pipeline import ProyectoAnalisis
-    from radicacion.parametros import Parametros, ParametrosFijos
     from radicacion.reglas.catalogo import cargar_catalogo
     from radicacion.reglas.motor import MotorReglas
     from radicacion.transversal.auditoria import AuditoriaJSONL
@@ -875,7 +877,7 @@ def ensamblar_p2(cfg, *, radicacion: RadicacionDemostracion | None = None, orige
     originales = originales_locales(cfg)
     auditoria = AuditoriaJSONL(cfg.dir_datos / "auditoria.jsonl")
     catalogo = cargar_catalogo(cfg.dir_catalogos)
-    parametros = Parametros(ParametrosFijos())
+    parametros = parametros or Parametros(ParametrosFijos())
 
     def circuito(nombre: str) -> CortaCircuitos:
         return CortaCircuitos(cfg.fallas_para_abrir_circuito, cfg.segundos_reapertura_circuito, nombre=nombre)

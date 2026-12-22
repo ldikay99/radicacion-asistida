@@ -11,6 +11,7 @@ from radicacion.dominio.modelos import EstadoSolicitud
 from radicacion.p2_analisis.correcciones import CorreccionNoValida
 from radicacion.dominio.modelos import TipoGestion
 from radicacion.p2_analisis.pipeline import NoPermitido
+from radicacion.pantalla.edicion import texto_motivo
 from radicacion.parametros import INTERRUPTORES, ParametrosSoloLectura
 from radicacion.servicio.api import CERRAR, INTERRUPTORES as PERMISO_INTERRUPTORES, LEER, PROCESAR, RADICAR
 from radicacion.servicio.casos import CASO, CONSULTAS_REPLICA, CORREO, REPLICA
@@ -48,9 +49,27 @@ class PedidoRadicacion(BaseModel):
                                              "Medicina Laboral")
 
 
+class PedidoOpciones(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    campo: str = Field(min_length=1, max_length=60)
+    correcciones: dict[str, str | None] = Field(default_factory=dict, max_length=100,
+                                                description="Lo ya corregido: el municipio depende del departamento")
+
+
+class PedidoCorreccion(PedidoOpciones):
+    valor: str = Field(min_length=1, max_length=300)
+
+
 class PedidoInterruptor(BaseModel):
     model_config = ConfigDict(extra="forbid")
     activo: bool
+    motivo: str = Field(min_length=1, max_length=500)
+
+
+class PedidoAjustes(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    automatico: float | None = Field(default=None, ge=0.5, le=1.0, description="Desde qué porcentaje se radica solo")
+    dato: float | None = Field(default=None, ge=0.5, le=1.0, description="Porcentaje mínimo de cada dato")
     motivo: str = Field(min_length=1, max_length=500)
 
 
@@ -59,7 +78,7 @@ def agregar_rutas(api: FastAPI, servicio, autorizado: Callable[[str, Any], Calla
     casos = servicio.casos
     lee, procesa = autorizado(LEER, consultas), autorizado(PROCESAR, envios)
     cierra, radica = autorizado(CERRAR, envios), autorizado(RADICAR, envios)
-    cambia = autorizado(PERMISO_INTERRUPTORES, envios)
+    cambia, corrige = autorizado(PERMISO_INTERRUPTORES, envios), autorizado(RADICAR, consultas)
 
     def actor(quien: str, nombre: str) -> str:
         return f"{quien}/{nombre}"
@@ -71,6 +90,9 @@ def agregar_rutas(api: FastAPI, servicio, autorizado: Callable[[str, Any], Calla
 
     def rechazo(error: NoPermitido) -> HTTPException:
         return HTTPException(404 if str(error) == "caso_inexistente" else 409, str(error))
+
+    def no_valida(error: CorreccionNoValida) -> HTTPException:
+        return HTTPException(422, [{"campo": error.campo, "motivo": error.motivo, "texto": texto_motivo(error.motivo)}])
 
     def solicitud_valida(solicitud_id: str) -> str:
         if not _ID.fullmatch(solicitud_id):
@@ -131,6 +153,23 @@ def agregar_rutas(api: FastAPI, servicio, autorizado: Callable[[str, Any], Calla
         except NoPermitido as error:
             raise rechazo(error) from None
 
+    @api.post("/v1/casos/{solicitud_id}/correcciones/validar", tags=["Casos"])
+    def revisar_correccion(solicitud_id: str, pedido: PedidoCorreccion,
+                           quien: Annotated[str, Depends(corrige)]) -> dict[str, Any]:
+        try:
+            return casos.revisar_correccion(solicitud_valida(solicitud_id), pedido.campo, pedido.valor, pedido.correcciones)
+        except CorreccionNoValida as error:
+            raise no_valida(error) from None
+        except NoPermitido as error:
+            raise rechazo(error) from None
+
+    @api.post("/v1/casos/{solicitud_id}/correcciones/opciones", tags=["Casos"])
+    def opciones(solicitud_id: str, pedido: PedidoOpciones, quien: Annotated[str, Depends(corrige)]) -> dict[str, Any]:
+        try:
+            return {"opciones": casos.opciones(solicitud_valida(solicitud_id), pedido.campo, pedido.correcciones)}
+        except NoPermitido as error:
+            raise rechazo(error) from None
+
     @api.post("/v1/casos/{solicitud_id}/radicar", tags=["Casos"])
     def radicar(solicitud_id: str, pedido: PedidoRadicacion, quien: Annotated[str, Depends(radica)],
                 nombre: Annotated[str, Depends(persona)]) -> dict[str, Any]:
@@ -138,7 +177,7 @@ def agregar_rutas(api: FastAPI, servicio, autorizado: Callable[[str, Any], Calla
             return casos.radicar(solicitud_valida(solicitud_id), actor(quien, nombre), pedido.correcciones,
                                  pedido.tipo_solicitud, pedido.tipo_gestion)
         except CorreccionNoValida as error:
-            raise HTTPException(422, [{"campo": error.campo, "motivo": error.motivo}]) from None
+            raise no_valida(error) from None
         except NoPermitido as error:
             raise rechazo(error) from None
 
@@ -170,6 +209,19 @@ def agregar_rutas(api: FastAPI, servicio, autorizado: Callable[[str, Any], Calla
             return casos.cambiar_interruptor(interruptor, pedido.activo, actor(quien, nombre), pedido.motivo)
         except ParametrosSoloLectura:
             raise HTTPException(409, "los interruptores no se pueden cambiar en este ambiente") from None
+
+    @api.get("/v1/ajustes", tags=["Ajustes"])
+    def ajustes(quien: Annotated[str, Depends(lee)]) -> dict[str, float]:
+        return casos.ajustes()
+
+    @api.put("/v1/ajustes", tags=["Ajustes"])
+    def cambiar_ajustes(pedido: PedidoAjustes, quien: Annotated[str, Depends(cambia)],
+                        nombre: Annotated[str, Depends(persona)]) -> dict[str, float]:
+        valores = {n: v for n, v in (("automatico", pedido.automatico), ("dato", pedido.dato)) if v is not None}
+        try:
+            return casos.cambiar_ajustes(valores, actor(quien, nombre), pedido.motivo)
+        except ParametrosSoloLectura:
+            raise HTTPException(409, "los ajustes no se pueden cambiar en este ambiente") from None
 
     @api.get("/v1/replica/{consulta}", tags=["Réplica"])
     def replica(consulta: str, quien: Annotated[str, Depends(lee)]) -> dict[str, Any]:

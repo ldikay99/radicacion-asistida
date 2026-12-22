@@ -35,6 +35,7 @@ class Definicion:
 
 DEFINICIONES: dict[str, Definicion] = {d.nombre: d for d in (
     Definicion("umbral_confianza", float, 0.90, minimo=0.5, maximo=1.0),
+    Definicion("minimo_dato", float, 0.90, minimo=0.5, maximo=1.0),
     Definicion("asignacion_automatica_activa", bool, True),
     Definicion("dias_maximos_conciliacion", float, 15.0, minimo=1.0, maximo=180.0),
     Definicion("proceso_automatico", bool, False),
@@ -42,6 +43,7 @@ DEFINICIONES: dict[str, Definicion] = {d.nombre: d for d in (
     Definicion("mover_correos", bool, False),
 )}
 INTERRUPTORES = {"automatico": "proceso_automatico", "radicar": "radicar_activo", "mover": "mover_correos"}
+AJUSTES = {"automatico": "umbral_confianza", "dato": "minimo_dato"}
 
 
 @runtime_checkable
@@ -89,6 +91,10 @@ class Parametros:
     @property
     def umbral_confianza(self) -> float:
         return self.obtener("umbral_confianza")
+
+    @property
+    def minimo_dato(self) -> float:
+        return self.obtener("minimo_dato")
 
     @property
     def asignacion_automatica_activa(self) -> bool:

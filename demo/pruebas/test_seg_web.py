@@ -190,7 +190,7 @@ def test_el_cuerpo_de_una_correccion_tiene_tope_y_tipo():
     motor = SimpleNamespace(corrida=lambda i: SimpleNamespace(id=i, caso_id="caso"), radicaciones=SimpleNamespace(de=lambda _: None),
                             editar=lambda *a: editados.append(a), ediciones=SimpleNamespace(de=lambda _: {}),
                             ubicar=lambda *_: {})
-    servidor = modulo.ThreadingHTTPServer(("127.0.0.1", 0), crear_manejador(motor, 0.9, False, None, "sesion-de-prueba"))
+    servidor = modulo.ThreadingHTTPServer(("127.0.0.1", 0), crear_manejador(motor, False, None, "sesion-de-prueba"))
     threading.Thread(target=servidor.serve_forever, daemon=True).start()
     try:
         for nombre, (cuerpo, tipo, esperado) in cuerpos.items():
@@ -214,7 +214,7 @@ def test_las_paginas_de_un_documento_solo_salen_como_imagen_y_sin_guardarse(tmp_
     entrega = {"ruta": tmp_path / "anexo-1.png"}
     motor = SimpleNamespace(corrida=lambda i: SimpleNamespace(id=i), imagen=lambda *_: entrega["ruta"],
                             pagina=lambda *_: entrega["ruta"])
-    servidor = modulo.ThreadingHTTPServer(("127.0.0.1", 0), crear_manejador(motor, 0.9, False, None, "sesion-de-prueba"))
+    servidor = modulo.ThreadingHTTPServer(("127.0.0.1", 0), crear_manejador(motor, False, None, "sesion-de-prueba"))
     threading.Thread(target=servidor.serve_forever, daemon=True).start()
     try:
         for ruta in ("/api/corridas/c1/imagen/anexo-1.png", "/api/corridas/c1/pagina?documento=anexo&numero=1"):
@@ -234,7 +234,7 @@ def test_las_paginas_de_un_documento_solo_salen_como_imagen_y_sin_guardarse(tmp_
 
 def test_una_conexion_que_no_envia_nada_se_cierra(monkeypatch):
     monkeypatch.setattr(modulo, "_SIN_DATOS_S", 0.3)
-    servidor = modulo.ThreadingHTTPServer(("127.0.0.1", 0), crear_manejador(SimpleNamespace(), 0.9, False))
+    servidor = modulo.ThreadingHTTPServer(("127.0.0.1", 0), crear_manejador(SimpleNamespace(), False))
     threading.Thread(target=servidor.serve_forever, daemon=True).start()
     try:
         for inicio in (b"", b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n", b"POST /api/x HTTP/1.1\r\nContent-Length: 10\r\n\r\n"):

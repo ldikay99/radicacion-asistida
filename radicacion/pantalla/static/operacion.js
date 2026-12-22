@@ -20,6 +20,7 @@
     persona: "Ese usuario no está autorizado para esta clave.",
     espera: "Demasiados intentos. Espere un minuto y vuelva a intentar.",
   };
+  const corregido = new Map();
   let sesion = null, ultima = {};
   try { sesion = JSON.parse(sessionStorage.getItem(GUARDADA) || "null"); } catch (e) { sesion = null; }
 
@@ -47,9 +48,10 @@
     avisar("Espere un momento", typeof detalle === "string" && detalle ? detalle : "Demasiadas peticiones, intente en un momento.");
   }
   function texto(detalle) {
-    if (Array.isArray(detalle)) return `Revise los datos: ${detalle.map(d => d.motivo || "").filter(Boolean).join(". ")}`;
+    if (Array.isArray(detalle)) return `Revise los datos: ${detalle.map(d => d.texto || d.motivo || "").filter(Boolean).join(". ")}`;
     if (typeof detalle !== "string") return "";
     if (RECHAZOS[detalle]) return RECHAZOS[detalle];
+    if (detalle.startsWith("faltan_datos")) return "Faltan datos obligatorios: complételos para radicar.";
     if (detalle.startsWith("estado_")) return "El caso ya no se puede cambiar en su estado actual.";
     return detalle;
   }
@@ -79,6 +81,28 @@
     if (cual === "formulario_web") return { ...base, dias: res.dias || 0, lista: res.lista || [] };
     return { ...base, lista: (g.pqrd || []).filter(m => !m.radicado && !m.cerrado) };
   }
+  const correcciones = id => Object.fromEntries(Object.entries((corregido.get(id) || {}).campos || {}).map(([k, v]) => [k, v.valor || null]));
+  async function vista(id) {
+    const v = await json(`${caso(id)}/vista`), lectura = (v.mensaje || {}).vista || null, propio = corregido.get(id);
+    if (propio && (propio.lectura !== lectura || ["radicado", "cerrado"].includes((v.radicacion || {}).estado))) corregido.delete(id);
+    if (!corregido.has(id)) corregido.set(id, { lectura, campos: {} });
+    v.ediciones = { ...corregido.get(id).campos };
+    return v;
+  }
+  async function corregir(id, { campo, valor }) {
+    if (!corregido.has(id)) await vista(id);
+    const { campos } = corregido.get(id);
+    let aviso = null;
+    if (valor === null) delete campos[campo];
+    else if (!String(valor).trim()) campos[campo] = { valor: "", mostrar: "" };
+    else {
+      const r = await enviar(`${caso(id)}/correcciones/validar`, { campo, valor: String(valor), correcciones: correcciones(id) });
+      aviso = r.aviso;
+      if (r.igual_al_sugerido) delete campos[campo];
+      else campos[campo] = { valor: r.valor, mostrar: r.mostrar };
+    }
+    return { campo, aviso, ediciones: { ...campos } };
+  }
   async function reprocesar(id, visto) {
     let despues = visto && visto !== id ? visto : null;
     if (!despues) {
@@ -105,6 +129,10 @@
       await enviar(`/v1/interruptores/${encodeURIComponent(p[2])}`, { activo: q.get("activa") === "si", motivo: MOTIVO }, "PUT");
       return llaves();
     }
+    if (p[1] === "ajustes") {
+      const valor = k => Number(q.get(k)) / 100;
+      return enviar("/v1/ajustes", { automatico: valor("automatico"), dato: valor("dato"), motivo: MOTIVO }, "PUT");
+    }
     if (p[1] === "reintentar") {
       await enviar(`/v1/replica/${encodeURIComponent(p[2])}/reintentar`, {});
       return replica(p[2], ultima);
@@ -116,14 +144,15 @@
     }
     if (p[1] === "corridas") {
       const id = p[2], accion = p[3];
-      if (!accion) return json(`${caso(id)}/vista`);
-      if (accion === "radicar") { await enviar(`${caso(id)}/radicar`, { correcciones: {}, tipo_solicitud: q.get("tipo_solicitud") || null }); return (await json(`${caso(id)}/vista`)).radicacion; }
+      if (!accion) return vista(id);
+      if (accion === "campo") return corregir(id, JSON.parse(opciones.body));
+      if (accion === "radicar") { await enviar(`${caso(id)}/radicar`, { correcciones: correcciones(id), tipo_solicitud: q.get("tipo_solicitud") || null }); return (await vista(id)).radicacion; }
       if (accion === "cerrar") {
         await enviar(`${caso(id)}/cerrar-sin-radicar`, { motivo: "No corresponde a Medicina Laboral", categoria: q.get("categoria") || null });
-        return (await json(`${caso(id)}/vista`)).radicacion;
+        return (await vista(id)).radicacion;
       }
       if (accion === "cita") return { estado: "no_ubicada", textos: {} };
-      if (accion === "opciones") return { opciones: [] };
+      if (accion === "opciones") return enviar(`${caso(id)}/correcciones/opciones`, { campo: q.get("campo"), correcciones: correcciones(id) });
     }
     throw new Error(FUERA);
   }

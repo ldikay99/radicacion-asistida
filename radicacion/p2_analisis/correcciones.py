@@ -20,10 +20,26 @@ def editables() -> set[str]:
     return {n for n, d in cargar_esquema().campos.items() if d.sgdea and n not in ("tipo_tramite", "tipo_solicitud")}
 
 
+def validar_uno(campo: str, valor: str, actuales: dict[str, str | None]) -> tuple[str, str | None]:
+    """Valor normalizado y el motivo si queda para revisar."""
+    if campo not in editables():
+        raise CorreccionNoValida(campo, "no_editable")
+    definicion = cargar_esquema().campos[campo]
+    contexto = {k: actuales.get(origen) for k, origen in definicion.contexto.items()}
+    r = validadores.validar(definicion.validador, valor.strip()[:MAX_VALOR], contexto)
+    if not r.utilizable or not r.normalizado:
+        raise CorreccionNoValida(campo, r.motivo or "valor_invalido")
+    if r.normalizado in no_radicables(campo):
+        raise CorreccionNoValida(campo, "no_radicable")
+    return r.normalizado, None if r.valido else r.motivo
+
+
+def valores_actuales(caso: Caso, correcciones: dict[str, str | None]) -> dict[str, str | None]:
+    return {**{c.campo: c.valor for c in (caso.validacion.campos if caso.validacion else [])}, **correcciones}
+
+
 def validar(correcciones: dict[str, str | None], caso: Caso) -> dict[str, str | None]:
-    esquema, permitidos = cargar_esquema(), editables()
-    actuales = {c.campo: c.valor for c in (caso.validacion.campos if caso.validacion else [])}
-    actuales.update(correcciones)
+    permitidos, actuales = editables(), valores_actuales(caso, correcciones)
     salida: dict[str, str | None] = {}
     for campo, valor in correcciones.items():
         if campo not in permitidos:
@@ -31,14 +47,7 @@ def validar(correcciones: dict[str, str | None], caso: Caso) -> dict[str, str | 
         if valor is None or not valor.strip():
             salida[campo] = None
             continue
-        definicion = esquema.campos[campo]
-        contexto = {k: actuales.get(origen) for k, origen in definicion.contexto.items()}
-        r = validadores.validar(definicion.validador, valor.strip()[:MAX_VALOR], contexto)
-        if not r.utilizable or not r.normalizado:
-            raise CorreccionNoValida(campo, r.motivo or "valor_invalido")
-        if r.normalizado in _no_radicables(campo):
-            raise CorreccionNoValida(campo, "no_radicable")
-        salida[campo] = r.normalizado
+        salida[campo] = validar_uno(campo, valor, actuales)[0]
     return salida
 
 
@@ -60,7 +69,7 @@ def aplicar(caso: Caso, correcciones: dict[str, str | None]) -> list[str]:
     return cambiados
 
 
-def _no_radicables(campo: str) -> set[str]:
+def no_radicables(campo: str) -> set[str]:
     codigos = set(cargar_catalogo_sgdea().no_radicables.get(campo, []))
     if not codigos or not campo.startswith("tipo_documento"):
         return set()

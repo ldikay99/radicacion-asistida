@@ -54,16 +54,20 @@ function al(evento, accion, ...datos) { return `data-al-${evento}="${esc(JSON.st
 function copiar(texto, boton) { navigator.clipboard.writeText(texto); boton.textContent = "Copiado"; }
 function soltarConEnter(e, campo) { if (e.key === "Enter") campo.blur(); }
 function pct(v) { return v == null ? "—" : `${Math.round(v * 100)} %`; }
-function anillo(v, texto, clase = "") {
+function metas(c) {
+  const q = ((c && c.resultado && c.resultado.presentacion) || {}).porcentajes || {}, a = (estado.general || {}).ajustes || {};
+  return { caso: q.umbral ?? a.automatico, dato: q.minimo ?? a.dato };
+}
+function anillo(v, texto, clase = "", meta = metas().caso) {
   const largo = 2 * Math.PI * 42, parte = Math.max(0, Math.min(1, v || 0));
-  return `<svg class="anillo ${clase} ${v == null ? "anillo--sin" : v >= .9 ? "anillo--ok" : ""}" viewBox="0 0 100 100" role="img" aria-label="${esc(texto)}: ${v == null ? "sin calcular" : pct(v)}">
+  return `<svg class="anillo ${clase} ${v == null ? "anillo--sin" : v >= meta ? "anillo--ok" : ""}" viewBox="0 0 100 100" role="img" aria-label="${esc(texto)}: ${v == null ? "sin calcular" : pct(v)}">
     <circle class="anillo__fondo" cx="50" cy="50" r="42"/><circle class="anillo__valor" cx="50" cy="50" r="42" stroke-dasharray="${largo.toFixed(1)}" stroke-dashoffset="${(largo * (1 - parte)).toFixed(1)}"/>
     <text x="50" y="51" text-anchor="middle" dominant-baseline="middle">${v == null ? "—" : `${Math.round(v * 100)}<tspan class="anillo__signo">%</tspan>`}</text></svg>`;
 }
 function indicadores(c) {
   const p = (c.resultado && c.resultado.presentacion) || {}, q = p.porcentajes, l = p.lectura || {}, d = p.datos || {};
   if (!q) return "";
-  const uno = (v, nombre, detalle) => `<div class="indicador">${anillo(v, nombre)}<div><b>${nombre}</b><span class="nota">${detalle}</span></div></div>`;
+  const uno = (v, nombre, detalle) => `<div class="indicador">${anillo(v, nombre, "", metas(c).caso)}<div><b>${nombre}</b><span class="nota">${detalle}</span></div></div>`;
   return `<div class="indicadores">
     ${uno(q.datos, "Datos listos", `${Math.max(0, d.total - d.atencion)} de ${d.total}`)}
     ${uno(q.tramite, "Trámite y tipo de solicitud", iaDePrueba(c) ? "Prueba" : "Seguridad de la IA")}
@@ -159,6 +163,7 @@ async function iniciar() {
   }
   document.getElementById("modo-ia").textContent = estado.general.ia.rotulo;
   pintarLlaves(estado.general.llaves);
+  document.getElementById("ajustes").hidden = !!(window.operacion && !operacion.permite("interruptores"));
   pintar();
   setInterval(() => refrescarBandeja(), REFRESCO_BANDEJA_MS);
   setInterval(refrescarLlaves, 2000);
@@ -192,6 +197,35 @@ function tocarLlave(k) {
 }
 async function ponerLlave(k, activa, desde = "") {
   try { pintarLlaves(await api(`/api/llaves/${k}?activa=${activa ? "si" : "no"}&desde=${desde}`, { method: "POST" })); refrescarBandeja(); } catch (e) { avisar("No se pudo cambiar", e.message); }
+}
+const AJUSTES = { automatico: ["Radicar solo desde", "Caso completo"], dato: ["Mínimo por dato", "Si baja de aquí, lo revisa una persona"] };
+function abrirAjustes() {
+  const a = estado.general.ajustes, modal = document.getElementById("modal");
+  modal.innerHTML = `<div class="aviso-modal__caja ajustes" role="dialog" aria-modal="true" aria-label="Ajustes"><h2>Ajustes</h2>
+    ${Object.entries(AJUSTES).map(([k, [nombre, nota]]) => `<div class="ajuste"><label for="ajuste-${k}"><b>${nombre}</b><span class="nota">${nota}</span></label>
+      <div class="ajuste__control"><button type="button" class="ajuste__paso" aria-label="Bajar" ${al("click", "moverAjuste", k, -1)}>−</button>
+      <span class="ajuste__valor"><input id="ajuste-${k}" type="text" inputmode="numeric" maxlength="3" autocomplete="off" value="${Math.round(a[k] * 100)}">%</span>
+      <button type="button" class="ajuste__paso" aria-label="Subir" ${al("click", "moverAjuste", k, 1)}>+</button></div></div>`).join("")}
+    <p class="ajustes__pie" id="ajustes-pie">Aplica a los casos nuevos.</p>
+    <div class="aviso-modal__botones"><button class="boton boton--secundario" ${al("click", "cerrarModal")}>Cancelar</button>
+    <button class="boton boton--primario" ${al("click", "guardarAjustes")}>Guardar</button></div></div>`;
+  modal.hidden = false;
+  modal.onclick = e => { if (e.target === modal) cerrarModal(); };
+}
+function moverAjuste(k, paso) {
+  const campo = document.getElementById(`ajuste-${k}`);
+  campo.value = Math.max(50, Math.min(100, (parseInt(campo.value, 10) || 90) + paso));
+}
+async function guardarAjustes() {
+  const valores = Object.keys(AJUSTES).map(k => [k, document.getElementById(`ajuste-${k}`).value.trim()]);
+  const pie = document.getElementById("ajustes-pie");
+  const error = texto => { pie.textContent = texto; pie.classList.add("ajustes__pie--error"); };
+  if (valores.some(([, v]) => !/^\d{2,3}$/.test(v) || +v < 50 || +v > 100)) return error("Use un número entre 50 y 100.");
+  try {
+    estado.general.ajustes = await api(`/api/ajustes?${valores.map(([k, v]) => `${k}=${v}`).join("&")}`, { method: "POST" });
+    cerrarModal();
+    refrescarBandeja();
+  } catch (e) { error("No se pudo guardar. Intente de nuevo."); }
 }
 function avisar(titulo, texto) { preguntar(titulo, texto); }
 function preguntar(titulo, texto, si = "", hacer = null, otra = null) {
@@ -1074,7 +1108,7 @@ function htmlDatoDocs(id, v, docs) {
   return cabeza + `<div class="docs__dato-donde">${icono(ub.tipo === "registro" ? "base" : ub.tipo === "deducido" ? "regla" : "marcador")}<span>${lugar}.${x.nota ? ` ${esc(x.nota)}` : ""}</span>
       ${fuera ? `<button class="enlace-btn" ${al("click", "docsAlDato", id)}>Ir al dato</button>` : ""}</div>
     ${ub.cita && !x.busqueda ? `<div class="docs__dato-frase">${fraseConValor(ub.cita, ub.valor)}</div>` : ""}
-    ${x.revisar ? `<div class="docs__dato-revisar">${icono("alerta")}<span>Confirme: ${esc(minuscula(x.revisar))}</span></div>` : ""}
+    ${x.revisar ? `<div class="docs__dato-revisar">${icono("alerta")}<span>${/^Sugerido/.test(x.revisar) ? esc(x.revisar) : `Confirme: ${esc(minuscula(x.revisar))}`}</span></div>` : x.otro ? `<div class="docs__dato-revisar">${icono("alerta")}<span>${esc(x.otro)}</span></div>` : ""}
     ${!fuera && !v.marcas && ub.cita ? `<div class="nota"><span class="cargando">Buscando…</span></div>` : ""}
     ${sinMarca ? `<div class="nota">${Object.keys(v.marcas.textos || {}).length ? "Resaltado en el texto de la página." : "No se pudo resaltar: está en varias líneas."}</div>` : ""}`;
 }
@@ -1188,7 +1222,7 @@ function datoDeClave(c, clave) {
       ub: e.ubicacion ? { ...e.ubicacion, pagina: e.ubicacion.pagina || 1, cita: e.cita, tipo: "entendido" } : null };
   }
   const f = a.campos[k], e = f.estado || {}, r = f.respaldo;
-  const dato = { clave, etiqueta: f.etiqueta, valor: f.valor ? f.valor_mostrar || f.valor : "", estado: e, revisar: e.codigo === "revisar" && f.valor ? e.linea : "" };
+  const dato = { clave, etiqueta: f.etiqueta, valor: f.valor ? f.valor_mostrar || f.valor : "", estado: e, revisar: e.codigo === "revisar" && f.valor ? e.linea : "", otro: traeOtro(f) };
   if (!r) return { ...dato, ub: null, nota: f.valor ? "No está en el correo." : e.codigo === "revisar" ? `${e.linea}. Opcional.` : "Complételo." };
   const ub = { ...r };
   if (r.marca === "campos" && (c.resultado.documentos || {}).campos) ub.documento = "campos";
@@ -1278,11 +1312,15 @@ function juntarCeldas(lista) {
   return lista.filter(([, i]) => !fuera.has(i)).map(([f, i]) => [cambio.has(i) ? { ...f, ...cambio.get(i) } : f, i]);
 }
 const NO_ESTA = "No está en la solicitud";
+function traeOtro(f) {
+  const otro = ((f.estado || {}).linea || "").match(/La solicitud trae otro: (.+)$/);
+  return f.valor && otro ? `La solicitud trae: ${otro[1]}` : "";
+}
 function celdaDato(id, f, i) {
   const e = f.estado || {}, [icon, texto] = origenDato(f);
   const motivo = e.codigo === "revisar" || e.codigo === "falta" && e.linea !== NO_ESTA ? e.linea
-    : f.valor && f.valido === false ? "Formato no válido" : "";
-  const confianza = f.valor && f.confianza != null ? `<b class="porciento ${f.confianza < .9 ? "porciento--bajo" : ""}" title="Seguridad del dato">${pct(f.confianza)}</b>` : "";
+    : f.valor && f.valido === false ? "Formato no válido" : traeOtro(f);
+  const confianza = f.valor && f.confianza != null ? `<b class="porciento ${f.confianza < metas(estado.corridas[id]).dato ? "porciento--bajo" : ""}" title="Seguridad del dato">${pct(f.confianza)}</b>` : "";
   return `<button type="button" class="celda celda--${esc(e.nivel)}" data-campo="${i}" ${al("click", "verCita", id, i)} ${f.valor || e.linea ? `title="${esc(limpio(e.linea || texto))}"` : ""}>
     <span class="celda__nombre">${esc(etiquetaCorta(f))}${f.obligatorio ? '<span class="ob" title="Obligatorio">*</span>' : ""}</span>
     <span class="celda__valor">${f.valor ? esc(f.valor_mostrar).replace("@", "<wbr>@") : e.codigo === "falta" ? "Falta" : "Sin dato"}</span>
@@ -1343,7 +1381,7 @@ function vistaAnalisis(c) {
   const frases = ((t && t.evidencias) || []).map((e, j) => `<button type="button" class="frase" data-boton="clasificacion-${j}" ${al("click", "seleccionar", id, `clasificacion-${j}`)} title="${esc(e.cita)}">
       ${icono("comillas")}<span class="frase__texto">${esc(e.cita.replace(/\s+/g, " "))}</span><span class="frase__lugar">${e.ubicacion ? esc(["cuerpo", "campos"].includes(e.ubicacion.documento) ? "Correo" : e.ubicacion.nombre) : "Sin ubicar"}</span></button>`).join("");
   const titulo = iaDePrueba(c) ? "Trámite (prueba)" : p.no_corresponde && p.tramite !== "Medicina Laboral" ? "Por qué parece no ser de Medicina Laboral" : "Por qué este trámite y tipo de solicitud";
-  const porque = `<section class="tarjeta porque"><div class="tarjeta__cabeza"><h2>${icono("chispa")}${titulo}</h2>${t && t.confianza != null ? `<span class="porciento ${t.confianza < .9 ? "porciento--bajo" : ""}" title="Seguridad de la IA">${pct(t.confianza)}</span>` : ""}</div>
+  const porque = `<section class="tarjeta porque"><div class="tarjeta__cabeza"><h2>${icono("chispa")}${titulo}</h2>${t && t.confianza != null ? `<span class="porciento ${t.confianza < metas(c).caso ? "porciento--bajo" : ""}" title="Seguridad de la IA">${pct(t.confianza)}</span>` : ""}</div>
       ${rz.explicacion ? `<p>${esc(rz.explicacion)}</p>` : ""}
       ${frases ? `<div class="frases">${frases}</div>` : `<div class="aviso aviso--aviso">${icono("alerta")}<span>Sin frase que lo respalde: confirme el trámite.</span></div>`}
       ${duda ? `<div class="aviso aviso--aviso">${icono("alerta")}<span>${esc(limpio(duda))}</span></div>` : ""}</section>`;
@@ -1693,7 +1731,7 @@ function pintarDatosVivo() {
   const tramite = m.ia.tramites.at(-1);
   caja.hidden = !filas.length && !tramite;
   const html = `<div class="tarjeta__cabeza"><h2>${icono(m.datos ? "check" : "chispa")}${m.datos ? "Datos comprobados" : "La IA encontró"}</h2><span class="tarjeta__nota">${plural(filas.length, "dato")}</span></div>
-    ${tramite ? `<p class="vivo__tramite">${esc(tramite)}</p>` : ""}<dl class="vivo__datos">${filas.map(([e, v, n, i, seguro]) => `<div><dt>${esc(e)}${seguro == null ? "" : ` <b class="porciento ${seguro < .9 ? "porciento--bajo" : ""}">${pct(seguro)}</b>`}</dt><dd>${esc(v)}</dd><span class="nota">${icono(i)}${esc(n || "Deducido de otros datos")}</span></div>`).join("")}</dl>`;
+    ${tramite ? `<p class="vivo__tramite">${esc(tramite)}</p>` : ""}<dl class="vivo__datos">${filas.map(([e, v, n, i, seguro]) => `<div><dt>${esc(e)}${seguro == null ? "" : ` <b class="porciento ${seguro < metas().dato ? "porciento--bajo" : ""}">${pct(seguro)}</b>`}</dt><dd>${esc(v)}</dd><span class="nota">${icono(i)}${esc(n || "Deducido de otros datos")}</span></div>`).join("")}</dl>`;
   if (caja.dataset.html !== html) { caja.dataset.html = html; caja.innerHTML = html; }
 }
 
@@ -1850,7 +1888,7 @@ function panelEnvio(d, c) {
 
 function editable(c) {
   const r = c.radicacion;
-  return !!r && !["radicado", "enviando", "por_verificar", "cerrado"].includes(r.estado);
+  return !!r && permite("casos.radicar") && !["radicado", "enviando", "por_verificar", "cerrado"].includes(r.estado);
 }
 function valorDe(c, f) {
   const e = c.ediciones || {};
@@ -1893,10 +1931,12 @@ function campoEditable(c, f, i, activo) {
         cargar: () => api(`/api/corridas/${c.id}/opciones?campo=${encodeURIComponent(f.campo)}`).then(r => r.opciones || []) })
     : `<input class="campo__entrada" data-campo="${f.campo}" value="${esc(v.mostrar || "")}" ${activo ? "" : "readonly"}
         ${al("keydown", "soltarConEnter", EVENTO, ESTE)} ${al("change", "guardarCampo", c.id, f.campo, VALOR)}>`;
+  const aviso = v.corregido ? "" : traeOtro(f), distintos = v.corregido || lista || !activo ? [] : f.otros_valores || [];
+  const otras = (aviso ? `<span class="campo__otro">${esc(aviso)}</span>` : "") + distintos.map(o => `<button class="enlace-btn" ${al("click", "guardarCampo", c.id, f.campo, o)}>${aviso && distintos.length === 1 ? "Usar esta" : `Usar ${esc(o)}`}</button>`).join("");
   const volver = v.corregido && activo ? `<button class="enlace-btn" ${al("click", "guardarCampo", c.id, f.campo, null)}>${icono("atras")}Volver a lo sugerido</button>` : "";
   return `<div class="campo"><label title="${esc(f.etiqueta)}">${esc(etiquetaCorta(f))}${f.obligatorio ? '<span class="ob">*</span>' : ""}</label>
     <div class="campo__caja ${clase}">${entrada}${porc}</div>
-    <div class="campo__pie">${nivel}${origen}${volver}<span class="campo__error" data-error="${f.campo}"></span></div></div>`;
+    <div class="campo__pie">${nivel}${origen}${volver}${otras}<span class="campo__error" data-error="${f.campo}"></span></div></div>`;
 }
 function botonOrigen(id, f, i) {
   const [icon, texto] = origenDato(f);
@@ -1924,7 +1964,7 @@ function panelFormulario(d, c) {
   const opcionales = visibles.filter(f => !f.obligatorio && !valorDe(c, f).valor && (f.estado || {}).codigo !== "revisar");
   const anexos = (d.formulario || {}).anexos || [];
   return `<div class="formulario aparece">
-    <div class="formulario__cabeza"><div><h2>Datos para radicar</h2></div>${activo ? "" : `<small>${!c.radicacion ? "Solo consulta." : c.radicacion.estado === "cerrado" ? "Se cerró sin radicar: los datos no se cambian." : "Ya se envió: los datos no se cambian aquí."}</small>`}</div>
+    <div class="formulario__cabeza"><div><h2>Datos para radicar</h2></div>${activo ? "" : `<small>${!c.radicacion || !permite("casos.radicar") ? "Solo consulta." : c.radicacion.estado === "cerrado" ? "Se cerró sin radicar: los datos no se cambian." : "Ya se envió: los datos no se cambian aquí."}</small>`}</div>
     <div class="formulario__cuerpo">
       ${campoTipoSolicitud(c, activo)}
       ${["remitente", "afectado", "tramite"].map(g => seccion(g, principales(g))).join("")}
@@ -2172,9 +2212,9 @@ window.addEventListener("resize", () => elegirUbicar());
 new MutationObserver(() => { if (elegirAbierto && !elegirAbierto.boton.isConnected) elegirUbicar(); }).observe(document.body, { childList: true, subtree: true });
 
 const ACCIONES = {
-  click: { abrirCuerpo, abrirVisor, accionBuzon, alternarGuardados, avanzarRepaso, cargarDespues, cerrarModal, cerrarRepaso, cerrarVisor, confirmarCierre,
+  click: { abrirAjustes, abrirCuerpo, abrirVisor, accionBuzon, alternarGuardados, avanzarRepaso, cargarDespues, cerrarModal, cerrarRepaso, cerrarVisor, confirmarCierre,
     confirmarLiberar, confirmarRadicar, copiar, docsAbrir, docsAlDato, docsIrHallado, docsModo, docsPagina, docsQuitar, docsVolver, docsZoom, elegirAbrir,
-    enviarCaso, fijarVivo, guardarCampo, iniciar, ir, irADato, irSinTerminar, masBuzon, mostrarPaginaLector, moverVivo, procesar, quitarBuzon,
+    enviarCaso, fijarVivo, guardarAjustes, guardarCampo, iniciar, ir, irADato, irSinTerminar, masBuzon, mostrarPaginaLector, moverAjuste, moverVivo, procesar, quitarBuzon,
     reintentarConsulta, reintentarLista, repasar, seguirVivo, seleccionar, tocarLlave, verBandeja, verCita },
   input: { buscarBuzon, docsBuscar, elegirFiltrar },
   change: { guardarCampo },

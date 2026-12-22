@@ -343,6 +343,7 @@ class ProyectoAnalisis:
             self._auditar(solicitud_id, "p2.validacion", "identidad_cambiada", campos=cambiados)
         origen = OrigenDecision.RADICADOR if motivos else OrigenDecision.AUTOMATICA
         self._auditar(solicitud_id, "p2.confianza", origen.value, umbral=self._parametros.umbral_confianza,
+                      minimo_dato=self._parametros.minimo_dato,
                       confianza_ajustada=validacion.confianza_ajustada, motivos=motivos)
         return previo.model_copy(deep=True, update={"sugerencia": sugerencia, "validacion": validacion,
                                                     "origen_decision": origen, "motivos_revision": motivos,

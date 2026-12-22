@@ -5,30 +5,12 @@ import os
 import threading
 from pathlib import Path
 
-from radicacion.campos import divipola, validadores
-from radicacion.campos.documentos import catalogo_tipos
-from radicacion.campos.esquema import cargar_esquema
-from radicacion.campos.sgdea import cargar_catalogo_sgdea
 from radicacion.dominio.modelos import Caso, EstadoCampo
+from radicacion.p2_analisis import correcciones
+from radicacion.p2_analisis.correcciones import editables
+from radicacion.pantalla.edicion import opciones, texto_motivo
 
-MAX_VALOR = 300
-_MOTIVOS = {
-    "vacio": "Escriba un valor",
-    "longitud_invalida": "La longitud no es válida para este dato",
-    "formato_invalido": "El formato no es válido",
-    "caracteres_no_numericos": "Solo admite números",
-    "correo_de_relleno": "Ese correo no es de una persona",
-    "correo_de_la_entidad": "Ese correo es de la entidad, no de la persona",
-    "dv_invalido": "El dígito de verificación no coincide",
-    "fecha_futura": "La fecha no puede ser futura",
-    "municipio_de_otro_departamento": "El municipio no es de ese departamento",
-}
-
-
-def _texto(motivo: str | None) -> str:
-    if not motivo:
-        return "El valor no es válido"
-    return _MOTIVOS.get(motivo) or (motivo.replace("_", " ").capitalize())
+__all__ = ["Ediciones", "ValorNoValido", "aplicar", "editables", "opciones", "validar"]
 
 
 class Ediciones:
@@ -67,57 +49,13 @@ class ValorNoValido(ValueError):
     pass
 
 
-def editables() -> set[str]:
-    return {n for n, d in cargar_esquema().campos.items() if d.sgdea and n not in ("tipo_tramite", "tipo_solicitud")}
-
-
 def validar(campo: str, valor: str, actuales: dict[str, str | None]) -> tuple[str, str | None]:
     """Valor normalizado y un aviso si queda para revisar. ValorNoValido si no se puede usar."""
-    definicion = cargar_esquema().campos.get(campo)
-    if definicion is None or campo not in editables():
-        raise ValorNoValido("Este dato no se puede editar")
-    valor = valor.strip()[:MAX_VALOR]
-    contexto = {k: actuales.get(origen) for k, origen in definicion.contexto.items()}
-    r = validadores.validar(definicion.validador, valor, contexto)
-    if not r.utilizable or not r.normalizado:
-        raise ValorNoValido(_texto(r.motivo))
-    if r.normalizado in _no_radicables(campo):
-        raise ValorNoValido("El gestor documental no acepta este valor por este medio")
-    return r.normalizado, (_texto(r.motivo) if not r.valido else None)
-
-
-def _no_radicables(campo: str) -> set[str]:
-    codigos = set(cargar_catalogo_sgdea().no_radicables.get(campo, []))
-    if not codigos or not campo.startswith("tipo_documento"):
-        return set()
-    return {k for k, d in catalogo_tipos().tipos.items() if d.codigo_sgdea in codigos}
-
-
-def opciones(campo: str, actuales: dict[str, str | None]) -> list[list[str]] | None:
-    """[valor, texto] para los datos con lista cerrada; None si se escriben libremente."""
-    definicion = cargar_esquema().campos.get(campo)
-    if definicion is None:
-        return None
-    v = definicion.validador
-    if v == "tipo_documento":
-        fuera = _no_radicables(campo)
-        return [[k, d.nombre] for k, d in catalogo_tipos().tipos.items() if k not in fuera]
-    if v in ("genero", "tipo_remitente", "tipo_evento"):
-        from demo.vista import VALORES
-        nombres = VALORES.get(campo) or {}
-        return [[k, nombres.get(k) or k.replace("_", " ").capitalize()] for k in validadores.valores_catalogo()[v]]
-    if v == "si_no":
-        return [["si", "Sí"], ["no", "No"]]
-    d = divipola._cargar()
-    if v == "pais":
-        return sorted(([k, n.title()] for k, n in d.paises.items()), key=lambda x: (x[0] != "CO", x[1]))
-    if v == "departamento":
-        return sorted(([k, n.title()] for k, n in d.departamentos.items()), key=lambda x: x[1])
-    if v == "municipio":
-        dpto = actuales.get(definicion.contexto.get("departamento", ""))
-        return sorted(([k, m.nombre.title()] for k, m in d.municipios.items() if not dpto or m.departamento == dpto),
-                      key=lambda x: x[1])
-    return None
+    try:
+        normalizado, motivo = correcciones.validar_uno(campo, valor, actuales)
+    except correcciones.CorreccionNoValida as error:
+        raise ValorNoValido(texto_motivo(error.motivo)) from None
+    return normalizado, texto_motivo(motivo) if motivo else None
 
 
 def aplicar(caso: Caso, propias: dict[str, str]) -> list[str]:

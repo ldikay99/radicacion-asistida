@@ -69,7 +69,8 @@ def motivos_radicador(validacion: ResultadoValidacion, sugerencia: SugerenciaIA 
         motivos.append(MotivoRevision.CONFIANZA_BAJO_UMBRAL)
     if validacion.frenos:
         motivos.append(MotivoRevision.HALLAZGOS_POR_REVISAR)
-    if validacion.minima is not None and validacion.minima < parametros.umbral_confianza <= validacion.confianza_ajustada:
+    if validacion.minima is not None and validacion.minima < parametros.minimo_dato \
+            and validacion.confianza_ajustada >= parametros.umbral_confianza:
         motivos.append(MotivoRevision.DATO_BAJO_EL_MINIMO)
     if validacion.datos_pendientes:
         motivos.append(MotivoRevision.DATOS_PENDIENTES)

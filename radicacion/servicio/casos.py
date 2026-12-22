@@ -17,10 +17,11 @@ from radicacion.dominio.modelos import (
     TipoGestion,
     referencia_solicitud,
 )
+from radicacion.p2_analisis import correcciones as reglas_correccion
 from radicacion.p2_analisis.pipeline import NoPermitido
 from radicacion.p2_analisis.radicacion import cerrado_sin_radicar, por_verificar, ya_radicado
 from radicacion.p2_analisis.radicador import armar_resumen
-from radicacion.parametros import INTERRUPTORES
+from radicacion.parametros import AJUSTES, INTERRUPTORES, Parametros
 from radicacion.puertos import MensajeEntrada, OriginalNoDisponible
 from radicacion.reglas.catalogo import cargar_catalogo
 from radicacion.seguridad import enmascarar
@@ -81,7 +82,7 @@ class Casos:
         resumen = armar_resumen(caso, solicitud, self._catalogo, referencia_solicitud(solicitud_id))
         return {**{k: v for k, v in resumen.items() if k not in _SIN_EXPONER},
                 "estado_desde": caso.estado_desde, "origen_decision": caso.origen_decision,
-                "porcentajes": _porcentajes(caso, paginas, self.flujo.parametros.umbral_confianza),
+                "porcentajes": _porcentajes(caso, paginas, self.flujo.parametros),
                 "analisis": _analisis(caso), "radicacion": _radicacion(caso),
                 "cierre": caso.cierre.model_dump(mode="json") if caso.cierre else None,
                 "conciliacion": caso.conciliacion.model_dump(mode="json") if caso.conciliacion else None,
@@ -159,6 +160,31 @@ class Casos:
             caso = c.p2.radicar_confirmado(solicitud_id, actor, correcciones, tipo_solicitud, tipo_gestion)
         return _resumen_corto(caso)
 
+    def _corregible(self, solicitud_id: str) -> Caso:
+        caso = self.flujo.p2.kb.obtener_caso(solicitud_id)
+        if caso is None:
+            raise NoPermitido("caso_inexistente")
+        if ya_radicado(caso) or por_verificar(caso) or cerrado_sin_radicar(caso):
+            raise NoPermitido(f"estado_{caso.estado.value}")
+        return caso
+
+    def revisar_correccion(self, solicitud_id: str, campo: str, valor: str,
+                           correcciones: dict[str, str | None]) -> dict[str, Any]:
+        """Solo valida: lo corregido se guarda al radicar."""
+        from radicacion.pantalla import edicion, vista
+
+        caso = self._corregible(solicitud_id)
+        normalizado, motivo = reglas_correccion.validar_uno(
+            campo, valor, reglas_correccion.valores_actuales(caso, correcciones))
+        sugerido = reglas_correccion.valores_actuales(caso, {}).get(campo)
+        return {"campo": campo, "valor": normalizado, "mostrar": vista.valor_legible(campo, normalizado),
+                "aviso": edicion.texto_motivo(motivo) if motivo else None, "igual_al_sugerido": normalizado == sugerido}
+
+    def opciones(self, solicitud_id: str, campo: str, correcciones: dict[str, str | None]) -> list[list[str]]:
+        from radicacion.pantalla import edicion
+
+        return edicion.opciones(campo, reglas_correccion.valores_actuales(self._corregible(solicitud_id), correcciones)) or []
+
     def _decision(self, solicitud_id: str) -> threading.Lock:
         # Pedidos simultáneos del mismo caso en esta instancia esperan su turno en vez de chocar en el reclamo.
         return self._decisiones[zlib.crc32(solicitud_id.encode()) % len(self._decisiones)]
@@ -171,6 +197,17 @@ class Casos:
         if self.flujo.parametros.cambiar(INTERRUPTORES[nombre], activo, actor, motivo):
             self.auditar("", "interruptor_cambiado", actor, interruptor=nombre, activo=activo, motivo=motivo)
         return self.interruptores()
+
+    def ajustes(self) -> dict[str, float]:
+        return {nombre: self.flujo.parametros.vigente(p) for nombre, p in AJUSTES.items()}
+
+    def cambiar_ajustes(self, valores: dict[str, float], actor: str, motivo: str) -> dict[str, float]:
+        motivo = enmascarar(motivo)
+        for nombre, valor in valores.items():
+            antes = self.flujo.parametros.vigente(AJUSTES[nombre])
+            if self.flujo.parametros.cambiar(AJUSTES[nombre], valor, actor, motivo):
+                self.auditar("", "ajuste_cambiado", actor, ajuste=nombre, antes=antes, valor=valor, motivo=motivo)
+        return self.ajustes()
 
     def auditar(self, solicitud_id: str, accion: str, actor: str, **detalle: Any) -> None:
         registrar_evento(self.flujo.p2.auditoria, EventoAuditoria(solicitud_id=solicitud_id, etapa="servicio.casos",
@@ -279,7 +316,7 @@ def _resumen_corto(caso: Caso) -> dict[str, Any]:
             "en_proceso": caso.reclamado_por is not None}
 
 
-def _porcentajes(caso: Caso, paginas: list, umbral: float) -> dict[str, float | None]:
+def _porcentajes(caso: Caso, paginas: list, parametros: Parametros) -> dict[str, float | None]:
     v, s = caso.validacion, caso.sugerencia
     aplican = [c for c in (v.campos if v else []) if c.obligatorio or c.valor]
     pendientes = set(v.datos_pendientes) if v else set()
@@ -289,7 +326,8 @@ def _porcentajes(caso: Caso, paginas: list, umbral: float) -> dict[str, float | 
     return {"datos": round(len(listos) / len(aplican), 3) if aplican else None,
             "tramite": s.confianza if s else None,
             "lectura": round(sum(calidades) / len(calidades), 3) if calidades else None,
-            "caso": v.confianza_ajustada if v and not pendientes else None, "umbral": umbral}
+            "caso": v.confianza_ajustada if v and not pendientes else None,
+            "umbral": parametros.umbral_confianza, "minimo": parametros.minimo_dato}
 
 
 def _analisis(caso: Caso) -> dict[str, Any] | None:

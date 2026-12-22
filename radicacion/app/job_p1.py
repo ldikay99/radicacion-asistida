@@ -1,14 +1,13 @@
 """Punto de entrada de P1 (Cloud Run Job programado): reclama, recibe, valida y lee los mensajes nuevos de la fuente."""
 from __future__ import annotations
 
-import contextvars
 import logging
 import sys
 import threading
 import time
 from collections import Counter
-from collections.abc import Callable
-from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
+from collections.abc import Callable, Iterator
+from concurrent.futures import FIRST_COMPLETED, Future, wait
 from dataclasses import dataclass
 
 from radicacion.app.exclusion import PresupuestoExclusivo, corrida_exclusiva
@@ -23,6 +22,7 @@ from radicacion.transversal.observabilidad import (
     en_fase,
     registrar_resumen_p1,
 )
+from radicacion.transversal.cupos import Cupos, Turno, lanzar
 from radicacion.transversal.registro_logs import configurar_logging, contexto_corrida
 from radicacion.transversal.resiliencia import Presupuesto, es_falla_transitoria
 
@@ -33,6 +33,10 @@ CLAVES_RESUMEN = ("recibidas", "nuevas", "complementos", "duplicadas", "compleme
                   "detenida_por_fallas")
 _CLAVE_INGRESO = {TipoIngreso.NUEVA: "nuevas", TipoIngreso.COMPLEMENTO: "complementos",
                   TipoIngreso.DUPLICADO: "duplicadas", TipoIngreso.COMPLEMENTO_DE_RADICADO: "complementos_radicado"}
+
+
+def _nada() -> None:
+    ...
 
 
 @dataclass(frozen=True)
@@ -47,7 +51,8 @@ class ProcesadorRecepcion:
 
     def __init__(self, p1, fuente: FuenteRecepcion, *, presupuesto_solicitud_s: float = 0.0,
                  presupuesto: Presupuesto | None = None, concurrencia: int = 1, max_fallas_seguidas: int = 5,
-                 al_avanzar: Callable[[str], None] | None = None) -> None:
+                 al_avanzar: Callable[[str], None] | None = None, cupos: Cupos | None = None,
+                 renovar_s: float = 0.0, renovar_maximo_s: float = 0.0) -> None:
         self.p1 = p1
         self.fuente = fuente
         self.presupuesto_solicitud_s = presupuesto_solicitud_s
@@ -55,15 +60,19 @@ class ProcesadorRecepcion:
         self.concurrencia = max(1, concurrencia)
         self.max_fallas_seguidas = max(1, max_fallas_seguidas)
         self.al_avanzar = al_avanzar
+        self.cupos = cupos
+        self.renovar_s, self.renovar_maximo_s = renovar_s, renovar_maximo_s
         self.solicitudes: list[str] = []
         self._en_curso: dict[str, MensajeEntrada] = {}
         self._mutex = threading.Lock()
 
-    def soltar_en_curso(self, motivo: str) -> list[str]:
+    def en_curso(self) -> list[MensajeEntrada]:
         with self._mutex:
-            pendientes = list(self._en_curso.values())
+            return list(self._en_curso.values())
+
+    def soltar_en_curso(self, motivo: str) -> list[str]:
         soltados = []
-        for mensaje in pendientes:
+        for mensaje in self.en_curso():
             try:
                 self.fuente.aplazar(mensaje, motivo)
                 soltados.append(mensaje.id_externo)
@@ -112,10 +121,10 @@ class ProcesadorRecepcion:
         resumen: Counter[str] = Counter()
         self._fallas_seguidas = 0
         en_vuelo: dict[Future[Atencion], str | None] = {}
-        pool = ThreadPoolExecutor(self.concurrencia, thread_name_prefix="recepcion") if self.concurrencia > 1 else None
+        a_la_vez = self.concurrencia > 1
         try:
-            for mensaje in self.fuente.pendientes(limite):
-                if pool is not None:
+            for mensaje in self._mensajes(limite, en_vuelo, resumen):
+                if a_la_vez:
                     mismo_hilo = {f for f, hilo in en_vuelo.items() if mensaje.hilo and hilo == mensaje.hilo}
                     if mismo_hilo:
                         self._recoger(en_vuelo, resumen, mismo_hilo)
@@ -127,22 +136,47 @@ class ProcesadorRecepcion:
                 if not self.presupuesto.alcanza(self.presupuesto_solicitud_s):
                     resumen["sin_tiempo"] = 1
                     break
-                reclamado = self._reclamar(mensaje, resumen)
+                soltar = self.cupos.tomar(Turno.LECTURA, lambda: self.presupuesto.vigente) if self.cupos else _nada
+                if soltar is None:
+                    resumen["sin_tiempo"] = 1
+                    break
+                try:
+                    reclamado = self._reclamar(mensaje, resumen)
+                except BaseException:
+                    soltar()
+                    raise
                 if reclamado is None:
-                    continue
-                if pool is None:
-                    self._contar(self._atender(reclamado), resumen)
+                    soltar()
+                elif a_la_vez:
+                    en_vuelo[lanzar("recepcion", self._atender, reclamado, al_terminar=soltar)] = reclamado.hilo
                 else:
-                    en_vuelo[pool.submit(contextvars.copy_context().run, self._atender, reclamado)] = reclamado.hilo
+                    try:
+                        self._contar(self._atender(reclamado), resumen)
+                    finally:
+                        soltar()
         except Exception as error:
             resumen["errores"] += 1
             log.error("listado de la fuente interrumpido error=%s", type(error).__name__,
                       extra={"alerta": ALERTA_P1_FUENTE})
         finally:
             self._recoger(en_vuelo, resumen, set(en_vuelo))
-            if pool is not None:
-                pool.shutdown(wait=True)
         return resumen
+
+    def _mensajes(self, limite: int, en_vuelo: dict[Future[Atencion], str | None],
+                  resumen: Counter[str]) -> Iterator[MensajeEntrada]:
+        """Los pendientes y, mientras alguno siga en lectura, los que van llegando: uno pesado no frena a los demás."""
+        vistos: set[str] = set()
+        hasta = time.monotonic() + self.renovar_maximo_s
+        while True:
+            for mensaje in self.fuente.pendientes(limite):
+                if mensaje.id_externo not in vistos:
+                    vistos.add(mensaje.id_externo)
+                    yield mensaje
+            if not self.renovar_s or not en_vuelo:
+                return
+            self._recoger(en_vuelo, resumen, set(wait(en_vuelo, self.renovar_s, FIRST_COMPLETED).done))
+            if not en_vuelo or not self.presupuesto.vigente or time.monotonic() >= hasta:
+                return
 
     def _reclamar(self, mensaje: MensajeEntrada, resumen: Counter[str]) -> MensajeEntrada | None:
         try:
@@ -254,7 +288,7 @@ def ejecutar(contenedor, fuente: FuenteRecepcion, limite: int, presupuesto: Pres
     cfg = contenedor.cfg
     procesador = ProcesadorRecepcion(
         contenedor.p1, fuente, presupuesto_solicitud_s=cfg.presupuesto_solicitud_s, presupuesto=presupuesto,
-        concurrencia=cfg.concurrencia_recepcion, max_fallas_seguidas=cfg.fallas_para_abrir_circuito)
+        concurrencia=cfg.casos_a_la_vez, cupos=Cupos(cfg.casos_a_la_vez), max_fallas_seguidas=cfg.fallas_para_abrir_circuito)
     return procesador.ejecutar(limite)
 
 

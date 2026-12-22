@@ -14,6 +14,7 @@ from typing import Any
 log = logging.getLogger(__name__)
 MEMORIA_BASE_MB = 1024
 MEMORIA_POR_LECTOR_MB = 512
+SOLICITUDES_POR_LECTOR = 2
 _CUOTA_CPU = Path("/sys/fs/cgroup/cpu.max")
 _LIMITES_MEMORIA = (Path("/sys/fs/cgroup/memory.max"), Path("/sys/fs/cgroup/memory/memory.limit_in_bytes"))
 
@@ -26,11 +27,11 @@ class _Tarea:
 
 
 class Lectores:
-    """Las solicitudes se turnan página a página. Lo de fondo usa hasta la mitad de los lectores y cede el turno."""
+    """Las solicitudes se turnan página a página. Lo de fondo cede el turno y deja un lector libre."""
 
     def __init__(self, cantidad: int) -> None:
         self.cantidad = max(cantidad, 1)
-        self.maximo_de_fondo = max(self.cantidad // 2, 1)
+        self.maximo_de_fondo = max(self.cantidad - 1, 1)
         self._colas: dict[bool, OrderedDict[str, deque[_Tarea]]] = {False: OrderedDict(), True: OrderedDict()}
         self._de_fondo = 0
         self._hilos: list[threading.Thread] = []
@@ -46,6 +47,12 @@ class Lectores:
                 hilo.start()
             self._novedad.notify()
         return futuro
+
+    @property
+    def lleno(self) -> bool:
+        """Ya esperan páginas de tantas solicitudes que otra más solo alargaría la fila."""
+        with self._novedad:
+            return sum(len(c) for c in self._colas.values()) >= SOLICITUDES_POR_LECTOR * self.cantidad
 
     def _siguiente(self) -> tuple[_Tarea, bool] | None:
         for de_fondo in (False, True):
@@ -94,6 +101,12 @@ _candado = threading.Lock()
 def compartidos(cantidad: int) -> Lectores:
     with _candado:
         return _compartidos.setdefault(max(cantidad, 1), Lectores(cantidad))
+
+
+def lectura_llena() -> bool:
+    with _candado:
+        grupos = list(_compartidos.values())
+    return any(g.lleno for g in grupos)
 
 
 def nucleos_disponibles() -> int:

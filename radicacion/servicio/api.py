@@ -24,13 +24,15 @@ from radicacion.config import Config
 from radicacion.dominio.modelos import Canal
 from radicacion.puertos import AperturasAgotadas
 from radicacion.servicio.almacenamiento import Almacenamiento, construir_almacenamiento
-from radicacion.servicio.casos import CASO, Casos, del_flujo
+from radicacion.servicio.casos import CASO, REPLICA, Casos, del_flujo
 from radicacion.servicio.entregas import Entregas, destino_publico, validar_destinos
 from radicacion.servicio.gestor import Gestor
 from radicacion.servicio.procesador import Procesador, SolicitudSinProcesar
 from radicacion.servicio.salud import OK, Salud
 from radicacion.servicio.solicitudes import SolicitudInvalida, Solicitudes
 from radicacion.servicio.trabajos import Estado, Prioridad, SolicitudRecibida, Trabajo
+from radicacion.transversal import avance
+from radicacion.transversal.cupos import Cupos, Turno
 
 log = logging.getLogger(__name__)
 
@@ -157,15 +159,16 @@ class Servicio:
         self.registro = guarda.trabajos
         self.solicitudes = Solicitudes(guarda.solicitudes, guarda.archivos)
         self.procesador = procesador or Procesador(cfg, self.solicitudes, guarda.archivos, carpeta)
+        self.cupos = Cupos(cfg.casos_a_la_vez)
         if flujo is None and cfg.flujo:
             from radicacion.servicio.flujo import Flujo
-            flujo = Flujo(cfg, al_observar=lambda nombre, bien: self.salud.anotar(nombre, bien),
+            flujo = Flujo(cfg, cupos=self.cupos, al_observar=lambda nombre, bien: self.salud.anotar(nombre, bien),
                           al_tocar_pendientes=self.pedir_replicas)
         self.flujo = flujo
         self.casos = Casos(flujo, guarda.archivos) if flujo is not None else None
         self.salud = Salud({"registro": lambda: self.registro.trabajo(""), **self._comprobaciones()})
         self.apagando = threading.Event()
-        self.gestor = Gestor(self.registro, self._atender, personas=cfg.servicio_trabajos_a_la_vez, fondo=1,
+        self.gestor = Gestor(self.registro, self._atender, personas=cfg.casos_a_la_vez, fondo=cfg.casos_a_la_vez,
                              publicar=self._publicar, pausa_lote_s=guarda.pausa_avance_s)
         self._entregas = guarda.entregas
         self.entregas = Entregas(guarda.entregas, self.destinos, llave, self.contenido_de_entrega, http=http,
@@ -232,6 +235,14 @@ class Servicio:
         return pedidos
 
     def _atender(self, trabajo: Trabajo) -> None:
+        if trabajo.clave.startswith(REPLICA):
+            self._atender_ya(trabajo)
+            return
+        turno = Turno.PERSONA if trabajo.prioridad == Prioridad.PERSONA else Turno.LECTURA
+        with self.cupos.ocupar(turno, avance.seguir):
+            self._atender_ya(trabajo)
+
+    def _atender_ya(self, trabajo: Trabajo) -> None:
         if not del_flujo(trabajo.clave):
             self.procesador.atender(trabajo)
         elif self.casos is None:

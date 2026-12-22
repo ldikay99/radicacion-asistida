@@ -216,6 +216,9 @@ details > summary::-webkit-details-marker { display: none; }
                border-bottom: 1px solid var(--linea-suave); align-items: start; transition: background .15s; }
 .correo-item:hover { background: #FFFAF5; }
 .correo-item:last-child { border-bottom: 0; }
+.correos__grupo { padding: 0.75rem var(--relleno) 0.375rem; font-size: 0.8125rem; font-weight: 600; color: var(--gris); }
+.correos__grupo span { font-weight: 400; }
+.correos__mas { padding: 0.625rem var(--relleno); font-size: 0.875rem; border-bottom: 1px solid var(--linea); }
 .correo-item__cuerpo { min-width: 0; display: flex; flex-direction: column; gap: 0.1875rem; }
 .correo-item__linea { display: flex; flex-wrap: wrap; gap: 2px 0.5rem; align-items: baseline; min-width: 0; }
 .correo-item__de { font-weight: 600; overflow-wrap: anywhere; color: var(--azul); }

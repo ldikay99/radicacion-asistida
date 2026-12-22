@@ -305,7 +305,7 @@ function avisoAutomatico(a) {
   if (!a || !a.activo) return "";
   const d = new Date(a.desde), hoy = d.toDateString() === new Date().toDateString();
   const desde = `${hoy ? "" : d.toLocaleDateString("es-CO", { day: "numeric", month: "short" }) + ", "}${d.toLocaleTimeString("es-CO", { hour: "numeric", minute: "2-digit" })}`;
-  const partes = [`${a.hechos} ${a.hechos === 1 ? "listo" : "listos"}`, a.caso ? "1 en proceso" : "", a.en_espera ? `${a.en_espera} en espera` : "",
+  const partes = [`${a.hechos} ${a.hechos === 1 ? "listo" : "listos"}`, a.en_proceso ? `${a.en_proceso} en proceso` : "", a.en_espera ? `${a.en_espera} en espera` : "",
     a.sin_terminar ? `<button type="button" class="enlace-btn" ${al("click", "irSinTerminar")}>${a.sin_terminar} sin terminar</button>` : ""];
   return `<div class="aviso aviso--${a.error ? "alerta" : "info"}" role="status" title="Desde las ${esc(desde)}">${icono(a.error ? "alerta" : "chispa")}<span><b>Automático:</b> ${a.error ? esc(a.error) : partes.filter(Boolean).join(" · ")}</span></div>`;
 }
@@ -324,7 +324,7 @@ async function refrescarBandeja(siempre = false) {
   try {
     const ruta = rutaEstado(), nuevo = await api(ruta);
     if (ruta !== rutaEstado()) return;
-    const firma = x => JSON.stringify([x.buzon, x.automatico, x.coinciden, x.resumen, x.bandeja.map(m => [m.id, !!m.escaneados, m.radicado, m.cerrado, m.adjuntos.length, m.en_curso, m.vista]),
+    const firma = x => JSON.stringify([x.buzon, x.automatico, x.coinciden, x.resumen, x.bandeja.map(m => [m.id, !!m.escaneados, m.radicado, m.cerrado, m.adjuntos.length, m.en_curso, m.en_turno, m.vista]), x.grupos,
       x.reclasificaciones && [x.reclasificaciones.cargando, x.reclasificaciones.al_dia, x.reclasificaciones.error, x.reclasificaciones.lista.map(m => [m.id, m.en_curso, m.vista, m.corrida])],
       x.formulario_web && [x.formulario_web.cargando, x.formulario_web.al_dia, x.formulario_web.error, x.formulario_web.lista.map(m => [m.numero, cuantos(m.correos)])]]);
     const cambio = firma(nuevo) !== firma(estado.general);
@@ -421,7 +421,7 @@ function vistaBandeja() {
 }
 function listaCorreos(g, real, guardados) {
   const b = g.buzon;
-  const items = g.bandeja.map(m => {
+  const fila = m => {
     const de = m.de || {};
     const tipos = [...new Set(m.adjuntos.map(a => (a.tipo || "").includes("pdf") ? "PDF" : (a.tipo || "").startsWith("image/") ? "imagen" : "documento"))];
     const r = m.resultado, visto = !!r;
@@ -438,7 +438,7 @@ function listaCorreos(g, real, guardados) {
           ${!m.adjuntos.length && m.con_adjuntos ? `<span class="etiqueta etiqueta--neutra">${icono("clip")}Con adjuntos</span>` : ""}
           ${m.adjuntos.length ? `<span class="etiqueta etiqueta--neutra" title="${esc(m.adjuntos.map(a => a.nombre).join(", "))}">${icono("clip")}${plural(m.adjuntos.length, "adjunto")} · ${tipos.join(", ")}</span>` : ""}
           ${m.en_curso ? `<span class="etiqueta etiqueta--info">Procesando…</span>` : visto ? `${m.cerrado ? etiquetaCierre(m.cerrado) : r.no_corresponde ? etiquetaArea(r.no_corresponde) : `<span class="etiqueta etiqueta--${r.faltan || r.revisar ? "aviso" : "ok"}">${icono(r.faltan || r.revisar ? "alerta" : "check")}${r.ruta === "automatica" ? "Lista para radicar" : r.faltan || r.revisar ? [r.faltan ? `Falta${r.faltan > 1 ? "n" : ""} ${r.faltan}` : "", r.revisar ? `${r.revisar} por confirmar` : ""].filter(Boolean).join(" · ") : "Confirme y radique"}</span>`}
-            ${r.tipo_solicitud ? `<span class="correo-item__tipo">${esc(r.tipo_solicitud)}</span>` : ""}<span class="nota">${esc(cuandoProceso(m))}</span>` : m.fallo ? "" : `<span class="etiqueta etiqueta--neutra">Sin procesar</span>`}
+            ${r.tipo_solicitud ? `<span class="correo-item__tipo">${esc(r.tipo_solicitud)}</span>` : ""}<span class="nota">${esc(cuandoProceso(m))}</span>` : m.fallo ? "" : `<span class="etiqueta etiqueta--neutra">${m.en_turno ? "En turno" : "Sin procesar"}</span>`}
           ${m.radicado ? `<span class="etiqueta etiqueta--ok">${icono("check")}Radicado ${esc(m.radicado)}</span>` : ""}
           ${m.asociado_a ? `<span class="etiqueta etiqueta--info" title="${esc(m.asociado_a.asunto || "")}">Mismo correo que el de ${esc(quien(m.asociado_a))}: se trabaja allí</span>` : ""}
           ${(m.asociados || []).length ? `<span class="etiqueta etiqueta--info">También llegó por otra vía (${m.asociados.length})</span>` : ""}
@@ -446,11 +446,12 @@ function listaCorreos(g, real, guardados) {
         </div>
       </div>
       <div class="correo-item__lado"><div class="correo-fecha">${horaCorreo(m.recibido)}</div>
-        <div class="correo-item__botones">${visto && !m.en_curso && r.listos != null ? `<span class="correo-item__listos" title="Datos listos">${anillo(r.listos, "Datos listos", "anillo--chico")}</span>` : ""}${m.en_curso ? `<button class="boton boton--secundario boton--chico" ${al("click", "procesar", m.id, ESTE)}>Ver avance</button>`
+        <div class="correo-item__botones">${visto && !m.en_curso && r.listos != null ? `<span class="correo-item__listos" title="Datos listos">${anillo(r.listos, "Datos listos", "anillo--chico")}</span>` : ""}${m.sin_avance ? "" : m.en_curso ? `<button class="boton boton--secundario boton--chico" ${al("click", "procesar", m.id, ESTE)}>Ver avance</button>`
           : visto ? `${permite("casos.procesar") ? `<button class="boton boton--secundario boton--chico" ${al("click", "procesar", m.id, ESTE, m.vista || "")} title="Vuelve a leer y analizar el correo">${icono("reloj")}Reprocesar</button>` : ""}<button class="boton boton--primario boton--chico" ${al("click", "ir", `#/caso/${m.corrida}/analisis`)}>Abrir</button>`
-          : permite("casos.procesar") ? `<button class="boton boton--primario boton--chico" ${al("click", "procesar", m.id, ESTE, m.vista || "")}>${icono("chispa")}Procesar</button>` : ""}</div></div>
+          : !m.en_turno && permite("casos.procesar") ? `<button class="boton boton--primario boton--chico" ${al("click", "procesar", m.id, ESTE, m.vista || "")}>${icono("chispa")}Procesar</button>` : ""}</div></div>
     </li>`;
-  }).join("");
+  };
+  const items = g.bandeja.length ? gruposBandeja(g, fila) : "";
   const { total, con_anexos: conAnexos, escaneados, procesados: hechos } = g.resumen;
   return `${real ? barraBuzon(g) : ""}
     ${!real && !guardados ? "" : `<div class="cifras">
@@ -462,6 +463,21 @@ function listaCorreos(g, real, guardados) {
     <div class="tarjeta tarjeta--lista">${items ? `<ul class="correos">${items}</ul>` : `<p class="vacio" style="padding:1.25rem">${real && !b.activo.completa ? "Trayendo los correos del buzón…" : buzon.buscar ? "Ningún correo coincide con la búsqueda." : "No hay mensajes."}</p>`}</div>
     ${g.coinciden > g.bandeja.length ? `<div class="buzon__mas"><button class="boton boton--secundario" ${al("click", "masBuzon", ESTE)}>Ver más (${g.bandeja.length} de ${g.coinciden})</button></div>` : ""}`}`;
 }
+const RECIENTES = 10;
+function grupoDe(m) { return m.en_curso ? "en_curso" : m.resultado ? "procesados" : "pendientes"; }
+function gruposBandeja(g, fila) {
+  const cuantas = g.grupos || {}, partes = { en_curso: [], procesados: [], pendientes: [] };
+  g.bandeja.forEach(m => partes[grupoDe(m)].push(m));
+  const titulos = { en_curso: "Procesando ahora", procesados: "Procesados", pendientes: "Por procesar" };
+  const varios = Object.values(partes).filter(p => p.length).length > 1;
+  return Object.entries(partes).filter(([, lista]) => lista.length).map(([grupo, lista]) => {
+    const plegado = varios && grupo === "procesados" && !buzon.todos && !buzon.buscar && lista.length > RECIENTES;
+    const total = Math.max(cuantas[grupo] || 0, lista.length);
+    return `${varios || grupo === "en_curso" ? `<li class="correos__grupo">${titulos[grupo]} <span>${total}</span></li>` : ""}${(plegado ? lista.slice(0, RECIENTES) : lista).map(fila).join("")}${
+      plegado ? `<li class="correos__mas"><button type="button" class="enlace-btn" ${al("click", "verProcesados")}>Ver los demás procesados (${total - RECIENTES})</button></li>` : ""}`;
+  }).join("");
+}
+function verProcesados() { buzon.todos = true; vistaBandeja(); }
 function listaFallida() {
   return `<div class="tarjeta tarjeta--lista"><div class="estado-lista"><span>No se pudo mostrar esta lista.</span>
     <button type="button" class="boton boton--secundario boton--chico" ${al("click", "reintentarLista")}>Reintentar</button></div></div>`;
@@ -2215,7 +2231,7 @@ const ACCIONES = {
   click: { abrirAjustes, abrirCuerpo, abrirVisor, accionBuzon, alternarGuardados, avanzarRepaso, cargarDespues, cerrarModal, cerrarRepaso, cerrarVisor, confirmarCierre,
     confirmarLiberar, confirmarRadicar, copiar, docsAbrir, docsAlDato, docsIrHallado, docsModo, docsPagina, docsQuitar, docsVolver, docsZoom, elegirAbrir,
     enviarCaso, fijarVivo, guardarAjustes, guardarCampo, iniciar, ir, irADato, irSinTerminar, masBuzon, mostrarPaginaLector, moverAjuste, moverVivo, procesar, quitarBuzon,
-    reintentarConsulta, reintentarLista, repasar, seguirVivo, seleccionar, tocarLlave, verBandeja, verCita },
+    reintentarConsulta, reintentarLista, repasar, seguirVivo, seleccionar, tocarLlave, verBandeja, verCita, verProcesados },
   input: { buscarBuzon, docsBuscar, elegirFiltrar },
   change: { guardarCampo },
   keydown: { elegirTecla, soltarConEnter },

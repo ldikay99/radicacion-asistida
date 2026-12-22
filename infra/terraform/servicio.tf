@@ -14,8 +14,7 @@ locals {
     RAD_VERIFICACION_EXTERNA       = var.verificacion_externa ? "true" : "false"
     RAD_HILOS_OCR                  = "4"
     RAD_PROCESOS_LECTURA           = "5"
-    RAD_CONCURRENCIA_RECEPCION     = "2"
-    RAD_SERVICIO_TRABAJOS_A_LA_VEZ = "2"
+    RAD_CASOS_A_LA_VEZ             = "5"
     RAD_SERVICIO_REGISTRO          = var.registro_trabajos
     RAD_CANDADO_CORRIDA_S          = "600"
     }, local.firestore ? {

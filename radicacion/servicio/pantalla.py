@@ -14,7 +14,7 @@ from typing import Annotated, Any
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import RedirectResponse, StreamingResponse
 
-from radicacion.dominio.modelos import EstadoSolicitud, Solicitud
+from radicacion.dominio.modelos import EstadoSolicitud, Solicitud, ahora
 from radicacion.p2_analisis.correcciones import editables
 from radicacion.p2_analisis.radicacion import cerrado_sin_radicar, por_verificar, ya_radicado
 from radicacion.puertos import OriginalNoDisponible
@@ -34,6 +34,12 @@ _PQRD = "reclasificacion"
 PAUSA_AVANCE_S = 0.25
 PAUSA_ESTADO_S = 2.0
 MAXIMO_AVANCE_S = 3600.0
+LEIDAS_S = 10.0
+
+
+def _tomado(caso) -> bool:
+    return caso is not None and caso.reclamado_por is not None and caso.reclamado_hasta is not None \
+        and caso.reclamado_hasta > ahora()
 
 
 class _Sin:
@@ -84,6 +90,7 @@ class Pantalla:
         self._documentos = _Memoria(4)
         self._imagenes = self.e.originales.memoria
         self._correos: tuple[float, list[dict]] = (0.0, [])
+        self._leidas: tuple[float, list[str]] = (0.0, [])
 
     def _ultimo(self, sid: str):
         return self.servicio.registro.ultimo(f"{CASO}{sid}")
@@ -150,7 +157,8 @@ class Pantalla:
 
     def item(self, solicitud: Solicitud, caso) -> dict:
         ultimo = self._ultimo(solicitud.id)
-        en_curso = bool(ultimo and ultimo.activo)
+        pedido = bool(ultimo and ultimo.activo)
+        en_curso = pedido or _tomado(caso)
         resumen, escaneados = self._ligero(caso, solicitud) if caso is not None else (None, None)
         rad = self.radicacion(caso)
         cuerpo = " ".join((solicitud.cuerpo or "").split())
@@ -161,6 +169,8 @@ class Pantalla:
                 "canal_codigo": solicitud.canal.value, "de": self._de(solicitud), "asunto": solicitud.asunto or "",
                 "extracto": cuerpo[:200], "recibido": solicitud.recibido_en.isoformat(), "adjuntos": adjuntos,
                 "con_adjuntos": bool(adjuntos), "escaneados": escaneados, "con_verdad": False, "en_curso": en_curso,
+                "sin_avance": en_curso and not pedido, "cambio_en": caso.estado_desde.isoformat()
+                if caso is not None and caso.estado_desde else None,
                 "corrida": solicitud.id, "vista": ultimo.id if ultimo and not ultimo.activo else None,
                 "fallo": bool(ultimo and ultimo.estado.value == "fallido"), "radicado": rad["numero"],
                 "cerrado": rad["cierre"], "procesado_en": None,
@@ -181,32 +191,56 @@ class Pantalla:
             except Exception:
                 lista = []
             self._correos = (time.monotonic(), lista)
-        return [{"id": f"correo:{m['id']}", "origen": "buzon", "titulo": "", "que_muestra": "",
+        return [self._sin_leer(m) for m in lista]
+
+    def _en_el_flujo(self, con_caso: set[str]) -> list[dict]:
+        """Lo que el flujo del buzón lee en este momento y lo ya leído que espera su análisis."""
+        flujo = self.servicio.flujo
+        leyendo = [{**self._sin_leer({"id": m.id_externo, "remitente": m.remitente, "asunto": m.asunto,
+                                    "recibido_en": m.recibido_en}), "en_curso": True, "sin_avance": True}
+                   for m in flujo.leyendo()]
+        momento, leidas = self._leidas
+        if time.monotonic() - momento > LEIDAS_S:
+            try:
+                leidas = [p.solicitud_id for p in self.kb.solicitudes_por_analizar(50)]
+            except Exception:
+                leidas = []
+            self._leidas = (time.monotonic(), leidas)
+        solicitudes = [self.kb.obtener_solicitud(s) for s in leidas if s not in con_caso]
+        return leyendo + [{**self.item(s, None), "en_turno": True} for s in solicitudes if s]
+
+    def _sin_leer(self, m: dict) -> dict:
+        return {"id": f"correo:{m['id']}", "origen": "buzon", "titulo": "", "que_muestra": "",
                  "canal": self.vista.CANALES["correo"], "canal_codigo": "correo",
                  "de": {"nombre": parseaddr(m["remitente"] or "")[0] or m["remitente"],
                         "correo": parseaddr(m["remitente"] or "")[1] or m["remitente"]},
-                 "asunto": m["asunto"] or "", "extracto": "", "recibido": str(m["recibido_en"] or ""), "adjuntos": [],
+                 "asunto": m["asunto"] or "", "extracto": "", "recibido": m["recibido_en"].isoformat() if m["recibido_en"] else "", "adjuntos": [],
                  "con_adjuntos": False, "escaneados": None, "con_verdad": False, "en_curso": False, "corrida": None,
                  "vista": None, "fallo": False, "procesado_en": None, "duracion_s": None,
-                 "resultado": None} for m in lista]
+                 "resultado": None}
 
     def bandeja(self, cantidad: int, buscar: str) -> dict:
         casos = self.kb.casos_por_estado(list(EstadoSolicitud), 500)
         items, pqrd = [], []
+        con_caso: set[str] = set()
         for caso in casos:
             solicitud = self.kb.obtener_solicitud(caso.solicitud_id)
             if solicitud is None:
                 continue
+            con_caso.add(f"correo:{solicitud.id_externo}")
             item = self.item(solicitud, caso)
             (pqrd if item["origen"] == _PQRD else items).append(item)
+        items += self._en_el_flujo({caso.solicitud_id for caso in casos})
+        vistos = con_caso | {i["id"] for i in items}
+        items += [c for c in self.correos() if c["id"] not in vistos]
         items.sort(key=lambda i: i["recibido"], reverse=True)
-        items = self.correos() + items
         palabras = self._plegar(buscar).split()
         if palabras:
             items = [i for i in items if all(p in self._plegar(" ".join(str(x or "") for x in (
                 i["de"]["nombre"], i["de"]["correo"], i["asunto"], i["extracto"]))) for p in palabras)]
+        visibles, grupos = self.presentacion.por_grupos(items, cantidad)
         return {"operacion": True, "ia": self.ia, "ajustes": self.servicio.casos.ajustes(), "origen": "externo", "aviso": None,
-                "bandeja": items[:cantidad], "coinciden": len(items), "buzon": None, "llaves": None,
+                "bandeja": visibles, "grupos": grupos, "coinciden": len(items), "buzon": None, "llaves": None,
                 "automatico": None, "reclasificaciones": None, "formulario_web": None, "pqrd": pqrd,
                 "resumen": self.presentacion.resumen_bandeja(items)}
 

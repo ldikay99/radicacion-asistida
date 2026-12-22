@@ -63,7 +63,7 @@ Validación al arrancar, fuera de `local`:
 | `RAD_CORREO_VENTANA_DIAS` | No | `0` (todos) | Solo mensajes recibidos en los últimos N días | `0` |
 | `RAD_LOTE_RECEPCION` | No | `20` | Mensajes como máximo por vuelta | `20` |
 | `RAD_LOTE_RELECTURA` | No | `20` | Solicitudes con partes sin leer por tiempo que se releen por vuelta; `0` no relee | `20` |
-| `RAD_CONCURRENCIA_RECEPCION` | No | `1` | Mensajes atendidos a la vez; los de un mismo hilo nunca a la vez | `2` |
+| `RAD_CASOS_A_LA_VEZ` | No | `5` | Máximo de casos a la vez en todo el servicio: correos que se leen, casos que se analizan y lo que piden las personas. De 1 a 32. Antes de tomar otro se revisa la memoria libre y la fila de páginas por leer: con pocos recursos toma los que caben ([`servicio.md`](servicio.md#casos-a-la-vez)) | `5` |
 | `RAD_PRESUPUESTO_SOLICITUD_S` | No | `600` | Tiempo esperado por mensaje; uno que lo supera deja la alerta `RAD-P1-PRESUPUESTO-EXCEDIDO` | `600` |
 | `RAD_TAMANO_MAXIMO_ANEXO_MB` | No | `200` | Tamaño máximo por anexo | `200` |
 | `RAD_TAMANO_MAXIMO_TOTAL_MB` | No | `1024` | Tamaño máximo por solicitud y de cada petición al servicio | `1024` |
@@ -148,7 +148,6 @@ Validación al arrancar, fuera de `local`:
 | `RAD_SERVICIO_REGISTRO` | No | `sqlite` | Registro de trabajos de la API: `sqlite` (una instancia, disco local; si se reinicia, los trabajos se pierden y se vuelven a pedir) o, opcional para varias instancias, `firestore` | `sqlite` |
 | `RAD_SERVICIO_BASE_FIRESTORE` | No | `(default)` | Solo con `firestore`: base de Firestore en modo nativo | `(default)` |
 | `RAD_SERVICIO_BUCKET` | Con `firestore` | — | Solo con `firestore`: bucket compartido por las instancias para el contenido y los resultados de los trabajos de la API, que se borran a los `RAD_SERVICIO_RETENCION_DIAS` | `proyecto-prd-radicacion-servicio` |
-| `RAD_SERVICIO_TRABAJOS_A_LA_VEZ` | No | `3` | Trabajos de personas a la vez (solicitudes, procesar ya, reprocesar, consultas a la réplica), de 1 a 32; los de fondo usan un turno aparte | `2` |
 | `RAD_SERVICIO_RETENCION_DIAS` | No | `7` | Días que se conservan la solicitud, su avance y su resultado; mínimo 1 | `1` |
 
 ### IA en Vertex AI

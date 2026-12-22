@@ -630,8 +630,21 @@ def resumen_caso(resultado: dict | None) -> dict | None:
                 propuesta := (resultado.get("reclasificacion") or {}).get("propuesta")) else None}
 
 
+def _grupo(item: dict) -> str:
+    return "en_curso" if item.get("en_curso") else "procesados" if item.get("resultado") else "pendientes"
+
+
+def por_grupos(items: list[dict], cantidad: int) -> tuple[list[dict], dict[str, int]]:
+    """Lo que se está procesando, lo procesado (lo último primero) y lo que falta; hasta `cantidad` de cada grupo."""
+    grupos: dict[str, list[dict]] = {"en_curso": [], "procesados": [], "pendientes": []}
+    for item in items:
+        grupos[_grupo(item)].append(item)
+    grupos["procesados"].sort(key=lambda i: str(i.get("procesado_en") or i.get("cambio_en") or ""), reverse=True)
+    return [i for grupo in grupos.values() for i in grupo[:cantidad]], {k: len(v) for k, v in grupos.items()}
+
+
 def resumen_bandeja(items: list[dict]) -> dict:
-    procesados = [i["resultado"] for i in items if i.get("resultado")]
+    procesados = [i["resultado"] for i in items if _grupo(i) == "procesados"]
     return {"total": len(items), "procesados": len(procesados),
             "en_curso": sum(1 for i in items if i.get("en_curso")),
             "automatica": sum(1 for p in procesados if p["ruta"] == "automatica"),

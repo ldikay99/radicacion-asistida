@@ -138,7 +138,7 @@ Definido en `radicacion/transversal/observabilidad.py` (`CATALOGO`); `RAD-P1-ORI
 | `RAD-P1-CIERRE` | P1 | ERROR | No se pudo escribir el desenlace de un mensaje | Ninguna inmediata: el reclamo vence a los 30 minutos y otra corrida lo retoma; si se repite, revisar permisos sobre el buzón |
 | `RAD-P1-PRESUPUESTO-EXCEDIDO` | P1 | WARNING | Un mensaje tardó más que el tiempo reservado | Si se repite, aumentar `RAD_PRESUPUESTO_SOLICITUD_S` o revisar el tamaño de los anexos |
 | `RAD-P1-DETENIDA` | P1 | ERROR | Fallas transitorias seguidas detuvieron la corrida | Revisar Microsoft Graph y BigQuery |
-| `RAD-P1-SIN-TIEMPO` | P1 | WARNING | Quedaron mensajes sin reclamar, o solicitudes sin releer, por tiempo | Si se repite, aumentar `RAD_CONCURRENCIA_RECEPCION` o, en una etapa ejecutada por separado, `RAD_TIMEOUT_CORRIDA_S` |
+| `RAD-P1-SIN-TIEMPO` | P1 | WARNING | Quedaron mensajes sin reclamar, o solicitudes sin releer, por tiempo | Si se repite, aumentar `RAD_CASOS_A_LA_VEZ` o, en una etapa ejecutada por separado, `RAD_TIMEOUT_CORRIDA_S` |
 | `RAD-P1-CANDADO-PERDIDO` | P1 | WARNING | La corrida perdió el candado de exclusión y dejó de tomar trabajo | Si se repite, aumentar `RAD_CANDADO_CORRIDA_S` |
 | `RAD-P1-OMITIDA` | P1 | INFO | Una etapa ejecutada por separado encontró el candado tomado (el servicio tiene el turno) y terminó sin trabajar | Ninguna; para operar a mano, detener antes el servicio |
 | `RAD-P1-REVISION` | P1 | WARNING | Mensajes marcados para revisión humana | Atender la categoría de revisión en el buzón |

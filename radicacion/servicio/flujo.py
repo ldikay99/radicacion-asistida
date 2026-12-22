@@ -13,6 +13,7 @@ from radicacion.config import Config
 from radicacion.dominio.modelos import EventoAuditoria
 from radicacion.p2_analisis import conciliacion
 from radicacion.puertos import CandadoCorridas, FuenteRecepcion, MensajeEntrada
+from radicacion.transversal.cupos import Cupos
 from radicacion.transversal.observabilidad import (
     ALERTA_SERVICIO_CICLO,
     CONTADORES,
@@ -38,6 +39,10 @@ class _Detenible(Presupuesto):
         super().__init__()
         self._detenido = detenido
         self.consultado = time.monotonic()
+
+    @property
+    def vigente(self) -> bool:
+        return not self._detenido.is_set()
 
     def restante(self) -> float:
         # Cada mensaje y cada caso consultan el tiempo antes de empezar: es la señal de que la vuelta avanza.
@@ -203,7 +208,7 @@ class _Vigilada:
 
 class Flujo:
 
-    def __init__(self, cfg: Config, *, p1=None, p2=None, parametros=None,
+    def __init__(self, cfg: Config, *, p1=None, p2=None, parametros=None, cupos: Cupos | None = None,
                  al_observar: Callable[[str, bool], None] = lambda nombre, bien: None,
                  al_tocar_pendientes: Callable[[], None] = lambda: None) -> None:
         if p1 is None or p2 is None:
@@ -213,6 +218,7 @@ class Flujo:
             p1 = p1 or construir_p1(cfg, parametros, infra=infra)
             p2 = p2 or construir_p2(cfg, parametros, infra=infra, interruptores=True)
         self.cfg, self.p1, self.p2 = cfg, p1, p2
+        self.cupos = cupos or Cupos(cfg.casos_a_la_vez)
         self.parametros = parametros or p2.parametros
         self._al_observar = al_observar
         self._al_tocar_pendientes = al_tocar_pendientes
@@ -252,15 +258,23 @@ class Flujo:
         log.info("flujo detenido tareas_terminadas=%s mensajes_devueltos=%d casos_devueltos=%d",
                  all(terminados), len(soltados), len(casos))
 
-    def procesador(self, fuente: FuenteRecepcion) -> ProcesadorRecepcion:
+    def procesador(self, fuente: FuenteRecepcion, *, del_buzon: bool = False) -> ProcesadorRecepcion:
+        """El del buzón toma un cupo por correo; el que pide una persona ya lo tiene."""
         cfg = self.cfg
+        varios = {"concurrencia": cfg.casos_a_la_vez, "cupos": self.cupos, "renovar_s": cfg.recepcion_intervalo_s,
+                  "renovar_maximo_s": cfg.pendientes_intervalo_s,
+                  "al_avanzar": lambda _: self.analisis.despertar()} if del_buzon else {}
         return ProcesadorRecepcion(self.p1.p1, fuente, presupuesto_solicitud_s=cfg.presupuesto_solicitud_s,
-                                   concurrencia=cfg.concurrencia_recepcion,
-                                   max_fallas_seguidas=cfg.fallas_para_abrir_circuito)
+                                   max_fallas_seguidas=cfg.fallas_para_abrir_circuito, **varios)
+
+    def leyendo(self) -> list[MensajeEntrada]:
+        with self._mutex:
+            procesadores = list(self._en_curso)
+        return [m for p in procesadores for m in p.en_curso()]
 
     def recibir_de(self, fuente: FuenteRecepcion, limite: int, presupuesto: Presupuesto | None = None, *,
-                   releer: bool = True) -> tuple[dict[str, int], list[str]]:
-        procesador = self.procesador(fuente)
+                   releer: bool = True, del_buzon: bool = False) -> tuple[dict[str, int], list[str]]:
+        procesador = self.procesador(fuente, del_buzon=del_buzon)
         if presupuesto is not None:
             procesador.presupuesto = presupuesto
         with self._mutex:
@@ -275,7 +289,7 @@ class Flujo:
         if self._toca("p1"):
             self._al_tocar_pendientes()
         inicio = time.monotonic()
-        resumen, _ = self.recibir_de(self.buzon, self.cfg.lote_recepcion, presupuesto)
+        resumen, _ = self.recibir_de(self.buzon, self.cfg.lote_recepcion, presupuesto, del_buzon=True)
         if resumen["recibidas"]:
             self.analisis.despertar()
         if any(resumen.values()) and presupuesto.restante() > 0:
@@ -286,7 +300,8 @@ class Flujo:
     def analizar(self, presupuesto: Presupuesto) -> bool:
         inicio, llamadas = time.monotonic(), CONTADORES.valor(LLAMADAS_IA)
         c = self.p2
-        corrida = CorridaP2(c.p2, c.kb, c.conciliador, self.cfg, presupuesto)
+        corrida = CorridaP2(c.p2, c.kb, c.conciliador, self.cfg, presupuesto, cupos=self.cupos,
+                            renovar_s=self.cfg.recepcion_intervalo_s, renovar_maximo_s=self.cfg.pendientes_intervalo_s)
         resumen = {"analisis": _fase("analisis", corrida.analizar, CLAVES_ANALISIS),
                    "pendientes": dict.fromkeys(CLAVES_PENDIENTES, 0),
                    "conciliacion": dict.fromkeys(conciliacion.CLAVES_RESUMEN, 0)}

@@ -525,7 +525,7 @@ SELECT {solicitud} AS solicitud,
         try:
             return self._bq.modificar(sql, [
                 escalar("job", "STRING", job), escalar("corrida_id", "STRING", corrida_id),
-                escalar("ttl_ms", "INT64", round(ttl_s * 1000))], "candado")
+                escalar("ttl_ms", "INT64", round(ttl_s * 1000))], "candado", reintentar_conflicto=False)
         except Exception as error:
             if _CONFLICTO_CONCURRENTE in str(error).casefold():
                 log.info("kb.bq.candado escritura concurrente job=%s", job)

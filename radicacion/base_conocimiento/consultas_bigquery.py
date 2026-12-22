@@ -2,16 +2,37 @@
 from __future__ import annotations
 
 import re
+import threading
 from collections.abc import Sequence
 from typing import Any
 
 from radicacion.transversal.observabilidad import fase_actual
+from radicacion.transversal.resiliencia import reintentar
 
 TOPE_BYTES_CONSULTA = 1024**3
 TIEMPO_MAXIMO_CONSULTA_S = 300.0
 JOBS = frozenset({"p1", "p2", "carga"})
 _ETIQUETA = re.compile(r"[a-z][a-z0-9_-]{0,62}")
 _SOLO_CONSULTA = re.compile(r"\s*(?:SELECT|WITH)\b", re.IGNORECASE)
+
+
+# BigQuery rechaza dos escrituras simultáneas en la misma tabla: dentro del proceso van en fila.
+_TABLA = re.compile(r"`([^`]+)`")
+_filas: dict[str, threading.Lock] = {}
+_candado_filas = threading.Lock()
+CONFLICTOS = ("could not serialize access", "concurrent update")
+INTENTOS_ESCRITURA = 4
+
+
+def _fila(sql: str) -> threading.Lock:
+    tabla = _TABLA.search(sql)
+    with _candado_filas:
+        return _filas.setdefault(tabla.group(1) if tabla else "", threading.Lock())
+
+
+def es_conflicto(error: BaseException) -> bool:
+    mensaje = str(error).casefold()
+    return any(c in mensaje for c in CONFLICTOS)
 
 
 class EscrituraNoPermitida(RuntimeError):
@@ -85,11 +106,16 @@ class EjecutorBigQuery:
         if self.solo_lectura:
             raise EscrituraNoPermitida(f"{operacion}: el cliente es de solo lectura")
 
-    def modificar(self, sql: str, parametros: Sequence[Any], consulta: str) -> int:
+    def modificar(self, sql: str, parametros: Sequence[Any], consulta: str, *, reintentar_conflicto: bool = True) -> int:
+        """Un conflicto con otra escritura no aplica nada: se repite."""
         self._exigir_escritura(f"consulta {consulta}")
-        trabajo = self.cliente.query(sql, job_config=self.configuracion(parametros, consulta))
-        trabajo.result()
-        return int(getattr(trabajo, "num_dml_affected_rows", 0) or 0)
+
+        def escribir() -> int:
+            with _fila(sql):
+                trabajo = self.cliente.query(sql, job_config=self.configuracion(parametros, consulta))
+                trabajo.result()
+                return int(getattr(trabajo, "num_dml_affected_rows", 0) or 0)
+        return reintentar(escribir, INTENTOS_ESCRITURA if reintentar_conflicto else 1, 1.0, si=es_conflicto)
 
     def insertar(self, tabla: str, filas: list[dict[str, Any]], ids_fila: list[str]) -> None:
         """Inserción por streaming (`tabla` como `proyecto.dataset.tabla`)."""

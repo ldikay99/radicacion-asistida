@@ -162,7 +162,7 @@ class Config(BaseSettings):
     timeout_corrida_s: float = 3600.0
     margen_corrida_s: float = 180.0
     presupuesto_solicitud_s: float = 600.0
-    concurrencia_recepcion: int = 1
+    casos_a_la_vez: int = Field(default=5, ge=1, le=32)
     candado_corrida_s: float = 1200.0
 
     lote_analisis: int = 50
@@ -215,7 +215,6 @@ class Config(BaseSettings):
     servicio_registro: Literal["sqlite", "firestore"] = "sqlite"
     servicio_base_firestore: str = "(default)"
     servicio_bucket: str | None = None
-    servicio_trabajos_a_la_vez: int = Field(default=3, ge=1, le=32)
     servicio_retencion_dias: int = Field(default=7, ge=1)
     servicio_permisos: dict[str, tuple[str, ...]] = {}
     servicio_personas: dict[str, tuple[str, ...]] = {}

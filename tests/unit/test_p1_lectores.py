@@ -73,7 +73,7 @@ def test_lo_de_fondo_deja_lectores_libres_y_cede_el_turno():
         libre.wait(5)
     tareas = [lectores.enviar("fondo", fondo, n, de_fondo=True) for n in range(6)]
     assert lectores.enviar("persona", lambda: "leída").result(2) == "leída"
-    assert len(entraron) <= 2
+    assert len(entraron) <= 3
     libre.set()
     for tarea in tareas:
         tarea.result(5)

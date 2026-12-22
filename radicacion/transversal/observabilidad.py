@@ -69,7 +69,7 @@ CATALOGO: dict[str, CodigoEvento] = {e.codigo: e for e in (
                  "Revisar la disponibilidad de Microsoft Graph, BigQuery y Cloud Storage"),
     CodigoEvento(ALERTA_P1_SIN_TIEMPO, "p1", "WARNING", True,
                  "Quedaron mensajes sin reclamar por falta de tiempo en la corrida",
-                 "Si se repite, aumentar la frecuencia del job o `RAD_CONCURRENCIA_RECEPCION`"),
+                 "Si se repite, aumentar la frecuencia del job o `RAD_CASOS_A_LA_VEZ`"),
     CodigoEvento(ALERTA_P1_REVISION, "p1", "WARNING", True, "Mensajes marcados para revisión humana en la corrida",
                  "Atender los mensajes con la categoría de revisión en el buzón"),
     CodigoEvento(ALERTA_P1_ORIGINAL_ALTERADO, "p1", "ERROR", True,

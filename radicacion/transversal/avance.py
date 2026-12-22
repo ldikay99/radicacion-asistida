@@ -6,6 +6,7 @@ from contextvars import ContextVar, copy_context
 from typing import Any, TypeVar
 
 T = TypeVar("T")
+EN_ESPERA = "en_espera"
 Receptor = Callable[[str, dict[str, Any]], None]
 _receptor: ContextVar[Receptor | None] = ContextVar("receptor_de_avance", default=None)
 
@@ -18,6 +19,12 @@ def emitir(tipo: str, /, **datos: Any) -> None:
     receptor = _receptor.get()
     if receptor is not None:
         receptor(tipo, datos)
+
+
+def seguir() -> bool:
+    """Mientras se espera turno: si el trabajo se canceló o lo tomó otro, sale con `Interrumpido`."""
+    emitir(EN_ESPERA)
+    return True
 
 
 @contextmanager

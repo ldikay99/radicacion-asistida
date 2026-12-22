@@ -30,6 +30,8 @@ class _Avance:
     def __call__(self, tipo: str, datos: dict[str, Any]) -> None:
         if self.perdida.is_set():
             raise avance.Interrumpido(self._toma.trabajo.id)
+        if tipo == avance.EN_ESPERA:
+            return
         with self._candado:
             self._pendientes.append((tipo, time.time(), datos))
 

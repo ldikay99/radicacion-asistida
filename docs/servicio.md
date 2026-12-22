@@ -300,7 +300,7 @@ Con `RAD_FLUJO=true`, al arrancar el servicio empiezan dos tareas, sin ninguna l
 
 | Tarea | Candado | Cada vuelta | Cada `RAD_PENDIENTES_INTERVALO_S` |
 |---|---|---|---|
-| Recepción | `p1` | Reclama hasta `RAD_LOTE_RECEPCION` correos del buzón (`RAD_CONCURRENCIA_RECEPCION` a la vez), los valida, los lee y relee lo que quedó sin leer. Si recibió algo, despierta al análisis | Pide las consultas a la réplica |
+| Recepción | `p1` | Reclama hasta `RAD_LOTE_RECEPCION` correos del buzón (varios a la vez, [según los cupos](#casos-a-la-vez)), los valida, los lee y relee lo que quedó sin leer. Si recibió algo, despierta al análisis | Pide las consultas a la réplica |
 | Análisis | `p2` | Analiza las solicitudes listas: radica por API o envía al formulario | Pendientes (aplazadas, por verificar, anexos por subir, formularios sin enviar) y conciliación |
 
 - Cada tarea toma el candado de su etapa en `candados_corrida` (BigQuery; SQLite en local) y lo conserva mientras la instancia vive, renovándolo cada `RAD_CANDADO_CORRIDA_S`/3: en todas las instancias, una sola recibe y una sola analiza. Las demás esperan y la reemplazan si se apaga o si el candado vence sin renovarse.
@@ -308,6 +308,15 @@ Con `RAD_FLUJO=true`, al arrancar el servicio empiezan dos tareas, sin ninguna l
 - Si la vuelta llenó el lote, la siguiente empieza enseguida; si no, espera `RAD_RECEPCION_INTERVALO_S`.
 - Una vuelta que falla queda en los registros (`RAD-SERVICIO-CICLO`) y en la auditoría (`servicio.flujo`, `tarea_interrumpida`, con la tarea y el tipo de error), y la tarea sigue en la vuelta siguiente.
 - Al terminar una vuelta con actividad se registra su resumen (`RAD-P1-RESUMEN` o `RAD-P2-RESUMEN`).
+
+### Casos a la vez
+
+`RAD_CASOS_A_LA_VEZ` (5 por omisión) es el máximo de casos en todo el servicio: correos que se leen, casos que se analizan y lo que piden las personas. Antes de tomar otro, el servicio revisa en ese momento:
+
+- **Memoria:** la libre del contenedor, sin contar la caché de archivos. Si no alcanza para un caso más, espera.
+- **Lectura:** si ya hay páginas de dos solicitudes por lector en la fila, no empieza a leer otro correo. Los lectores no pasan de los núcleos.
+
+Siempre queda al menos un caso en curso. Al liberarse un cupo pasa primero lo que pidió una persona, luego lo ya leído que espera su análisis y después los correos nuevos, del más antiguo al más reciente. Mientras uno pesado se lee, los demás siguen entrando.
 
 **Sondeo y no notificaciones de cambio.** Las notificaciones de Microsoft Graph exigen una dirección pública que Microsoft llame sin identidad de Google: abrirían el servicio a internet. El sondeo cada 15 segundos da una espera de segundos, con unas 5.800 consultas al día al buzón, muy por debajo de los límites de Graph.
 

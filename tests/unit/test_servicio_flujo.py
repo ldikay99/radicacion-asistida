@@ -4,6 +4,7 @@ import json
 import threading
 import time
 from email.message import EmailMessage
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -16,7 +17,9 @@ from radicacion.config import Config
 from radicacion.dominio.modelos import EstadoSolicitud
 from radicacion.puertos import Cierre, TipoIngreso
 from radicacion.servicio.api import Servicio, crear_api
+from radicacion.servicio.casos import Casos
 from radicacion.servicio.flujo import Flujo
+from radicacion.servicio.pantalla import Pantalla
 from tests.unit.test_servicio_api import _Falso
 
 ESPERA_S = 90
@@ -233,3 +236,73 @@ def test_con_automatico_y_radicar_encendidos_radica_lo_que_alcanza_el_umbral(tmp
         sid = registrar(c.kb, [TEXTO_ML_CONTROVERSIA])
         caso = _hasta(lambda: next((k for k in _analizados(c.kb) if k.solicitud_id == sid), None))
     assert caso.estado == EstadoSolicitud.RADICADA and c.sgdea.llamadas == 1
+
+
+def test_varios_correos_a_la_vez_y_uno_pesado_no_frena_a_los_que_llegan(tmp_path, monkeypatch):
+    cfg = _cfg(tmp_path, casos_a_la_vez=3)
+    pesado = _correo(cfg, 1)
+    seguir, a_la_vez, dentro, candado = threading.Event(), [0], [0], threading.Lock()
+    descargar = FuenteCarpeta.descargar
+
+    def lento(fuente, mensaje):
+        with candado:
+            dentro[0] += 1
+            a_la_vez[0] = max(a_la_vez[0], dentro[0])
+        try:
+            if mensaje.id_externo == pesado:
+                seguir.wait(ESPERA_S)
+            else:
+                time.sleep(0.3)
+            return descargar(fuente, mensaje)
+        finally:
+            with candado:
+                dentro[0] -= 1
+
+    monkeypatch.setattr(FuenteCarpeta, "descargar", lento)
+    flujo = Flujo(cfg)
+    flujo.iniciar()
+    try:
+        _hasta(lambda: [m.id_externo for m in flujo.leyendo()] == [pesado])
+        for n in range(2, 6):
+            _correo(cfg, n)
+        _hasta(lambda: len(_analizados(flujo.p2.kb)) == 4)
+        assert pesado in {m.id_externo for m in flujo.leyendo()} and a_la_vez[0] == 3
+        grupos = {}
+        for i in Pantalla(SimpleNamespace(casos=Casos(flujo, None), flujo=flujo,
+                                                  registro=SimpleNamespace(ultimo=lambda clave: None))).bandeja(50, "")["bandeja"]:
+            grupos.setdefault("en_curso" if i["en_curso"] else "hecho" if i["resultado"] else "falta", []).append(i["id"])
+        assert grupos["en_curso"] == [f"correo:{pesado}"] and len(grupos["hecho"]) == 4 and "falta" not in grupos
+        seguir.set()
+        _hasta(lambda: len(_analizados(flujo.p2.kb)) == 5)
+        _hasta(lambda: flujo.cupos.en_uso == 0)
+    finally:
+        seguir.set()
+        flujo.detener()
+
+
+def test_los_analisis_van_a_la_vez_y_cada_caso_una_sola_vez(tmp_path, monkeypatch):
+    cfg = _cfg(tmp_path, casos_a_la_vez=4)
+    for n in range(1, 7):
+        _correo(cfg, n)
+    flujo = Flujo(cfg)
+    analizar, vistos, dentro, maximo, candado = flujo.p2.p2.analizar, [], [0], [0], threading.Lock()
+
+    def contado(sid, version=None):
+        with candado:
+            vistos.append(sid)
+            dentro[0] += 1
+            maximo[0] = max(maximo[0], dentro[0])
+        try:
+            time.sleep(0.5)
+            return analizar(sid, version)
+        finally:
+            with candado:
+                dentro[0] -= 1
+
+    monkeypatch.setattr(flujo.p2.p2, "analizar", contado)
+    flujo.iniciar()
+    try:
+        _hasta(lambda: len(_analizados(flujo.p2.kb)) == 6)
+    finally:
+        flujo.detener()
+    assert len(vistos) == len(set(vistos)) == 6 and 1 < maximo[0] <= 4

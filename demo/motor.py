@@ -41,6 +41,7 @@ from radicacion.parametros import Parametros, ParametrosArchivo, ParametrosFijos
 from radicacion.servicio.gestor import Gestor
 from radicacion.servicio.trabajos import Prioridad, Trabajo
 from radicacion.transversal import avance
+from radicacion.transversal.cupos import Cupos, Turno
 
 log = logging.getLogger(__name__)
 
@@ -72,7 +73,6 @@ def _momento(corrida_id: str) -> str | None:
     return marca.replace(tzinfo=UTC).isoformat(timespec="seconds")
 
 
-PERSONAS_A_LA_VEZ = 3
 _ENVIADOS = (RADICADO, ENVIANDO, POR_VERIFICAR)
 INSTITUCIONAL = Path(__file__).with_name("datos") / "institucional.yaml"
 
@@ -178,8 +178,9 @@ class Motor:
         self._dibujos = ThreadPoolExecutor(1, thread_name_prefix="paginas", initializer=_bajar_prioridad)
         for archivo in self.dir.glob("trabajos.db*"):
             archivo.unlink()
-        self.gestor = Gestor(TrabajosSQLite(self.dir / "trabajos.db"), self._atender, personas=PERSONAS_A_LA_VEZ,
-                             publicar=self._publicar)
+        self.cupos = Cupos(entorno.exigir_local().casos_a_la_vez)
+        self.gestor = Gestor(TrabajosSQLite(self.dir / "trabajos.db"), self._atender, personas=self.cupos.maximo,
+                             fondo=self.cupos.maximo, publicar=self._publicar)
 
     @property
     def dir_cache(self) -> Path:
@@ -493,6 +494,11 @@ class Motor:
         return eventos
 
     def _atender(self, trabajo: Trabajo) -> None:
+        with self.cupos.ocupar(Turno.PERSONA if trabajo.prioridad == Prioridad.PERSONA else Turno.LECTURA,
+                               avance.seguir):
+            self._correr(trabajo)
+
+    def _correr(self, trabajo: Trabajo) -> None:
         """Una corrida completa en su propia carpeta. El resultado solo se publica si la toma del caso sigue vigente."""
         with self._candado:
             corrida = self._por_trabajo[trabajo.id]

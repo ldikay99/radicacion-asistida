@@ -84,7 +84,7 @@ def ejecutar(perfil: str, trabajo: Path, *, base: Config | None = None, umbral: 
     cfg = base.model_copy(update={
         "ambiente": "local", "dir_datos": trabajo / "p1", "dir_entrada": entrada, "proveedor_ocr": proveedor_ocr,
         "aislar_lectura": base.aislar_lectura and proveedor_ocr == "tesseract", "lote_recepcion": lote,
-        "lote_analisis": lote, "lote_pendientes": lote, "concurrencia_recepcion": max(1, trabajadores)})
+        "lote_analisis": lote, "lote_pendientes": lote, "casos_a_la_vez": min(max(1, trabajadores), 32)})
     inicio = time.perf_counter()
     resumen_p1, ids, fragmentos = _p1(cfg, entrada, inyeccion, corpus)
     segundos_p1 = time.perf_counter() - inicio
@@ -119,7 +119,7 @@ def _p1(cfg: Config, entrada: Path, inyeccion: Path, corpus: CorpusCampos):
         ocr = OCRCorpus(carpeta) if simulado else construir_ocr(cfg_pasada)
         p1 = ProyectoRecepcion(cfg_pasada, c1.kb, c1.originales, ocr, c1.auditoria, vision=construir_vision(cfg))
         fuente = FuenteCarpeta(carpeta)
-        resumen.update(ProcesadorRecepcion(p1, fuente, concurrencia=cfg.concurrencia_recepcion,
+        resumen.update(ProcesadorRecepcion(p1, fuente, concurrencia=cfg.casos_a_la_vez,
                                            max_fallas_seguidas=cfg.fallas_para_abrir_circuito).ejecutar(len(propias) + 1))
         desenlaces = fuente.desenlaces()
         for s in propias:

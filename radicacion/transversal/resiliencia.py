@@ -174,5 +174,9 @@ class Presupuesto:
     def restante(self) -> float:
         return max(self._limite - self._reloj(), 0.0)
 
+    @property
+    def vigente(self) -> bool:
+        return self._limite > self._reloj()
+
     def alcanza(self, segundos: float) -> bool:
         return self.restante() >= segundos

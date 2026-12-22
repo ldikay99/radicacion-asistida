@@ -427,6 +427,27 @@ def test_apagar_el_automatico_mientras_lee_no_gasta_ia_y_despues_se_puede_proces
     assert motor.corridas[corrida].estado == "terminada" and preguntas(motor.corridas[corrida]) > 0
 
 
+def test_el_automatico_lleva_varios_a_la_vez_y_la_bandeja_los_muestra_en_orden(operacion, monkeypatch):
+    falso, motor, pedir, _ = operacion
+    _rapido(motor)
+    _, libre = _con_freno(motor, monkeypatch)
+    _hasta(lambda: motor.buzon.activo.completa)
+    pedir("/api/llaves/automatico?activa=si", "POST")
+    for k in range(7):
+        falso.llega(f"v{k}", _correo(f"Varios {k}"), asunto=f"Varios {k}", fecha=_ahora(k + 1))
+    _hasta(lambda: pedir("/api/estado")["automatico"]["en_proceso"] == motor.cupos.maximo == 5)
+    _hasta(lambda: motor.cupos.en_uso == 5)
+    time.sleep(0.2)
+    assert len(motor.corridas) == 5
+    assert sorted(motor.casos[c.caso_id].resumen["asunto"] for c in motor.corridas.values()) == [
+        f"Varios {k}" for k in range(5)]
+    libre.set()
+    _hasta(lambda: pedir("/api/estado")["automatico"]["hechos"] == 7, 180)
+    pedir("/api/llaves/automatico?activa=no", "POST")
+    assert motor.cupos.en_uso == 0 and len(motor.corridas) == 7
+    assert motor.gestor_falso.llamadas == [] and _escrituras(falso) == []
+
+
 def test_si_una_persona_pide_el_que_va_en_automatico_se_comparte_y_apagar_no_se_lo_quita(operacion, monkeypatch):
     falso, motor, pedir, _ = operacion
     _rapido(motor)

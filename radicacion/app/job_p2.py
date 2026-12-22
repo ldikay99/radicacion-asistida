@@ -4,13 +4,15 @@ import logging
 import sys
 import time
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from concurrent.futures import FIRST_COMPLETED, Future, wait
 
 from radicacion.app.exclusion import PresupuestoExclusivo, corrida_exclusiva
 from radicacion.dominio.modelos import Caso, Desenlace, EstadoSolicitud
 from radicacion.p2_analisis import conciliacion
 from radicacion.p2_analisis.pipeline import EN_FORMULARIO
-from radicacion.puertos import FiltroCaso
+from radicacion.puertos import FiltroCaso, PendienteAnalisis
+from radicacion.transversal.cupos import Cupos, Turno, lanzar
 from radicacion.transversal.observabilidad import (
     ALERTA_FORMULARIO_NO_CONFIGURADO,
     ALERTA_P2_CORRIDA,
@@ -39,12 +41,15 @@ CLAVES_PENDIENTES = ("aplazadas", "por_verificar", "adjuntos", "formularios", "r
 
 
 class CorridaP2:
-    def __init__(self, p2, kb, conciliador, cfg, presupuesto: Presupuesto | None = None) -> None:
+    def __init__(self, p2, kb, conciliador, cfg, presupuesto: Presupuesto | None = None, *,
+                 cupos: Cupos | None = None, renovar_s: float = 0.0, renovar_maximo_s: float = 0.0) -> None:
         self.p2 = p2
         self.kb = kb
         self.conciliador = conciliador
         self.cfg = cfg
         self.presupuesto = presupuesto or Presupuesto()
+        self.cupos = cupos
+        self.renovar_s, self.renovar_maximo_s = renovar_s, renovar_maximo_s
         self._avisado_sin_formulario = False
 
     def _sin_formulario(self, casos: int, resumen: Counter[str]) -> None:
@@ -65,32 +70,71 @@ class CorridaP2:
         }
 
     def analizar(self) -> dict[str, int]:
+        """Con cupos, varios casos a la vez: casi todo el tiempo de cada uno es espera de la IA."""
         resumen: Counter[str] = Counter()
-        fallas = 0
-        for pendiente in self.kb.solicitudes_por_analizar(self.cfg.lote_analisis):
-            if fallas >= self.cfg.fallas_para_abrir_circuito:
-                resumen["detenida_por_fallas"] = 1
-                break
-            if not self.presupuesto.alcanza(self.cfg.presupuesto_caso_s):
-                resumen["sin_tiempo"] = 1
-                break
-            resumen["atendidas"] += 1
-            try:
-                caso = self.p2.analizar(pendiente.solicitud_id, pendiente.lectura_version)
-            except Exception as error:
-                fallas += es_falla_transitoria(error)
-                resumen["errores"] += 1
-                log.error("analisis: caso no atendido solicitud=%s error=%s", pendiente.solicitud_id,
-                          type(error).__name__, extra={"alerta": ALERTA_ERROR_CASO,
-                                                       "solicitud_id": pendiente.solicitud_id})
-                continue
-            fallas = 0
-            resultado = self._resultado(caso)
-            resumen[resultado] += 1
-            if resultado == "al_formulario" and caso.formulario_enviado_en is None and \
-                    not self.p2.formulario_configurado:
-                self._sin_formulario(1, resumen)
+        self._fallas = 0
+        en_vuelo: dict[Future, str] = {}
+        try:
+            for pendiente in self._por_analizar(en_vuelo, resumen):
+                self._recoger_analisis(en_vuelo, resumen, {f for f in en_vuelo if f.done()})
+                if self._fallas >= self.cfg.fallas_para_abrir_circuito:
+                    resumen["detenida_por_fallas"] = 1
+                    break
+                if not self.presupuesto.alcanza(self.cfg.presupuesto_caso_s):
+                    resumen["sin_tiempo"] = 1
+                    break
+                sid = pendiente.solicitud_id
+                if self.cupos is None:
+                    resumen["atendidas"] += 1
+                    self._anotar_analisis(sid, lambda p=pendiente: self.p2.analizar(p.solicitud_id, p.lectura_version), resumen)
+                    continue
+                soltar = self.cupos.tomar(Turno.ANALISIS, lambda: self.presupuesto.vigente)
+                if soltar is None:
+                    resumen["sin_tiempo"] = 1
+                    break
+                resumen["atendidas"] += 1
+                en_vuelo[lanzar("analisis", self.p2.analizar, sid, pendiente.lectura_version,
+                                al_terminar=soltar)] = sid
+        finally:
+            self._recoger_analisis(en_vuelo, resumen, set(en_vuelo))
         return {clave: resumen.get(clave, 0) for clave in CLAVES_ANALISIS}
+
+    def _por_analizar(self, en_vuelo: dict[Future, str], resumen: Counter[str]) -> Iterator[PendienteAnalisis]:
+        """La cola y, mientras algún caso siga en análisis, lo que se va terminando de leer."""
+        vistos: set[tuple[str, int]] = set()
+        hasta = time.monotonic() + self.renovar_maximo_s
+        while True:
+            for pendiente in self.kb.solicitudes_por_analizar(self.cfg.lote_analisis):
+                clave = (pendiente.solicitud_id, pendiente.lectura_version)
+                if clave not in vistos and pendiente.solicitud_id not in en_vuelo.values():
+                    vistos.add(clave)
+                    yield pendiente
+            if not self.renovar_s or not en_vuelo:
+                return
+            self._recoger_analisis(en_vuelo, resumen, set(wait(en_vuelo, self.renovar_s, FIRST_COMPLETED).done))
+            if not en_vuelo or not self.presupuesto.vigente or time.monotonic() >= hasta:
+                return
+
+    def _recoger_analisis(self, en_vuelo: dict[Future, str], resumen: Counter[str], futuros: set[Future]) -> None:
+        for futuro in futuros:
+            self._anotar_analisis(en_vuelo[futuro], futuro.result, resumen)
+            del en_vuelo[futuro]
+
+    def _anotar_analisis(self, solicitud_id: str, terminar: Callable[[], Caso | None], resumen: Counter[str]) -> None:
+        try:
+            caso = terminar()
+        except Exception as error:
+            self._fallas += es_falla_transitoria(error)
+            resumen["errores"] += 1
+            log.error("analisis: caso no atendido solicitud=%s error=%s", solicitud_id, type(error).__name__,
+                      extra={"alerta": ALERTA_ERROR_CASO, "solicitud_id": solicitud_id})
+            return
+        self._fallas = 0
+        resultado = self._resultado(caso)
+        resumen[resultado] += 1
+        if resultado == "al_formulario" and caso.formulario_enviado_en is None and \
+                not self.p2.formulario_configurado:
+            self._sin_formulario(1, resumen)
 
     def _resultado(self, caso: Caso | None) -> str:
         if caso is None or caso.reclamado_por not in (None, self.p2.casos.proceso):

@@ -128,18 +128,18 @@ def _del_buzon(motor: Motor, m: dict, en_curso: set[str]) -> dict:
             "procesado_en": None, "duracion_s": None, "resultado": presentacion.resumen_caso(None)}
 
 
-def _pagina(motor: Motor, items: list[dict], consulta: dict) -> tuple[list[dict], int]:
+def _pagina(motor: Motor, items: list[dict], consulta: dict) -> tuple[list[dict], dict[str, int]]:
     """Los mensajes que se ven: con el buzón conectado, los que coinciden con la búsqueda y hasta donde se ha bajado."""
     if not _ve_buzon(motor, consulta):
-        return items, len(items)
+        return presentacion.por_grupos(items, len(items))
     palabras = plegar(consulta.get("buscar", [""])[0]).split()
     if palabras:
         items = [i for i in items if all(p in plegar(" ".join(str(x or "") for x in (
             i["de"]["nombre"], i["de"]["correo"], i["asunto"], i["extracto"], *(a["nombre"] for a in i["adjuntos"]))))
             for p in palabras)]
-    visibles = items[:max(_entero(consulta.get("cantidad", [""])[0], 50), 1)]
+    visibles, grupos = presentacion.por_grupos(items, max(_entero(consulta.get("cantidad", [""])[0], 50), 1))
     motor.buzon.detallar([i["id"] for i in visibles if i["id"] not in motor.casos])
-    return visibles, len(items)
+    return visibles, grupos
 
 
 def _item(motor: Motor, caso, en_curso: set[str]) -> dict:
@@ -300,11 +300,12 @@ def crear_manejador(motor: Motor, ia_real: bool, aviso: str | None = None, sesio
                 elif partes == ["api", "estado"]:
                     consulta = parse_qs(url.query)
                     items = bandeja(motor, _ve_buzon(motor, consulta))
-                    visibles, coinciden = _pagina(motor, items, consulta)
+                    visibles, grupos = _pagina(motor, items, consulta)
                     self._json({"ia": {"real": ia_real, "rotulo": "IA activa" if ia_real
                                        else "IA apagada (prueba)"},
                                 "ajustes": _ajustes(motor), "origen": "externo" if motor.externos else "ficticio",
-                                "aviso": aviso, "bandeja": visibles, "coinciden": coinciden,
+                                "aviso": aviso, "bandeja": visibles, "grupos": grupos,
+                                "coinciden": sum(grupos.values()),
                                 "buzon": motor.buzon.estado() if motor.buzon else None, "llaves": motor.llaves.estado(),
                                 "automatico": motor.automatico.estado(), "reclasificaciones": pendientes_pqrd(motor),
                                 "formulario_web": formulario_web(motor),

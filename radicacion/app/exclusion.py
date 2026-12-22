@@ -43,6 +43,10 @@ class PresupuestoExclusivo(Presupuesto):
             self._vigilar()
         return 0.0 if self.perdido else self._base.restante()
 
+    @property
+    def vigente(self) -> bool:
+        return not self.perdido and self._base.vigente
+
     def renovar(self) -> bool:
         """Un intento de renovación. Una falla se tolera hasta el límite sin renovar; False si no quedó renovado."""
         if self.perdido:

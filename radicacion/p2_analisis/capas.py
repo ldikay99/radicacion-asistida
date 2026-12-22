@@ -1200,7 +1200,10 @@ class Resolutor:
                                      self._registrada("correo_remitente")))
             if canal is not None and elegido is not canal and not de_la_entidad:
                 self._hallazgos.append(("correo_del_canal_es_de_un_tercero", None))
-                if self._sin_vinculo:
+                # El buzón es el que usa la entidad y el correo registrado es de otra organización: lo elige una persona.
+                if self._nit_por_buzon and not elegido.advertencia:
+                    elegido = replace(elegido, advertencia="varios_correos_registrados")
+                if self._sin_vinculo or self._nit_por_buzon:
                     opciones = self._opciones_revision.setdefault("correo_remitente", [elegido.valor])
                     if canal.valor not in opciones:
                         opciones.append(canal.valor)

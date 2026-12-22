@@ -106,7 +106,6 @@ constancia:
 
 # Códigos que SGDEA admite en su catálogo pero que dejan el caso sin completar: no se radican automáticamente.
 no_radicables:
-  tipo_solicitud: [8]                       # Genérica
   tipo_documento_remitente: [12]            # Ninguno
   tipo_documento_afectado: [12]
 

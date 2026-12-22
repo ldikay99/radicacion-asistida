@@ -68,11 +68,11 @@ function indicadores(c) {
   const p = (c.resultado && c.resultado.presentacion) || {}, q = p.porcentajes, l = p.lectura || {}, d = p.datos || {};
   if (!q) return "";
   const uno = (v, nombre, detalle) => `<div class="indicador">${anillo(v, nombre, "", metas(c).caso)}<div><b>${nombre}</b><span class="nota">${detalle}</span></div></div>`;
-  return `<div class="indicadores">
-    ${uno(q.datos, "Datos listos", `${Math.max(0, d.total - d.atencion)} de ${d.total}`)}
-    ${uno(q.tramite, "Trámite y tipo de solicitud", iaDePrueba(c) ? "Prueba" : "Seguridad de la IA")}
-    ${uno(q.lectura, "Lectura", !l.paginas ? "Solo el mensaje" : `${pags(l.paginas)}${l.imagen ? `, ${l.imagen} ${l.imagen === 1 ? "escaneada" : "escaneadas"}` : ""}`)}
-    ${uno(q.caso, "Seguridad del caso", q.caso == null ? "Falta completar datos" : `Meta ${pct(q.umbral)}`)}</div>`;
+  const mini = (v, nombre, detalle) => `<span class="indicador__mini" title="${esc(detalle)}">${nombre} <b>${v == null ? "—" : pct(v)}</b></span>`;
+  const solo = ((c.resultado || {}).decision || {}).ruta === "automatica";
+  return `<div class="indicadores indicadores--uno">
+    ${uno(q.caso, "Seguridad del caso", q.caso == null ? "Falta completar datos" : `${solo ? "Se puede radicar solo" : "Lo revisa una persona"} · mínimo ${pct(q.umbral)}`)}
+    <div class="indicador__detalle">${mini(q.datos, "Datos listos", `${Math.max(0, d.total - d.atencion)} de ${d.total}`)}${mini(q.tramite, "Trámite", iaDePrueba(c) ? "Prueba" : "Seguridad de la IA")}${mini(q.lectura, "Lectura", !l.paginas ? "Solo el mensaje" : `Mensaje y ${pags(l.paginas)}`)}</div></div>`;
 }
 function iaDePrueba(c) { return !!(c && c.resultado && c.resultado.ia && c.resultado.ia.real === false); }
 function pags(n) { return plural(n, "pág.", "págs."); }

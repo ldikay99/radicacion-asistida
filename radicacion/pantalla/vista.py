@@ -653,6 +653,7 @@ def _analisis(e, caso, por_id: dict, documentos: dict, eventos: list[dict] | Non
         subtipo = definicion.subtipos.get(s.subtipo) if definicion and s.subtipo else None
         tipo = {"codigo": s.tipo_gestion.value, "nombre": definicion.nombre if definicion else "No determinado",
                 "subtipo": subtipo.nombre if subtipo else None, "subtipo_codigo": s.subtipo, "confianza": s.confianza,
+                "radica_como_otro": s.radica_como_otro,
                 "justificacion": s.justificacion or None,
                 "evidencias": [{"cita": ev.cita, "ubicacion": _documento_de(ev.model_dump(), por_id, documentos)}
                                for ev in s.evidencias_clasificacion]}

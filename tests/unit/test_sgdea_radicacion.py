@@ -710,7 +710,6 @@ def test_anexo_con_extension_corregida_se_sube_con_la_extension_real(tmp_path):
 
 @pytest.mark.parametrize("valores,subtipo,campo", [
     ({"tipo_documento_remitente": "NG", "documento_remitente": None}, "controversia", "tipo_documento_remitente"),
-    ({}, "otro", "tipo_solicitud"),
 ])
 def test_codigos_que_dejan_el_caso_sin_completar_no_se_radican(tmp_path, valores, subtipo, campo):
     servidor = SGDEAFalso()

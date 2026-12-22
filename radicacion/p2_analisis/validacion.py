@@ -62,11 +62,22 @@ _CONFIRMADAS = frozenset({"institucional", "formulario", "canal"})
 _RECHAZOS_SIEMPRE_TOPE = frozenset({"fragmento_de_otra_solicitud", "cita_inexistente", "fragmento_inexistente"})
 OBS_CITA_RECHAZADA = "cita_rechazada"
 OBS_AFECTADO_SIN_DOCUMENTO = "afectado_sin_documento"
+# Se avisan y bajan la seguridad del caso, pero no impiden que se radique solo. El correo no está: ahí llega la respuesta.
+AVISAN_SIN_FRENAR = frozenset({
+    "pais_remitente", "departamento_remitente", "municipio_remitente", "direccion_remitente", "telefono_remitente",
+    "pais_afectado", "departamento_afectado", "municipio_afectado", "direccion_afectado", "telefono_afectado",
+    "genero_afectado", "radicado_referenciado", "nit_remitente", "nit_junta", "fecha_nacimiento_afectado"})
+PESO_DE_AVISO = 0.25
+_AVISOS_SIN_FRENO = frozenset({"evento_sin_siniestro_confirmado"})
 _ROL_POR_IA = frozenset({"nit_remitente", "nit_junta"})
 _NIT_DE_REGLAS = frozenset({"nit", "nit_junta", "nit_sin_rotulo"})
 _MAX_PRECARGA = 4
 
 __all__ = ["ConfianzaFuentes", "EntradaValidacion", "Topes", "Validador"]
+
+
+def _solo_avisa(c: EstadoCampo) -> bool:
+    return c.campo in AVISAN_SIN_FRENAR or bool(c.advertencias) and set(c.advertencias) <= _AVISOS_SIN_FRENO
 
 
 @dataclass
@@ -146,14 +157,16 @@ class Validador:
         self._rechazos_ia([*rechazos, *resolucion.rechazos_ia], resolucion.campos, acc)
         self._revision(resolucion.campos, acc)
         self._requeridos(tipo, resolucion.campos, e.lectura_completa, acc)
-        cuentan = [c.confianza for c in resolucion.campos if c.obligatorio or (c.valor and self._se_envia(c.campo))]
-        confianza = sum(cuentan) / len(cuentan) if cuentan else 0.0
+        cuentan = [c for c in resolucion.campos if c.obligatorio or (c.valor and self._se_envia(c.campo))]
+        pesos = [PESO_DE_AVISO if c.valor and c.advertencias and _solo_avisa(c) else 1.0 for c in cuentan]
+        confianza = sum(c.confianza * p for c, p in zip(cuentan, pesos, strict=True)) / sum(pesos) if cuentan else 0.0
+        decisivos = [c.confianza for c in cuentan if not (c.valor and _solo_avisa(c))]
         log.info("validacion solicitud=%s confianza=%.2f pendientes=%d observaciones=%s",
                  sid, confianza, len(acc.pendientes), acc.observaciones)
         return ResultadoValidacion(valido=e.sugerencia is not None and acc.rechazos == 0,
                                    datos_verificados=resolucion.datos, datos_pendientes=acc.pendientes,
                                    observaciones=acc.observaciones, confianza_ajustada=round(confianza, 4),
-                                   frenos=acc.frenos, minima=round(min(cuentan, default=0.0), 4),
+                                   frenos=acc.frenos, minima=round(min(decisivos, default=0.0), 4),
                                    campos=resolucion.campos)
 
     def _se_envia(self, campo: str) -> bool:
@@ -168,6 +181,9 @@ class Validador:
                 acc.hallazgo(r.codigo)
                 continue
             acc.rechazos += 1
+            if r.campo in AVISAN_SIN_FRENAR and r.motivo not in _RECHAZOS_SIEMPRE_TOPE:
+                acc.hallazgo(r.codigo)
+                continue
             acc.hallazgo(r.codigo, self._topes.cita_rechazada)
             if estado and estado.valor:
                 acc.hallazgo(f"{OBS_CITA_RECHAZADA}:{r.campo}")
@@ -289,7 +305,7 @@ class Validador:
             if not c.valor or not c.advertencias:
                 continue
             se_radica = c.obligatorio or self._se_envia(c.campo)
-            tope = self._topes.campo_en_revision if se_radica else None
+            tope = self._topes.campo_en_revision if se_radica and not _solo_avisa(c) else None
             acc.hallazgo(f"{OBS_REVISION}:{c.campo}:{c.advertencias[0]}", tope)
 
     def _canonicos(self, datos: list[DatoExtraido], ia: list[DatoExtraido], tipo: TipoGestion,

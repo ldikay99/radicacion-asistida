@@ -81,7 +81,7 @@ Obligatorio = el sistema no radica por API sin ese valor: el caso va al formular
 | Campo DTO | Contenido | Formato | Obligatorio | Catálogo de origen |
 |---|---|---|---|---|
 | `tipoTramite` | Trámite | Texto fijo: `Medicina laboral` | Sí | `sgdea.yaml` → `tramites.tipo_tramite` |
-| `tipoSolicitud` | Tipo de solicitud | Entero | Sí | `tipos_gestion.yaml`: 1 Determinación de origen, 2 Aporte de pruebas, 3 Pérdida de capacidad laboral, 4 Controversia, 5 Comunicaciones de juntas, 6 Copias de expediente, 7 Adición diagnóstica, 8 Otro. El 8 (Genérica en SGDEA) deja el caso sin completar: no se radica por API y va al formulario (`codigo_no_radicable`, `sgdea.yaml` → `no_radicables`) |
+| `tipoSolicitud` | Tipo de solicitud | Entero | Sí | `tipos_gestion.yaml`: 1 Determinación de origen, 2 Aporte de pruebas, 3 Pérdida de capacidad laboral, 4 Controversia, 5 Comunicaciones de juntas, 6 Copias de expediente, 7 Adición diagnóstica, 8 Otro. El 8 (Genérica en SGDEA) se usa para el reporte de desplazamiento de trabajadores |
 | `tipoEvento` | Evento del siniestro | Entero | Sí | `valores.yaml`: 1 accidente, 2 enfermedad |
 | `fechaDictamen` | Fecha del dictamen | Solo `dd/MM/yyyy` | No. Sin dato: texto `null` (el campo nunca se omite) | — |
 | `radicadoRelacionado` | Radicado al que responde | Texto | No. Sin dato: vacío | — |

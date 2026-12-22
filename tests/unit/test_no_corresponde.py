@@ -113,19 +113,18 @@ def _respuesta(tipo, subtipo, cita):
                        "evidencias_clasificacion": [{"fragmento_id": "{F0}", "cita": cita}], "datos": []})
 
 
-def test_un_reporte_de_desplazamiento_nunca_se_radica_y_no_espera_documentos(tmp_path):
+def test_un_reporte_de_desplazamiento_va_como_otro_de_medicina_laboral(tmp_path):
     e = entorno(tmp_path)
     sid = registrar(e.kb, [TEXTO_DESPLAZAMIENTO])
     frag = e.kb.fragmentos(sid)[0]
     e.ia.respuesta_fija = _respuesta("no_corresponde", "reporte_desplazamiento",
                                      "Remito el formato de desplazamiento").replace("{F0}", frag.id)
     caso = e.p2.analizar(sid)
-    assert caso.sugerencia.tipo_gestion == TipoGestion.NO_CORRESPONDE
-    assert caso.origen_decision == OrigenDecision.RADICADOR and caso.motivos_revision[0] == NO_ML
-    assert caso.estado == EstadoSolicitud.ENVIADA_FORMULARIO and e.sgdea.llamadas == 0
+    assert (caso.sugerencia.tipo_gestion, caso.sugerencia.subtipo) == (TipoGestion.MEDICINA_LABORAL, "otro")
+    assert NO_ML not in caso.motivos_revision and MotivoRevision.SUBTIPO_SIN_USO.value not in caso.motivos_revision
+    assert e.sgdea.llamadas == 0
     resumen = armar_resumen(caso, e.kb.obtener_solicitud(sid), CATALOGO, "ref")
-    assert resumen["tipo_gestion"]["nombre"] == "No corresponde a Medicina Laboral"
-    assert resumen["subtipo"]["nombre"] == "Reporte de desplazamiento de trabajadores"
+    assert resumen["tipo_gestion"]["nombre"] == "Medicina Laboral" and resumen["subtipo"]["nombre"] == "Otro"
     assert "no_corresponde" in resumen["opciones"]["tipos_gestion"]
 
 

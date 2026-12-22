@@ -55,7 +55,7 @@ def test_fijo_de_7_digitos_de_la_fuente_copiado_al_remitente_que_es_el_afectado_
     assert not c["telefono_remitente"].advertencias and c["telefono_remitente"].confianza == 0.85
 
 
-def test_fijo_de_7_digitos_sin_departamento_conocido_sigue_en_revision(tmp_path):
+def test_fijo_de_7_digitos_sin_departamento_conocido_avisa_sin_frenar(tmp_path):
     fuente = _fuente(tmp_path, _laura(telefono="").replace('departamento: "11", municipio: "11001"', 'departamento: "", municipio: ""'))
     kb, sid, f = preparar()
     campo = fragmento(sid, "telefono: 5550101", documento="campos", tipo_doc=TipoDocumento.CAMPOS_FORMULARIO)
@@ -64,7 +64,8 @@ def test_fijo_de_7_digitos_sin_departamento_conocido_sigue_en_revision(tmp_path)
     r = validar(kb, sid, sugerencia(f.id), fuente=fuente)
     c = campos(r)
     assert c["telefono_afectado"].fuente == "formulario"
-    assert "fijo_sin_indicativo" in c["telefono_afectado"].advertencias and r.frenos
+    assert "fijo_sin_indicativo" in c["telefono_afectado"].advertencias
+    assert "revision:telefono_afectado:fijo_sin_indicativo" in r.observaciones and "revision:telefono_afectado:fijo_sin_indicativo" not in r.frenos
 
 
 def _desde(kb, sid, correo):

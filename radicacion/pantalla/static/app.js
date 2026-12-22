@@ -166,11 +166,12 @@ async function iniciar() {
   document.getElementById("ajustes").hidden = !!(window.operacion && !operacion.permite("interruptores"));
   pintar();
   setInterval(() => refrescarBandeja(), REFRESCO_BANDEJA_MS);
+  setInterval(() => { const a = (estado.general || {}).automatico; if (a && a.activo) refrescarBandeja(); }, 1500);
   setInterval(refrescarLlaves, 2000);
 }
 
 const LLAVES = {
-  automatico: ["Encender «Proceso automático»", "La IA analiza cada correo que llegue. Nada se radica ni se mueve solo."],
+  automatico: ["Encender «Proceso automático»", "La IA analiza los correos por procesar y los que vayan llegando. Nada se radica ni se mueve solo."],
   radicar: ["Encender «Radicar»", "El botón Radicar crea radicados reales. Cada caso lo confirma una Persona."],
   mover: ["Encender «Mover correos»", () => `Al radicar, el correo pasa a «${((estado.general.buzon || {}).destino || {}).nombre || ""}».`],
 };
@@ -192,11 +193,10 @@ function tocarLlave(k) {
   if (l.activa) return ponerLlave(k, false);
   if (l.impedimento) return avisar("No se puede encender todavía", l.impedimento);
   const [titulo, texto] = LLAVES[k];
-  if (k === "automatico") return preguntar(titulo, texto, "Desde ahora", () => ponerLlave(k, true), ["Incluir los de hoy", () => ponerLlave(k, true, "hoy")]);
   preguntar(titulo, typeof texto === "function" ? texto() : texto, "Encender", () => ponerLlave(k, true));
 }
-async function ponerLlave(k, activa, desde = "") {
-  try { pintarLlaves(await api(`/api/llaves/${k}?activa=${activa ? "si" : "no"}&desde=${desde}`, { method: "POST" })); refrescarBandeja(); } catch (e) { avisar("No se pudo cambiar", e.message); }
+async function ponerLlave(k, activa) {
+  try { pintarLlaves(await api(`/api/llaves/${k}?activa=${activa ? "si" : "no"}`, { method: "POST" })); refrescarBandeja(true); } catch (e) { avisar("No se pudo cambiar", e.message); }
 }
 const AJUSTES = { automatico: ["Radicar solo desde", "Caso completo"], dato: ["Mínimo por dato", "Si baja de aquí, lo revisa una persona"] };
 function abrirAjustes() {
@@ -275,7 +275,8 @@ function panelBuzones(b) {
       <span class="buzones__acciones">${x.conectado ? `<button class="enlace-btn" ${al("click", "accionBuzon", "desconectar", ESTE, x.id)}>Desconectar</button>` : ""}
         ${!x.con_clave || !x.conectado ? `<button class="enlace-btn" ${al("click", "accionBuzon", "reconectar", ESTE, x.id)}>${x.conectado ? "Renovar permiso" : "Conectar"}</button>` : ""}
         ${x.con_clave ? "" : `<button class="enlace-btn" ${al("click", "quitarBuzon", x.id)}>Quitar</button>`}</span></li>`;
-  return `<section class="tarjeta buzones"><div class="tarjeta__cabeza"><h2>${icono("bandeja")}Buzones</h2>
+  const linea = b.lista.length === 1 && b.lista[0].conectado && !b.lista[0].error && !b.ingreso && !b.error;
+  return `<section class="tarjeta buzones ${linea ? "buzones--linea" : ""}"><div class="tarjeta__cabeza"><h2>${icono("bandeja")}Buzones</h2>
       ${b.formas && !b.ingreso ? `<button class="boton boton--secundario boton--chico" ${al("click", "accionBuzon", "agregar", ESTE)}>Agregar buzón</button>` : ""}</div>
     ${b.lista.length ? `<ul class="buzones__lista">${b.lista.map(fila).join("")}</ul>` : `<p>Agregue un buzón para ver los correos que llegan.</p>`}
     ${panelIngreso(b)}
@@ -303,11 +304,9 @@ function barraBuzon(g) {
 
 function avisoAutomatico(a) {
   if (!a || !a.activo) return "";
-  const d = new Date(a.desde), hoy = d.toDateString() === new Date().toDateString();
-  const desde = `${hoy ? "" : d.toLocaleDateString("es-CO", { day: "numeric", month: "short" }) + ", "}${d.toLocaleTimeString("es-CO", { hour: "numeric", minute: "2-digit" })}`;
   const partes = [`${a.hechos} ${a.hechos === 1 ? "listo" : "listos"}`, a.en_proceso ? `${a.en_proceso} en proceso` : "", a.en_espera ? `${a.en_espera} en espera` : "",
     a.sin_terminar ? `<button type="button" class="enlace-btn" ${al("click", "irSinTerminar")}>${a.sin_terminar} sin terminar</button>` : ""];
-  return `<div class="aviso aviso--${a.error ? "alerta" : "info"}" role="status" title="Desde las ${esc(desde)}">${icono(a.error ? "alerta" : "chispa")}<span><b>Automático:</b> ${a.error ? esc(a.error) : partes.filter(Boolean).join(" · ")}</span></div>`;
+  return `<div class="aviso aviso--${a.error ? "alerta" : "info"}" role="status">${icono(a.error ? "alerta" : "chispa")}<span><b>Automático:</b> ${a.error ? esc(a.error) : partes.filter(Boolean).join(" · ")}</span></div>`;
 }
 function irSinTerminar() {
   const fila = [...document.querySelectorAll(".correo-item")].find(x => x.querySelector(".etiqueta--falta"));
@@ -409,12 +408,12 @@ function vistaBandeja() {
   try { lista = enWeb ? listaWeb(g.formulario_web) : enPqrd ? listaPqrd(g.reclasificaciones) : listaCorreos(g, real, guardados); }
   catch (e) { console.error(e); lista = listaFallida(); }
   const reales = g.origen === "externo";
-  app.innerHTML = `
+  app.innerHTML = `<div class="bandeja">
     ${g.aviso ? `<div class="aviso aviso--aviso aviso--grande">${esc(g.aviso)}</div>` : ""}
     <div class="encabezado"><div><h1>Bandeja de entrada</h1>
-      ${!real && !guardados ? "<p>Conecte un buzón para ver los correos que llegan.</p>" : b && guardados ? "<p>Casos guardados, ya radicados.</p>" : reales ? "" : "<p>Correos de ejemplo, con datos ficticios.</p>"}</div></div>
-    ${avisoAutomatico(g.automatico)}${b ? panelBuzones(b) : ""}${selectorBandeja(g)}
-    ${lista}`;
+      ${!real && !guardados ? "<p>Conecte un buzón para ver los correos que llegan.</p>" : b && guardados ? "<p>Casos guardados, ya radicados.</p>" : reales ? "" : "<p>Correos de ejemplo, con datos ficticios.</p>"}</div>${selectorBandeja(g)}</div>
+    ${avisoAutomatico(g.automatico)}${b ? panelBuzones(b) : ""}
+    ${lista}</div>`;
   const campo = foco == null ? null : document.getElementById("buzon-buscar");
   if (campo) { campo.focus(); campo.setSelectionRange(foco, foco); }
   else if (enPestana) { const activa = document.querySelector(".vista-bandeja__op--activa"); if (activa) activa.focus(); }
@@ -430,8 +429,7 @@ function listaCorreos(g, real, guardados) {
       <div class="correo-item__cuerpo">
         <div class="correo-item__linea"><span class="correo-item__de">${esc(de.nombre || de.correo || "Remitente desconocido")}</span>
           ${de.correo && de.correo !== de.nombre ? `<span class="correo-item__direccion">${esc(de.correo)}</span>` : ""}</div>
-        <div class="correo-item__asunto">${m.asunto ? esc(m.asunto) : '<span class="vacio">Sin asunto</span>'}</div>
-        ${m.extracto ? `<div class="correo-item__extracto">${esc(m.extracto)}</div>` : ""}
+        <div class="correo-item__asunto correo-item__asunto--linea" title="${esc(m.asunto || "")}">${m.asunto ? esc(m.asunto) : '<span class="vacio">Sin asunto</span>'}${m.extracto ? `<span class="correo-item__extracto"> · ${esc(m.extracto)}</span>` : ""}</div>
         ${m.origen === "ficticio" && m.que_muestra ? `<div class="correo-item__nota">${esc(m.que_muestra)}</div>` : ""}
         <div class="correo-item__marcas">
           ${m.canal_codigo !== "correo" ? `<span class="etiqueta etiqueta--neutra">${esc(m.canal)}</span>` : ""}

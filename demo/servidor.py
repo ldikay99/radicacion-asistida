@@ -115,7 +115,7 @@ def mensaje(motor: Motor, caso_id: str) -> dict:
 
 
 def _en_curso(motor: Motor) -> set[str]:
-    return {c.caso_id for c in list(motor.corridas.values()) if c.estado == "en_curso"}
+    return {c.caso_id for c in list(motor.corridas.values()) if c.estado == "en_curso"} | set(motor.trayendo)
 
 
 def _del_buzon(motor: Motor, m: dict, en_curso: set[str]) -> dict:
@@ -124,7 +124,7 @@ def _del_buzon(motor: Motor, m: dict, en_curso: set[str]) -> dict:
     return {"id": m["id"], "origen": "buzon", "titulo": "", "que_muestra": "", "canal": vista.CANALES["correo"],
             "canal_codigo": "correo", "de": m["de"], "asunto": m["asunto"], "extracto": m["extracto"],
             "recibido": m["fecha"], "adjuntos": m.get("adjuntos", []), "con_adjuntos": m["con_adjuntos"],
-            "escaneados": None, "con_verdad": False, "en_curso": False, "corrida": None, "vista": None, "fallo": False,
+            "escaneados": None, "con_verdad": False, "en_curso": m["id"] in en_curso, "sin_avance": m["id"] in en_curso, "corrida": None, "vista": None, "fallo": False,
             "procesado_en": None, "duracion_s": None, "resultado": presentacion.resumen_caso(None)}
 
 
@@ -381,7 +381,7 @@ def crear_manejador(motor: Motor, ia_real: bool, aviso: str | None = None, sesio
                     if partes[2] != AUTOMATICO:
                         motor.llaves.poner(partes[2], encender)
                     elif encender:
-                        motor.automatico.encender(desde_hoy=consulta.get("desde", [""])[0] == "hoy")
+                        motor.automatico.encender()
                     else:
                         motor.automatico.apagar()
                     self._json(motor.llaves.estado())

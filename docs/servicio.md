@@ -406,7 +406,7 @@ Es la API de la [herramienta local de pantallas](../demo/README.md); no es el se
 | `POST /api/corridas/{id}/despues` | Simular que el radicador confirma el caso y concilia, y comparar lo sugerido con lo final | | Número, método de conciliación y acierto por campo (`{"aplica": false}` si no hay formulario) |
 | `POST /api/corridas/{id}/{radicar,cerrar,mover,devolver,liberar}` | Radicar en el gestor documental, cerrar sin radicar, mover el correo, devolverlo o liberar uno por verificar | Solo con un buzón configurado; `radicar` y `mover` exigen su interruptor encendido. `cerrar` acepta la consulta `categoria` (del catálogo `no_corresponde`) y `radicar`, la consulta `tipo_solicitud` (del catálogo de Medicina Laboral) cuando el caso no trae uno radicable | Estado de la radicación |
 | `POST /api/reintentar/{reclasificaciones,formulario_web}` | Volver a consultar la réplica para una pestaña | | Estado de la pestaña |
-| `POST /api/llaves/{llave}` | Encender o apagar un interruptor | Consulta: `activa=si` y, para `automatico`, `desde=hoy` | Estado de los interruptores |
+| `POST /api/llaves/{llave}` | Encender o apagar un interruptor | Consulta: `activa=si` | Estado de los interruptores |
 | `POST /api/buzon/{acción}` | Gestionar los buzones: `agregar`, `otra`, `cancelar`, `ver`, `reconectar`, `desconectar`, `quitar`, `carpeta`, `destino` | Consulta: `id` | Estado del buzón |
 
 | Código | Cuándo |

@@ -19,6 +19,7 @@ from demo.llaves import LlaveApagada, Llaves
 from demo.motor import Motor
 from demo.radicacion_real import NoSeRadica, RadicacionReal, Registro, SalidaConLlave
 from demo.servidor import ENCABEZADO_SESION, crear_servidor
+from radicacion.adaptadores.buzon_lectura import BuzonLectura
 from tests.microsoft_falso import MicrosoftFalso
 from tests.unit import sgdea_apoyo as apoyo
 
@@ -347,7 +348,9 @@ def _asuntos_hechos(motor) -> list[str]:
                   if c.estado == "terminada" and motor.casos[c.caso_id].origen == "buzon")
 
 
-def _rapido(motor) -> None:
+def _rapido(falso, motor) -> None:
+    """El automático revisa seguido y el buzón empieza sin correos por procesar."""
+    falso.mensajes["c-entrada"].clear()
     motor.automatico._revisar_s = motor.automatico._pausa_s = 0.05
 
 
@@ -364,9 +367,9 @@ def _con_freno(motor, monkeypatch) -> tuple[threading.Event, threading.Event]:
     return leida, libre
 
 
-def test_el_proceso_automatico_toma_solo_lo_que_llega_y_no_radica_ni_mueve(operacion):
+def test_el_proceso_automatico_toma_lo_pendiente_y_lo_que_llega_sin_radicar_ni_mover(operacion):
     falso, motor, pedir, _ = operacion
-    _rapido(motor)
+    _rapido(falso, motor)
     _hasta(lambda: motor.buzon.activo.completa)
     pedir("/api/buzon/carpeta?id=c-ml", "POST")
     falso.llega("antes", _correo("Antes de encender"), asunto="Antes de encender", fecha=_ahora(-5))
@@ -376,37 +379,36 @@ def test_el_proceso_automatico_toma_solo_lo_que_llega_y_no_radica_ni_mueve(opera
     pedir("/api/llaves/automatico?activa=si", "POST")
     for k in range(3):
         falso.llega(f"nuevo{k}", _correo(f"Nuevo {k}"), asunto=f"Nuevo {k}", fecha=_ahora(k + 1))
-    _hasta(lambda: pedir("/api/estado")["automatico"]["hechos"] == 3, 120)
+    _hasta(lambda: pedir("/api/estado")["automatico"]["hechos"] == 4, 120)
     time.sleep(0.5)
     estado = pedir("/api/estado")["automatico"]
-    assert _asuntos_hechos(motor) == ["Nuevo 0", "Nuevo 1", "Nuevo 2"] and len(motor.corridas) == 3
+    assert _asuntos_hechos(motor) == ["Antes de encender", "Nuevo 0", "Nuevo 1", "Nuevo 2"] and len(motor.corridas) == 4
     assert (estado["en_espera"], estado["sin_terminar"], estado["error"]) == (0, 0, None)
     assert motor.gestor_falso.llamadas == [] and _escrituras(falso) == []
 
     pedir("/api/llaves/automatico?activa=no", "POST")
     falso.llega("tarde", _correo("Ya apagado"), asunto="Ya apagado", fecha=_ahora(4))
     time.sleep(0.4)
-    assert len(motor.corridas) == 3
+    assert len(motor.corridas) == 4
 
 
-def test_incluir_los_de_hoy_toma_lo_pendiente_del_dia(operacion):
-    from demo.automatico import inicio_del_dia
-
+def test_encender_toma_lo_pendiente_del_buzon_y_nunca_los_casos_guardados(operacion):
     falso, motor, pedir, _ = operacion
-    _rapido(motor)
-    manana = inicio_del_dia(datetime.now(UTC)).astimezone(UTC)
-    falso.llega("ayer", _correo("De ayer"), asunto="De ayer",
-                fecha=(manana - timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%M:%SZ"))
-    falso.llega("hoy", _correo("De hoy"), asunto="De hoy", fecha=manana.strftime("%Y-%m-%dT%H:%M:%SZ"))
-    pedir("/api/llaves/automatico?activa=si&desde=hoy", "POST")
-    _hasta(lambda: pedir("/api/estado")["automatico"]["hechos"] == 1, 120)
-    assert _asuntos_hechos(motor) == ["De hoy"]
+    _rapido(falso, motor)
+    guardados = {m["id"] for m in pedir("/api/estado?guardados=si&cantidad=200")["bandeja"]}
+    falso.llega("ayer", _correo("De ayer"), asunto="De ayer", fecha=_ahora(-86400))
+    falso.llega("hoy", _correo("De hoy"), asunto="De hoy", fecha=_ahora(-60))
+    pedir("/api/llaves/automatico?activa=si", "POST")
+    _hasta(lambda: pedir("/api/estado")["automatico"]["hechos"] == 2, 120)
+    time.sleep(0.5)
+    assert sorted(_asuntos_hechos(motor)) == ["De ayer", "De hoy"] and len(motor.corridas) == 2
+    assert guardados and not guardados & {c.caso_id for c in motor.corridas.values()}
     pedir("/api/llaves/automatico?activa=no", "POST")
 
 
 def test_apagar_el_automatico_mientras_lee_no_gasta_ia_y_despues_se_puede_procesar(operacion, monkeypatch):
     falso, motor, pedir, _ = operacion
-    _rapido(motor)
+    _rapido(falso, motor)
     leida, libre = _con_freno(motor, monkeypatch)
     pedir("/api/llaves/automatico?activa=si", "POST")
     falso.llega("uno", _correo("Uno"), asunto="Uno", fecha=_ahora())
@@ -429,7 +431,7 @@ def test_apagar_el_automatico_mientras_lee_no_gasta_ia_y_despues_se_puede_proces
 
 def test_el_automatico_lleva_varios_a_la_vez_y_la_bandeja_los_muestra_en_orden(operacion, monkeypatch):
     falso, motor, pedir, _ = operacion
-    _rapido(motor)
+    _rapido(falso, motor)
     _, libre = _con_freno(motor, monkeypatch)
     _hasta(lambda: motor.buzon.activo.completa)
     pedir("/api/llaves/automatico?activa=si", "POST")
@@ -448,9 +450,37 @@ def test_el_automatico_lleva_varios_a_la_vez_y_la_bandeja_los_muestra_en_orden(o
     assert motor.gestor_falso.llamadas == [] and _escrituras(falso) == []
 
 
+def test_el_automatico_descarga_varios_a_la_vez_y_se_ven_desde_que_se_toman(operacion, monkeypatch):
+    falso, motor, pedir, _ = operacion
+    _rapido(falso, motor)
+    _hasta(lambda: motor.buzon.activo.completa)
+    libre, bajando, original = threading.Event(), [], BuzonLectura.mensaje
+
+    def lento(lectura, mensaje_id):
+        bajando.append(mensaje_id)
+        libre.wait(30)
+        return original(lectura, mensaje_id)
+
+    monkeypatch.setattr(BuzonLectura, "mensaje", lento)
+    for k in range(7):
+        falso.llega(f"v{k}", _correo(f"Varios {k}"), asunto=f"Varios {k}", fecha=_ahora(k + 1))
+    _hasta(lambda: any(m["asunto"] == "Varios 6" for m in pedir("/api/estado")["bandeja"]))
+    pedir("/api/llaves/automatico?activa=si", "POST")
+    try:
+        _hasta(lambda: len(bajando) == 5)
+        time.sleep(0.2)
+        estado = pedir("/api/estado")
+        assert len(bajando) == 5 and estado["automatico"]["en_proceso"] == 5 and estado["grupos"]["en_curso"] == 5
+        assert [m["asunto"] for m in estado["bandeja"] if m["en_curso"]] == [f"Varios {k}" for k in (4, 3, 2, 1, 0)]
+    finally:
+        pedir("/api/llaves/automatico?activa=no", "POST")
+        libre.set()
+    _hasta(lambda: not motor.automatico.estado()["en_proceso"])
+
+
 def test_si_una_persona_pide_el_que_va_en_automatico_se_comparte_y_apagar_no_se_lo_quita(operacion, monkeypatch):
     falso, motor, pedir, _ = operacion
-    _rapido(motor)
+    _rapido(falso, motor)
     leida, libre = _con_freno(motor, monkeypatch)
     pedir("/api/llaves/automatico?activa=si", "POST")
     falso.llega("uno", _correo("Uno"), asunto="Uno", fecha=_ahora())
@@ -465,7 +495,7 @@ def test_si_una_persona_pide_el_que_va_en_automatico_se_comparte_y_apagar_no_se_
 
 def test_sin_ia_el_automatico_reintenta_con_pausa_y_no_se_queda_en_un_correo(operacion, monkeypatch):
     falso, motor, pedir, _ = operacion
-    _rapido(motor)
+    _rapido(falso, motor)
     sin_ia = motor.sin_ia
     monkeypatch.setattr(motor, "sin_ia", lambda c: motor.casos[c.caso_id].resumen["asunto"] == "Malo" or sin_ia(c))
     pedir("/api/llaves/automatico?activa=si", "POST")

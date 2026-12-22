@@ -160,6 +160,7 @@ class Motor:
         self.automatico = Automatico(self)
         self.ultimas: dict[str, Corrida] = {}
         self.corridas: dict[str, Corrida] = {}
+        self.trayendo: dict[str, bool] = {}
         self._vigentes: dict[str, Corrida] = {}
         self._por_trabajo: dict[str, Corrida] = {}
         self._ultimo_trabajo: dict[str, str] = {}
@@ -270,7 +271,11 @@ class Motor:
                  prioridad: Prioridad = Prioridad.PERSONA) -> Corrida:
         """Otra corrida solo si no hay ninguna o `despues_de` es la última; las copias de un correo la comparten."""
         if self.buzon is not None:
-            self.buzon.traer(caso_id, self.casos.__contains__, self._sumar)
+            self.trayendo[caso_id] = True
+            try:
+                self.buzon.traer(caso_id, self.casos.__contains__, self._sumar)
+            finally:
+                self.trayendo.pop(caso_id, None)
         if caso_id not in self.casos:
             raise KeyError(caso_id)
         with self._candado:

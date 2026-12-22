@@ -1,15 +1,16 @@
-"""Proceso automático: con el interruptor encendido, lee y analiza cada correo que llega. Nunca radica ni mueve."""
+"""Proceso automático: con el interruptor encendido, lee y analiza lo pendiente del buzón y lo que va llegando. Nunca radica ni mueve."""
 from __future__ import annotations
 
 import logging
 import threading
 import time
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from demo.llaves import AUTOMATICO
 from radicacion.adaptadores.buzon_lectura import BuzonNoDisponible
 from radicacion.servicio.trabajos import Prioridad
+from radicacion.transversal.cupos import lanzar
 
 if TYPE_CHECKING:
     from demo.motor import Corrida, Motor
@@ -22,11 +23,7 @@ PAUSA_MAXIMA_S = 600.0
 INTENTOS = 3
 _VIGILAR_S = 0.3
 _MARGEN = timedelta(hours=1)
-_COLOMBIA = timezone(timedelta(hours=-5))
-
-
-def inicio_del_dia(ahora: datetime) -> datetime:
-    return ahora.astimezone(_COLOMBIA).replace(hour=0, minute=0, second=0, microsecond=0)
+_SIEMPRE = datetime(2000, 1, 1, tzinfo=UTC)
 
 
 class Automatico:
@@ -37,24 +34,23 @@ class Automatico:
         self._candado = threading.Lock()
         self._despertar = threading.Event()
         self._hilo: threading.Thread | None = None
-        self._desde: datetime | None = None
-        self._consultar_desde = datetime.now(UTC)
+        self._consultar_desde = _SIEMPRE
         self._fallas: dict[str, tuple[str | None, int]] = {}
         self._sin_ia_seguidas = 0
         self._sin_ia_hasta = 0.0
         self._hechas: set[str] = set()
         self._en_espera = 0
         self._actuales: dict[str, Corrida] = {}
+        self._tomando: dict[str, bool] = {}
         self._error: str | None = None
 
-    def encender(self, *, desde_hoy: bool = False) -> None:
-        """Toma lo que llegue desde este momento o, con `desde_hoy`, también lo de hoy que no se ha procesado."""
-        ahora = datetime.now(UTC)
+    def encender(self) -> None:
+        """Toma lo que está sin procesar en la bandeja de entrada del buzón y lo que siga llegando."""
         with self._candado:
             if self._motor.llaves.activa(AUTOMATICO):
                 return
             self._motor.llaves.poner(AUTOMATICO, True)
-            self._desde = self._consultar_desde = inicio_del_dia(ahora) if desde_hoy else ahora
+            self._consultar_desde = _SIEMPRE
             self._fallas, self._hechas, self._en_espera, self._error = {}, set(), 0, None
             self._sin_ia_seguidas, self._sin_ia_hasta = 0, 0.0
             if self._hilo is None:
@@ -70,9 +66,11 @@ class Automatico:
 
     def estado(self) -> dict[str, Any]:
         activo = self._motor.llaves.activa(AUTOMATICO)
-        return {"activo": activo, "desde": self._desde.isoformat(timespec="seconds") if activo and self._desde else None,
-                "hechos": len(self._hechas), "en_espera": self._en_espera, "en_proceso": len(self._actuales),
+        return {"activo": activo, "hechos": len(self._hechas), "en_espera": self._en_espera, "en_proceso": self._en_proceso(),
                 "sin_terminar": sum(n >= INTENTOS for _, n in self._fallas.values()), "error": self._error}
+
+    def _en_proceso(self) -> int:
+        return len(self._actuales) + len(self._tomando)
 
     def _ciclo(self) -> None:
         while True:
@@ -93,26 +91,31 @@ class Automatico:
     def _una_vuelta(self) -> float:
         ahora, pendientes = datetime.now(UTC), self._pendientes()
         self._en_espera = len(pendientes)
-        if not pendientes and not self._actuales:
+        if not pendientes and not self._en_proceso():
             self._consultar_desde = max(self._consultar_desde, ahora - _MARGEN)
         if time.monotonic() < self._sin_ia_hasta:
             return min(self._sin_ia_hasta - time.monotonic(), self._revisar_s)
         for caso in pendientes:
-            if len(self._actuales) >= self._motor.cupos.maximo or not self._motor.llaves.activa(AUTOMATICO):
+            if self._en_proceso() >= self._motor.cupos.maximo or not self._motor.llaves.activa(AUTOMATICO):
                 break
-            self._empezar(caso)
+            self._en_espera -= 1
+            self._tomando[caso] = True
+            lanzar("automatico-traer", self._empezar, caso)
         return self._revisar_s
 
     def _empezar(self, caso: str) -> None:
+        """En su propio hilo: varios correos se descargan a la vez."""
         fallida, veces = self._fallas.get(self._motor.original(caso), (None, 0))
         try:
             corrida = self._motor.procesar(caso, despues_de=fallida, prioridad=Prioridad.FONDO)
+            self._actuales[corrida.id] = corrida
         except Exception as error:
             log.warning("correo automático sin traer caso=%s error=%s", caso, type(error).__name__)
             self._fallas[caso] = (fallida, veces + 1)
             return
-        self._en_espera -= 1
-        self._actuales[corrida.id] = corrida
+        finally:
+            self._tomando.pop(caso, None)
+            self._despertar.set()
         if not self._motor.llaves.activa(AUTOMATICO):
             self._motor.soltar_automatica(corrida.id)
 
@@ -132,7 +135,7 @@ class Automatico:
         """Hasta la próxima revisión, hasta que alguno termine o hasta que se cambie el interruptor."""
         limite = time.monotonic() + pausa
         while (falta := limite - time.monotonic()) > 0:
-            if self._despertar.wait(min(falta, _VIGILAR_S) if self._actuales else falta) or self._terminadas():
+            if self._despertar.wait(min(falta, _VIGILAR_S) if self._en_proceso() else falta) or self._terminadas():
                 return
 
     def _pendientes(self) -> list[str]:
@@ -141,6 +144,8 @@ class Automatico:
         return sorted(casos, key=lambda c: self._fallas.get(motor.original(c), (None, 0))[1])
 
     def _falta(self, caso: str) -> bool:
+        if caso in self._tomando:
+            return False
         caso = self._motor.original(caso)
         if any(c.caso_id == caso for c in list(self._actuales.values())):
             return False

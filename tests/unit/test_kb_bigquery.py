@@ -338,19 +338,20 @@ def test_actualizar_caso_merge_condicionado_a_la_version(kb, cliente):
 
     def con_filas_afectadas(sql, job_config):
         trabajo = consulta(sql, job_config)
-        if sql.startswith("MERGE"):
+        if sql.startswith(("MERGE", "UPDATE")):
             trabajo.num_dml_affected_rows = next(respuestas)
         return trabajo
 
     cliente.query = con_filas_afectadas
     assert kb.actualizar_caso(Caso(solicitud_id=SOL, estado=EstadoSolicitud.ASIGNADA, version=1), 0)
     assert not kb.actualizar_caso(Caso(solicitud_id=SOL, estado=EstadoSolicitud.RADICADA, version=3), 2)
-    nuevo, condicionado = [(s, c) for s, c in cliente.consultas if s.startswith("MERGE")]
+    nuevo, condicionado = [(s, c) for s, c in cliente.consultas if s.startswith(("MERGE", "UPDATE"))]
     for sql, config in (nuevo, condicionado):
         assert "COALESCE(LAX_INT64(T.datos.version), 0) = @version_esperada" in sql
         assert "T.fecha_recepcion = @fecha_recepcion" in sql and SOL not in sql
         assert set(re.findall(r"'[^']*'", sql)) <= LITERALES_PERMITIDOS
-    assert "WHEN NOT MATCHED" in nuevo[0] and "WHEN NOT MATCHED" not in condicionado[0]
+    assert "WHEN NOT MATCHED BY TARGET THEN INSERT" in nuevo[0]
+    assert condicionado[0].startswith("UPDATE") and "INSERT" not in condicionado[0]
     assert parametros(condicionado[1])["version_esperada"].value == 2
 
 
@@ -399,6 +400,33 @@ def test_casos_por_estado_lee_el_caso_solo_en_las_particiones_y_solicitudes_list
     assert len(cliente.consultas) == antes + 1
 
 
+def test_toda_escritura_de_estado_filtra_la_particion_donde_bigquery_la_reconoce(kb, cliente):
+    kb.marcar_lista(SOL)
+    kb.guardar_solicitud(Solicitud(id=SOL, canal=Canal.CORREO, recibido_en=datetime(2026, 11, 30, tzinfo=timezone.utc)))
+    for version in (0, 1):
+        kb.actualizar_caso(Caso(solicitud_id=SOL, estado=EstadoSolicitud.ASIGNADA, version=version + 1), version)
+    escrituras = [s for s, _ in cliente.consultas if s.startswith(("MERGE", "UPDATE"))]
+    assert len(escrituras) == 4
+    for sql in escrituras:
+        if sql.startswith("MERGE"):
+            assert "AS S ON FALSE" in sql and "WHEN NOT MATCHED BY SOURCE AND T.fecha_recepcion = @fecha_recepcion" in sql
+            assert "WHERE fecha_recepcion = @fecha_recepcion AND solicitud_id = @solicitud_id" in sql
+        else:
+            assert "WHERE T.fecha_recepcion = @fecha_recepcion AND T.solicitud_id = @solicitud_id" in sql
+
+
+def test_un_rechazo_de_bigquery_queda_en_el_registro_con_su_motivo_y_sin_datos(kb, cliente, caplog):
+    def rechazar(sql, job_config):
+        raise RuntimeError("Cannot query over table 'p.d.cola_analisis' without a filter over column(s) 'x' valor-privado")
+
+    kb.marcar_lista(SOL)
+    cliente.query = rechazar
+    with pytest.raises(RuntimeError):
+        kb.marcar_lista(SOL)
+    assert "consulta=cola tabla=cola_analisis motivo=falta_filtro_de_particion" in caplog.text
+    assert "valor-privado" not in caplog.text and SOL not in caplog.text
+
+
 def test_marcas_de_cola_con_merge_por_particion(kb, cliente):
     kb.marcar_lista(SOL)
     kb.marcar_lectura_nueva(SOL)
@@ -443,12 +471,12 @@ def test_merge_del_caso_escribe_columnas_de_cola(kb, cliente):
     kb.guardar_caso(caso)
     sql, config = cliente.consultas[-1]
     params = parametros(config)
-    assert "lectura_evaluada = S.lectura_evaluada" in sql and "proxima_conciliacion = S.proxima_conciliacion" in sql
+    assert "lectura_evaluada = @lectura_evaluada" in sql and "proxima_conciliacion = @proxima_conciliacion" in sql
     assert (params["lectura_evaluada"].value, params["conciliacion"].value) == (3, "pendiente")
     assert params["proxima_conciliacion"].value == momento and "version_esperada" not in params
     for columna in ("adjuntos_pendientes", "formulario_enviado", "numero_radicado", "proximo_envio_formulario",
                     "huella_documento"):
-        assert f"{columna} = S.{columna}" in sql and f"S.{columna}" in sql.split("WHEN NOT MATCHED")[1]
+        assert f"{columna} = @{columna}" in sql and f"S.{columna}" in sql.split("WHEN NOT MATCHED")[1]
     assert (params["adjuntos_pendientes"].value, params["formulario_enviado"].value) == (0, False)
     assert params["numero_radicado"].value is None and params["huella_documento"].value is None
     assert params["proximo_envio_formulario"].value is None
@@ -512,7 +540,7 @@ def test_merge_de_la_solicitud_escribe_la_columna_de_relectura(kb, cliente):
     solicitud = Solicitud(id=SOL, canal=Canal.CORREO, recibido_en=datetime(2026, 11, 30, 15, tzinfo=timezone.utc))
     kb.guardar_solicitud(solicitud)
     sql, config = cliente.consultas[-1]
-    assert "relectura_pendiente = S.relectura_pendiente" in sql
+    assert "relectura_pendiente = @relectura_pendiente" in sql
     assert "S.relectura_pendiente" in sql.split("WHEN NOT MATCHED")[1]
     assert parametros(config)["relectura_pendiente"].value is False
     parte = ParteSinLeer(documento_id="anx_1", pagina=2)

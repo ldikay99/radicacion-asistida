@@ -3,8 +3,8 @@ version: 1
 # Valores internos de los campos con catálogo cerrado, sus formas de escritura y su código en SGDEA.
 # Género en SGDEA: 1 Ninguno (sin dato), 2 Femenino, 3 Masculino, 4 Trans, 5 No binario, 6 Otro.
 genero:
-  HOMBRE: {alias: [hombre, masculino, varon, h], codigo_sgdea: 3}
-  MUJER: {alias: [mujer, femenino, f], codigo_sgdea: 2}
+  HOMBRE: {alias: [hombre, masculino, masc, varon, h], codigo_sgdea: 3}
+  MUJER: {alias: [mujer, femenino, femenina, fem, f], codigo_sgdea: 2}
   TRANS: {alias: [trans, transgenero, transexual], codigo_sgdea: 4}
   NO_BINARIO: {alias: [no binario, nb], codigo_sgdea: 5}
   OTRO: {alias: [otro, o], codigo_sgdea: 6}

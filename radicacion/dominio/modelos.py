@@ -316,7 +316,6 @@ class SugerenciaIA(Modelo):
     justificacion: str = Field(max_length=1200)
     evidencias_clasificacion: list[Evidencia] = Field(default_factory=list)
     discrepancias: list[str] = Field(default_factory=list)   # campos en que el cuerpo y un anexo dicen cosas distintas
-    radica_como_otro: bool = False   # desplazamiento de trabajadores: se radica con el tipo de solicitud «Otro»
 
 
 class ValidacionCampo(Modelo):

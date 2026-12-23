@@ -44,7 +44,6 @@ from radicacion.p2_analisis.casos import ConflictoVersion, RegistroCasos, transi
 from radicacion.p2_analisis.confianza import (
     SIN_ESPERA,
     causa_documento,
-    como_desplazamiento,
     como_respuesta_automatica,
     motivos_radicador,
     no_corresponde_al_area,
@@ -309,7 +308,6 @@ class ProyectoAnalisis:
             sugerencia = como_respuesta_automatica(sugerencia, solicitud.respuesta_automatica)
             self._auditar(solicitud_id, "p2.sugerencia", "respuesta_automatica",
                           encabezado=solicitud.respuesta_automatica)
-        sugerencia = como_desplazamiento(sugerencia)
         wait([precarga], timeout=ESPERA_PRECARGA_S)
         validacion = self._validador.validar(EntradaValidacion(
             solicitud_id=solicitud_id, sugerencia=sugerencia, datos_p1=contexto.datos_p1,

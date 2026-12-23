@@ -28,7 +28,6 @@ SIN_ESPERA = frozenset({MotivoRevision.HALLAZGO_SEGURIDAD.value, MotivoRevision.
                         MotivoRevision.NO_CORRESPONDE_AL_AREA.value})
 SUBTIPO_SIN_USO = "otro"
 SUBTIPO_RESPUESTA_AUTOMATICA = "respuesta_automatica"
-SUBTIPO_DESPLAZAMIENTO = "reporte_desplazamiento"
 SOLO_MEDICINA_LABORAL = frozenset({TipoGestion.MEDICINA_LABORAL})
 _OBLIGAN_REVISION = (
     ("fuente:identidad_no_confirmada", MotivoRevision.IDENTIDAD_NO_CONFIRMADA),
@@ -102,18 +101,9 @@ def como_respuesta_automatica(sugerencia: SugerenciaIA | None, motivo: str) -> S
         "justificacion": f"{justificacion} {sugerencia.justificacion}"[:1200]})
 
 
-def como_desplazamiento(sugerencia: SugerenciaIA | None) -> SugerenciaIA | None:
-    """El reporte de desplazamiento de trabajadores se radica en Medicina Laboral con el tipo «Otro»."""
-    if sugerencia is None or sugerencia.tipo_gestion != TipoGestion.NO_CORRESPONDE \
-            or sugerencia.subtipo != SUBTIPO_DESPLAZAMIENTO:
-        return sugerencia
-    return sugerencia.model_copy(update={"tipo_gestion": TipoGestion.MEDICINA_LABORAL, "subtipo": SUBTIPO_SIN_USO,
-                                         "radica_como_otro": True})
-
-
 def subtipo_sin_uso(sugerencia: SugerenciaIA | None) -> bool:
     return sugerencia is not None and sugerencia.tipo_gestion == TipoGestion.MEDICINA_LABORAL \
-        and sugerencia.subtipo == SUBTIPO_SIN_USO and not sugerencia.radica_como_otro
+        and sugerencia.subtipo == SUBTIPO_SIN_USO
 
 
 def causa_documento(validacion: ResultadoValidacion, sugerencia: SugerenciaIA | None, solicitud: Solicitud,

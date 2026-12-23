@@ -81,7 +81,7 @@ Obligatorio = el sistema no radica por API sin ese valor: el caso va al formular
 | Campo DTO | Contenido | Formato | Obligatorio | Catálogo de origen |
 |---|---|---|---|---|
 | `tipoTramite` | Trámite | Texto fijo: `Medicina laboral` | Sí | `sgdea.yaml` → `tramites.tipo_tramite` |
-| `tipoSolicitud` | Tipo de solicitud | Entero | Sí | `tipos_gestion.yaml`: 1 Determinación de origen, 2 Aporte de pruebas, 3 Pérdida de capacidad laboral, 4 Controversia, 5 Comunicaciones de juntas, 6 Copias de expediente, 7 Adición diagnóstica, 8 Otro. El 8 (Genérica en SGDEA) se usa para el reporte de desplazamiento de trabajadores |
+| `tipoSolicitud` | Tipo de solicitud | Entero | Sí | `tipos_gestion.yaml`: 1 Determinación de origen, 2 Aporte de pruebas, 3 Pérdida de capacidad laboral, 4 Controversia, 5 Comunicaciones de juntas, 6 Copias de expediente, 7 Adición diagnóstica, 8 Otro. El 8 (Genérica en SGDEA) deja el caso sin completar: no se radica por API y va al formulario (`codigo_no_radicable`, `sgdea.yaml` → `no_radicables`) |
 | `tipoEvento` | Evento del siniestro | Entero | Sí | `valores.yaml`: 1 accidente, 2 enfermedad |
 | `fechaDictamen` | Fecha del dictamen | Solo `dd/MM/yyyy` | No. Sin dato: texto `null` (el campo nunca se omite) | — |
 | `radicadoRelacionado` | Radicado al que responde | Texto | No. Sin dato: vacío | — |
@@ -100,13 +100,13 @@ Obligatorio = el sistema no radica por API sin ese valor: el caso va al formular
 | `tipoDocumentoAfectado` | Tipo de documento del afectado | Entero | Sí | `tipos_documento.yaml` |
 | `numeroDocumentoAfectado` | Documento del afectado | Igual que `numeroDocumentoRemitente` | Sí. El tipo 12 "Ninguno" no se radica por API: va al formulario (`afectado_sin_documento`, `codigo_no_radicable`). Sin documento, la conciliación no puede buscar por claves naturales (4.2): solo concilia por la marca de la solicitud | — |
 | `nombreAfectado` | Nombre completo | Texto, espacios simples | Sí | — |
-| `generoId` | Género | Entero | Sí | `valores.yaml`: 2 mujer, 3 hombre, 4 trans, 5 no binario, 6 otro o indeterminado. El 1 (Ninguno) es "sin dato": no se envía, y sin género el caso va al formulario |
+| `generoId` | Género | Entero | No. Sin dato: el campo no se envía (`sistema.omitir_sin_dato`) | `valores.yaml`: 2 mujer, 3 hombre, 4 trans, 5 no binario, 6 otro o indeterminado. El 1 (Ninguno) es "sin dato": no se envía |
 | `paisAfectado` | País | Entero | Sí | Igual que `paisRemitente` |
 | `departamentoAfectado` | Departamento | Entero: id interno de SGDEA | Sí | `sgdea_ubicacion.csv` |
 | `municipioAfectado` | Municipio | Entero: id interno de SGDEA | Sí | `sgdea_ubicacion.csv` |
 | `direccionAfectado` | Dirección | Texto | Sí | — |
 | `emailAfectado` | Correo | Texto | Sí | — |
-| `telefonoAfectado` | Teléfono | Igual que `telefonoRemitente` | Sí | — |
+| `telefonoAfectado` | Teléfono | Igual que `telefonoRemitente` | No. Sin dato: el campo no se envía (`sistema.omitir_sin_dato`) | — |
 
 Tipos de documento (`codigo_sgdea`): 1 CC, 2 CE, 3 CD, 4 PPT, 5 PEP, 6 TI, 7 registro civil (NUIP), 8 sociedad extranjera, 9 fideicomiso, 10 NIT, 11 pasaporte, 12 ninguno (no se radica por API). Medicina Laboral y PQRD comparten esta numeración. Entes de control usa otra para algunos tipos (`codigo_sgdea_por_tramite`): 6 pasaporte, 7 TI, 9 NUIP, 10 fideicomiso, 11 NIT, 12 ninguno; los demás coinciden. SGDEA no tiene código para PEP-TUTOR, salvoconducto, certificado de nacido vivo, adulto o menor sin identificación, sin identificación (RIPS) ni documento extranjero: ese valor no se reemplaza por otro código y el caso va al formulario con el campo señalado (`sin_codigo_sgdea`).
 

@@ -173,8 +173,8 @@ campos:
     grupo: afectado
     tipo: codigo
     validador: genero
-    fuentes: [formulario, institucional, documento]
-    obligatorio: [medicina_laboral]
+    fuentes: [formulario, documento, institucional, derivado]
+    # No obligatorio: SGDEA lo admite sin dato (se omite, `omitir_sin_dato` en sgdea.yaml).
     descripcion: Género del afectado (HOMBRE o MUJER)
     consulta: sexo o género del afectado señor señora identificada
     formulario: [genero, sexo]
@@ -232,7 +232,7 @@ campos:
     grupo: afectado
     validador: telefono
     fuentes: [formulario, institucional, documento, derivado]
-    obligatorio: [medicina_laboral]
+    # No obligatorio: SGDEA lo admite sin dato (se omite, `omitir_sin_dato` en sgdea.yaml).
     descripcion: Teléfono del afectado (solo dígitos)
     consulta: teléfono celular del afectado trabajador
     formulario: [telefono, celular, telefono_contacto]

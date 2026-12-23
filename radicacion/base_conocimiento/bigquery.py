@@ -50,6 +50,7 @@ _COLUMNAS_FRAGMENTO = ("fragmento_id", "solicitud_id", "documento_id", "document
 _COLUMNAS_INDICE = ("texto_compacto", "palabras", "vector", "modelo_vector", "insertado_en")
 
 _PARTICION_EXACTA = "fecha_recepcion = @fecha_recepcion"
+_FILA_EXACTA = "T.fecha_recepcion = @fecha_recepcion AND T.solicitud_id = @solicitud_id"
 _PARTICION_VENTANA = "fecha_recepcion >= @desde"
 _FILTROS = {
     FiltroCaso.ADJUNTOS_PENDIENTES: " AND adjuntos_pendientes > 0",
@@ -180,17 +181,26 @@ SELECT {solicitud} AS solicitud,
             return None
         return vista
 
+    # Un MERGE con INSERT y la partición en el ON no la elimina: BigQuery lo rechaza con `require_partition_filter`.
+    def _crear_o_actualizar(self, tabla: str, valores: dict[str, str], *, actualizar: dict[str, str] | None = None,
+                            condicion: str = "") -> str:
+        """Una sola sentencia: inserta la fila de la solicitud si no existe; si existe y cumple la condición, la actualiza."""
+        destino = self._tabla(tabla)
+        crear = {"solicitud_id": "@solicitud_id", "fecha_recepcion": "@fecha_recepcion", **valores}
+        fijar = {**valores, **(actualizar or {})}
+        return (f"MERGE {destino} AS T USING (SELECT {', '.join(f'{v} AS {c}' for c, v in crear.items())} "  # nosec B608
+                f"FROM (SELECT 1) WHERE NOT EXISTS (SELECT 1 FROM {destino} WHERE {_PARTICION_EXACTA} "
+                "AND solicitud_id = @solicitud_id)) AS S ON FALSE "
+                f"WHEN NOT MATCHED BY TARGET THEN INSERT ({', '.join(crear)}) VALUES ({', '.join('S.' + c for c in crear)}) "
+                f"WHEN NOT MATCHED BY SOURCE AND {_FILA_EXACTA}{condicion} "
+                f"THEN UPDATE SET {', '.join(f'{c} = {v}' for c, v in fijar.items())}")
+
     def guardar_solicitud(self, solicitud: Solicitud) -> None:
         fecha = fecha_particion(solicitud)
         pendiente = any(a.relectura is not None and a.relectura.pendiente for a in solicitud.anexos)
         self._bq.modificar(
-            f"MERGE {self._tabla(tablas.SOLICITUDES)} AS T "  # nosec B608
-            "USING (SELECT @solicitud_id AS solicitud_id, @fecha_recepcion AS fecha_recepcion, "
-            "PARSE_JSON(@datos) AS datos, @relectura_pendiente AS relectura_pendiente) AS S "
-            "ON T.fecha_recepcion = @fecha_recepcion AND T.solicitud_id = S.solicitud_id "
-            "WHEN MATCHED THEN UPDATE SET datos = S.datos, relectura_pendiente = S.relectura_pendiente "
-            "WHEN NOT MATCHED THEN INSERT (solicitud_id, fecha_recepcion, datos, relectura_pendiente) "
-            "VALUES (S.solicitud_id, S.fecha_recepcion, S.datos, S.relectura_pendiente)",
+            self._crear_o_actualizar(tablas.SOLICITUDES, {"datos": "PARSE_JSON(@datos)",
+                                                         "relectura_pendiente": "@relectura_pendiente"}),
             [escalar("solicitud_id", "STRING", solicitud.id), escalar("fecha_recepcion", "DATE", fecha),
              escalar("datos", "STRING", solicitud.model_dump_json()),
              escalar("relectura_pendiente", "BOOL", pendiente)], "guardar_solicitud")
@@ -353,16 +363,13 @@ SELECT {solicitud} AS solicitud,
         fecha = self._fecha_obligatoria(caso.solicitud_id)
         condicion = "" if version_esperada is None \
             else " AND COALESCE(LAX_INT64(T.datos.version), 0) = @version_esperada"
-        insertar = "" if version_esperada not in (None, 0) else (
-            f"WHEN NOT MATCHED THEN INSERT ({', '.join(_COLUMNAS_CASO)}, actualizado_en) "
-            f"VALUES ({', '.join('S.' + c for c in _COLUMNAS_CASO)}, CURRENT_TIMESTAMP())")
-        fuente = ", ".join("PARSE_JSON(@datos) AS datos" if c == "datos" else f"@{c} AS {c}" for c in _COLUMNAS_CASO)
-        actualizar = ", ".join(f"{c} = S.{c}" for c in _COLUMNAS_CASO[2:])
-        sql = (
-            f"MERGE {self._tabla(tablas.CASOS)} AS T USING (SELECT {fuente}) AS S "  # nosec B608
-            "ON T.fecha_recepcion = @fecha_recepcion AND T.solicitud_id = S.solicitud_id "
-            f"WHEN MATCHED{condicion} THEN UPDATE SET {actualizar}, actualizado_en = CURRENT_TIMESTAMP() " + insertar
-        )
+        valores = {c: "PARSE_JSON(@datos)" if c == "datos" else f"@{c}" for c in _COLUMNAS_CASO[2:]}
+        valores["actualizado_en"] = "CURRENT_TIMESTAMP()"
+        if version_esperada in (None, 0):
+            sql = self._crear_o_actualizar(tablas.CASOS, valores, condicion=condicion)
+        else:
+            sql = (f"UPDATE {self._tabla(tablas.CASOS)} AS T "  # nosec B608
+                   f"SET {', '.join(f'{c} = {v}' for c, v in valores.items())} WHERE {_FILA_EXACTA}{condicion}")
         c, r = caso.conciliacion, caso.radicacion
         datos = caso.model_dump_json()
         parametros = [
@@ -540,13 +547,8 @@ SELECT {solicitud} AS solicitud,
 
     def _marcar(self, solicitud_id: str) -> None:
         self._bq.modificar(
-            f"MERGE {self._tabla(tablas.COLA_ANALISIS)} AS T "  # nosec B608
-            "USING (SELECT @solicitud_id AS solicitud_id, @fecha_recepcion AS fecha_recepcion) AS S "
-            "ON T.fecha_recepcion = @fecha_recepcion AND T.solicitud_id = S.solicitud_id "
-            "WHEN MATCHED THEN UPDATE SET lectura_version = T.lectura_version + 1, "
-            "actualizado_en = CURRENT_TIMESTAMP() "
-            "WHEN NOT MATCHED THEN INSERT (solicitud_id, fecha_recepcion, lectura_version, actualizado_en) "
-            "VALUES (S.solicitud_id, S.fecha_recepcion, 1, CURRENT_TIMESTAMP())",
+            self._crear_o_actualizar(tablas.COLA_ANALISIS, {"lectura_version": "1", "actualizado_en": "CURRENT_TIMESTAMP()"},
+                                     actualizar={"lectura_version": "T.lectura_version + 1"}),
             [escalar("solicitud_id", "STRING", solicitud_id),
              escalar("fecha_recepcion", "DATE", self._fecha_obligatoria(solicitud_id))], "cola")
 

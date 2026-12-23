@@ -40,6 +40,7 @@ from radicacion.campos.esquema import (
     REGISTRO_PUBLICO,
     Esquema,
 )
+from radicacion.campos.nombres_de_pila import genero_por_nombre
 from radicacion.campos.personas import (
     CAMPOS_NOMBRE,
     CERCANO,
@@ -80,6 +81,7 @@ from radicacion.p2_analisis.fuentes import (
     SiniestroInstitucional,
     UsoCorreo,
 )
+from radicacion.p2_analisis.genero import TRATO, genero_en_textos
 from radicacion.p2_analisis.lugares import lugar_junto, municipios_de
 from radicacion.p2_analisis.repeticiones import Repeticiones, documentos, posiciones_de_direccion
 from radicacion.p2_analisis.verificacion import PedidoEmpresa, PedidoPersona, Respuesta, VerificacionExterna
@@ -121,6 +123,8 @@ BUZON_SIN_VINCULO = "buzon_sin_vinculo_con_la_entidad"
 DOMINIO_PARECIDO = "dominio_parecido_al_de_la_entidad"
 CORREO_NO_REGISTRADO = "correo_distinto_del_registrado"
 _COPIADO_DEL_AFECTADO = "copiado_del_afectado"
+GENERO_CONTRADICTORIO = "genero_contradictorio"
+_GENERO_POR_NOMBRE = "genero_por_el_nombre"
 _EN_DOS_LINEAS = "nombre_en_dos_lineas"
 _ROLES_DE_TERCERO = frozenset({"apoderado", "familiar"})
 _LECTURA_SENSIBLE = frozenset({"documento", "nit", "siniestro", "radicado", "radicado_judicial", "fecha"})
@@ -253,6 +257,7 @@ class ConfianzaFuentes:
     documento_muy_repetido: float = 0.98
     documento_ia: float = 0.90
     documento_regla: float = 0.85
+    genero_por_nombre: float = 0.8
     confirmado_institucional: float = 0.95
     registro_publico: float = 0.95
     contacto_registrado: float = 0.9
@@ -451,6 +456,7 @@ class Resolutor:
         self._ubicacion_de_quien_envia()
         self._telefono_de_quien_envia()
         self._correo_de_persona_registrada()
+        self._genero_del_afectado()
         for campo in self._esquema.campos:
             if self._esquema.campos[campo].aplica_a(tipo) or self._ops.get(campo):
                 self._elegir(campo)
@@ -507,6 +513,40 @@ class Resolutor:
                                               cita=c.group(0).strip())
                         self._agregar(campo, Opcion(valor, DOCUMENTO, "regla", evidencia, self._cf.documento_regla))
                         return
+
+    def _genero_del_afectado(self) -> None:
+        campo = "genero_afectado"
+        if campo not in self._esquema.campos:
+            return
+        elegido, documento = self._elegir("nombre_afectado"), self._primera("documento_afectado")
+        nombre = (elegido.resultado.normalizado or elegido.opcion.valor) if elegido else None
+        for h in genero_en_textos(self._repeticiones.fragmentos, nombre, documento.valor if documento else None):
+            evidencia = Evidencia(fragmento_id=h.fragmento.id, documento_nombre=h.fragmento.documento_nombre,
+                                  pagina=h.fragmento.pagina, cita=h.cita)
+            confianza = self._cf.documento_regla if h.regla == TRATO else self._cf.documento_ia
+            self._agregar(campo, Opcion(h.genero, DOCUMENTO, "regla", evidencia, confianza,
+                                        dudosa=h.fragmento.requiere_revision, regla=h.regla, leida=leida(h.fragmento)))
+        if elegido is None or "lectura_dudosa" in elegido.advertencias:
+            return
+        # Si el nombre registrado o el otro candidato dice otro género, no se sabe de quién es el nombre.
+        otros = [self._referencias.get("nombre_afectado"), *self._opciones_revision.get("nombre_afectado", [])]
+        generos = {genero_por_nombre(n) for n in (nombre, *otros) if n}
+        if len(generos) == 1 and (genero := generos.pop()):
+            self._derivar(campo, genero, ("nombre_afectado",), _GENERO_POR_NOMBRE)
+
+    def _genero_contradicho(self, campo: str, eleccion: _Eleccion, otras: list[tuple[Opcion, Resultado]]) -> None:
+        if self._esquema.campos[campo].validador != "genero":
+            return
+        propio = eleccion.resultado.normalizado
+        distintos = list(dict.fromkeys(r.normalizado for _, r in otras if r.normalizado and r.normalizado != propio))
+        if propio and distintos:
+            self._opciones_revision[campo] = [propio, *distintos]
+            eleccion.advertencias.append(GENERO_CONTRADICTORIO)
+            return
+        if eleccion.opcion.fuente == DOCUMENTO and any(o.fuente == INSTITUCIONAL for o, _ in otras):
+            self._confirmados.add(campo)
+        if any(not o.dudosa for o, _ in otras) and "lectura_dudosa" in eleccion.advertencias:
+            eleccion.advertencias.remove("lectura_dudosa")
 
     def _identificar(self, rol: str) -> None:
         campo_doc, campo_tipo = f"documento_{rol}", f"tipo_documento_{rol}"
@@ -1596,6 +1636,8 @@ class Resolutor:
                 self._rechazar(campo, opcion, resultado)
         if not validas:
             return None
+        if d.validador == "genero":
+            validas = _genero_mas_respaldado(validas)
         confirma_prellenado = self._con_el_prellenado(campo, validas)
         opcion, resultado = validas[0]
         if resultado.motivo == "fijo_sin_indicativo" and not self._de_la_fuente(opcion):
@@ -1618,6 +1660,7 @@ class Resolutor:
         if opcion.dudosa and len(eleccion.documentos) < 2 and all(f.requiere_revision for f in apariciones):
             eleccion.advertencias.append("lectura_dudosa")
         self._discrepancias(campo, eleccion, validas[1:])
+        self._genero_contradicho(campo, eleccion, validas[1:])
         self._contacto_distinto(campo, eleccion, validas[1:])
         self._varios_en_la_cita(campo, eleccion)
         self._correo_de_otra_persona(campo, eleccion)
@@ -1813,6 +1856,8 @@ class Resolutor:
         confianza = opcion.confianza
         if opcion.fuente == DERIVADO and opcion.origenes:
             confianza = min(self._confianza(o) for o in opcion.origenes)
+            if opcion.regla == _GENERO_POR_NOMBRE:
+                confianza = min(confianza, self._cf.genero_por_nombre)
         if eleccion.coincide_documento:
             confianza = max(confianza, self._cf.documento_muy_repetido if len(eleccion.documentos) > 2
                             else self._cf.documento_coincide)
@@ -1863,7 +1908,8 @@ class Resolutor:
             campo=campo, obligatorio=obligatorio, valor=eleccion.resultado.normalizado,
             fuente=eleccion.opcion.fuente, metodo=eleccion.opcion.metodo,
             evidencia=self._escrito_igual(campo, eleccion) or eleccion.opcion.evidencia,
-            derivado_de=list(eleccion.opcion.origenes), regla=eleccion.opcion.regla,
+            derivado_de=list(eleccion.opcion.origenes),
+            regla=eleccion.opcion.regla if eleccion.opcion.fuente == DERIVADO else None,
             validacion=_validacion(eleccion.resultado), confianza=self._confianza(campo),
             advertencias=list(dict.fromkeys(eleccion.advertencias)),
             opciones=self._opciones_de(campo, eleccion), documentos=eleccion.documentos)
@@ -1984,6 +2030,18 @@ class Resolutor:
             log.warning("fuente institucional no disponible: %s", type(error).__name__)
             self._hallazgos.append(("fuente:no_disponible", self._topes.fuente_no_disponible))
             return False, None
+
+
+def _genero_mas_respaldado(validas: list[tuple[Opcion, Resultado]]) -> list[tuple[Opcion, Resultado]]:
+    fuentes: dict[str | None, set[str]] = {}
+    for o, r in validas:
+        fuentes.setdefault(r.normalizado, set()).add(o.regla or o.fuente)
+    # Las cartas de plantilla dicen «señor» también de una mujer: no contradice a dos fuentes que coinciden.
+    if fuentes.get("HOMBRE") == {TRATO} and len(fuentes.get("MUJER", ())) > 1:
+        validas = [(o, r) for o, r in validas if r.normalizado != "HOMBRE"]
+    if validas[0][0].fuente in (FORMULARIO, PRELLENADO):
+        return validas
+    return sorted(validas, key=lambda v: -len(fuentes[v[1].normalizado]))
 
 
 def _mencion(razon_social: str, fragmentos: list[Fragmento], corta: bool = False) -> tuple[Fragmento, str] | None:

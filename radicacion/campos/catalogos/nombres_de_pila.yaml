@@ -1,0 +1,114 @@
+version: 1
+
+# Nombres de pila frecuentes en Colombia, en minúsculas y sin tildes. Lista propia.
+# Solo entran los que se usan casi siempre para un género. La comparación es exacta: un nombre mal leído no está aquí.
+femenino: [
+  abigail, ada, adela, adelaida, adriana, aida, alba, alcira, aleida, alejandra, alessandra, alexandra, alicia, alina,
+  alison, alma, amalia, amanda, amelia, amira, amparo, ana, anabel, anais, angela, angelica, angelina, angie, anita,
+  anny, antonela, antonia, araceli, aracelly, aracely, arelis, ariana, astrid, aura, aurora, ayda, aydee, azucena,
+  barbara, beatriz, belen, bertha, betsy, betty, bianca, bibiana, blanca, brenda, briggitte, briyith, camila,
+  candelaria, carla, carlota, carmen, carmenza, carolina, catalina, catherine, cecilia, celeste, celia, celina, celmira,
+  cenaida, cielo, cindy, clara, claribel, claudia, clemencia, clementina, constanza, consuelo, cristal, cristina,
+  dalia, damaris, daniela, danna, dary, dayana, dayanna, deicy, deisy, delia, denise, deyanira, diana, dilia, dina,
+  diva, dolly, dolores, dora, doralba, doris, dorys, edelmira, edilma, edith, edna, elcy, elda, elena, eleonora,
+  eliana, elisa, elisabeth, elizabet, elizabeth, elsa, elsy, elvia, elvira, emilia, emilse, emma, emperatriz, eneida,
+  erica, erika, ermelinda, esmeralda, esperanza, estefania, estefany, estela, estella, ester, esther, ethel, eugenia,
+  eulalia, eva, evelin, evelyn, fabiana, fabiola, fanny, farida, fatima, felisa, fernanda, flor, flora, florinda,
+  francia, francisca, gabriela, genoveva, geraldine, gertrudis, gilma, gina, giovanna, gisela, gissel, gissela,
+  gladis, gladys, gloria, graciela, griselda, heidy, helena, herminia, hilda, hortensia, ilse, indira, ines, ingrid,
+  ingrith, irene, iris, irma, isabel, isabela, isabella, isaura, ivonne, jackelin, jackeline, jacqueline, janeth,
+  janneth, jazmin, jeimmy, jenifer, jennifer, jenny, jeny, jessica, jimena, joanna, johana, johanna, johanny, josefa,
+  josefina, juana, judith, julia, juliana, julieta, julieth, karen, karina, karla, karol, katerine, katherin,
+  katherine, katherinne, katiuska, kelis, kelly, lady, laudith, laura, laurentina, leidi, leidy, leonor, lesly,
+  leticia, leydi, leyla, libia, lida, lidia, ligia, lilia, liliana, lilibeth, lina, linda, lisa, liseth, lizbeth,
+  lizeth, lizette, lola, lorena, lorenza, lucelly, lucero, lucia, luciana, lucila, lucrecia, lucy, luisa, luz,
+  luzdary, luzmila, lyda, mabel, magali, magaly, magda, magdalena, maira, manuela, marcela, margarita, margoth, maria,
+  mariana, maribel, maribell, maricel, maricela, mariela, mariluz, marina, marisela, marisol, maritza, marlen,
+  marlene, marleny, marta, martha, martina, martiza, mary, maryluz, maryori, matilde, mayerli, mayerly, mayra,
+  melania, melany, melba, melisa, melissa, mercedes, mercy, mery, milena, mireya, miriam, mirian, mirta, mirtha,
+  monica, monika, myriam, myrian, nancy, natalia, nataly, nathalia, nathaly, nayibe, nazly, nelcy, nelly, nelsy, nery,
+  neyla, nidia, nidya, nilsa, nohelia, nohemi, nohora, nora, noralba, norma, nubia, nury, nydia, ofelia, olga, olivia,
+  omaira, omayra, oneida, oriana, paola, patricia, paula, paulette, paulina, perla, piedad, pilar, priscila, raquel,
+  rebeca, regina, rita, rocio, romelia, rosa, rosaelena, rosaisela, rosalba, rosalia, rosalina, rosana, rosangela,
+  rosario, rosaura, rosmery, roxana, roxanna, rubiela, ruby, ruth, saida, salome, samantha, sandra, sandy, sara,
+  sarita, selene, sharon, shirley, silvana, silvia, sindy, sirley, socorro, sofia, solangel, soledad, sonia, stefany,
+  stella, stephanie, stephany, sulay, surley, susana, tania, tatiana, teodora, teresa, teresita, tulia, ursula,
+  valentina, valeria, vanesa, vanessa, vannesa, veronica, victoria, viky, vilma, violeta, virginia, vivian, viviana,
+  wendy, ximena, xiomara, yadira, yamile, yanet, yaneth, yanira, yanneth, yaqueline, yasmin, yasmina, yazmin, yecenia,
+  yeimi, yeimy, yenifer, yenny, yeny, yesenia, yesica, yesika, yessica, yina, yohana, yolanda, yolima, yuliana,
+  yulieth, yuly, yurany, yuri, zaida, zenaida, zoraida, zully, zulma, zuly]
+masculino: [
+  aaron, abel, abelardo, abraham, adalberto, adan, adolfo, adrian, agustin, alan, albeiro, albert, alberto, alcides,
+  aldair, aldemar, alejandro, alexander, alfonso, alfredo, alirio, alonso, alvaro, alveiro, amadeo, amilcar, anderson,
+  andres, angel, anibal, anselmo, antonio, antony, arbey, arcadio, argemiro, ariel, aristides, armando, armel, arnold,
+  arnoldo, arnulfo, arsenio, arturo, asdrubal, augusto, aurelio, bairon, baltazar, bautista, belisario, benito,
+  benjamin, bernabe, bernardo, bladimir, braulio, brayan, breiner, brian, bryan, byron, camilo, carlos, casimiro,
+  celso, cesar, christian, ciro, claudio, clemente, cornelio, crisanto, cristhian, cristian, cristobal, dagoberto,
+  damian, daniel, danilo, dario, darwin, david, deiby, deivid, delio, demetrio, diego, dilan, dionisio, domingo,
+  donaldo, duban, duvan, dylan, eder, edgar, edgardo, edilberto, edinson, edison, edisson, eduar, eduard, eduardo,
+  edwar, edward, edwin, efrain, efren, eider, eladio, elias, eliecer, eliseo, elkin, eloy, elver, emerson, emiliano,
+  emilio, enrique, erasmo, eric, erick, ernesto, esneider, esteban, euclides, eudoro, eugenio, eustaquio, evaristo,
+  evelio, everardo, exequiel, ezequiel, fabian, fabio, fabricio, faustino, federico, felipe, felix, ferdinando,
+  fernan, fernando, ferney, fidel, filiberto, flavio, floro, francisco, franklin, freddy, fredy, froilan, gabriel,
+  genaro, geovanni, geovanny, gerardo, german, gerson, gilberto, gildardo, giovanni, giovanny, gonzalo, gregorio,
+  guido, guillermo, gumercindo, gustavo, harold, harvey, hebert, hector, heiner, helber, henry, heriberto, hermes,
+  hermogenes, hernan, hernando, hipolito, holman, horacio, hugo, humberto, ignacio, ildefonso, isaac, isidoro, isidro,
+  ismael, israel, ivan, jacinto, jacob, jacobo, jader, jaider, jaime, jair, jairo, jaison, james, javier, jean,
+  jeferson, jefferson, jeison, jeisson, jerson, jesus, jhoan, jhon, jhonatan, jhony, jimmy, joaquin, joel, johan,
+  john, johnny, jonatan, jonathan, jonny, jorge, jose, joseph, josue, jovanny, juan, julian, julio, justo, kenneth,
+  kevin, ladislao, laureano, lazaro, leandro, leonardo, leonel, leopoldo, leovigildo, libardo, lisandro, lorenzo,
+  lucas, luciano, luis, maicol, manuel, marcelo, marco, marcos, mario, marlon, martin, mateo, matias, mauricio, mauro,
+  maximiliano, maximo, medardo, melquiades, michael, miguel, miller, milton, misael, modesto, moises, napoleon,
+  nelson, nestor, nicanor, nicolas, nicomedes, norberto, octavio, olmedo, omar, onofre, orlando, oscar, osman, osmar,
+  osvaldo, oswaldo, otoniel, ovidio, pablo, parmenio, pascual, pedro, rafael, raimundo, ramiro, ramon, ramses, raul,
+  reinaldo, reinel, remberto, reynaldo, reynel, ricardo, richard, rigoberto, robert, roberto, robinson, rodolfo,
+  rodrigo, rogelio, roger, rolando, roman, ronald, rosendo, ruben, rufino, salomon, salvador, samuel, sandro,
+  santiago, saturnino, saul, sebastian, segundo, sergio, servando, severo, sigifredo, silverio, silvestre, silvio,
+  simon, steven, stiven, teodoro, teofilo, tiberio, tito, tobias, tomas, uldarico, ulises, urbano, uriel, valentin,
+  vicente, victor, victorino, virgilio, vladimir, walter, wilberto, wilder, wilfredo, wilfrido, william, willian,
+  willington, wilman, wilmar, wilmer, wilson, wilton, yair, yeferson, yeison, yerson, yesid, yeyson, yezid, yhon,
+  yohan, yohn, zacarias]
+
+# Los llevan hombres y mujeres, o cambian de género según el país: por sí solos no dicen nada.
+ambiguos: [
+  alex, alexis, andrea, ariadne, ashley, asuncion, concepcion, cruz, dana, darcy, dominique, eli, encarnacion,
+  francis, gael, guadalupe, ivis, jacky, jade, jordan, leslie, lisset, loreto, michel, michelle, nicol, nicola,
+  nilson, noa, noel, paz, rene, reyes, robin, rosemberg, sasha, sol, stacy, trinidad, yael, yamil, yan, yanis, yarley,
+  yoel]
+
+# De segundo nombre acompañan a cualquiera de los dos: "José María", "María José", "María Jesús".
+acompanan: [
+  jesus, jose, maria]
+
+# También son apellidos: si es lo único que dice el género, las demás palabras deben ser apellidos conocidos.
+tambien_apellidos: [
+  abraham, adan, alba, alberto, alfonso, alonso, angel, anibal, arturo, bautista, benito, benjamin, blanca, clemente,
+  cristobal, david, domingo, eduardo, elias, emiliano, esteban, felix, flor, flora, francia, franklin, gabriel,
+  german, guillermo, ignacio, isaac, jaime, joaquin, julio, justo, lazaro, lorenzo, lucas, lucero, luciano, manuel,
+  marcelo, marcos, marina, martin, matias, maximo, miguel, modesto, moises, nicolas, orlando, pablo, pascual, piedad,
+  rafael, ramon, roman, rosa, rosario, salomon, salvador, santiago, segundo, severo, silvestre, simon, socorro, tomas,
+  urbano, valentin, vicente, victoria]
+
+apellidos: [
+  acevedo, acosta, aguilar, aguirre, alvarado, alvarez, amaya, aponte, arango, araujo, ardila, arenas, arevalo, arias,
+  ariza, arroyo, avila, ayala, baez, ballesteros, barbosa, barrera, barrios, becerra, bedoya, beltran, benavides,
+  benitez, bermudez, bernal, betancourt, betancur, blanco, bohorquez, bolivar, bonilla, botero, bravo, buitrago,
+  burbano, bustamante, caballero, cabrera, caceres, caicedo, calderon, camacho, campo, campos, cano, cardenas,
+  cardona, caro, carrillo, carvajal, castaneda, castano, castellanos, castillo, castro, ceballos, celis, cespedes,
+  chacon, chavez, cifuentes, contreras, cordoba, coronado, correa, corredor, cortes, cruz, cuellar, cuervo, cuesta,
+  daza, delgado, diaz, duarte, duque, duran, echeverri, escobar, espinosa, espitia, estrada, fajardo, fernandez,
+  flores, florez, fonseca, forero, franco, fuentes, galindo, gallego, gallo, galvis, gamboa, garcia, garzon, gaviria,
+  gil, giraldo, gomez, gonzalez, granados, guerra, guerrero, guevara, gutierrez, guzman, henao, heredia, hernandez,
+  herrera, hoyos, hurtado, ibarra, jaramillo, jimenez, lara, leal, leon, linares, lizarazo, londono, lopez, lozano,
+  lugo, luna, machado, maldonado, manrique, marin, marquez, martinez, marulanda, medina, mejia, melo, mendez, mendoza,
+  mesa, meza, molina, monsalve, montana, montenegro, montes, montoya, mora, morales, moreno, mosquera, munoz, murcia,
+  murillo, naranjo, narvaez, navarro, nieto, nino, novoa, nunez, ocampo, ochoa, ordonez, orozco, ortega, ortiz,
+  osorio, ospina, otero, pabon, pacheco, padilla, paez, palacio, palacios, pardo, paredes, parra, patino, pena,
+  peralta, perdomo, perea, pereira, perez, pineda, pinto, pinzon, polo, porras, posada, prada, prieto, puentes,
+  puerta, pulido, quintana, quintero, quiroga, ramirez, ramos, rangel, rendon, renteria, restrepo, reyes, riascos,
+  rico, rincon, rios, rivas, rivera, robles, rocha, rodriguez, rojas, roldan, romero, rosero, rubio, rueda, ruiz,
+  saavedra, salamanca, salas, salazar, salcedo, saldarriaga, salgado, salinas, sanabria, sanchez, sandoval, santos,
+  sarmiento, segura, serna, serrano, sierra, silva, solano, soto, suarez, tamayo, tapia, tellez, toro, torres, tovar,
+  trujillo, uribe, urrego, valbuena, valderrama, valencia, valenzuela, vallejo, vanegas, varela, vargas, varon,
+  vasquez, vega, velandia, velasco, velasquez, velez, vera, vergara, vidal, villa, villamil, villegas, yepes,
+  zambrano, zamora, zapata, zuluaga, zuniga]

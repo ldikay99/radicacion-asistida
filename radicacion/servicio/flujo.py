@@ -9,6 +9,7 @@ from uuid import uuid4
 from radicacion.app.exclusion import PresupuestoExclusivo
 from radicacion.app.job_p1 import ProcesadorRecepcion
 from radicacion.app.job_p2 import CLAVES_ANALISIS, CLAVES_PENDIENTES, CorridaP2, _fase
+from radicacion.base_conocimiento.consultas_bigquery import motivo_error
 from radicacion.config import Config
 from radicacion.dominio.modelos import EventoAuditoria
 from radicacion.p2_analisis import conciliacion
@@ -150,10 +151,10 @@ class Ciclo:
 
     def _falla(self, mensaje: str, error: Exception) -> None:
         self.fallando, self.ultima_falla = True, time.time()
-        log.error("%s tarea=%s error=%s", mensaje, self.nombre, type(error).__name__, exc_info=True,
+        log.error("%s tarea=%s motivo=%s", mensaje, self.nombre, motivo_error(error), exc_info=True,
                   extra={"alerta": ALERTA_CICLO})
         try:
-            self._al_fallar(type(error).__name__)
+            self._al_fallar(motivo_error(error))
         except Exception as otro:
             log.warning("falla de la tarea sin anotar en la auditoría error=%s", type(otro).__name__)
 

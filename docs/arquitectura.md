@@ -343,8 +343,10 @@ Mientras la IA responde, P2 ya consulta en la fuente institucional lo que no dep
 | Dato | Va primero | Completa |
 |---|---|---|
 | Teléfono y correo del afectado | Los registrados | Los escritos |
-| Dirección, ubicación y género | Los registrados | Los escritos (el género, de la casilla —también «Edad/Sexo: 60a/M», aunque el borde de la casilla se lea pegado a la letra— o del trato: «la señora», «identificada con») |
+| Dirección y ubicación | Los registrados | Los escritos |
+| Género | El escrito: en la casilla o la historia clínica (también «Edad/Sexo: 60a/M», aunque el borde de la casilla se lea pegado a la letra) y luego el del trato («la señora», «identificada con») | El registrado y, al final, el nombre de pila |
 
+- El género escrito debe estar en una página que nombra al afectado, y el trato debe ir con su nombre. «El trabajador», «el paciente», «identificado con» o «señor(a)» no dicen nada. El nombre de pila solo cuenta si es claro (`radicacion/campos/catalogos/nombres_de_pila.yaml`): queda como deducido, con seguridad de 0,8 como máximo; uno ambiguo o desconocido queda para una persona. Si dos fuentes dicen géneros distintos, el campo queda por confirmar con las dos opciones (`genero_contradictorio`) y el caso no se radica solo.
 - Si el teléfono registrado y el escrito difieren, se toma el registrado y el otro queda como opción, sin revisión (`fuente:contacto_distinto:<campo>`); lo mismo con la dirección de una entidad que remite (su membrete o su firma). Si difiere el correo, el campo queda para revisión con ambos como opciones (`contacto_distinto_al_registrado`). Un fijo registrado sin indicativo es el mismo número, y una dirección con las mismas cifras de nomenclatura es la misma.
 - Un valor registrado que el validador marca como inválido (un fijo sin indicativo, una dirección sin nomenclatura) se usa como está, con seguridad de 0,85 como máximo, y la pantalla dice por qué.
 - Un valor registrado que también está escrito en la solicitud lleva la cita del documento.

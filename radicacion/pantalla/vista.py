@@ -123,6 +123,7 @@ ADVERTENCIAS = {
     "longitud_no_confirmada": "Formato sin confirmar",
     "lectura_dudosa": "Página borrosa: compárelo",
     "genero_ambiguo_sin_catalogo_de_origen": "Género dudoso",
+    "genero_contradictorio": "Las fuentes dicen géneros distintos: elija",
     "nombre_no_coincide_institucional": "Nombre distinto en radicados anteriores",
     "siniestro_no_corresponde_al_afectado": "El siniestro no es del afectado",
     "correo_con_parte_del_nombre": "El correo no lleva el nombre completo",
@@ -191,6 +192,7 @@ REGLAS = {
     "ubicacion_de_quien_envia": "Copiado de quien envía",
     "contacto_de_quien_envia": "Copiado de quien envía",
     "municipio_unico_del_departamento": "Único municipio del departamento",
+    "genero_por_el_nombre": "Deducido por el nombre",
 }
 FUENTES_OBS = {
     "persona_no_encontrada": "No está en radicados anteriores",
@@ -653,7 +655,6 @@ def _analisis(e, caso, por_id: dict, documentos: dict, eventos: list[dict] | Non
         subtipo = definicion.subtipos.get(s.subtipo) if definicion and s.subtipo else None
         tipo = {"codigo": s.tipo_gestion.value, "nombre": definicion.nombre if definicion else "No determinado",
                 "subtipo": subtipo.nombre if subtipo else None, "subtipo_codigo": s.subtipo, "confianza": s.confianza,
-                "radica_como_otro": s.radica_como_otro,
                 "justificacion": s.justificacion or None,
                 "evidencias": [{"cita": ev.cita, "ubicacion": _documento_de(ev.model_dump(), por_id, documentos)}
                                for ev in s.evidencias_clasificacion]}

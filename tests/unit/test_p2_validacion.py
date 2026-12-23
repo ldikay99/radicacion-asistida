@@ -54,11 +54,11 @@ def test_sugerencia_correcta_conserva_confianza_y_corrige_evidencia():
     assert del_documento and all(d.verificado and d.evidencia.documento_nombre == "cuerpo" for d in del_documento)
 
 
-def test_ml_completa_los_22_obligatorios_por_capas():
+def test_ml_completa_los_20_obligatorios_por_capas():
     kb, sid, f = preparar()
     c = campos(validar(kb, sid, sugerencia(f.id)))
     obligatorios = [x for x in c.values() if x.obligatorio]
-    assert len(obligatorios) == 22 and all(x.valor for x in obligatorios)
+    assert len(obligatorios) == 20 and all(x.valor for x in obligatorios)
     assert (c["documento_afectado"].fuente, c["documento_afectado"].valor) == ("documento", "1012345678")
     assert (c["tipo_documento_afectado"].fuente, c["tipo_documento_afectado"].valor) == ("derivado", "CC")
     assert c["nombre_afectado"].fuente == "documento"

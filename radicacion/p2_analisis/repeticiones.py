@@ -60,6 +60,10 @@ class Repeticiones:
                 continue
             self._textos.append(_Texto(f))
 
+    @property
+    def fragmentos(self) -> list[Fragmento]:
+        return [t.fragmento for t in self._textos]
+
     def de(self, validador: str, *valores: str | None) -> list[Fragmento]:
         pruebas = [p for v in dict.fromkeys(valores) if v and (p := _prueba(validador, v))]
         return [t.fragmento for t in self._textos if any(p(t) for p in pruebas)]

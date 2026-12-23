@@ -65,7 +65,7 @@ class BigQueryRespaldado:
         self.consultas.append((sql, job_config))
         p = parametros(job_config)
         afectadas = 0
-        if sql.lstrip().startswith("MERGE") and ".casos`" in sql:
+        if sql.lstrip().startswith(("MERGE", "UPDATE")) and ".casos`" in sql:
             caso = Caso.model_validate_json(p["datos"])
             if "version_esperada" in p:
                 afectadas = int(self.kb.actualizar_caso(caso, p["version_esperada"]))

@@ -1,6 +1,7 @@
 """Ejecución de consultas de BigQuery compartida por los adaptadores (base de conocimiento, auditoría y parámetros)."""
 from __future__ import annotations
 
+import logging
 import re
 import threading
 from collections.abc import Sequence
@@ -8,6 +9,8 @@ from typing import Any
 
 from radicacion.transversal.observabilidad import fase_actual
 from radicacion.transversal.resiliencia import reintentar
+
+log = logging.getLogger(__name__)
 
 TOPE_BYTES_CONSULTA = 1024**3
 TIEMPO_MAXIMO_CONSULTA_S = 300.0
@@ -33,6 +36,17 @@ def _fila(sql: str) -> threading.Lock:
 def es_conflicto(error: BaseException) -> bool:
     mensaje = str(error).casefold()
     return any(c in mensaje for c in CONFLICTOS)
+
+
+# Solo motivos conocidos: el mensaje completo de BigQuery puede citar datos de la solicitud.
+_MOTIVOS = (("without a filter over column", "falta_filtro_de_particion"), ("access denied", "sin_permiso"),
+            ("not found", "no_existe"), ("unrecognized name", "columna_no_existe"), ("syntax error", "sql_no_valido"),
+            ("bytes billed", "tope_de_bytes"), ("quota", "cuota_agotada"), *((c, "escritura_simultanea") for c in CONFLICTOS))
+
+
+def motivo_error(error: BaseException) -> str:
+    mensaje = str(error).casefold()
+    return next((m for texto, m in _MOTIVOS if texto in mensaje), type(error).__name__)
 
 
 class EscrituraNoPermitida(RuntimeError):
@@ -93,7 +107,16 @@ class EjecutorBigQuery:
 
     def consultar(self, sql: str, parametros: Sequence[Any], consulta: str) -> list[Any]:
         self._exigir_consulta(sql, consulta)
-        return list(self.cliente.query(sql, job_config=self.configuracion(parametros, consulta)).result())
+        try:
+            return list(self.cliente.query(sql, job_config=self.configuracion(parametros, consulta)).result())
+        except Exception as error:
+            self._anotar(error, sql, consulta)
+            raise
+
+    def _anotar(self, error: Exception, sql: str, consulta: str) -> None:
+        tabla = _TABLA.search(sql)
+        log.error("bigquery rechazó consulta=%s tabla=%s motivo=%s error=%s", consulta,
+                  tabla.group(1).rsplit(".", 1)[-1] if tabla else "", motivo_error(error), type(error).__name__)
 
     def estimar(self, sql: str, parametros: Sequence[Any], consulta: str) -> int:
         self._exigir_consulta(sql, consulta)
@@ -115,7 +138,12 @@ class EjecutorBigQuery:
                 trabajo = self.cliente.query(sql, job_config=self.configuracion(parametros, consulta))
                 trabajo.result()
                 return int(getattr(trabajo, "num_dml_affected_rows", 0) or 0)
-        return reintentar(escribir, INTENTOS_ESCRITURA if reintentar_conflicto else 1, 1.0, si=es_conflicto)
+        try:
+            return reintentar(escribir, INTENTOS_ESCRITURA if reintentar_conflicto else 1, 1.0, si=es_conflicto)
+        except Exception as error:
+            if reintentar_conflicto or not es_conflicto(error):
+                self._anotar(error, sql, consulta)
+            raise
 
     def insertar(self, tabla: str, filas: list[dict[str, Any]], ids_fila: list[str]) -> None:
         """Inserción por streaming (`tabla` como `proyecto.dataset.tabla`)."""

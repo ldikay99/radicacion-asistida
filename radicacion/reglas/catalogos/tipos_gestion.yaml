@@ -123,7 +123,7 @@ tipos:
       fraude: {nombre: Posible fraude, palabras_guia: [fraude, suplantación]}
       corrupcion: {nombre: Posible corrupción, palabras_guia: [corrupción, soborno, dádiva]}
 
-# Lo que llega al buzón de Medicina Laboral y no es suyo. Lo revisa el radicador, salvo el desplazamiento: se radica como «Otro».
+# Lo que llega al buzón de Medicina Laboral y no es suyo. No se radica: lo revisa una persona.
 # Lo que llega al buzón de Medicina Laboral y no es de su área. Solo las usa la clasificación (no la extracción).
 no_corresponde:
   nombre: No corresponde a Medicina Laboral

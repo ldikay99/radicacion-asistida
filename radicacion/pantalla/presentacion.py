@@ -71,8 +71,6 @@ def clasificacion_legible(t: dict | None) -> dict:
     if not codigo or codigo == TipoGestion.NO_DETERMINADO.value:
         return vacio
     if codigo == TIPO_DEL_BUZON:
-        if t.get("radica_como_otro"):
-            return {**vacio, "tramite": "Medicina Laboral", "tipo_solicitud": "Otro · desplazamiento de trabajadores"}
         if t.get("subtipo_codigo") == SUBTIPO_SIN_USO:
             return {**vacio, "tramite": "Medicina Laboral", "no_corresponde": SIN_TIPO_DE_SOLICITUD}
         return {**vacio, "tramite": "Medicina Laboral", "tipo_solicitud": t.get("subtipo")}
@@ -115,7 +113,7 @@ def eleccion_tipo_solicitud(t: dict | None) -> dict:
         tipo = TipoGestion(t.get("codigo") or TipoGestion.NO_DETERMINADO.value)
     except ValueError:
         tipo = TipoGestion.NO_DETERMINADO
-    return {"pedir": not radicable(_catalogo(), tipo, t.get("subtipo_codigo"), como_otro=bool(t.get("radica_como_otro"))),
+    return {"pedir": not radicable(_catalogo(), tipo, t.get("subtipo_codigo")),
             "opciones": [list(o) for o in _tipos_solicitud()]}
 
 

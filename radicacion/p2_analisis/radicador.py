@@ -36,11 +36,11 @@ def clasificacion_final(caso: Caso) -> tuple[TipoGestion, str | None]:
     return TipoGestion.NO_DETERMINADO, None
 
 
-def radicable(catalogo: Catalogo, tipo: TipoGestion, subtipo: str | None, *, como_otro: bool = False) -> bool:
+def radicable(catalogo: Catalogo, tipo: TipoGestion, subtipo: str | None) -> bool:
     definicion = catalogo.tipos.get(tipo)
     if definicion is None or subtipo not in definicion.subtipos or definicion.subtipos[subtipo].codigo_sgdea is None:
         return False
-    return como_otro or not (tipo == TipoGestion.MEDICINA_LABORAL and subtipo == SUBTIPO_SIN_USO)
+    return not (tipo == TipoGestion.MEDICINA_LABORAL and subtipo == SUBTIPO_SIN_USO)
 
 
 def decision_persona(caso: Caso, actor: str, catalogo: Catalogo, tipo_solicitud: str | None = None,
@@ -48,7 +48,7 @@ def decision_persona(caso: Caso, actor: str, catalogo: Catalogo, tipo_solicitud:
     ia = caso.sugerencia
     if tipo_solicitud is None and tipo_gestion is None:
         tipo, subtipo = (ia.tipo_gestion, ia.subtipo) if ia else (TipoGestion.NO_DETERMINADO, None)
-        if not radicable(catalogo, tipo, subtipo, como_otro=bool(ia and ia.radica_como_otro)):
+        if not radicable(catalogo, tipo, subtipo):
             raise EleccionNoValida(FALTA_TIPO_SOLICITUD)
     else:
         tipo, subtipo = tipo_gestion or TipoGestion.MEDICINA_LABORAL, tipo_solicitud

@@ -1,9 +1,9 @@
 import pytest
 from p2_apoyo import CATALOGO
 
+from radicacion.campos import cargar_esquema
 from radicacion.dominio.modelos import EstadoCampo, ResultadoValidacion, SugerenciaIA, TipoGestion
-from radicacion.p2_analisis.confianza import como_desplazamiento, motivos_radicador
-from radicacion.p2_analisis.radicador import radicable
+from radicacion.p2_analisis.confianza import motivos_radicador
 from radicacion.p2_analisis.validacion import _Acumulado, Validador
 from radicacion.parametros import Parametros, ParametrosFijos
 
@@ -17,17 +17,12 @@ def _motivos(sugerencia, **cambios):
     return motivos_radicador(ResultadoValidacion(**datos), sugerencia, Parametros(ParametrosFijos({})))
 
 
-def test_un_desplazamiento_se_radica_como_otro():
-    s = como_desplazamiento(_ia(TipoGestion.NO_CORRESPONDE, "reporte_desplazamiento"))
-    assert (s.tipo_gestion, s.subtipo) == (TipoGestion.MEDICINA_LABORAL, "otro") and _motivos(s) == []
-    assert radicable(CATALOGO, s.tipo_gestion, s.subtipo, como_otro=s.radica_como_otro)
-
-
 @pytest.mark.parametrize("tipo,subtipo", [(TipoGestion.NO_CORRESPONDE, "respuesta_automatica"),
+                                         (TipoGestion.NO_CORRESPONDE, "reporte_desplazamiento"),
                                          (TipoGestion.NO_CORRESPONDE, "reembolso_gastos"),
                                          (TipoGestion.MEDICINA_LABORAL, "otro"), (TipoGestion.TUTELA, "fallo")])
-def test_una_respuesta_automatica_y_lo_demas_no_se_radican_solos(tipo, subtipo):
-    s = como_desplazamiento(_ia(tipo, subtipo))
+def test_desplazamientos_respuestas_automaticas_y_lo_ajeno_nunca_se_radican_solos(tipo, subtipo):
+    s = _ia(tipo, subtipo)
     assert s.subtipo == subtipo and _motivos(s)
 
 
@@ -44,3 +39,10 @@ def test_solo_frena_lo_grave(campo, advertencia, frena):
     validador._revision([EstadoCampo(campo=campo, obligatorio=True, valor="v", confianza=0.6,
                                      advertencias=[advertencia])], acumulado)
     assert bool(acumulado.frenos) is frena and acumulado.observaciones
+
+
+def test_genero_y_telefono_del_afectado_no_se_exigen_y_el_correo_si():
+    campos = cargar_esquema().campos
+    exigidos = {c for c, d in campos.items() if TipoGestion.MEDICINA_LABORAL in d.obligatorio}
+    assert not exigidos & {"genero_afectado", "telefono_afectado"}
+    assert {"correo_afectado", "correo_remitente", "tipo_evento", "documento_afectado"} <= exigidos

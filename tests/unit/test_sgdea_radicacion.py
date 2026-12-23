@@ -88,6 +88,14 @@ def test_formulario_completo_con_los_27_campos_y_sus_codigos(tmp_path):
     assert resultado.adjuntos_pendientes == []
 
 
+def test_sin_genero_ni_telefono_del_afectado_se_radica_y_no_se_envian(tmp_path):
+    servidor = SGDEAFalso()
+    _, resultado = _radicar(servidor, tmp_path, {"genero_afectado": None, "telefono_afectado": None})
+    campos, _ = partes(servidor.a("POST", RUTA_RADICAR)[0])
+    assert resultado.exitoso and not {"generoId", "telefonoAfectado"} & set(campos)
+    assert {"sin_dato_omitido:genero_afectado", "sin_dato_omitido:telefono_afectado"} <= set(resultado.observaciones)
+
+
 def test_telefonos_solo_digitos_y_codigos_numericos():
     esquema = cargar_esquema().campos
     formato = cargar_catalogo_sgdea().sistema.formato_fecha
@@ -710,6 +718,7 @@ def test_anexo_con_extension_corregida_se_sube_con_la_extension_real(tmp_path):
 
 @pytest.mark.parametrize("valores,subtipo,campo", [
     ({"tipo_documento_remitente": "NG", "documento_remitente": None}, "controversia", "tipo_documento_remitente"),
+    ({}, "otro", "tipo_solicitud"),
 ])
 def test_codigos_que_dejan_el_caso_sin_completar_no_se_radican(tmp_path, valores, subtipo, campo):
     servidor = SGDEAFalso()

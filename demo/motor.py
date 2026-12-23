@@ -865,6 +865,23 @@ class VerificacionCronometrada:
                 archivo.write(f"{time.monotonic() - inicio:.3f}\n")
 
 
+_HISTORICOS: dict[tuple, object] = {}
+_CANDADO_HISTORICOS = threading.Lock()
+
+
+def _historicos(cfg):
+    """El índice de radicados parecidos, uno por proceso; sin configurarlo o sin la IA real, ninguno."""
+    from radicacion.app.contenedor import construir_ejemplos
+
+    if cfg.proveedor_ia == "simulado":
+        return None
+    clave = (cfg.ejemplos_clasificacion, str(cfg.ruta_ejemplos), cfg.proyecto_gcp)
+    with _CANDADO_HISTORICOS:
+        if clave not in _HISTORICOS:
+            _HISTORICOS[clave] = construir_ejemplos(cfg)
+        return _HISTORICOS[clave]
+
+
 def ensamblar_p2(cfg, *, radicacion: RadicacionDemostracion | None = None, origen: str | None = None,
                  verificacion=None, parametros: Parametros | None = None) -> Ensamblado:
     """P2 local como en `radicacion.app.contenedor`."""
@@ -900,7 +917,7 @@ def ensamblar_p2(cfg, *, radicacion: RadicacionDemostracion | None = None, orige
     conciliacion = ConciliacionSimulada(cfg.dir_datos / "sgdea_radicados.json")
     p2 = ProyectoAnalisis(cfg, kb, ia, formulario, RadicacionProtegida(radicacion, circuito("sgdea")), fuente,
                           auditoria, MotorReglas(cfg.dir_catalogos), catalogo, parametros=parametros,
-                          verificacion=verificacion)
+                          verificacion=verificacion, ejemplos=_historicos(cfg))
     conciliador = Conciliador(kb, conciliacion, p2.casos, auditoria, parametros, cfg)
     return Ensamblado(cfg, kb, originales, auditoria, p2, conciliador, formulario, radicacion, conciliacion, catalogo,
                       fuente, parametros)

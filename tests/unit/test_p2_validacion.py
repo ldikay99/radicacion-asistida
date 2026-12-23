@@ -246,17 +246,39 @@ def test_fecha_futura_se_rechaza():
     assert "fecha_dictamen" in validar(kb, sid, s).datos_pendientes
 
 
-def test_constancia_solo_por_presencia_de_palabras_va_a_revision_y_la_ia_la_confirma():
+def test_constancia_solo_por_presencia_de_palabras_queda_vacia_y_la_ia_la_confirma():
     texto = "El dictamen quedará en firme si no se interpone recurso. Presento controversia frente al dictamen"
     kb, sid, f = preparar([texto])
     p1 = [dato_p1(kb, sid, "firmeza_ejecutoria", "en firme", "en firme")]
     s = sugerencia(f.id, cita="Presento controversia frente al dictamen", datos=[])
-    constancia = campos(validar(kb, sid, s, p1=p1))["constancia_ejecutoria"]
-    assert constancia.valor == "si" and "valor_por_presencia_de_palabras" in constancia.advertencias
+    r = validar(kb, sid, s, p1=p1)
+    assert campos(r)["constancia_ejecutoria"].valor is None and not any("constancia" in f for f in r.frenos)
+    assert "reglas:valor_por_presencia_de_palabras:constancia_ejecutoria" in r.observaciones
+    sin_ia = campos(validar(kb, sid, None, p1=p1))["constancia_ejecutoria"]
+    assert sin_ia.valor == "si" and "valor_por_presencia_de_palabras" in sin_ia.advertencias
     s = sugerencia(f.id, cita="Presento controversia frente al dictamen",
                    datos=[dato("constancia_ejecutoria", "si", f.id, "quedará en firme")])
     constancia = campos(validar(kb, sid, s, p1=p1))["constancia_ejecutoria"]
     assert constancia.valor == "si" and not constancia.advertencias
+
+
+def test_correo_del_afectado_mal_escrito_se_omite_sin_frenar():
+    kb, sid, f = preparar([TEXTO_ML_CONTROVERSIA + " Correo de la afectada: no aplica"])
+    datos = [*sugerencia(f.id).datos, dato("correo_afectado", "no aplica", f.id, "Correo de la afectada: no aplica")]
+    r = validar(kb, sid, sugerencia(f.id, datos=datos))
+    assert "ia:formato_invalido:correo_afectado" in r.observaciones and campos(r)["correo_afectado"].valor is None
+    assert r.frenos == [] and r.datos_pendientes == []
+
+
+@pytest.mark.parametrize("con_otra", [True, False])
+def test_frase_inventada_del_tramite_frena_solo_si_ninguna_otra_lo_respalda(con_otra):
+    kb, sid, f = preparar()
+    s = sugerencia(f.id)
+    inventada = Evidencia(fragmento_id=f.id, documento_nombre="", cita="esta frase no aparece en ningún documento")
+    s = s.model_copy(update={"evidencias_clasificacion": [*(s.evidencias_clasificacion if con_otra else []), inventada]})
+    r = validar(kb, sid, s)
+    assert "ia:cita_inexistente:clasificacion" in r.observaciones
+    assert ("ia:cita_inexistente:clasificacion" in r.frenos) is not con_otra
 
 
 def test_dato_de_la_ia_con_cita_larga_no_se_pierde():

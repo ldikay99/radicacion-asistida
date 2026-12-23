@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -20,6 +21,7 @@ from radicacion.dominio.modelos import (
     Evidencia,
     Fragmento,
     ResultadoValidacion,
+    Solicitud,
     SugerenciaIA,
     TipoDocumento,
     TipoGestion,
@@ -66,6 +68,15 @@ _CONFIRMADAS = frozenset({"institucional", "formulario", "canal"})
 _RECHAZOS_SIEMPRE_TOPE = frozenset({"fragmento_de_otra_solicitud", "cita_inexistente", "fragmento_inexistente"})
 OBS_CITA_RECHAZADA = "cita_rechazada"
 OBS_AFECTADO_SIN_DOCUMENTO = "afectado_sin_documento"
+OBS_POSIBLE_ACUSE = "posible_acuse_automatico"
+_POR_PALABRAS = "valor_por_presencia_de_palabras"
+_INICIO_DEL_MENSAJE = 400
+_ACUSE = re.compile(
+    r"respuesta automatica|automatic reply|out of office|fuera de (?:la )?oficina|recibimos su (?:correo|solicitud|mensaje|"
+    r"comunicacion)|(?:hemos|se ha|ha sido|fue) recibid[oa] (?:su|con exito|correctamente|exitosamente|satisfactoriamente)|"
+    r"su (?:correo|solicitud|mensaje|comunicacion)(?: \S+){0,6} (?:ha sido|fue) recibid[oa]")
+# «Solicito acuse de recibo» lo escribe una persona en el mensaje: en el asunto sí identifica al acuse.
+_ACUSE_EN_ASUNTO = re.compile(r"acuse de recib|confirmacion de recib|" + _ACUSE.pattern)
 # No impiden que se radique solo y pesan una cuarta parte en la seguridad del caso, que mide la identidad y el trámite.
 # El correo no está: ahí llega la respuesta.
 AVISAN_SIN_FRENAR = frozenset({
@@ -73,6 +84,8 @@ AVISAN_SIN_FRENAR = frozenset({
     "pais_afectado", "departamento_afectado", "municipio_afectado", "direccion_afectado", "telefono_afectado",
     "genero_afectado", "radicado_referenciado", "nit_remitente", "nit_junta", "fecha_nacimiento_afectado"})
 PESO_DE_CONTACTO = 0.25
+# Sin un valor que sirva no se envían: lo mal escrito no se usa ni frena.
+_SE_OMITEN = frozenset({"correo_afectado", "telefono_afectado", "direccion_afectado", "genero_afectado"})
 _AVISOS_SIN_FRENO = frozenset({"evento_sin_siniestro_confirmado"})
 # Ponen en duda quién es la persona o la entidad: frenan en cualquier campo.
 _DE_IDENTIDAD = frozenset({
@@ -84,6 +97,13 @@ _NIT_DE_REGLAS = frozenset({"nit", "nit_junta", "nit_sin_rotulo"})
 _MAX_PRECARGA = 4
 
 __all__ = ["ConfianzaFuentes", "EntradaValidacion", "Topes", "Validador"]
+
+
+def parece_acuse(s: Solicitud | None) -> bool:
+    if s is None or s.anexos:
+        return False
+    inicio = " ".join(plegar(s.cuerpo or "").split())[:_INICIO_DEL_MENSAJE]
+    return bool(_ACUSE.search(inicio) or _ACUSE_EN_ASUNTO.search(" ".join(plegar(s.asunto or "").split())))
 
 
 def _solo_avisa(c: EstadoCampo) -> bool:
@@ -142,11 +162,14 @@ class Validador:
     def validar(self, e: EntradaValidacion) -> ResultadoValidacion:
         acc = _Acumulado()
         sid = e.solicitud_id
+        if parece_acuse(self._kb.obtener_solicitud(sid)):
+            acc.hallazgo(OBS_POSIBLE_ACUSE, 0.0)
         tipo = e.sugerencia.tipo_gestion if e.sugerencia else TipoGestion.NO_DETERMINADO
         rechazos: list[RechazoIA] = []
         datos_ia = self._verificar_lista(e.sugerencia.datos if e.sugerencia else [], sid, acc, rechazos)
         datos_p1 = self._verificar_lista(
-            self._canonicos(e.datos_p1, [v.dato for v in datos_ia], tipo, con_ia=e.sugerencia is not None), sid, acc)
+            self._canonicos(e.datos_p1, [v.dato for v in datos_ia], tipo, con_ia=e.sugerencia is not None), sid, acc,
+            con_ia=e.sugerencia is not None)
         sugerencia = e.sugerencia
         if sugerencia:
             sugerencia = self._validar_clasificacion(sugerencia, sid, acc)
@@ -190,6 +213,9 @@ class Validador:
         for r in rechazos:
             estado = estados.get(r.campo)
             if r.motivo not in _RECHAZOS_SIEMPRE_TOPE and (self._sostenido(r, estado) or self._ya_confirmado(estado)):
+                acc.hallazgo(r.codigo)
+                continue
+            if r.campo in _SE_OMITEN and r.motivo == "formato_invalido" and not (estado and (estado.valor or estado.obligatorio)):
                 acc.hallazgo(r.codigo)
                 continue
             acc.rechazos += 1
@@ -347,7 +373,8 @@ class Validador:
         return salida
 
     def _verificar_lista(self, datos: list[DatoExtraido], sid: str, acc: _Acumulado,
-                         rechazos: list[RechazoIA] | None = None) -> list[_Verificado]:
+                         rechazos: list[RechazoIA] | None = None,
+                         con_ia: bool = False) -> list[_Verificado]:
         de_ia = rechazos is not None
         aceptados: list[_Verificado] = []
         for dato in datos:
@@ -357,7 +384,11 @@ class Validador:
             verificado, motivo, fragmento = self._verificar_dato(dato, sid, de_ia)
             self._marcar_sospechoso(fragmento, acc)
             if verificado:
-                aceptados.append(_Verificado(verificado, fragmento, self._advertencia(verificado, de_ia)))
+                advertencia = self._advertencia(verificado, de_ia)
+                if con_ia and advertencia == _POR_PALABRAS:
+                    acc.hallazgo(f"reglas:{advertencia}:{dato.campo}")
+                    continue
+                aceptados.append(_Verificado(verificado, fragmento, advertencia))
                 continue
             prefijo = "ia" if de_ia else "reglas"
             if motivo == "fuente_no_permitida":
@@ -369,10 +400,10 @@ class Validador:
         return aceptados
 
     def _advertencia(self, dato: DatoExtraido, de_ia: bool) -> str | None:
-        """Una lista de palabras no decide sola un dato; el valor se conserva en revisión."""
+        """Una lista de palabras no decide un dato: si la IA no lo confirma con una cita, queda vacío."""
         definicion = self._catalogo.campos[dato.campo]
         if not de_ia and definicion.alias_presencia:
-            return "valor_por_presencia_de_palabras"
+            return _POR_PALABRAS
         if definicion.cita_debe_contener and si_no(dato.valor) and \
                 not contar_palabras(plegar(dato.evidencia.cita), definicion.cita_debe_contener):
             return "cita_sin_palabra_guia"
@@ -518,6 +549,7 @@ class Validador:
     def _evidencias_validas(self, s: SugerenciaIA, sid: str, acc: _Acumulado) -> tuple[list[Evidencia], list[str]]:
         validas: list[str] = []
         evidencias: list[Evidencia] = []
+        inventadas: list[str] = []
         for ev in s.evidencias_clasificacion:
             fragmento, motivo = self._fragmento_con_cita(ev, sid, MIN_CITA_CLASIFICACION)
             if fragmento is None and (motivo == "cita_inexistente" or (
@@ -528,12 +560,19 @@ class Validador:
                                                "pagina": fragmento.pagina})
             if fragmento is None:
                 acc.rechazos += 1
-                acc.hallazgo(f"ia:{motivo}:clasificacion", self._topes.cita_rechazada)
+                codigo = f"ia:{motivo}:clasificacion"
+                if motivo in ("cita_inexistente", "fragmento_inexistente"):
+                    inventadas.append(codigo)
+                else:
+                    acc.hallazgo(codigo, self._topes.cita_rechazada)
                 self._marcar_sospechoso(self._kb.obtener_fragmento(ev.fragmento_id, sid), acc, sid)
                 continue
             self._marcar_sospechoso(fragmento, acc)
             evidencias.append(ev)
             validas.append(ev.cita)
+        # La frase que no existe se descarta y no se muestra; frena si ninguna otra respalda el trámite.
+        for codigo in inventadas:
+            acc.hallazgo(codigo, None if validas else self._topes.cita_rechazada)
         return evidencias, validas
 
     def _marcar_sospechoso(self, fragmento: Fragmento | None, acc: _Acumulado, sid: str | None = None) -> None:

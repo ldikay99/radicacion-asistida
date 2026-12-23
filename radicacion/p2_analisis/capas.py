@@ -491,6 +491,8 @@ class Resolutor:
             if valor:
                 ev = evidencia or evidencia_sistema(FRAGMENTO_CLASIFICACION, valor)
                 self._agregar(campo, Opcion(valor, CLASIFICACION, CLASIFICACION, ev, sugerencia.confianza))
+        if sugerencia.subtipo and sugerencia.alternativas:
+            self._opciones_revision["tipo_solicitud"] = [sugerencia.subtipo, *sugerencia.alternativas]
 
     def _correo_con_su_nombre(self, rol: str) -> None:
         """'Andrea Prueba <aprueba@entidad.example>' en un encabezado: el correo lleva el nombre de la persona."""
@@ -1331,6 +1333,8 @@ class Resolutor:
             elegido = self._elegir(campo)
             valor = (elegido.resultado.normalizado or elegido.opcion.valor).lower() if elegido else None
             if valor == canal.valor.strip().lower():
+                if "contacto_distinto_al_registrado" in elegido.advertencias:
+                    elegido.advertencias.remove("contacto_distinto_al_registrado")
                 self._advertir(campo, CORREO_NO_REGISTRADO)
                 self._opciones_revision[campo] = [valor, registrado]
                 self._hallazgos.append((f"{campo}:{CORREO_NO_REGISTRADO}", None))
@@ -1716,6 +1720,7 @@ class Resolutor:
         self._contacto_distinto(campo, eleccion, validas[1:])
         self._varios_en_la_cita(campo, eleccion)
         self._correo_de_otra_persona(campo, eleccion)
+        self._correo_distinto_del_registrado(campo, eleccion)
         self._contacto_sin_contraste(campo, eleccion, validas[1:])
         referencia = self._referencias.get(campo)
         if referencia and opcion.fuente == INSTITUCIONAL:
@@ -1734,8 +1739,17 @@ class Resolutor:
             eleccion.advertencias.append(opcion.advertencia)
         if d.validador == "tipo_evento" and opcion.fuente == DOCUMENTO and "numero_siniestro" not in self._confirmados:
             eleccion.advertencias.append("evento_sin_siniestro_confirmado")
+        self._nombre_sin_su_documento(campo, eleccion)
         self._elegidos[campo] = eleccion
         return eleccion
+
+    def _nombre_sin_su_documento(self, campo: str, eleccion: _Eleccion) -> None:
+        if campo != "nombre_remitente" or eleccion.opcion.fuente != DOCUMENTO or eleccion.opcion.metodo != "ia" \
+                or eleccion.coincide_documento or campo in self._confirmados:
+            return
+        documento = self._primera("documento_remitente")
+        if documento is None or documento.fuente not in (DOCUMENTO, FORMULARIO):
+            eleccion.advertencias.append("nombre_sin_su_documento")
 
     def _con_el_prellenado(self, campo: str, validas: list[tuple[Opcion, Resultado]]) -> bool:
         # Un documento que dice lo mismo que el prellenado lo confirma con su evidencia; si dice otra cosa, se elige.
@@ -1823,22 +1837,28 @@ class Resolutor:
         rivales = self._repeticiones.otros_contactos(validador, eleccion.resultado.normalizado or eleccion.opcion.valor, persona)
         return all(len(documentos(self._repeticiones.de(validador, r))) < veces for r in rivales)
 
+    def _correo_distinto_del_registrado(self, campo: str, eleccion: _Eleccion) -> None:
+        registrado = self._correo_persona.get("afectado")
+        if campo != "correo_afectado" or not registrado or eleccion.opcion.fuente not in (DOCUMENTO, DERIVADO):
+            return
+        valor = eleccion.resultado.normalizado or eleccion.opcion.valor
+        if valor.strip().lower() != registrado.strip().lower():
+            self._opciones_revision[campo] = [valor, registrado]
+            eleccion.advertencias.append("contacto_distinto_al_registrado")
+
     def _contacto_sin_contraste(self, campo: str, eleccion: _Eleccion, otras: list[tuple[Opcion, Resultado]]) -> None:
         if campo == "correo_remitente" or campo.rpartition("_")[0] not in ("telefono", "correo", "direccion", "municipio") \
                 or eleccion.opcion.fuente != DOCUMENTO:
             return
         valor = eleccion.resultado.normalizado or eleccion.opcion.valor
+        if "contacto_distinto_al_registrado" in eleccion.advertencias:
+            return
         confirmado = any(o.fuente != DOCUMENTO for o, _ in otras) or (
             self._opcion_canal is not None and valor.lower() == self._opcion_canal.valor.strip().lower())
         if valor.lower() in self._correos_con_nombre:
             return
         if not confirmado and not self._contacto_repetido(campo, eleccion):
-            registrado = self._correo_persona.get("afectado") if campo == "correo_afectado" else None
-            if registrado and registrado.lower() != valor.lower():
-                self._opciones_revision[campo] = [valor, registrado]
-                eleccion.advertencias.append("contacto_distinto_al_registrado")
-            else:
-                eleccion.advertencias.append("contacto_solo_en_la_solicitud")
+            eleccion.advertencias.append("contacto_solo_en_la_solicitud")
 
     def _contacto_distinto(self, campo: str, eleccion: _Eleccion, otras: list[tuple[Opcion, Resultado]]) -> None:
         """La solicitud trae un teléfono o un correo y la fuente tiene otro: puede haber cambiado o ser de otro uso."""

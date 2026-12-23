@@ -10,6 +10,7 @@ from radicacion.dominio.modelos import (
 )
 from radicacion.p2_analisis.validacion import (
     OBS_AFECTADO_SIN_DOCUMENTO,
+    OBS_POSIBLE_ACUSE,
     OBS_CITA_RECHAZADA,
     OBS_CITA_SOSPECHOSA,
     OBS_FUENTE_NO_DISPONIBLE,
@@ -37,6 +38,7 @@ _OBLIGAN_REVISION = (
     ("lectura_sin_confirmar", MotivoRevision.LECTURA_SIN_CONFIRMAR),
     (OBS_CITA_RECHAZADA, MotivoRevision.CITA_RECHAZADA),
     (OBS_AFECTADO_SIN_DOCUMENTO, MotivoRevision.AFECTADO_SIN_DOCUMENTO),
+    (OBS_POSIBLE_ACUSE, MotivoRevision.POSIBLE_ACUSE),
     ("verificacion:nombre_no_coincide", MotivoRevision.REGISTRO_NOMBRE_NO_COINCIDE),
     ("verificacion:no_registrada", MotivoRevision.REGISTRO_NO_REGISTRADO),
     ("verificacion:cancelada_por_muerte", MotivoRevision.REGISTRO_CANCELADA_POR_MUERTE),
@@ -98,6 +100,7 @@ def como_respuesta_automatica(sugerencia: SugerenciaIA | None, motivo: str) -> S
                             confianza=1.0, justificacion=justificacion)
     return sugerencia.model_copy(update={
         "tipo_gestion": TipoGestion.NO_CORRESPONDE, "subtipo": SUBTIPO_RESPUESTA_AUTOMATICA, "confianza": 1.0,
+        "alternativas": [],
         "justificacion": f"{justificacion} {sugerencia.justificacion}"[:1200]})
 
 

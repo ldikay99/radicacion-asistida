@@ -131,6 +131,7 @@ class MotivoRevision(str, Enum):
     LECTURA_SIN_CONFIRMAR = "lectura_ocr_sin_confirmar"
     CITA_RECHAZADA = "cita_rechazada"
     AFECTADO_SIN_DOCUMENTO = "afectado_sin_documento"
+    POSIBLE_ACUSE = "posible_acuse_automatico"   # sin anexos y con texto de acuse, sin el encabezado que lo prueba
     REGISTRO_NOMBRE_NO_COINCIDE = "registro_publico_nombre_no_coincide"
     REGISTRO_NO_REGISTRADO = "registro_publico_no_registrado"
     REGISTRO_CANCELADA_POR_MUERTE = "registro_publico_cancelada_por_muerte"
@@ -316,6 +317,7 @@ class SugerenciaIA(Modelo):
     justificacion: str = Field(max_length=1200)
     evidencias_clasificacion: list[Evidencia] = Field(default_factory=list)
     discrepancias: list[str] = Field(default_factory=list)   # campos en que el cuerpo y un anexo dicen cosas distintas
+    alternativas: list[str] = Field(default_factory=list)    # otros tipos de solicitud que la evidencia no descarta
 
 
 class ValidacionCampo(Modelo):

@@ -7,6 +7,7 @@ from p2_apoyo import CATALOGO, KBMemoria, entorno, registrar
 
 from radicacion.config import Config
 from radicacion.dominio.modelos import DatoExtraido, Evidencia, SugerenciaIA, TipoGestion
+from radicacion.p2_analisis.contraste import PRECEDENTES
 from radicacion.p2_analisis.clasificacion import (
     DISCREPANCIA_CLASIFICACION, DISCREPANCIA_SUBTIPO, MAX_TEXTO_EJEMPLO, combinar, contenido_clasificacion,
     prompt_clasificacion,
@@ -145,7 +146,7 @@ def test_el_pipeline_consulta_el_indice_con_la_solicitud_seudonimizada(tmp_path)
     sid = registrar(e.kb, ["Envío historia clínica de Laura Sintética, cédula 1012345678, para la calificación."])
     e.p2.analizar(sid)
     texto, k = indice.consultas[0]
-    assert k == e.cfg.ejemplos_clasificacion_k and "1012345678" not in texto and "historia clínica" in texto
+    assert k == PRECEDENTES and "1012345678" not in texto and "historia clínica" in texto
     eventos = [ev.accion for ev in e.auditoria.eventos(sid)]
     assert "ejemplos_recuperados" in eventos
 

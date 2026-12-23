@@ -10,6 +10,7 @@ from radicacion.config import Config
 from radicacion.dominio.modelos import DatoExtraido, Evidencia, SugerenciaIA, TipoGestion
 from radicacion.p2_analisis.recuperacion import armar_contexto
 from radicacion.p2_analisis.sugerencia import PREFIJO_VOTO, sugerir, votar
+from radicacion.puertos import EjemploClasificacion
 
 
 def _s(subtipo="aporte_pruebas", tipo=TipoGestion.MEDICINA_LABORAL, **campos):
@@ -121,3 +122,25 @@ def test_si_faltaron_respuestas_lo_que_hay_queda_por_confirmar():
     assert (r.tipo_gestion, r.subtipo) == (TipoGestion.MEDICINA_LABORAL, "aporte_pruebas")
     assert [d.valor for d in r.datos] == ["1012345678"]
     assert {PREFIJO_VOTO + "tipo_solicitud", PREFIJO_VOTO + "documento_afectado"} <= set(r.discrepancias)
+
+
+def test_sugerir_contrasta_con_todos_los_parecidos_y_solo_muestra_los_primeros():
+    kb = KBMemoria()
+    sid = registrar(kb, ["Envío los documentos solicitados del trabajador."])
+    contexto = armar_contexto(kb, sid, CATALOGO, Config())
+    pedidos = []
+
+    class _IA:
+        nombre = "falsa"
+
+        def generar_con_herramientas(self, sistema, usuario, herramientas):
+            pedidos.append(usuario)
+            return json.dumps({"tipo_gestion": "medicina_laboral", "subtipo": "aporte_pruebas", "confianza": 1.0,
+                               "justificacion": "j", "evidencias_clasificacion": [], "datos": []})
+
+    parecidos = [EjemploClasificacion(texto=f"parecido {i}", tipo_gestion="medicina_laboral",
+                                      subtipo="aporte_pruebas" if i < 5 else "controversia") for i in range(15)]
+    r = sugerir(_IA(), contexto, CATALOGO, ejemplos=lambda: parecidos)
+    assert (r.subtipo, r.confianza, r.alternativas) == ("aporte_pruebas", 0.6, ["controversia"])
+    con_historicos = next(p for p in pedidos if "HISTORICO 1 " in p)
+    assert "HISTORICO 5 " in con_historicos and "HISTORICO 6 " not in con_historicos

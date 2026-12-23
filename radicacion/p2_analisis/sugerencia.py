@@ -190,13 +190,17 @@ CAMPOS_CRITICOS = frozenset({"documento_afectado", "documento_remitente", "nit_r
 
 
 def sugerir(ia: ProveedorIA, contexto: Contexto, catalogo: Catalogo, votos: int = 1, desempate: int = 0,
-            ejemplos: Sequence[EjemploClasificacion] | Callable[[], Sequence[EjemploClasificacion]] = ()
-            ) -> SugerenciaIA | None:
+            ejemplos: Sequence[EjemploClasificacion] | Callable[[], Sequence[EjemploClasificacion]] = (),
+            en_el_pedido: int = 5) -> SugerenciaIA | None:
     from radicacion.p2_analisis.clasificacion import combinar, contenido_clasificacion, prompt_clasificacion
+    from radicacion.p2_analisis.contraste import contrastar
+
+    precedentes: list[EjemploClasificacion] = []
 
     # La extracción no espera los históricos: se buscan en el hilo de la clasificación, que es la que los usa.
     def clasificar() -> SugerenciaIA | None:
-        parecidos = ejemplos() if callable(ejemplos) else ejemplos
+        precedentes.extend(ejemplos() if callable(ejemplos) else ejemplos)
+        parecidos = precedentes[:en_el_pedido]
         pedido = (prompt_clasificacion(catalogo, bool(parecidos)),
                   contenido_clasificacion(contexto, parecidos, catalogo))
         return votada(ia, contexto, catalogo, votos, desempate, pedido, "clasificacion")
@@ -210,7 +214,9 @@ def sugerir(ia: ProveedorIA, contexto: Contexto, catalogo: Catalogo, votos: int 
         except Exception as error:  # noqa: BLE001 - queda la clasificación de la extracción
             log.warning("clasificacion IA no disponible error=%s", type(error).__name__)
             clasificada = None
-        return combinar(extraccion.result(), clasificada)
+        combinada = combinar(extraccion.result(), clasificada)
+    return contrastar(combinada, contexto.fragmentos, precedentes, catalogo,
+                      clasificada.confianza if clasificada else None)
 
 
 def votada(ia: ProveedorIA, contexto: Contexto, catalogo: Catalogo, votos: int, desempate: int,

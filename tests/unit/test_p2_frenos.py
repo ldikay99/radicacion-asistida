@@ -397,6 +397,20 @@ def test_correo_registrado_del_afectado_solo_se_toma_si_esta_escrito(tmp_path, t
         assert (c.confianza, c.evidencia.fragmento_id) == (0.9, f.id) and not c.advertencias
 
 
+def test_correo_del_afectado_repetido_pero_distinto_del_registrado_se_confirma(tmp_path):
+    nuevo = "laura.nuevo@correo-sintetico.example"
+    kb, sid, f = preparar([f"Afectada Laura Sintética Uno, con cédula 1012345678, correo {nuevo}. " + CITA_CLASIFICACION])
+    kb.guardar_fragmentos([fragmento(sid, f"Laura Sintética Uno <{nuevo}>, cédula 1012345678", documento=f"anexo{i}.pdf")
+                           for i in (1, 2)])
+    datos = [dato("documento_afectado", "1012345678", f.id, "cédula 1012345678"),
+             dato("nombre_afectado", "Laura Sintética Uno", f.id, "Laura Sintética Uno"),
+             dato("correo_afectado", nuevo, f.id, f"correo {nuevo}")]
+    r = validar(kb, sid, sugerencia(f.id, datos=datos, cita=CITA_CLASIFICACION), fuente=_fuente(tmp_path, _laura()))
+    c = campos(r)["correo_afectado"]
+    assert (c.valor, c.opciones) == (nuevo, [nuevo, "laura.uno@correo-sintetico.example"])
+    assert "contacto_distinto_al_registrado" in c.advertencias and r.frenos
+
+
 def test_correo_de_la_entidad_registrado_y_escrito_vale_mas_que_solo_registrado():
     esperado = {True: 0.9, False: 0.7}
     for escrito, texto in ((True, None), (False, [TEXTO_ML_SIN_CORREO])):

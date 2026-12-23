@@ -68,6 +68,14 @@ CRITERIO = """COMO DECIDIR
   trámite de esta área", "se remite como derecho de petición"), no es el contenido de la solicitud: clasifica por el
   mensaje original y sus anexos. Si el contenido original solo está detrás de un enlace, clasifica por quién lo envió
   y por su asunto.
+- En un dictamen adjunto lo que cuenta es quién califica, no las palabras del asunto. Si una EPS, una AFP o una
+  aseguradora notifica el dictamen que ella emitió, es determinacion_origen aunque el asunto o el título digan
+  "calificación de pérdida de capacidad laboral" o "PCL": es una calificación en primera oportunidad. Si califica una
+  junta, es comunicaciones_juntas. perdida_capacidad_laboral queda para pedir esa calificación, para el concepto de
+  rehabilitación y para los documentos o la firmeza de esa calificación.
+- Si una junta pide pruebas o documentos, o devuelve un expediente, es comunicaciones_juntas; enviarlos es
+  aporte_pruebas. Remitir el expediente a una junta para que califique es controversia, aunque diga "para calificación
+  de origen".
 - Si la solicitud encaja en dos subtipos, elige el que describe lo que se pide o se comunica y baja la confianza."""
 
 ALCANCE = ("QUE GESTIONA MEDICINA LABORAL\n" + GESTIONA + "\n\nQUE NO ES DE MEDICINA LABORAL (aunque llegue a su "

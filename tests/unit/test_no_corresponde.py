@@ -136,6 +136,33 @@ def test_un_tramite_de_medicina_laboral_sigue_radicandose_solo(tmp_path):
     assert NO_ML not in caso.motivos_revision
 
 
+@pytest.mark.parametrize(("asunto", "cuerpo", "anexos", "acuse"), [
+    ("Dictamen", "Buen día. Hemos recibido su comunicación y será atendida.", False, True),
+    ("Dictamen", "Su solicitud con número 123 fue recibida exitosamente.", False, True),
+    ("Acuse de recibo", "Cordial saludo.", False, True),
+    ("RE: dictamen", "Respuesta automática: estaré fuera de la oficina.", False, True),
+    ("Dictamen", "Hemos recibido su comunicación.", True, False),
+    ("Controversia", "Presento controversia frente al dictamen. Solicito acuse de recibo.", False, False),
+    ("Controversia", "Presento controversia frente al dictamen que fue recibido el lunes.", False, False),
+    ("Controversia", "Presento controversia. " * 40 + "Hemos recibido su comunicación.", False, False),
+])
+def test_un_mensaje_que_parece_acuse_lo_decide_una_persona(tmp_path, asunto, cuerpo, anexos, acuse):
+    from radicacion.dominio.modelos import Anexo
+    from radicacion.p2_analisis.validacion import parece_acuse
+
+    e = entorno(tmp_path)
+    sid = registrar(e.kb, [TEXTO_ML_CONTROVERSIA])
+    s = e.kb.obtener_solicitud(sid).model_copy(update={
+        "asunto": asunto, "cuerpo": cuerpo,
+        "anexos": [Anexo.model_construct(id="a", nombre="dictamen.pdf")] if anexos else []})
+    assert parece_acuse(s) is acuse
+    if not anexos:
+        e.kb.guardar_solicitud(s)
+        caso = e.p2.analizar(sid)
+        assert ("posible_acuse_automatico" in caso.motivos_revision) is acuse
+        assert (caso.origen_decision == OrigenDecision.AUTOMATICA) is not acuse and e.sgdea.llamadas == (0 if acuse else 1)
+
+
 def _crudo(encabezados: str = "", remitente: str = "notificaciones@junta.example.co",
            tipo: str = "text/plain; charset=utf-8", cuerpo: str = TEXTO_ML_CONTROVERSIA) -> bytes:
     return f"From: {remitente}\r\nSubject: Dictamen\r\n{encabezados}Content-Type: {tipo}\r\n\r\n{cuerpo}\r\n".encode()

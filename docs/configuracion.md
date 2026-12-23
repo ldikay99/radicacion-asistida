@@ -98,7 +98,7 @@ Validación al arrancar, fuera de `local`:
 | `RAD_MODELO_IA` | No | `gemini-2.5-flash` | Modelo de la IA en Vertex AI; también el de la visión. Hasta Gemini 2.5 el razonamiento de cada ronda va como presupuesto en tokens; desde Gemini 3, como nivel (`LOW` hasta 256 tokens, `MEDIUM` hasta 4.096, `HIGH` por encima) | `gemini-2.5-flash` |
 | `RAD_TIMEOUT_IA_S` | No | `30` | Tiempo máximo por llamada a la IA y a los vectores de Vertex AI | `30` |
 | `RAD_EJEMPLOS_CLASIFICACION` | No | `false` | Agrega a la clasificación los radicados históricos parecidos ([`arquitectura.md`](arquitectura.md#resolución-de-campos), «Casos históricos parecidos») | `false` |
-| `RAD_EJEMPLOS_CLASIFICACION_K` | No | `5` | Casos históricos por solicitud | `5` |
+| `RAD_EJEMPLOS_CLASIFICACION_K` | No | `5` | Casos históricos que lee la IA por solicitud. El contraste del tipo de solicitud usa siempre los 15 más parecidos | `5` |
 | `RAD_LOTE_ANALISIS` | No | `50` | Solicitudes como máximo por vuelta del análisis | `50` |
 | `RAD_LOTE_PENDIENTES` | No | `100` | Casos como máximo por grupo de pendientes | `100` |
 | `RAD_LOTE_CONCILIACION` | No | `100` | Casos como máximo en la conciliación | `100` |

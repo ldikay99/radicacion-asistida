@@ -49,6 +49,7 @@ from radicacion.p2_analisis.confianza import (
     no_corresponde_al_area,
     subtipo_sin_uso,
 )
+from radicacion.p2_analisis.contraste import PRECEDENTES
 from radicacion.p2_analisis.fuentes import FuenteInstitucional
 from radicacion.p2_analisis.radicacion import (
     cerrado_sin_radicar,
@@ -396,7 +397,8 @@ class ProyectoAnalisis:
             self._auditar(solicitud_id, "p2.sugerencia", "omitida_duplicado", duplicado_de=solicitud.duplicado_de)
             return None, False
         try:
-            sugerencia = sugerir(self._ia, contexto, self._catalogo, ejemplos=lambda: self._parecidos(solicitud))
+            sugerencia = sugerir(self._ia, contexto, self._catalogo, ejemplos=lambda: self._parecidos(solicitud),
+                                 en_el_pedido=self._cfg.ejemplos_clasificacion_k)
         except Exception as error:
             causa = causa_de_falla(error)
             log.warning("fallo IA solicitud=%s causa=%s error=%s", solicitud_id, causa, type(error).__name__)
@@ -422,7 +424,7 @@ class ProyectoAnalisis:
             self._seudonimizar = Seudonimizador(lexico() if callable(lexico) else ())
         try:
             ejemplos = self._ejemplos.parecidos(texto_de_consulta(solicitud, self._seudonimizar),
-                                                self._cfg.ejemplos_clasificacion_k)
+                                                max(PRECEDENTES, self._cfg.ejemplos_clasificacion_k))
         except Exception as error:  # noqa: BLE001 - sin ejemplos, la clasificación sigue
             log.warning("ejemplos de clasificacion no disponibles solicitud=%s error=%s", solicitud.id,
                         type(error).__name__)

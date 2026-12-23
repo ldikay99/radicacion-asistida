@@ -752,3 +752,24 @@ def test_nit_con_el_dv_pegado_y_sin_tipo_se_consulta_como_nit():
         "documento_remitente", "8600698042", f.id, "identificación 8600698042")])
     c = campos(validar(kb, sid, s))
     assert c["tipo_documento_remitente"].valor == "NIT" and c["telefono_remitente"].fuente == "institucional"
+
+
+def test_el_nombre_de_quien_envia_leido_en_un_solo_documento_y_sin_su_numero_queda_por_confirmar():
+    texto = ("Envía Marta Sintética Ocho, coordinadora. Afectada señora Laura Sintética Uno, CC 1012345678, "
+             "siniestro 501234563. " + CITA)
+    kb, sid, f = _preparar(texto, "buzon@empresa-sintetica-z.example")
+    datos = [*_datos_afectado(f), dato("nombre_remitente", "Marta Sintética Ocho", f.id, "Envía Marta Sintética Ocho")]
+    r = validar(kb, sid, sugerencia(f.id, cita=CITA, datos=datos))
+    nombre = campos(r)["nombre_remitente"]
+    assert nombre.valor and "nombre_sin_su_documento" in nombre.advertencias and nombre.confianza <= 0.6
+    assert "revision:nombre_remitente:nombre_sin_su_documento" in r.frenos
+
+
+def test_el_nombre_de_quien_envia_con_su_documento_escrito_no_se_marca():
+    texto = ("Envía Marta Sintética Ocho, CC 1019876543. Afectada señora Laura Sintética Uno, CC 1012345678, "
+             "siniestro 501234563. " + CITA)
+    kb, sid, f = _preparar(texto, "buzon@empresa-sintetica-z.example")
+    datos = [*_datos_afectado(f), dato("nombre_remitente", "Marta Sintética Ocho", f.id, "Envía Marta Sintética Ocho"),
+             dato("documento_remitente", "1019876543", f.id, "CC 1019876543")]
+    nombre = campos(validar(kb, sid, sugerencia(f.id, cita=CITA, datos=datos)))["nombre_remitente"]
+    assert "nombre_sin_su_documento" not in nombre.advertencias

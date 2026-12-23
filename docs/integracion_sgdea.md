@@ -104,8 +104,8 @@ Obligatorio = el sistema no radica por API sin ese valor: el caso va al formular
 | `paisAfectado` | País | Entero | Sí | Igual que `paisRemitente` |
 | `departamentoAfectado` | Departamento | Entero: id interno de SGDEA | Sí | `sgdea_ubicacion.csv` |
 | `municipioAfectado` | Municipio | Entero: id interno de SGDEA | Sí | `sgdea_ubicacion.csv` |
-| `direccionAfectado` | Dirección | Texto | Sí | — |
-| `emailAfectado` | Correo | Texto | Sí | — |
+| `direccionAfectado` | Dirección | Texto | No. Sin dato: el campo no se envía (`sistema.omitir_sin_dato`) | — |
+| `emailAfectado` | Correo | Texto | No. Sin dato: el campo no se envía (`sistema.omitir_sin_dato`) | — |
 | `telefonoAfectado` | Teléfono | Igual que `telefonoRemitente` | No. Sin dato: el campo no se envía (`sistema.omitir_sin_dato`) | — |
 
 Tipos de documento (`codigo_sgdea`): 1 CC, 2 CE, 3 CD, 4 PPT, 5 PEP, 6 TI, 7 registro civil (NUIP), 8 sociedad extranjera, 9 fideicomiso, 10 NIT, 11 pasaporte, 12 ninguno (no se radica por API). Medicina Laboral y PQRD comparten esta numeración. Entes de control usa otra para algunos tipos (`codigo_sgdea_por_tramite`): 6 pasaporte, 7 TI, 9 NUIP, 10 fideicomiso, 11 NIT, 12 ninguno; los demás coinciden. SGDEA no tiene código para PEP-TUTOR, salvoconducto, certificado de nacido vivo, adulto o menor sin identificación, sin identificación (RIPS) ni documento extranjero: ese valor no se reemplaza por otro código y el caso va al formulario con el campo señalado (`sin_codigo_sgdea`).

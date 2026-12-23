@@ -52,7 +52,8 @@ sistema:
     nombre: Radicación automática
     comentario: Radicación automática
   cabecera_idempotencia: null              # p. ej. Idempotency-Key: lleva el id de la solicitud
-  omitir_sin_dato: [numero_siniestro, genero_afectado, telefono_afectado]   # sin dato el campo no se envía (un texto de relleno quedaría como dato)
+  # Sin dato el campo no se envía: un texto de relleno quedaría como dato.
+  omitir_sin_dato: [numero_siniestro, genero_afectado, telefono_afectado, correo_afectado, direccion_afectado]
 
 # Valor que se envía cuando un campo no obligatorio no tiene dato (y el que SGDEA muestra en radicados anteriores).
 # Cada uso queda en la auditoría del caso.

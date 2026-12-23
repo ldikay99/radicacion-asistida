@@ -26,6 +26,7 @@ CONFIANZA_LEGIBLE = 0.6
 ALTO_PALABRA_VERTICAL = 1.5
 FRACCION_VERTICAL = 0.6
 GIRO_DE_LO_VERTICAL = 270
+ALTO_FRANJA = 0.35
 MIN_TIEMPO_S = 1.0
 PPP_DECLARADO = 200
 PSM = {"pagina": 3, "bloque": 6, "linea": 7, "palabra": 8, "disperso": 11}
@@ -85,8 +86,13 @@ class OCRTesseract:
         try:
             with os.fdopen(descriptor, "wb") as archivo:
                 archivo.write(contenido)
-            resultado = self._leer(ruta, configuracion, _restante(limite))
             tamano = _dimensiones(ruta)
+            if opciones.modo == "pagina" and opciones.buscar_giro and opciones.quiza_de_cabeza \
+                    and self._de_cabeza(ruta, configuracion, limite, tamano):
+                girado = self._leer_girado(ruta, configuracion, limite, 180)
+                if girado is not None:
+                    return girado
+            resultado = self._leer(ruta, configuracion, _restante(limite))
             dudosa = (resultado.confianza_media or 0) < CONFIANZA_PARA_GIRO or _sentido(resultado, *tamano)[0]
             if opciones.modo == "pagina" and opciones.buscar_giro and dudosa \
                     and limite - time.monotonic() >= MIN_TIEMPO_S:
@@ -105,6 +111,30 @@ class OCRTesseract:
         datos = self._ejecutor(ruta, self._idioma, configuracion, tiempo)
         ancho, alto = _dimensiones(ruta)
         return convertir(datos, ancho, alto, self.version, self._idioma)
+
+    def _de_cabeza(self, ruta: str, configuracion: str, limite: float, tamano: tuple[int, int]) -> bool:
+        """Lee en los dos sentidos una franja del centro: evita la lectura completa de una página al revés."""
+        from PIL import Image
+
+        ancho, alto = tamano
+        margen = int(alto * (1 - ALTO_FRANJA) / 2)
+        notas = []
+        try:
+            with Image.open(ruta) as imagen:
+                franja = imagen.convert("L").crop((0, margen, ancho, alto - margen))
+            franja.thumbnail((LADO_PARA_COMPARAR_GIROS, LADO_PARA_COMPARAR_GIROS))
+            for giro in (0, 180):
+                descriptor, copia = tempfile.mkstemp(suffix=".png")
+                os.close(descriptor)
+                try:
+                    franja.rotate(giro).save(copia, "PNG")
+                    notas.append(_sentido(self._leer(copia, configuracion, _restante(limite)), *franja.size)[1])
+                finally:
+                    os.unlink(copia)
+        except Exception as e:  # noqa: BLE001 - la comparación es una ayuda: sin ella se lee como viene
+            log.info("Comparación de sentidos sin resultado (%s)", type(e).__name__)
+            return False
+        return notas[1] >= max(notas[0] + MEJORA_POR_GIRO, CONFIANZA_PARA_GIRO)
 
     def _mejor_giro(self, ruta: str, configuracion: str, limite: float, actual: ResultadoOCR,
                     tamano: tuple[int, int]) -> ResultadoOCR:

@@ -213,7 +213,7 @@ campos:
     grupo: afectado
     validador: direccion
     fuentes: [formulario, institucional, documento, derivado]
-    obligatorio: [medicina_laboral]
+    # No obligatorio: SGDEA lo admite sin dato (se omite, `omitir_sin_dato` en sgdea.yaml).
     descripcion: Dirección del afectado
     consulta: dirección de residencia o notificación del afectado
     formulario: [direccion]
@@ -222,7 +222,7 @@ campos:
     grupo: afectado
     validador: correo_persona
     fuentes: [formulario, institucional, documento, derivado]
-    obligatorio: [medicina_laboral]
+    # No obligatorio: SGDEA lo admite sin dato (se omite, `omitir_sin_dato` en sgdea.yaml).
     descripcion: Correo del afectado
     consulta: correo electrónico del afectado trabajador
     formulario: [correo, email, correo_electronico]

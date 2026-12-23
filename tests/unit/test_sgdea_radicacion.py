@@ -88,11 +88,12 @@ def test_formulario_completo_con_los_27_campos_y_sus_codigos(tmp_path):
     assert resultado.adjuntos_pendientes == []
 
 
-def test_sin_genero_ni_telefono_del_afectado_se_radica_y_no_se_envian(tmp_path):
+def test_sin_contacto_ni_genero_del_afectado_se_radica_y_no_se_envian(tmp_path):
     servidor = SGDEAFalso()
-    _, resultado = _radicar(servidor, tmp_path, {"genero_afectado": None, "telefono_afectado": None})
+    _, resultado = _radicar(servidor, tmp_path, {"genero_afectado": None, "telefono_afectado": None, "correo_afectado": None,
+                                                 "direccion_afectado": None})
     campos, _ = partes(servidor.a("POST", RUTA_RADICAR)[0])
-    assert resultado.exitoso and not {"generoId", "telefonoAfectado"} & set(campos)
+    assert resultado.exitoso and not {"generoId", "telefonoAfectado", "emailAfectado", "direccionAfectado"} & set(campos)
     assert {"sin_dato_omitido:genero_afectado", "sin_dato_omitido:telefono_afectado"} <= set(resultado.observaciones)
 
 
@@ -193,7 +194,7 @@ def test_el_telefono_de_quien_envia_no_es_obligatorio_en_ningun_tramite():
     ({"tipo_documento_afectado": "PC"}, "tipo_documento_afectado"),
     ({"departamento_afectado": "27", "municipio_afectado": "27493"}, "municipio_afectado"),
     ({"tipo_evento": "otro_evento"}, "tipo_evento"),
-    ({"correo_afectado": None}, "correo_afectado"),
+    ({"correo_remitente": None}, "correo_remitente"),
 ])
 def test_nunca_envia_un_codigo_inventado(tmp_path, valores, campo):
     servidor = SGDEAFalso()

@@ -24,7 +24,7 @@ def test_27_campos_sgdea_y_auxiliares():
 
 def test_obligatoriedad_por_tipo_de_gestion():
     ml = ESQUEMA.obligatorios(TipoGestion.MEDICINA_LABORAL)
-    assert len(ml) == 20
+    assert len(ml) == 18
     assert {"fecha_dictamen", "radicado_referenciado", "constancia_ejecutoria", "numero_siniestro",
             "telefono_remitente"}.isdisjoint(ml)
     assert ESQUEMA.obligatorios(TipoGestion.PQRD) == ["documento_afectado"]

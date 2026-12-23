@@ -41,8 +41,8 @@ def test_solo_frena_lo_grave(campo, advertencia, frena):
     assert bool(acumulado.frenos) is frena and acumulado.observaciones
 
 
-def test_genero_y_telefono_del_afectado_no_se_exigen_y_el_correo_si():
+def test_los_datos_de_contacto_y_el_genero_del_afectado_no_se_exigen():
     campos = cargar_esquema().campos
     exigidos = {c for c, d in campos.items() if TipoGestion.MEDICINA_LABORAL in d.obligatorio}
-    assert not exigidos & {"genero_afectado", "telefono_afectado"}
-    assert {"correo_afectado", "correo_remitente", "tipo_evento", "documento_afectado"} <= exigidos
+    assert not exigidos & {"genero_afectado", "telefono_afectado", "correo_afectado", "direccion_afectado"}
+    assert {"correo_remitente", "tipo_evento", "documento_afectado"} <= exigidos

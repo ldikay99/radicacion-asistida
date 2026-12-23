@@ -293,3 +293,35 @@ def test_foto_de_cedula_sobre_la_mesa_o_que_llena_la_imagen_es_una_tarjeta():
 def test_pagina_de_texto_no_tiene_tarjetas():
     assert dg.cajas_de_tarjeta(_pagina()) == [] and dg.tarjetas(_png(Image.new("L", (1700, 2200), 255))) == ()
     assert diagnosticar(_pagina()).tarjetas == 0
+
+
+@pytest.mark.parametrize("cuarto, grados", [(0, 0), (0, 9), (0, -13), (90, 0), (90, 7), (270, -10)])
+def test_direccion_del_texto_reconoce_pagina_acostada_e_inclinada(cuarto, grados):
+    girada = _pagina().rotate(cuarto, expand=True).rotate(grados, expand=True, fillcolor=255)
+    d = diagnosticar(girada)
+    assert d.acostada is (cuarto % 180 == 90) and abs(d.inclinacion + grados) <= 0.5
+    filtros = preparar(_png(girada)).filtros
+    assert ("acostada" in filtros) is d.acostada and ("enderezar" in filtros) is bool(grados)
+
+
+def test_foto_de_hoja_acostada_se_recorta_y_se_gira():
+    hoja = _pagina("RGB", fondo=(245, 245, 240), tinta=(10, 10, 10)).resize((1500, 1950)).rotate(90, expand=True)
+    foto = Image.new("RGB", (2700, 2400), (70, 55, 45))
+    foto.paste(hoja, (380, 420))
+    preparada = preparar(_png(foto))
+    assert {"hoja", "acostada"} <= set(preparada.filtros)
+    recta = Image.open(io.BytesIO(preparada.imagen))
+    assert recta.height > recta.width
+
+
+def test_sombra_fuerte_sobre_casi_toda_la_hoja_no_se_toma_por_texto_claro():
+    luz = np.clip(np.linspace(1.6, 0.35, 2000, dtype=np.float32), 0.35, 1.0) ** 1.5
+    luz[600:] = np.minimum(luz[600:], 0.4)
+    sombreada = Image.fromarray((np.asarray(_pagina(), dtype=np.float32) * luz[None, :]).astype(np.uint8), "L")
+    d = diagnosticar(sombreada)
+    assert not d.invertida and "iluminacion" in d.filtros()
+
+
+def test_quiza_de_cabeza_solo_en_la_pagina_al_reves():
+    assert not diagnosticar(_pagina()).quiza_de_cabeza
+    assert diagnosticar(_pagina().rotate(180)).quiza_de_cabeza

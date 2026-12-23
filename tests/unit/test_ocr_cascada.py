@@ -101,6 +101,34 @@ def test_pagina_girada_por_el_motor_conserva_el_giro():
     assert leer_pagina(NATIVO, b"IMAGEN", "image/png", motores(OCRGuion())).giro == 0
 
 
+def test_pagina_girada_y_mal_leida_se_reintenta_ya_derecha():
+    from dataclasses import replace
+
+    ocr = OCRGuion(replace(resultado_sintetico(LEIDO, 0.6), giro=180), resultado_sintetico(LEIDO + " ", 0.9))
+    originales = []
+
+    class Anotador(Preparador):
+        def __call__(self, contenido, filtros=None):
+            originales.append(contenido)
+            return super().__call__(contenido, filtros)
+
+    pagina = leer_pagina("", b"IMAGEN", "image/png", motores(
+        ocr, preparador=Anotador(), girar=lambda contenido, giro: f"GIRADA{giro}".encode()))
+    assert originales == [b"IMAGEN", b"GIRADA180"] and not ocr.llamadas[1][1].buscar_giro
+    assert (pagina.confianza, pagina.giro, pagina.estado) == (0.9, 180, EstadoPagina.ACEPTADA)
+
+
+def test_pagina_acostada_informa_el_giro_y_pide_comparar_los_sentidos():
+    class Acostada(Preparador):
+        def __call__(self, contenido, filtros=None):
+            return Preparada(b"FILTRADA", self.d, ("acostada",))
+
+    ocr = OCRGuion(resultado_sintetico(LEIDO, 0.93))
+    d = diagnostico(acostada=True, quiza_de_cabeza=True)
+    assert leer_pagina("", b"IMAGEN", "image/png", motores(ocr, preparador=Acostada(d))).giro == 270
+    assert ocr.llamadas[0][1].quiza_de_cabeza
+
+
 def test_pagina_mixta_pasa_por_ocr_aunque_el_nativo_sea_bueno():
     ocr = OCRGuion(resultado_sintetico(NATIVO + "\n" + LEIDO, 0.9))
     pagina = leer_pagina(NATIVO, b"IMAGEN", "image/png", motores(ocr), mixta=True)

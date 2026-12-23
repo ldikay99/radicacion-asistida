@@ -9,9 +9,11 @@ from PIL import Image, ImageFilter, ImageOps
 from radicacion.p1_recepcion.ocr.preprocesamiento import (
     abrir,
     bandas_de_texto,
-    estimar_inclinacion,
+    direccion_del_texto,
+    girar,
     girar_como_motor,
     normalizar,
+    quiza_de_cabeza,
     reducir,
     umbral_otsu,
 )
@@ -28,8 +30,9 @@ TINTA_EN_BLANCO = 0.00005
 SALTO_EN_BLANCO = 10.0
 CORTE_TINTA = 153
 RUIDO_FUERTE = 15.0
-INCLINACION_MAXIMA = 15.0
 INCLINACION_MINIMA = 1.5
+RADIO_ENTORNO = 15
+BORDE_DE_HOJA = 0.04
 IMPULSIVO = 0.04
 FONDO_IRREGULAR = 0.12
 CONTRASTE_BAJO = 0.45
@@ -37,6 +40,7 @@ PAPEL_RELATIVO = 0.85
 MIN_REGLAS = 3
 TINTA_FUERA_DE_HOJA = 0.3
 SALTO_MINIMO_HOJA = 40
+RELLENO_HOJA, RELLENO_RODEADA, MESA_VISIBLE = 0.85, 0.7, 0.05
 SALTO_FONDO_CLARO = 100
 RUIDO_LEVE = 8.0
 FONDO_IRREGULAR_LEVE = 0.05
@@ -50,8 +54,8 @@ MAX_PIXELES_AMPLIAR = 9_000_000
 IMPULSIVO_LEVE = 0.01
 COLOR_LEVE = 0.005
 AMPLIACION = 1.5
-FILTROS = ("invertir", "hoja", "enderezar", "iluminacion", "sin_color", "mediana", "sin_ruido", "sin_reglas", "escala",
-           "ampliar")
+FILTROS = ("invertir", "hoja", "acostada", "enderezar", "iluminacion", "sin_color", "mediana", "sin_ruido",
+           "sin_reglas", "escala", "ampliar")
 
 Esquinas = tuple[tuple[float, float], tuple[float, float], tuple[float, float], tuple[float, float]]
 
@@ -74,6 +78,8 @@ class Diagnostico:
     renglones: int = 0
     inclinacion: float = 0.0
     tarjetas: int = 0
+    acostada: bool = False
+    quiza_de_cabeza: bool = False
 
     def filtros(self) -> tuple[str, ...]:
         pedidos = set()
@@ -81,7 +87,9 @@ class Diagnostico:
             pedidos.add("invertir")
         if self.hoja is not None:
             pedidos.update(("hoja", "iluminacion"))
-        elif abs(self.inclinacion) >= INCLINACION_MINIMA:
+        if self.acostada:
+            pedidos.add("acostada")
+        if abs(self.inclinacion) >= INCLINACION_MINIMA:
             pedidos.add("enderezar")
         if self.fondo_irregular >= FONDO_IRREGULAR or self.contraste < CONTRASTE_BAJO:
             pedidos.add("iluminacion")
@@ -137,7 +145,7 @@ def diagnosticar(imagen: Image.Image) -> Diagnostico:
     normal = np.clip(datos / np.maximum(fondo, 1.0), 0.0, 1.0)
     oscuros = datos < umbral_otsu(np.asarray(reducida))
     hoja = _hoja(reducida, normal < 0.6)
-    invertida = bool(oscuros.mean() > 0.6 and hoja is None)
+    invertida = bool(oscuros.mean() > 0.6 and hoja is None and _trazos_claros(reducida))
     if invertida:
         datos = 255.0 - datos
         fondo = _fondo(Image.fromarray(datos.astype(np.uint8), "L"))
@@ -150,17 +158,37 @@ def diagnosticar(imagen: Image.Image) -> Diagnostico:
     contraste = (p90 - float(np.percentile(datos[tinta], 10))) / 255.0 if tinta.any() else 0.0
     irregular = (p95 - p25) / max(p95, 1.0)
     factor = gris.height / reducida.height
+    texto = tinta if hoja is None else _tinta_de_la_hoja(reducida, hoja)
+    acostada, inclinacion = direccion_del_texto(texto)
+    if acostada:
+        texto = np.rot90(texto)
+    recta = texto if abs(inclinacion) < INCLINACION_MINIMA else np.asarray(
+        Image.fromarray(texto).rotate(inclinacion, expand=True))
+    renglones = np.rot90(tinta) if acostada else tinta
     return Diagnostico(
         ancho=imagen.width, alto=imagen.height, tinta=float(tinta.mean()),
         en_blanco=bool(salto < SALTO_EN_BLANCO or tinta.mean() < TINTA_EN_BLANCO),
-        invertida=invertida, altura_x=_altura_x(tinta, factor), ruido=ruido, impulsivo=_impulsivo(muestra),
+        invertida=invertida, altura_x=_altura_x(renglones, factor), ruido=ruido, impulsivo=_impulsivo(muestra),
         contraste=max(contraste, 0.0), fondo_irregular=irregular,
         color=_color(imagen, reducida.size, tinta), reglas=_reglas(tinta), hoja=hoja,
-        renglones=len(bandas_de_texto(tinta)),
-        inclinacion=0.0 if hoja is not None else estimar_inclinacion(
-            Image.fromarray((np.where(tinta, 0, 255)).astype(np.uint8), "L"), INCLINACION_MAXIMA),
-        tarjetas=len(cajas_de_tarjeta(gris)),
+        renglones=len(bandas_de_texto(renglones)),
+        inclinacion=inclinacion, tarjetas=len(cajas_de_tarjeta(gris)), acostada=acostada,
+        quiza_de_cabeza=quiza_de_cabeza(recta, acostada),
     )
+
+
+def _tinta_de_la_hoja(reducida: Image.Image, hoja: Esquinas) -> np.ndarray:
+    recta = enderezar_hoja(reducida, hoja)
+    borde = int(BORDE_DE_HOJA * min(recta.size))
+    recta = recta.crop((borde, borde, recta.width - borde, recta.height - borde))
+    datos = np.asarray(recta, dtype=np.float32)
+    return _tinta(np.clip(datos / np.maximum(_fondo(recta), 1.0), 0.0, 1.0))[0]
+
+
+def _trazos_claros(reducida: Image.Image) -> bool:
+    """El texto es más claro que lo que lo rodea; una hoja en sombra es oscura, pero sus trazos lo son más."""
+    entorno = np.asarray(reducida.filter(ImageFilter.BoxBlur(RADIO_ENTORNO)), dtype=np.float32)
+    return bool(((np.asarray(reducida, dtype=np.float32) - entorno) ** 3).mean() > 0)
 
 
 def _tinta(normal: np.ndarray) -> tuple[np.ndarray, float]:
@@ -276,7 +304,9 @@ def _hoja(reducida: Image.Image, tinta: np.ndarray) -> Esquinas | None:
     esquinas = [(xs[np.argmin(suma)], ys[np.argmin(suma)]), (xs[np.argmax(resta)], ys[np.argmax(resta)]),
                 (xs[np.argmax(suma)], ys[np.argmax(suma)]), (xs[np.argmin(resta)], ys[np.argmin(resta)])]
     area = _area(esquinas)
-    if not 0.12 * ancho * alto <= area <= 0.97 * ancho * alto or mascara.sum() < 0.85 * area:
+    rodeada = all(lado.mean() < MESA_VISIBLE for lado in lados)
+    if not 0.12 * ancho * alto <= area <= 0.97 * ancho * alto or \
+            mascara.sum() < (RELLENO_RODEADA if rodeada else RELLENO_HOJA) * area:
         return None
     return tuple((float(x) / ancho, float(y) / alto) for x, y in esquinas)  # type: ignore[return-value]
 
@@ -295,7 +325,9 @@ def aplicar(imagen: Image.Image, filtros: tuple[str, ...], d: Diagnostico) -> Im
         gris = ImageOps.invert(gris)
     if "hoja" in filtros and d.hoja is not None:
         gris = enderezar_hoja(gris, d.hoja)
-    elif "enderezar" in filtros and d.inclinacion:
+    if "acostada" in filtros:
+        gris = girar(gris, 90)
+    if "enderezar" in filtros and d.inclinacion:
         fondo = int(np.percentile(np.asarray(gris)[::4, ::4], 90))
         gris = gris.rotate(d.inclinacion, resample=Image.Resampling.BICUBIC, expand=True, fillcolor=fondo)
     if "iluminacion" in filtros:

@@ -58,7 +58,7 @@ def test_ml_completa_los_20_obligatorios_por_capas():
     kb, sid, f = preparar()
     c = campos(validar(kb, sid, sugerencia(f.id)))
     obligatorios = [x for x in c.values() if x.obligatorio]
-    assert len(obligatorios) == 20 and all(x.valor for x in obligatorios)
+    assert len(obligatorios) == 18 and all(x.valor for x in obligatorios)
     assert (c["documento_afectado"].fuente, c["documento_afectado"].valor) == ("documento", "1012345678")
     assert (c["tipo_documento_afectado"].fuente, c["tipo_documento_afectado"].valor) == ("derivado", "CC")
     assert c["nombre_afectado"].fuente == "documento"

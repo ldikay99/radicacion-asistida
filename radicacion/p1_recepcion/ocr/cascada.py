@@ -40,6 +40,7 @@ CONFIANZA_PAGINA_SEGURA = 0.90
 ACEPTADA_FRENTE_A_MEJOR = 0.9
 MARGEN_RECORTE, ALTO_MINIMO_RECORTE = 0.01, 96
 MARGEN_TABLA = 0.01
+GIRO_ACOSTADA = 270  # `diagnostico.aplicar` la gira 90° antihorarios; el giro se informa en sentido horario
 _NUMERO_DE_DOCUMENTO = re.compile(r"(?<![\d.,])(?:\d{1,3}(?:[.,]\d{3}){2,3}|\d{7,10})(?![\d.,]?\d)")
 
 
@@ -117,6 +118,7 @@ class Motores:
     preparar: Callable[..., Preparada] = diagnostico.preparar
     mosaicos: Callable[..., tuple[Mosaico, ...]] = diagnostico.mosaicos
     recortar: Callable[..., bytes] = preprocesamiento.recortar
+    girar: Callable[..., bytes] = preprocesamiento.girar_contenido
     tarjetas: Callable[..., tuple[diagnostico.Tarjeta, ...]] = diagnostico.tarjetas
     ejecutar: Callable[..., Any] = en_linea
     umbrales: Umbrales = UMBRALES
@@ -136,6 +138,7 @@ class _Lectura:
     filtros: tuple[str, ...]
     origen: Origen
     rechazo: str | None
+    giro_previo: int = 0
 
 
 class _Cascada:
@@ -149,6 +152,7 @@ class _Cascada:
         self.excedido: str | None = None
         self.mejor: _Lectura | None = None
         self.giro_buscado = False
+        self.giro_previo = 0
         self.disposiciones: list[disposicion.Disposicion] = []
 
     def restante(self) -> float:
@@ -177,17 +181,29 @@ class _Cascada:
     def leer(self, imagen: bytes, mime: str, filtros: tuple[str, ...], origen: Origen, renglones: int = 0,
              minimo_s: float = MIN_RESTANTE_S) -> _Lectura:
         opciones = OpcionesOCR(calidad_imagen=origen != Origen.OCR, clave=self.clave,
-                               tiempo_maximo_s=max(self.restante(), minimo_s), buscar_giro=not self.giro_buscado)
+                               tiempo_maximo_s=max(self.restante(), minimo_s), buscar_giro=not self.giro_buscado,
+                               quiza_de_cabeza=not self.giro_buscado and self.diagnostico is not None
+                               and self.diagnostico.quiza_de_cabeza)
         resultado = self.motores.ocr.leer_imagen(imagen, mime, opciones)
         # Las variantes salen de la misma imagen: si se lee derecha, no vale buscarles otro giro.
         self.giro_buscado = resultado.giro == 0
         rechazo = evaluar_ocr(resultado, self.motores.umbrales) or _texto_omitido(resultado, renglones)
         self.intentos.append(Intento(origen, resultado.motor, resultado.version, resultado.confianza_media, rechazo,
                                      filtros))
-        lectura = _Lectura(resultado, imagen, mime, filtros, origen, rechazo)
+        lectura = _Lectura(resultado, imagen, mime, filtros, origen, rechazo, self.giro_previo)
         if self.mejor is None or _reemplaza(lectura, self.mejor, self.motores.umbrales, estricto=False):
             self.mejor = lectura
         return lectura
+
+    def seguir_derecha(self, giro: int) -> None:
+        """Las siguientes variantes parten de la imagen ya girada: se filtran y leen como una página derecha."""
+        try:
+            self.original = self.tarea(self.motores.girar, self.original, giro)
+        except Exception as e:  # noqa: BLE001 - sin el giro no hay más variantes: queda la lectura girada
+            log.warning("Giro de la imagen fallido (%s)", type(e).__name__)
+            self.preparacion_fallida = True
+            return
+        self.mime, self.giro_buscado, self.giro_previo = "image/png", True, giro
 
     def fallo(self, error: Exception, filtros: tuple[str, ...], origen: Origen) -> None:
         self.intentos.append(Intento(origen, "", "", None, f"error:{type(error).__name__}", filtros))
@@ -259,6 +275,8 @@ def leer_pagina(texto_nativo: str, imagen: bytes | None, mime: str | None, motor
             raise
     nada_que_leer = preparada is not None and not renglones and c.mejor.rechazo == "texto_insuficiente"
     if lectura is not None and not nada_que_leer and _vale_reintentar(lectura, motores.umbrales):
+        if lectura.resultado.giro:
+            c.seguir_derecha(lectura.resultado.giro)
         _reintentar(c, c.mejor.filtros)
     pagina, mejor = _final(c, nativo)
     if motores.releer_campos and mejor.resultado.palabras:
@@ -285,8 +303,6 @@ def _vale_reintentar(lectura: _Lectura, u: Umbrales) -> bool:
     if lectura.rechazo is None or defecto_irreparable(lectura.resultado, u) is not None:
         return False
     confianza = lectura.resultado.confianza_media or 0.0
-    if lectura.resultado.giro:
-        return False  # los filtros parten de la página sin girar: repetirían la búsqueda del giro sin ganar lectura
     return not (lectura.rechazo in _RECHAZOS_DE_FORMA and confianza >= CONFIANZA_SIN_REINTENTO)
 
 
@@ -350,15 +366,19 @@ def _final(c: _Cascada, nativo: str) -> tuple[PaginaLeida, _Lectura]:
     resultado = mejor.resultado
     if mejor.rechazo is None:
         return PaginaLeida(resultado.texto, mejor.origen, EstadoPagina.ACEPTADA, resultado.confianza_media,
-                           intentos=c.intentos, giro=resultado.giro), mejor
+                           intentos=c.intentos, giro=_giro_total(mejor)), mejor
     irreparable = defecto_irreparable(resultado, u)
     baja = (irreparable is not None or mejor.rechazo not in _RECHAZOS_DE_CONFIANZA
             or (resultado.confianza_media is not None and resultado.confianza_media < u.confianza_pagina_dudosa))
     pagina = PaginaLeida(resultado.texto if resultado.texto.strip() else nativo, mejor.origen,
                          EstadoPagina.BAJA_CALIDAD if baja else EstadoPagina.ACEPTADA, resultado.confianza_media,
                          motivo=irreparable or mejor.rechazo, requiere_revision=True, intentos=c.intentos,
-                         giro=resultado.giro)
+                         giro=_giro_total(mejor))
     return pagina, mejor
+
+
+def _giro_total(lectura: _Lectura) -> int:
+    return (lectura.giro_previo + lectura.resultado.giro + (GIRO_ACOSTADA if "acostada" in lectura.filtros else 0)) % 360
 
 
 def _reemplazar(texto: str, viejo: str, nuevo: str) -> str:

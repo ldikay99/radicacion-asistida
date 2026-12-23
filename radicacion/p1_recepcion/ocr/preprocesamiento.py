@@ -284,9 +284,55 @@ def estimar_inclinacion(imagen: Image.Image, maximo: float = 5.0, paso: float = 
     return mejor if puntaje(mejor) > puntaje(0.0) * 1.01 else 0.0
 
 
+LADO_DIRECCION = 700
+INCLINACION_BUSCADA = 16.0
+VENTAJA_ACOSTADA = 1.5
+
+
+def direccion_del_texto(tinta: np.ndarray) -> tuple[bool, float]:
+    """(renglones verticales, grados antihorarios que los enderezan): el eje y el ángulo con más saltos entre franjas."""
+    puntos, largo = _puntos(tinta)
+    if not len(puntos[0]):
+        return False, 0.0
+    ejes = {False: puntos, True: (puntos[1], -puntos[0])}
+    grueso = np.arange(-INCLINACION_BUSCADA, INCLINACION_BUSCADA + 1.0)
+    notas = {(eje, float(a)): _saltos(*uv, a, largo) for eje, uv in ejes.items() for a in grueso}
+    acostada = max(n for (eje, _), n in notas.items() if eje) >= \
+        VENTAJA_ACOSTADA * max(n for (eje, _), n in notas.items() if not eje)
+    angulo = max(grueso, key=lambda a: notas[acostada, float(a)])
+    finos = {float(a): _saltos(*ejes[acostada], a, largo) for a in np.arange(angulo - 0.75, angulo + 1.0, 0.25)}
+    mejor = max(finos, key=lambda a: finos[a])
+    return acostada, mejor if finos[mejor] > 1.01 * notas[acostada, 0.0] else 0.0
+
+
+def _puntos(tinta: np.ndarray) -> tuple[tuple[np.ndarray, np.ndarray], int]:
+    factor = -(-max(tinta.shape) // LADO_DIRECCION)
+    alto, ancho = (max(lado // factor, 1) for lado in tinta.shape)
+    pequena = tinta[:alto * factor, :ancho * factor].reshape(alto, -1, ancho, factor).mean(axis=(1, 3)) \
+        if factor > 1 and min(tinta.shape) >= factor else tinta
+    y, x = np.nonzero(pequena > 0.25)
+    return (x - pequena.shape[1] / 2, y - pequena.shape[0] / 2), int(np.hypot(*pequena.shape)) + 3
+
+
+def _saltos(u: np.ndarray, v: np.ndarray, angulo: float, largo: int) -> float:
+    radianes = np.deg2rad(angulo)
+    franja = (v * np.cos(radianes) - u * np.sin(radianes) + largo / 2).astype(np.int32)
+    return float((np.abs(np.diff(np.bincount(franja, minlength=largo).astype(np.float64))) ** 1.5).sum())
+
+
+def quiza_de_cabeza(tinta: np.ndarray, acostada: bool) -> bool:
+    """Los renglones no muestran con claridad cuál lado es el de arriba (tras un cuarto de giro) o señalan el contrario."""
+    sentido = _sentido(bandas_de_texto(tinta), VOTOS_CUARTO, MIN_VOTOS_CUARTO)
+    return sentido <= 0 if acostada else sentido < 0
+
+
 def girar_como_motor(imagen: Image.Image, giro: int) -> Image.Image:
     """La imagen como la leyó el motor tras girarla `giro` grados (orientación detectada por el motor)."""
     return imagen.rotate(-giro, expand=True) if giro % 360 else imagen
+
+
+def girar_contenido(contenido: bytes, giro: int) -> bytes:
+    return a_png(girar_como_motor(normalizar(abrir(contenido)), giro))
 
 
 def recortar(contenido: bytes, caja: tuple[float, float, float, float], margen: float = 0.01,

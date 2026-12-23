@@ -283,3 +283,29 @@ def test_tesseract_pocas_palabras_en_columnas_no_giran_una_pagina_derecha():
         return _datos_tesseract([("xx", 20, 1)])
 
     assert OCRTesseract(ejecutor=ejecutor, version="5").leer_imagen(_imagen_con_marca(), "image/png").giro == 0
+
+
+@pytest.mark.parametrize("derecha, reves, giro, lecturas", [(30, 92, 180, 3), (92, 30, 0, 3)])
+def test_tesseract_compara_una_franja_antes_de_leer_una_pagina_quiza_de_cabeza(derecha, reves, giro, lecturas):
+    leidas = []
+
+    def ejecutor(ruta, *a):
+        leidas.append(_giro_de(ruta))
+        return _datos_tesseract([("Paciente", reves if leidas[-1] == 180 else derecha, 1)] * 6)
+
+    r = OCRTesseract(ejecutor=ejecutor, version="5").leer_imagen(_imagen_para_franja(), "image/png",
+                                                                 OpcionesOCR(quiza_de_cabeza=True))
+    assert r.giro == giro and len(leidas) == lecturas
+
+
+def _imagen_para_franja() -> bytes:
+    """Más ancha que alta y con la mitad izquierda negra: la franja del centro conserva la marca."""
+    import io
+
+    from PIL import Image
+
+    im = Image.new("L", (60, 40), 255)
+    im.paste(0, (0, 0, 20, 40))
+    salida = io.BytesIO()
+    im.save(salida, "PNG")
+    return salida.getvalue()

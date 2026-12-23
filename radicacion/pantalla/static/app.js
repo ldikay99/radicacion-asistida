@@ -68,11 +68,11 @@ function indicadores(c) {
   const p = (c.resultado && c.resultado.presentacion) || {}, q = p.porcentajes, l = p.lectura || {}, d = p.datos || {};
   if (!q) return "";
   const uno = (v, nombre, detalle) => `<div class="indicador">${anillo(v, nombre, "", metas(c).caso)}<div><b>${nombre}</b><span class="nota">${detalle}</span></div></div>`;
-  const mini = (v, nombre, detalle) => `<span class="indicador__mini" title="${esc(detalle)}">${nombre} <b>${v == null ? "—" : pct(v)}</b></span>`;
-  const solo = ((c.resultado || {}).decision || {}).ruta === "automatica";
-  return `<div class="indicadores indicadores--uno">
-    ${uno(q.caso, "Seguridad del caso", q.caso == null ? "Falta completar datos" : `${solo ? "Se puede radicar solo" : "Lo revisa una persona"} · mínimo ${pct(q.umbral)}`)}
-    <div class="indicador__detalle">${mini(q.datos, "Datos listos", `${Math.max(0, d.total - d.atencion)} de ${d.total}`)}${mini(q.tramite, "Trámite", iaDePrueba(c) ? "Prueba" : "Seguridad de la IA")}${mini(q.lectura, "Lectura", !l.paginas ? "Solo el mensaje" : `Mensaje y ${pags(l.paginas)}`)}</div></div>`;
+  return `<div class="indicadores">
+    ${uno(q.datos, "Datos listos", `${Math.max(0, d.total - d.atencion)} de ${d.total}`)}
+    ${uno(q.tramite, "Trámite y tipo de solicitud", iaDePrueba(c) ? "Prueba" : "Seguridad de la IA")}
+    ${uno(q.lectura, "Lectura", !l.paginas ? "Solo el mensaje" : `${pags(l.paginas)}${l.imagen ? `, ${l.imagen} ${l.imagen === 1 ? "escaneada" : "escaneadas"}` : ""}`)}
+    ${uno(q.caso, "Seguridad del caso", q.caso == null ? "Falta completar datos" : `Meta ${pct(q.umbral)}`)}</div>`;
 }
 function iaDePrueba(c) { return !!(c && c.resultado && c.resultado.ia && c.resultado.ia.real === false); }
 function pags(n) { return plural(n, "pág.", "págs."); }
@@ -376,7 +376,7 @@ function pintarPasos(id, vista) {
       <button class="paso ${i === actual ? "paso--activo" : ""} ${i < actual && listo ? "paso--hecho" : ""}" ${i > 0 && !listo ? "disabled" : ""}
         ${i === actual ? 'aria-current="step"' : ""} ${al("click", "ir", `#/caso/${id}/${clave}`)}><b>${i < actual && listo ? icono("check") : i + 1}</b>${nombre}</button>`).join("") + `</div>
     ${listo && r && permite("casos.procesar") ? `<button class="boton boton--secundario boton--chico pasos__reprocesar" ${al("click", "procesar", c.caso, ESTE, c.id)} title="${esc(cuandoProceso(c))}. Vuelve a leer y analizar el correo">${icono("reloj")}Reprocesar</button>
-    <button class="boton boton--secundario boton--chico pasos__docs ${vista === "analisis" ? "pasos__docs--alado" : ""}" ${al("click", "abrirVisor", id)}>${icono("clip")}Documentos (${documentosDe(c).length})</button>` : ""}`;
+    <button class="boton boton--secundario boton--chico pasos__docs" ${al("click", "abrirVisor", id)}>${icono("clip")}Documentos (${documentosDe(c).length})</button>` : ""}`;
 }
 
 function cuandoProceso(x) {
@@ -954,6 +954,7 @@ function docsPagina(id, paso) {
   if (d.paginas[k]) moverDocs(id, { pagina: d.paginas[k].numero }, false);
 }
 function docsModo(id, modo) { moverDocs(id, { modo }, false); }
+function docsLupa(id) { const v = vistaDocs(id); docsZoom(id, v.zoom > 1 ? 1 - v.zoom : 1); }
 function docsZoom(id, paso) { const v = vistaDocs(id); moverDocs(id, { zoom: Math.max(1, Math.min(3, Math.round((v.zoom + paso) * 4) / 4)) }, false); }
 function docsQuitar(id) { marcarSeleccion(null); moverDocs(id, { dato: null, marcas: null }); }
 function docsVolver(id) {
@@ -1061,7 +1062,7 @@ function pintarDocs(raiz, id) {
     if (lado) lado.innerHTML = "";
   } else if (conImagen && modo === "pagina") {
     if (hoja.dataset.clave !== clave || !hoja.querySelector("img")) {
-      hoja.innerHTML = `<div class="hoja"><div class="hoja__lienzo"><img ${img(`/api/corridas/${id}/imagen/${p.imagen}`)} alt="Página ${p.numero} de ${esc(d.nombre)}"></div></div>`;
+      hoja.innerHTML = `<div class="hoja"><div class="hoja__lienzo"><img ${img(`/api/corridas/${id}/imagen/${p.imagen}`)} alt="Página ${p.numero} de ${esc(d.nombre)}" ${amplio ? al("click", "docsLupa", id) : al("click", "abrirVisor", id, d.id, p.numero)}></div></div>`;
     }
     const lienzo = hoja.querySelector(".hoja__lienzo");
     lienzo.style.width = `${v.zoom * 100}%`;
@@ -1704,10 +1705,21 @@ function pintarPaginaVivo() {
       ${m.seguir || m.fin ? "" : `<button class="boton boton--primario boton--chico" ${al("click", "seguirVivo")}>Seguir el avance</button>`}</div></div>
     ${d.nombre.includes(" > ") ? `<p class="nota">Dentro de ${esc(d.nombre.split(" > ").slice(0, -1).join(" > "))}</p>` : ""}
     <div class="lector__meta">${v.ia && !m.fin ? `<span class="metodo metodo--ocr">${icono("chispa")}La IA revisa ${mensaje ? "el mensaje" : "esta página"}</span>` : leyendo ? `<span class="metodo metodo--ocr">${icono("lupa")}Leyendo esta página</span>` : p.imagen ? `<span class="metodo metodo--ocr">${icono("lupa")}Escaneada</span>` : `<span class="metodo">${icono("documento")}Texto</span>`}${p.imagen && p.calidad != null ? `<span class="porciento ${p.calidad < .9 ? "porciento--bajo" : ""}">Lectura ${pct(p.calidad)}</span>` : ""}</div>
-    <div class="lector__cuerpo ${mensaje ? "lector__cuerpo--solo" : ""}"><div class="escaner ${leyendo ? "escaner--leyendo" : ""}" ${mensaje ? "hidden" : ""}><img ${mensaje ? 'hidden src="data:,"' : img(`/api/corridas/${vivo.id}/pagina?documento=${encodeURIComponent(v.doc)}&numero=${encodeURIComponent(v.pagina)}`)} alt="Página ${esc(v.pagina)} de ${esc(d.nombre)}"><div class="hoja-tabla" hidden>${mensaje || leyendo ? "" : tablaHoja(p.texto)}</div></div>
+    <div class="lector__cuerpo ${mensaje ? "lector__cuerpo--solo" : ""}"><div class="escaner ${leyendo ? "escaner--leyendo" : ""}" ${mensaje ? "hidden" : ""}><img ${mensaje ? 'hidden src="data:,"' : img(`/api/corridas/${vivo.id}/pagina?documento=${encodeURIComponent(v.doc)}&numero=${encodeURIComponent(v.pagina)}`)} alt="Página ${esc(v.pagina)} de ${esc(d.nombre)}" ${al("click", "ampliarVivo", ESTE)}><div class="hoja-tabla" hidden>${mensaje || leyendo ? "" : tablaHoja(p.texto)}</div></div>
       <div class="texto-leido texto-leido--lector">${leyendo ? '<span class="cargando">Leyendo el texto de la página</span>' : esc(p.texto) || '<span class="vacio">La página no tiene texto</span>'}</div></div>`;
   const imagen = caja.querySelector(".escaner img");
   imagen.onerror = () => sinImagenVivo(imagen);
+}
+function ampliarVivo(imagen) {
+  const visor = document.getElementById("visor");
+  visor.hidden = false;
+  document.body.classList.add("con-visor");
+  visor.innerHTML = `<div class="visor__caja" role="dialog" aria-modal="true" aria-label="${esc(imagen.alt)}"><div class="visor__vivo"><div class="docs__cabeza"><h2>${esc(imagen.alt)}</h2><button class="boton boton--primario boton--chico docs__cerrar" ${al("click", "cerrarVisor")}>${icono("cruz")}Cerrar</button></div><div class="hoja"></div></div></div>`;
+  const hoja = imagen.cloneNode();
+  hoja.removeAttribute("data-al-click");
+  visor.querySelector(".hoja").append(hoja);
+  visor.onclick = e => { if (e.target === visor) cerrarVisor(); };
+  visor.querySelector(".docs__cerrar").focus();
 }
 function tablaHoja(texto) {
   const lineas = (texto || "").split("\n").filter(l => l.trim());
@@ -2226,8 +2238,8 @@ window.addEventListener("resize", () => elegirUbicar());
 new MutationObserver(() => { if (elegirAbierto && !elegirAbierto.boton.isConnected) elegirUbicar(); }).observe(document.body, { childList: true, subtree: true });
 
 const ACCIONES = {
-  click: { abrirAjustes, abrirCuerpo, abrirVisor, accionBuzon, alternarGuardados, avanzarRepaso, cargarDespues, cerrarModal, cerrarRepaso, cerrarVisor, confirmarCierre,
-    confirmarLiberar, confirmarRadicar, copiar, docsAbrir, docsAlDato, docsIrHallado, docsModo, docsPagina, docsQuitar, docsVolver, docsZoom, elegirAbrir,
+  click: { abrirAjustes, abrirCuerpo, abrirVisor, accionBuzon, alternarGuardados, ampliarVivo, avanzarRepaso, cargarDespues, cerrarModal, cerrarRepaso, cerrarVisor, confirmarCierre,
+    confirmarLiberar, confirmarRadicar, copiar, docsAbrir, docsAlDato, docsIrHallado, docsLupa, docsModo, docsPagina, docsQuitar, docsVolver, docsZoom, elegirAbrir,
     enviarCaso, fijarVivo, guardarAjustes, guardarCampo, iniciar, ir, irADato, irSinTerminar, masBuzon, mostrarPaginaLector, moverAjuste, moverVivo, procesar, quitarBuzon,
     reintentarConsulta, reintentarLista, repasar, seguirVivo, seleccionar, tocarLlave, verBandeja, verCita, verProcesados },
   input: { buscarBuzon, docsBuscar, elegirFiltrar },

@@ -126,16 +126,14 @@ class Servicio:
                  almacenamiento: Almacenamiento | None = None, flujo: Any = None) -> None:
         local = cfg.ambiente == "local"
         self.claves = cfg.servicio_claves
-        if not self.claves and not local:
-            raise ServicioMalConfigurado("RAD_SERVICIO_CLAVES es obligatoria fuera del ambiente local")
         if any(not _HUELLA.fullmatch(h) for h in self.claves.values()):
             raise ServicioMalConfigurado("RAD_SERVICIO_CLAVES lleva el sha256 de cada clave, no la clave")
-        if set(cfg.servicio_permisos) - set(self.claves) or \
+        if self.claves and set(cfg.servicio_permisos) - set(self.claves) or \
                 any(set(p) - set(PERMISOS) for p in cfg.servicio_permisos.values()):
             raise ServicioMalConfigurado(f"RAD_SERVICIO_PERMISOS: cada sistema de RAD_SERVICIO_CLAVES con permisos "
                                          f"de {', '.join(PERMISOS)}")
         self.permisos = {n: frozenset(cfg.servicio_permisos.get(n, PERMISOS_POR_DEFECTO)) for n in self.claves}
-        if set(cfg.servicio_personas) - set(self.claves) or any(
+        if self.claves and set(cfg.servicio_personas) - set(self.claves) or any(
                 not p or any(not _PERSONA.fullmatch(x) for x in p) for p in cfg.servicio_personas.values()):
             raise ServicioMalConfigurado("RAD_SERVICIO_PERSONAS: cada sistema de RAD_SERVICIO_CLAVES con al menos una "
                                          "persona de hasta 120 letras, dígitos o . @ + - _")

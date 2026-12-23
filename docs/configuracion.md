@@ -134,7 +134,7 @@ Validación al arrancar, fuera de `local`:
 | `RAD_VERIFICACION_VIGENCIA_DIAS` | No | `30` | Vigencia de una respuesta en caché; mínimo 1 | `30` |
 | `RAD_VERIFICACION_IP_SALIDA` | No | Se obtiene de `api.ipify.org` | IP pública fija de salida, que pide `registraduria` | `203.0.113.10` |
 | `DATOS_GOV_CO_APP_TOKEN` | No | — | **Secreto.** Token de aplicación de datos.gov.co; sin él, el servicio limita por IP | Secret Manager |
-| `RAD_SERVICIO_CLAVES` | Servicio | `{}` | JSON: sistema que llama → sha256 de su clave (64 hexadecimales en minúscula) | `{"gestor":"<sha256>"}` |
+| `RAD_SERVICIO_CLAVES` | No | `{}`: no se pide clave | JSON: sistema que llama → sha256 de su clave (64 hexadecimales en minúscula) | `{"gestor":"<sha256>"}` |
 | `RAD_SERVICIO_PERMISOS` | No | `{}`: cada sistema solo `solicitudes` | JSON: sistema de `RAD_SERVICIO_CLAVES` → lista de permisos: `solicitudes`, `casos.leer`, `casos.procesar`, `casos.cerrar`, `casos.radicar`, `interruptores` ([permisos](servicio.md#claves-y-permisos)). Un sistema o permiso desconocido impide arrancar | `{"bandeja":["casos.leer","casos.procesar"]}` |
 | `RAD_SERVICIO_PERSONAS` | No | `{}`: cada sistema declara la persona | JSON: sistema de `RAD_SERVICIO_CLAVES` → personas que pueden usar esa clave en `X-Persona` (sin distinguir mayúsculas). Con otra persona la operación responde `403`. Una clave por persona la hace personal. Un sistema desconocido o una lista vacía impide arrancar | `{"bandeja":["ana.perez","luis.gomez"]}` |
 | `RAD_SERVICIO_SALTOS_PROXY` | No | `1` | Proxies de confianza delante del servicio: el origen de una petición es la dirección que agregó el último de ellos a `X-Forwarded-For`. `1` en Cloud Run; `2` con un balanceador delante; `0` sin proxy. De 0 a 5 | `1` |

@@ -21,6 +21,7 @@ _PREFIJO_LUGAR = re.compile(r"(?:municipio|mpio|ciudad|corregimiento|inspeccion 
                             r"|centro poblado|distrito especial|distrito) (?:de|del) ")
 _PREFIJO_DPTO = re.compile(r"(?:departamento|depto|dpto|dep) (?:de |del )?")
 _SANTORAL = re.compile(r"(?:san|santa|santo|santiago|villa)\b")
+_ARTICULO_INICIAL = re.compile(r"(?:la|el|los|las) ")
 _ARTICULO = re.compile(r" (?:del|de la|de los|de las) ")
 
 
@@ -149,7 +150,7 @@ def validar_departamento(valor: str) -> Resultado:
             else rechazo("codigo_desconocido", codigo)
     if not normalizar_nombre(texto):
         return rechazo("vacio")
-    codigo = _codigo_departamento(texto)
+    codigo = _codigo_departamento(texto) or _departamento_del_municipio(texto)
     return ok(codigo, nombre=d.departamentos[codigo]) if codigo else revision("departamento_no_reconocido", texto)
 
 
@@ -168,6 +169,11 @@ def _codigo_departamento(texto: str) -> str | None:
     return None
 
 
+def _departamento_del_municipio(texto: str) -> str | None:
+    codigos = _cargar().mpios_por_nombre.get(normalizar_nombre(texto), [])
+    return codigos[0][:2] if len(codigos) == 1 else None
+
+
 def validar_municipio(valor: str, departamento: str | None = None) -> Resultado:
     """Código de 5 dígitos o nombre ('Medellín', 'Cali - Valle', 'Rionegro (Antioquia)', un corregimiento o una localidad)."""
     texto = valor.strip()
@@ -182,7 +188,7 @@ def validar_municipio(valor: str, departamento: str | None = None) -> Resultado:
         departamento = partes.pop()
     if not partes:
         return rechazo("vacio")
-    dpto = validar_departamento(departamento).normalizado if departamento else None
+    dpto = _codigo_departamento(departamento) or _departamento_del_municipio(departamento) if departamento else None
     texto = ", ".join(partes)
     hallados = [_codigos(c, dpto) for c in (texto, *(reversed(partes) if len(partes) > 1 else ()))]
     hallados = [c for c in hallados if c]
@@ -205,7 +211,7 @@ def _partes(texto: str) -> list[str]:
 def _codigos(texto: str, dpto: str | None) -> list[str]:
     d = _cargar()
     clave = normalizar_nombre(texto)
-    for variante in (clave, _PREFIJO_LUGAR.sub("", clave, count=1)):
+    for variante in (clave, _PREFIJO_LUGAR.sub("", clave, count=1), _ARTICULO_INICIAL.sub("", clave, count=1)):
         if variante and (codigos := _buscar(variante, dpto)):
             return codigos
     palabras = clave.split()

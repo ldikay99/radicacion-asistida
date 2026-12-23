@@ -305,6 +305,14 @@ def test_municipios(valor, departamento, codigo):
     assert r.valido and r.normalizado == codigo, r
 
 
+def test_ciudad_escrita_como_departamento_y_nombre_con_articulo():
+    assert validar("departamento", "CALI").normalizado == "76"
+    assert validar_municipio("CALI", "CALI").normalizado == "76001"
+    assert validar_municipio("LA URIBE", "50").normalizado == "50370"
+    for texto in ("Lannes", "Rionegro"):
+        assert not validar("departamento", texto).valido or validar("departamento", texto).severidad == "revision"
+
+
 def test_municipio_homonimo_o_de_otro_departamento_va_a_revision():
     assert validar_municipio("Córdoba").motivo == "municipio_homonimo"
     assert validar_municipio("05001", "11").motivo == "municipio_de_otro_departamento"

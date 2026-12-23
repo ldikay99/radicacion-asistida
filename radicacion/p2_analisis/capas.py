@@ -278,6 +278,7 @@ class ConfianzaFuentes:
     # Medidos contra SGDEA: lo registrado antes acierta menos que lo escrito en la solicitud.
     contacto_registrado: float = 0.7
     departamento_registrado: float = 0.85
+    entidad_sin_registro: float = 0.7
     revision: float = 0.6
     aviso: float = 0.85
     no_confirmado: float = 0.6
@@ -1959,6 +1960,8 @@ class Resolutor:
             if campo == f"documento_{rol}" and consulta and not consulta.confirma and not no_encontrada_empresa \
                     and consulta.encontrado:
                 confianza = min(confianza, self._cf.no_confirmado)
+            if campo == f"documento_{rol}" and no_encontrada_empresa and not consulta.confirma and not consulta.verificada:
+                confianza = min(confianza, self._cf.entidad_sin_registro)
         if eleccion.advertencias:
             confianza = min(confianza, *(self._cf.aviso if a in _AVISOS else self._cf.revision
                                          for a in eleccion.advertencias))

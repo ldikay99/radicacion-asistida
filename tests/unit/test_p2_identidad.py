@@ -507,15 +507,15 @@ def test_remitente_persona_no_encontrado_queda_a_la_vista():
     assert "fuente:remitente_no_encontrado" in validar(kb, sid, s).observaciones
 
 
-def test_empresa_no_encontrada_no_limita_su_documento():
-    """Los empleadores no están en la fuente de empresas: el NIT no se castiga; el contacto queda pendiente."""
+def test_empresa_no_encontrada_baja_su_documento_sin_marcarlo_dudoso():
+    """Los empleadores no están en la fuente de empresas: el NIT queda al 70 % y no se radica solo."""
     texto = "Empresa remitente Empleador Sintético S.A.S., NIT 900.123.456-8, " + CITA
     kb, sid, f = preparar([texto])
     s = sugerencia(f.id, cita=CITA, datos=[dato("nit_remitente", "900.123.456-8", f.id, "NIT 900.123.456-8")])
     r = validar(kb, sid, s)
     c = campos(r)
     assert "fuente:empresa_no_encontrada" in r.observaciones
-    assert c["documento_remitente"].confianza > 0.6 and "direccion_remitente" in r.datos_pendientes
+    assert c["documento_remitente"].confianza == 0.7 and "direccion_remitente" in r.datos_pendientes
 
 
 def test_tipo_ninguno_en_medicina_laboral_es_motivo_explicito():

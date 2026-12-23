@@ -229,12 +229,13 @@ def entorno(tmp: Path, modo: str = "normal", umbral: float = 0.9, respuesta_fija
     return Entorno(kb, ia, sgdea, formulario, auditoria, p2, conciliacion, conciliador, config)
 
 
-TEXTO_ML_CONTROVERSIA = (
+TEXTO_ML_SIN_CORREO = (
     "Asunto: controversia contra el dictamen de calificación\n"
     "Presento controversia y apelación frente al dictamen de la junta regional de calificación.\n"
     "Afectada Laura Sintética Uno, con cédula 1012345678, siniestro 501234563.\n"
     "Empresa remitente Empresa Sintética A S.A.S., NIT 860.069.804-2, medicina laboral."
 )
+TEXTO_ML_CONTROVERSIA = TEXTO_ML_SIN_CORREO + " Correo notificaciones@empresa-sintetica-a.example"
 TEXTO_TUTELA = (
     "Juzgado Tercero Laboral. Acción de tutela, afectada Marta Sintética Dos, accionante con cédula 52123456 contra la "
     "aseguradora accionado.\n"

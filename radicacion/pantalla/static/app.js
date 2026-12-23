@@ -70,7 +70,7 @@ function indicadores(c) {
   const uno = (v, nombre, detalle) => `<div class="indicador">${anillo(v, nombre, "", metas(c).caso)}<div><b>${nombre}</b><span class="nota">${detalle}</span></div></div>`;
   return `<div class="indicadores">
     ${uno(q.datos, "Datos listos", `${Math.max(0, d.total - d.atencion)} de ${d.total}`)}
-    ${uno(q.tramite, "Trámite y tipo de solicitud", iaDePrueba(c) ? "Prueba" : "Seguridad de la IA")}
+    ${uno(q.tramite, "Trámite y tipo de solicitud", iaDePrueba(c) ? "Prueba" : "Lo que declara la IA")}
     ${uno(q.lectura, "Lectura", !l.paginas ? "Solo el mensaje" : `${pags(l.paginas)}${l.imagen ? `, ${l.imagen} ${l.imagen === 1 ? "escaneada" : "escaneadas"}` : ""}`)}
     ${uno(q.caso, "Seguridad del caso", q.caso == null ? "Falta completar datos" : `Meta ${pct(q.umbral)}`)}</div>`;
 }
@@ -1396,7 +1396,7 @@ function vistaAnalisis(c) {
   const frases = ((t && t.evidencias) || []).map((e, j) => `<button type="button" class="frase" data-boton="clasificacion-${j}" ${al("click", "seleccionar", id, `clasificacion-${j}`)} title="${esc(e.cita)}">
       ${icono("comillas")}<span class="frase__texto">${esc(e.cita.replace(/\s+/g, " "))}</span><span class="frase__lugar">${e.ubicacion ? esc(["cuerpo", "campos"].includes(e.ubicacion.documento) ? "Correo" : e.ubicacion.nombre) : "Sin ubicar"}</span></button>`).join("");
   const titulo = iaDePrueba(c) ? "Trámite (prueba)" : p.no_corresponde && p.tramite !== "Medicina Laboral" ? "Por qué parece no ser de Medicina Laboral" : "Por qué este trámite y tipo de solicitud";
-  const porque = `<section class="tarjeta porque"><div class="tarjeta__cabeza"><h2>${icono("chispa")}${titulo}</h2>${t && t.confianza != null ? `<span class="porciento ${t.confianza < metas(c).caso ? "porciento--bajo" : ""}" title="Seguridad de la IA">${pct(t.confianza)}</span>` : ""}</div>
+  const porque = `<section class="tarjeta porque"><div class="tarjeta__cabeza"><h2>${icono("chispa")}${titulo}</h2>${t && t.confianza != null ? `<span class="porciento ${t.confianza < metas(c).caso ? "porciento--bajo" : ""}" title="Lo que declara la IA">${pct(t.confianza)}</span>` : ""}</div>
       ${rz.explicacion ? `<p>${esc(rz.explicacion)}</p>` : ""}
       ${frases ? `<div class="frases">${frases}</div>` : `<div class="aviso aviso--aviso">${icono("alerta")}<span>Sin frase que lo respalde: confirme el trámite.</span></div>`}
       ${duda ? `<div class="aviso aviso--aviso">${icono("alerta")}<span>${esc(limpio(duda))}</span></div>` : ""}</section>`;

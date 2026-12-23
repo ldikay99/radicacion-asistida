@@ -352,12 +352,17 @@ def test_los_porcentajes_del_caso_salen_siempre_y_el_total_solo_cuando_se_puede_
                   _campo("telefono_remitente"), _campo("direccion_afectado", "Calle 1", fuente="institucional", metodo="fuente"))
     a["tipo"]["confianza"] = 0.95
     paginas = [{"calidad": None, "fragmentos": [1]}, {"calidad": 0.8, "fragmentos": [1]}, {"calidad": None, "fragmentos": []}]
-    r = {"analisis": a, "documentos": {"anx": {"paginas": paginas}},
+    blanca = [{"codigo": "pagina_en_blanco", "veces": 1}]
+    r = {"analisis": a, "documentos": {"cuerpo": {"paginas": paginas[:1]}, "anx": {"paginas": paginas, "avisos": blanca}},
          "decision": {"confianza": 0.0, "umbral": 0.9, "incompleto": {"titulo": "x"}}}
     datos = presentacion.resumen_datos(a)
     assert presentacion.porcentajes(r, datos) == {"datos": 0.75, "tramite": 0.95, "lectura": 0.9, "caso": None, "umbral": 0.9, "minimo": 0.9}
     r["decision"] = {"confianza": 0.6, "umbral": 0.9, "incompleto": None}
     assert presentacion.porcentajes(r, datos)["caso"] == 0.6
+    r["documentos"]["anx"]["avisos"] = []
+    assert presentacion.porcentajes(r, datos)["lectura"] == 0.6
+    r["documentos"]["roto"] = {"paginas": [], "lectura": {"nivel": "alerta"}}
+    assert presentacion.porcentajes(r, datos)["lectura"] == 0.45
     vacio = {"total": 0, "atencion": 0}
     assert presentacion.porcentajes({"analisis": {}, "documentos": {}, "decision": None}, vacio)["datos"] is None
     assert presentacion.resumen_caso({"analisis": a, "decision": r["decision"]})["listos"] == 0.75

@@ -321,8 +321,9 @@ def _porcentajes(caso: Caso, paginas: list, parametros: Parametros) -> dict[str,
     aplican = [c for c in (v.campos if v else []) if c.obligatorio or c.valor]
     pendientes = set(v.datos_pendientes) if v else set()
     listos = [c for c in aplican if c.valor and not c.advertencias and c.campo not in pendientes]
-    calidades = [1.0 if p.origen_texto == "nativo" else p.confianza_lectura for p in paginas
-                 if p.estado != "vacia" and (p.origen_texto == "nativo" or p.confianza_lectura is not None)]
+    calidades = [0.0 if p.estado in ("vacia", "sin_leer") else 1.0 if p.origen_texto == "nativo" else p.confianza_lectura
+                 for p in paginas if p.motivo != "en_blanco"
+                 and (p.estado in ("vacia", "sin_leer") or p.origen_texto == "nativo" or p.confianza_lectura is not None)]
     return {"datos": round(len(listos) / len(aplican), 3) if aplican else None,
             "tramite": s.confianza if s else None,
             "lectura": round(sum(calidades) / len(calidades), 3) if calidades else None,

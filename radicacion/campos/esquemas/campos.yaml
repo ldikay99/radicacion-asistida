@@ -221,6 +221,7 @@ campos:
     sgdea: emailAfectado
     grupo: afectado
     validador: correo_persona
+    # El registrado antes solo se toma si está escrito en la solicitud.
     fuentes: [formulario, institucional, documento, derivado]
     # No obligatorio: SGDEA lo admite sin dato (se omite, `omitir_sin_dato` en sgdea.yaml).
     descripcion: Correo del afectado

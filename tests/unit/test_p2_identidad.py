@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import pytest
-from p2_apoyo import TEXTO_ML_CONTROVERSIA, dato_p1, fragmento
+from p2_apoyo import TEXTO_ML_CONTROVERSIA, TEXTO_ML_SIN_CORREO, dato_p1, fragmento
 from test_p2_validacion import FUENTE, campos, dato, preparar, sugerencia, validar
 
 from radicacion.campos.contacto import es_dominio_publico, mismo_dominio, validar_telefono
@@ -115,7 +115,7 @@ def test_nit_de_la_empresa_que_envia_desde_su_dominio_se_identifica():
     _con_remitente(kb, sid, "radicacion@empresa-sintetica-a.example")
     r = validar(kb, sid, sugerencia(f.id))
     assert not any(o.startswith("discrepancia_nit") for o in r.observaciones), r.observaciones
-    assert r.confianza_ajustada == 0.9354
+    assert r.confianza_ajustada == 0.9212
 
 
 def _sin_nombre_remitente(f):
@@ -123,7 +123,7 @@ def _sin_nombre_remitente(f):
 
 
 def test_nit_sin_razon_social_desde_otro_dominio_es_discrepancia():
-    kb, sid, f = preparar()
+    kb, sid, f = preparar([TEXTO_ML_SIN_CORREO])
     _con_remitente(kb, sid, "juridica@otra-empresa-sintetica.example")
     r = validar(kb, sid, sugerencia(f.id, datos=_sin_nombre_remitente(f)))
     c = campos(r)
@@ -322,7 +322,7 @@ def test_calidad_de_tercero_citada_mal_pero_derivada_por_la_regla_no_castiga():
     r = validar(kb, sid, sugerencia(f.id, datos=datos))
     assert "ia:valor_no_esta_en_cita:tipo_remitente" in r.observaciones
     assert campos(r)["tipo_remitente"].valor == "tercero" and campos(r)["tipo_remitente"].fuente == "derivado"
-    assert r.confianza_ajustada == 0.9333 and "tipo_remitente" not in r.datos_pendientes
+    assert r.confianza_ajustada == 0.9178 and "tipo_remitente" not in r.datos_pendientes
 
 
 def test_calidad_citada_mal_con_otro_valor_si_castiga():
@@ -393,7 +393,7 @@ def test_carta_con_la_cedula_de_quien_firma_por_la_empresa_sigue_automatica():
     s = sugerencia(f.id)
     r = validar(kb, sid, s, p1=p1)
     assert not any(o.startswith("discrepancia") for o in r.observaciones), r.observaciones
-    assert r.confianza_ajustada == 0.9333 and _motivos(r, s) == []
+    assert r.confianza_ajustada == 0.9178 and _motivos(r, s) == []
 
 
 def test_numero_a_un_digito_que_la_fuente_identifica_como_otra_persona_se_ignora(fuente):
@@ -540,7 +540,7 @@ def test_con_umbral_bajo_las_defensas_igual_van_a_revision(fuente):
     s = sugerencia(kb.fragmentos(sid)[0].id, cita=CITA,
                    datos=[dato("documento_afectado", "1012345678", kb.fragmentos(sid)[0].id, "cédula 1012345678")])
     casos.append((validar(kb, sid, s, p1=p1), s, "discrepancia_documento"))
-    kb, sid, f = preparar()
+    kb, sid, f = preparar([TEXTO_ML_SIN_CORREO])
     _con_remitente(kb, sid, "juridica@otra-empresa-sintetica.example")
     s = sugerencia(f.id, datos=_sin_nombre_remitente(f))
     casos.append((validar(kb, sid, s), s, "discrepancia_nit"))

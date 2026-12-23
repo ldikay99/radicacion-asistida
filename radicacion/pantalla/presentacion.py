@@ -536,12 +536,31 @@ def lectura(resultado: dict) -> dict:
 
 def porcentajes(r: dict, datos: dict) -> dict:
     d, tipo = r.get("decision") or {}, (r.get("analisis") or {}).get("tipo") or {}
-    calidades = [1.0 if p.get("calidad") is None else p["calidad"] for doc in (r.get("documentos") or {}).values()
-                 for p in doc.get("paginas") or [] if p.get("fragmentos")]
+    calidades = _calidades(r.get("documentos") or {})
     return {"datos": _listos(datos), "tramite": tipo.get("confianza"),
             "lectura": round(sum(calidades) / len(calidades), 3) if calidades else None,
             "caso": None if d.get("incompleto") else d.get("confianza"), "umbral": d.get("umbral"),
             "minimo": d.get("minimo", d.get("umbral"))}
+
+
+def _calidades(documentos: dict) -> list[float]:
+    """Una por página de los anexos; la que no se pudo leer vale 0. Sin anexos, la del mensaje."""
+    anexos = [d for k, d in documentos.items() if k not in ("cuerpo", "campos")]
+    salida = []
+    for d in anexos:
+        paginas = d.get("paginas") or []
+        salida += [1.0 if p.get("calidad") is None else p["calidad"] for p in paginas if p.get("fragmentos")]
+        if d.get("dentro_de"):
+            continue
+        blancas = sum(a.get("veces") or 1 for a in d.get("avisos") or [] if a.get("codigo") == "pagina_en_blanco")
+        sin_texto = sum(not p.get("fragmentos") for p in paginas)
+        if paginas:
+            salida += [0.0] * max(0, sin_texto - blancas)
+        elif (d.get("lectura") or {}).get("nivel") not in ("ok", None):
+            salida.append(0.0)
+    if anexos:
+        return salida
+    return [1.0 for d in documentos.values() if any(p.get("fragmentos") for p in d.get("paginas") or [])]
 
 
 def _listos(datos: dict) -> float | None:

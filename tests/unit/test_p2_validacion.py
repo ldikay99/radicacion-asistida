@@ -50,7 +50,7 @@ def campos(r):
 def test_sugerencia_correcta_conserva_confianza_y_corrige_evidencia():
     kb, sid, f = preparar()
     r = validar(kb, sid, sugerencia(f.id))
-    assert r.valido and r.confianza_ajustada == 0.9333 and not r.datos_pendientes, r.observaciones
+    assert r.valido and r.confianza_ajustada == 0.9178 and not r.datos_pendientes, r.observaciones
     del_documento = [d for d in r.datos_verificados if d.metodo == "ia"]
     assert del_documento and all(d.verificado and d.evidencia.documento_nombre == "cuerpo" for d in del_documento)
 
@@ -126,7 +126,7 @@ def test_formulario_tiene_prioridad_y_la_fuente_solo_completa():
     c = campos(validar(kb, sid, s))
     assert (c["documento_afectado"].fuente, c["documento_afectado"].valor) == ("formulario", "80999888")
     assert (c["telefono_afectado"].fuente, c["telefono_afectado"].valor) == ("formulario", "3005550199")
-    assert (c["direccion_afectado"].fuente, c["correo_afectado"].fuente) == ("institucional", "institucional")
+    assert (c["direccion_afectado"].fuente, c["correo_afectado"].valor) == ("institucional", None)
     assert c["genero_afectado"].valor == "HOMBRE"
     assert c["documento_afectado"].evidencia.cita == "numero_documento: 80.999.888"
 

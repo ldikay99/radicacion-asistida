@@ -66,12 +66,13 @@ _CONFIRMADAS = frozenset({"institucional", "formulario", "canal"})
 _RECHAZOS_SIEMPRE_TOPE = frozenset({"fragmento_de_otra_solicitud", "cita_inexistente", "fragmento_inexistente"})
 OBS_CITA_RECHAZADA = "cita_rechazada"
 OBS_AFECTADO_SIN_DOCUMENTO = "afectado_sin_documento"
-# Se avisan y bajan la seguridad del caso, pero no impiden que se radique solo. El correo no está: ahí llega la respuesta.
+# No impiden que se radique solo y pesan una cuarta parte en la seguridad del caso, que mide la identidad y el trámite.
+# El correo no está: ahí llega la respuesta.
 AVISAN_SIN_FRENAR = frozenset({
     "pais_remitente", "departamento_remitente", "municipio_remitente", "direccion_remitente", "telefono_remitente",
     "pais_afectado", "departamento_afectado", "municipio_afectado", "direccion_afectado", "telefono_afectado",
     "genero_afectado", "radicado_referenciado", "nit_remitente", "nit_junta", "fecha_nacimiento_afectado"})
-PESO_DE_AVISO = 0.25
+PESO_DE_CONTACTO = 0.25
 _AVISOS_SIN_FRENO = frozenset({"evento_sin_siniestro_confirmado"})
 # Ponen en duda quién es la persona o la entidad: frenan en cualquier campo.
 _DE_IDENTIDAD = frozenset({
@@ -169,7 +170,7 @@ class Validador:
         self._revision(resolucion.campos, acc)
         self._requeridos(tipo, resolucion.campos, e.lectura_completa, acc)
         cuentan = [c for c in resolucion.campos if c.obligatorio or (c.valor and self._se_envia(c.campo))]
-        pesos = [PESO_DE_AVISO if c.valor and c.advertencias and _solo_avisa(c) else 1.0 for c in cuentan]
+        pesos = [PESO_DE_CONTACTO if c.valor and _solo_avisa(c) else 1.0 for c in cuentan]
         confianza = sum(c.confianza * p for c, p in zip(cuentan, pesos, strict=True)) / sum(pesos) if cuentan else 0.0
         decisivos = [c.confianza for c in cuentan if not (c.valor and _solo_avisa(c))]
         log.info("validacion solicitud=%s confianza=%.2f pendientes=%d observaciones=%s",
@@ -525,13 +526,13 @@ class Validador:
                 if fragmento is not None:
                     ev = ev.model_copy(update={"fragmento_id": fragmento.id, "documento_nombre": fragmento.documento_nombre,
                                                "pagina": fragmento.pagina})
-            evidencias.append(ev)
             if fragmento is None:
                 acc.rechazos += 1
                 acc.hallazgo(f"ia:{motivo}:clasificacion", self._topes.cita_rechazada)
                 self._marcar_sospechoso(self._kb.obtener_fragmento(ev.fragmento_id, sid), acc, sid)
                 continue
             self._marcar_sospechoso(fragmento, acc)
+            evidencias.append(ev)
             validas.append(ev.cita)
         return evidencias, validas
 

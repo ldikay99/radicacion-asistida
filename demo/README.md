@@ -80,9 +80,9 @@ Nada se procesa hasta que se pide, salvo con **Proceso automático** o `--precal
 | Porcentaje | Qué mide |
 |---|---|
 | Datos listos | Datos con valor y respaldo, sobre los que aplican al caso. Es el de la bandeja |
-| Confianza en el trámite | La de la IA al clasificar |
-| Calidad de la lectura | Promedio de las páginas con texto; el texto digital cuenta completo |
-| Confianza del caso | La que se compara con el mínimo para radicar sin revisión. Se calcula cuando no falta ningún dato |
+| Trámite y tipo de solicitud | La que declara la IA al clasificar |
+| Lectura | Promedio de las páginas de los anexos; el texto digital cuenta completo y lo que no se pudo leer, 0 |
+| Seguridad del caso | La que se compara con el mínimo para radicar sin revisión. El contacto y la ubicación pesan una cuarta parte. Se calcula cuando no falta ningún dato |
 
 Cada dato lleva además el suyo. El avance del proceso reparte 70 % a la lectura, 25 % a la IA y 5 % a la comprobación, y nunca retrocede.
 

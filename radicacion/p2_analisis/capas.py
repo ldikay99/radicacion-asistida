@@ -275,7 +275,9 @@ class ConfianzaFuentes:
     genero_por_nombre: float = 0.8
     confirmado_institucional: float = 0.95
     registro_publico: float = 0.95
-    contacto_registrado: float = 0.9
+    # Medidos contra SGDEA: lo registrado antes acierta menos que lo escrito en la solicitud.
+    contacto_registrado: float = 0.7
+    departamento_registrado: float = 0.85
     revision: float = 0.6
     aviso: float = 0.85
     no_confirmado: float = 0.6
@@ -683,7 +685,7 @@ class Resolutor:
             if uso.con_dato >= _RADICADOS_PARA_COSTUMBRE and uso.veces >= _COSTUMBRE_FIRME * uso.con_dato:
                 campo = f"{uso.dato}_{rol}"
                 opcion = Opcion(uso.valor, INSTITUCIONAL, INSTITUCIONAL,
-                                evidencia_sistema(FRAGMENTO_INSTITUCIONAL, uso.valor), self._registrada(campo))
+                                evidencia_sistema(FRAGMENTO_INSTITUCIONAL, uso.valor), self._registrada(campo, uso.valor))
                 self._agregar(campo, opcion)
                 self._hallazgos.append((f"contacto_habitual_de_la_entidad:{uso.dato}", None))
                 campos.append((campo, opcion))
@@ -1282,10 +1284,12 @@ class Resolutor:
             elif habitual is not None:
                 elegido = self._por_costumbre(canal, *habitual)
             else:
-                elegido = (self._correo_citado(lambda c: mismo_dominio(c, registro) is True)
+                citado = None if self._correo_escrito(str(registro)) else \
+                    self._correo_citado(lambda c: mismo_dominio(c, registro) is True)
+                elegido = (citado
                            or Opcion(str(registro), INSTITUCIONAL, INSTITUCIONAL,
                                      evidencia_sistema(FRAGMENTO_INSTITUCIONAL, str(registro)),
-                                     self._registrada("correo_remitente")))
+                                     self._registrada("correo_remitente", str(registro))))
             if canal is not None and elegido is not canal and not de_la_entidad:
                 self._hallazgos.append(("correo_del_canal_es_de_un_tercero", None))
                 # El buzón es el que usa la entidad y el correo registrado es de otra organización: lo elige una persona.
@@ -1343,7 +1347,7 @@ class Resolutor:
     def _por_costumbre(self, canal: Opcion | None, correo: str, veces: int, total: int) -> Opcion:
         buzon = canal.valor.strip().lower() if canal is not None else None
         elegido = Opcion(correo, INSTITUCIONAL, INSTITUCIONAL, evidencia_sistema(FRAGMENTO_INSTITUCIONAL, correo),
-                         self._registrada("correo_remitente"))
+                         self._registrada("correo_remitente", correo))
         self._hallazgos.append(("correo_habitual_de_la_entidad", None))
         if veces < _COSTUMBRE_FIRME * total:
             elegido = replace(elegido, advertencia="varios_correos_registrados")
@@ -1829,7 +1833,12 @@ class Resolutor:
         if valor.lower() in self._correos_con_nombre:
             return
         if not confirmado and not self._contacto_repetido(campo, eleccion):
-            eleccion.advertencias.append("contacto_solo_en_la_solicitud")
+            registrado = self._correo_persona.get("afectado") if campo == "correo_afectado" else None
+            if registrado and registrado.lower() != valor.lower():
+                self._opciones_revision[campo] = [valor, registrado]
+                eleccion.advertencias.append("contacto_distinto_al_registrado")
+            else:
+                eleccion.advertencias.append("contacto_solo_en_la_solicitud")
 
     def _contacto_distinto(self, campo: str, eleccion: _Eleccion, otras: list[tuple[Opcion, Resultado]]) -> None:
         """La solicitud trae un teléfono o un correo y la fuente tiene otro: puede haber cambiado o ser de otro uso."""
@@ -1986,7 +1995,7 @@ class Resolutor:
                 igual = _comparable(d.validador, resultado) == _comparable(d.validador, eleccion.resultado)
             if igual:
                 return opcion.evidencia
-        return None
+        return self._correo_escrito(eleccion.opcion.valor) if dato == "correo" else None
 
     def _opciones_de(self, campo: str, eleccion: _Eleccion) -> list[str]:
         if campo in self._opciones_revision:
@@ -2020,12 +2029,25 @@ class Resolutor:
             self._elegidos.pop(campo, None)
 
     def _agregar_institucional(self, campo: str, valor: str) -> None:
+        if campo == "correo_afectado" and self._correo_escrito(valor) is None:
+            return
         self._agregar(campo, Opcion(str(valor), INSTITUCIONAL, INSTITUCIONAL,
-                                    evidencia_sistema(FRAGMENTO_INSTITUCIONAL, str(valor)), self._registrada(campo)))
+                                    evidencia_sistema(FRAGMENTO_INSTITUCIONAL, str(valor)), self._registrada(campo, valor)))
 
-    def _registrada(self, campo: str) -> float:
+    def _correo_escrito(self, correo: str) -> Evidencia | None:
+        patron = re.compile(rf"(?<![\w.+-]){re.escape(correo.strip())}(?![\w-]|\.\w)", re.IGNORECASE)
+        for f in self._fragmentos:
+            if m := patron.search(f.texto):
+                return Evidencia(fragmento_id=f.id, documento_nombre=f.documento_nombre, pagina=f.pagina, cita=m.group(0))
+        return None
+
+    def _registrada(self, campo: str, valor: str) -> float:
         """Teléfono, correo y dirección registrados envejecen: la solicitud puede traer unos más recientes."""
         dato = campo.rpartition("_")[0]
+        if dato == "correo" and self._correo_escrito(valor):
+            return self._cf.documento_ia
+        if dato == "departamento":
+            return self._cf.departamento_registrado
         return self._cf.contacto_registrado if dato in _CONTACTO_QUE_CAMBIA else self._cf.institucional
 
     def _agregar_registro(self, campo: str, valor: str) -> None:

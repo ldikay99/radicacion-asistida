@@ -274,6 +274,7 @@ def _con_freno(motor, monkeypatch) -> threading.Event:
 
 
 def test_cada_caso_avanza_por_su_lado_y_el_fondo_no_frena_a_las_personas(tmp_path, monkeypatch):
+    monkeypatch.setenv("RAD_CASOS_A_LA_VEZ", "4")
     motor = Motor(tmp_path / "t")
     ids = list(motor.casos)[:5]
     libre = _con_freno(motor, monkeypatch)

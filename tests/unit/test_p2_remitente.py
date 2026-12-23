@@ -659,7 +659,7 @@ def test_membrete_con_otra_direccion_y_otro_telefono_quedan_como_opciones_sin_ba
     assert c["direccion_remitente"].opciones == ["Carrera 7 # 71-21 Piso 5", "Carrera 15 # 90-10"]
     assert c["telefono_remitente"].opciones == ["6015550201", "6015559999"]
     assert "fuente:contacto_distinto:direccion_remitente" in r.observaciones
-    assert c["direccion_remitente"].confianza >= 0.9 and not c["direccion_remitente"].advertencias
+    assert c["direccion_remitente"].confianza == 0.7 and not c["direccion_remitente"].advertencias
 
 
 def test_direccion_registrada_escrita_de_otra_forma_no_es_distinta_y_lleva_la_cita_del_documento():

@@ -1,6 +1,7 @@
 """Validación: alucinación."""
 from __future__ import annotations
 
+import pytest
 from datetime import date
 
 from p2_apoyo import CATALOGO, KBMemoria, TEXTO_ML_CONTROVERSIA, dato_p1, registrar
@@ -328,47 +329,6 @@ def test_fuente_institucional_siniestro_que_no_corresponde():
     assert "fuente:siniestro_no_corresponde" in r.observaciones and r.frenos
 
 
-def test_sin_siniestro_escrito_se_propone_el_unico_registrado_por_confirmar():
-    kb, sid, f = preparar(["Afectada Marta Sintética Dos, cédula 52123456, controversia del dictamen junta regional"])
-    s = sugerencia(f.id, datos=[dato("documento_afectado", "52123456", f.id, "cédula 52123456"),
-                                dato("nombre_afectado", "Marta Sintética Dos", f.id, "Afectada Marta Sintética Dos")],
-                   cita="controversia del dictamen junta regional")
-    c = campos(validar(kb, sid, s))
-    assert (c["numero_siniestro"].valor, c["numero_siniestro"].fuente) == ("502345670", "institucional")
-    assert "siniestro_unico_registrado" in c["numero_siniestro"].advertencias
-    assert c["numero_siniestro"].confianza <= 0.6
-    assert (c["tipo_evento"].valor, c["tipo_evento"].fuente) == ("enfermedad", "institucional")
-    assert c["tipo_evento"].confianza <= 0.6
-
-
-def test_un_evento_sugerido_por_el_historial_nunca_se_radica_solo_aunque_se_bajen_los_porcentajes():
-    from radicacion.p2_analisis.confianza import motivos_radicador
-    from radicacion.parametros import Parametros, ParametrosFijos
-
-    kb, sid, f = preparar(["Afectada Marta Sintética Dos, cédula 52123456, controversia del dictamen junta regional"])
-    s = sugerencia(f.id, datos=[dato("documento_afectado", "52123456", f.id, "cédula 52123456"),
-                                dato("nombre_afectado", "Marta Sintética Dos", f.id, "Afectada Marta Sintética Dos")],
-                   cita="controversia del dictamen junta regional")
-    r = validar(kb, sid, s)
-    assert "revision:tipo_evento:siniestro_unico_registrado" in r.frenos
-    minimos = Parametros(ParametrosFijos({"umbral_confianza": 0.5, "minimo_dato": 0.5}))
-    assert "hallazgos_por_revisar" in motivos_radicador(r, s, minimos)
-
-
-def test_siniestro_registrado_no_se_propone_si_el_evento_citado_es_otro_o_la_identidad_no_se_confirma():
-    kb, sid, f = preparar(["Afectada Marta Sintética Dos, cédula 52123456, accidente de trabajo, controversia junta regional"])
-    s = sugerencia(f.id, datos=[dato("documento_afectado", "52123456", f.id, "cédula 52123456"),
-                                dato("nombre_afectado", "Marta Sintética Dos", f.id, "Afectada Marta Sintética Dos"),
-                                dato("tipo_evento", "accidente", f.id, "accidente de trabajo")],
-                   cita="controversia junta regional")
-    assert campos(validar(kb, sid, s))["numero_siniestro"].valor is None
-    kb, sid, f = preparar(["Afectada Rosa Pérez Ejemplo, cédula 52123456, controversia del dictamen junta regional"])
-    s = sugerencia(f.id, datos=[dato("documento_afectado", "52123456", f.id, "cédula 52123456"),
-                                dato("nombre_afectado", "Rosa Pérez Ejemplo", f.id, "Afectada Rosa Pérez Ejemplo")],
-                   cita="controversia del dictamen junta regional")
-    assert campos(validar(kb, sid, s))["numero_siniestro"].valor is None
-
-
 class FuenteConVariosSiniestros:
     def __init__(self, *siniestros):
         self._siniestros = siniestros
@@ -384,24 +344,20 @@ class FuenteConVariosSiniestros:
         return [SiniestroInstitucional(numero=n, documento_afectado=documento, tipo_evento=t) for n, t in self._siniestros]
 
 
-def test_con_varios_siniestros_registrados_se_propone_el_mas_reciente_del_evento_citado_y_se_dan_las_opciones():
+@pytest.mark.parametrize("registrados", [
+    [("502345670", "enfermedad")],
+    [("402345671", "accidente"), ("502345670", "enfermedad"), ("312345678", "accidente")]])
+def test_sin_siniestro_en_la_solicitud_no_se_propone_ninguno_ni_su_evento(registrados):
+    """Los registros comprueban lo que trae la solicitud; no llenan lo que no trae."""
     kb, sid, f = preparar(["Afectada Marta Sintética Dos, cédula 52123456, controversia del dictamen junta regional"])
     datos = [dato("documento_afectado", "52123456", f.id, "cédula 52123456"),
              dato("nombre_afectado", "Marta Sintética Dos", f.id, "Afectada Marta Sintética Dos")]
-    varios = FuenteConVariosSiniestros(("402345671", "accidente"), ("502345670", "enfermedad"), ("312345678", "accidente"))
-    c = campos(validar(kb, sid, sugerencia(f.id, datos=datos, cita="controversia del dictamen junta regional"),
-                       fuente=varios))
-    assert (c["numero_siniestro"].valor, c["numero_siniestro"].fuente) == ("502345670", "institucional")
-    assert "siniestro_mas_reciente_registrado" in c["numero_siniestro"].advertencias
-    assert c["numero_siniestro"].opciones == ["502345670", "402345671", "312345678"]
-    assert c["numero_siniestro"].confianza <= 0.6 and c["tipo_evento"].valor == "enfermedad"
-    kb, sid, f = preparar(["Afectada Marta Sintética Dos, cédula 52123456, accidente de trabajo, controversia junta regional"])
-    datos = [dato("documento_afectado", "52123456", f.id, "cédula 52123456"),
-             dato("nombre_afectado", "Marta Sintética Dos", f.id, "Afectada Marta Sintética Dos"),
-             dato("tipo_evento", "accidente", f.id, "accidente de trabajo")]
-    c = campos(validar(kb, sid, sugerencia(f.id, datos=datos, cita="controversia junta regional"), fuente=varios))
-    assert c["numero_siniestro"].valor == "402345671" and c["numero_siniestro"].opciones == ["402345671", "312345678"]
-    assert (c["tipo_evento"].valor, c["tipo_evento"].fuente) == ("accidente", "documento")
+    r = validar(kb, sid, sugerencia(f.id, datos=datos, cita="controversia del dictamen junta regional"),
+                fuente=FuenteConVariosSiniestros(*registrados))
+    c = campos(r)
+    assert c["numero_siniestro"].valor is None and not c["numero_siniestro"].opciones
+    assert c["tipo_evento"].valor is None
+    assert not any("numero_siniestro" in x for x in r.frenos)
 
 
 class FuenteCaida:

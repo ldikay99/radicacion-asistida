@@ -136,6 +136,10 @@ ADVERTENCIAS = {
     "nombre_incompleto_registro_publico": "Incompleto frente al registro público",
     "nombre_no_coincide_registro_publico": "Distinto al registro público",
     "no_registrado_registro_publico": "No está en el registro público",
+    "evento_contradictorio": "Habla de un accidente y de una enfermedad: elija",
+    "evento_de_origen_comun": "Solo dice que es de origen común: confírmelo",
+    "evento_por_el_diagnostico": "Deducido del diagnóstico: confírmelo",
+    "evento_solo_mencionado": "Se menciona sin fecha ni origen: confírmelo",
     "evento_sin_siniestro_confirmado": "Sin siniestro que lo confirme",
     "discrepancia_documento": "La solicitud trae varios valores",
     "discrepancia_formulario": "Distinto al formulario web",
@@ -163,8 +167,6 @@ ADVERTENCIAS = {
     "remitente_registrado_como_afectado": "Se usa el documento del afectado",
     "remitente_sin_documento": "Quien envía no da documento",
     "siniestro_con_varios_tipos_de_evento": "El siniestro tiene varios tipos: elija",
-    "siniestro_unico_registrado": "Sugerido: no está en la solicitud",
-    "siniestro_mas_reciente_registrado": "Sugerido entre varios: elija",
     "correo_de_otra_persona": "Lleva el nombre de otra persona: confírmelo",
 }
 REGLAS = {

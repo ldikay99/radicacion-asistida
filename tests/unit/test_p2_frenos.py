@@ -274,9 +274,9 @@ def _evento(cita: str, con_siniestro: bool = False, valor: str = "accidente"):
 
 
 def test_tipo_de_evento_del_texto_sin_siniestro_confirmado_va_a_revision_con_opciones():
-    for cita in ("Diagnóstico S62.3 de la mano derecha", "Origen: accidente de trabajo"):
+    for cita, confianza in (("Diagnóstico S62.3 de la mano derecha", 0.6), ("Origen: accidente de trabajo", 0.85)):
         c = _evento(cita)
-        assert (c.valor, c.fuente) == ("accidente", "documento") and c.confianza == 0.85, cita
+        assert (c.valor, c.fuente) == ("accidente", "documento") and c.confianza == confianza, cita
         assert "evento_sin_siniestro_confirmado" in c.advertencias and c.opciones == ["accidente", "enfermedad"]
 
 

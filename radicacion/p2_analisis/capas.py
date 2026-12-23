@@ -81,6 +81,14 @@ from radicacion.p2_analisis.fuentes import (
     SiniestroInstitucional,
     UsoCorreo,
 )
+from radicacion.p2_analisis.evento import (
+    COMUN,
+    ENFERMEDAD,
+    LABORAL,
+    clase_de_cita,
+    enfermedad_comun_en_textos,
+    evento_en_textos,
+)
 from radicacion.p2_analisis.genero import TRATO, genero_en_textos
 from radicacion.p2_analisis.lugares import lugar_junto, municipios_de
 from radicacion.p2_analisis.repeticiones import Repeticiones, documentos, posiciones_de_direccion
@@ -125,7 +133,14 @@ CORREO_NO_REGISTRADO = "correo_distinto_del_registrado"
 _COPIADO_DEL_AFECTADO = "copiado_del_afectado"
 GENERO_CONTRADICTORIO = "genero_contradictorio"
 _GENERO_POR_NOMBRE = "genero_por_el_nombre"
+EVENTO_CONTRADICTORIO = "evento_contradictorio"
+EVENTO_DE_ORIGEN_COMUN = "evento_de_origen_comun"
+EVENTO_POR_DIAGNOSTICO = "evento_por_el_diagnostico"
+EVENTO_SOLO_MENCIONADO = "evento_solo_mencionado"
+_VARIOS_TIPOS = "siniestro_con_varios_tipos_de_evento"
 _EN_DOS_LINEAS = "nombre_en_dos_lineas"
+# Registrado igual para el mismo documento: la lectura borrosa o el largo del número ya no lo ponen en duda.
+_RESUELTA_AL_CONFIRMAR = {"nombre_afectado": "lectura_dudosa", "numero_siniestro": "formato_no_confirmado"}
 _ROLES_DE_TERCERO = frozenset({"apoderado", "familiar"})
 _LECTURA_SENSIBLE = frozenset({"documento", "nit", "siniestro", "radicado", "radicado_judicial", "fecha"})
 _ADVERTENCIA_NOMBRE = {CERCANO: "nombre_difiere_institucional", PARCIAL: "nombre_incompleto_institucional",
@@ -445,7 +460,7 @@ class Resolutor:
         self._identificar("afectado")
         self._remitente()
         self._otra_persona_con_mas_respaldo()
-        self._siniestro_registrado(tipo)
+        self._evento_de_la_solicitud()
         self._correo_del_remitente()
         self._correo_con_su_nombre("afectado")
         for rol in _ROLES:
@@ -797,45 +812,78 @@ class Resolutor:
                 self._advertir("numero_siniestro", "siniestro_no_corresponde_al_afectado")
             return False
         self._confirmados.add("numero_siniestro")
+        self._elegidos.pop("numero_siniestro", None)
         if propio.tipo_evento:
             self._agregar_institucional("tipo_evento", propio.tipo_evento)
             tipos = list(dict.fromkeys([propio.tipo_evento, *propio.tipos_evento]))
             if len(tipos) > 1:
-                self._advertir("tipo_evento", "siniestro_con_varios_tipos_de_evento")
+                self._advertir("tipo_evento", _VARIOS_TIPOS)
                 self._opciones_revision["tipo_evento"] = tipos
         return True
 
-    def _siniestro_registrado(self, tipo: TipoGestion) -> None:
-        # solo donde el evento es obligatorio: sin siniestro citado ese caso ya va al radicador, no se frena uno automático
-        if self._ops.get("numero_siniestro") or INSTITUCIONAL not in self._esquema.campos["numero_siniestro"].fuentes \
-                or tipo not in self._esquema.campos["tipo_evento"].obligatorio:
+    def _evento_de_la_solicitud(self) -> None:
+        campo = "tipo_evento"
+        primera, nombre = self._primera("documento_afectado"), self._nombre_solicitud("afectado", None)
+        documento = primera.valor if primera else None
+        previas = self._ops.get(campo, [])
+        hallados = evento_en_textos(self._repeticiones.fragmentos, nombre, documento, self._en_el_mensaje)
+        por_clase: dict[str, list[tuple[str, Opcion]]] = {}
+        for o in previas:
+            valor = validar(campo, o.valor).normalizado if o.fuente == DOCUMENTO else None
+            clase = clase_de_cita(o.evidencia.cita)
+            if valor and not (o.metodo == "regla" and clase == LABORAL):
+                por_clase.setdefault(clase, []).append((valor, o))
+        leidos = por_clase.pop(LABORAL, [])
+        debiles = [par for pares in por_clase.values() for par in pares]
+        tipos = list(dict.fromkeys([h.tipo for h in hallados] + [t for t, _ in leidos]))
+        opciones = [o for _, o in leidos]
+        for h in hallados:
+            evidencia = Evidencia(fragmento_id=h.fragmento.id, documento_nombre=h.fragmento.documento_nombre,
+                                  pagina=h.fragmento.pagina, cita=h.cita)
+            # Una lectura borrosa no convierte «accidente» en «enfermedad»; una marca de casilla sí puede confundirse.
+            opciones.append(Opcion(h.tipo, DOCUMENTO, "regla", evidencia, self._cf.documento_regla,
+                                   dudosa=h.marcado and h.fragmento.requiere_revision, leida=leida(h.fragmento)))
+        registradas = [o for o in previas if o.fuente == INSTITUCIONAL]
+        varios = _VARIOS_TIPOS in self._advertencias.get(campo, [])
+        if registradas and not varios:
+            firmes = {h.tipo for h in hallados if h.firme} | {t for t, _ in leidos}
+            propio = registradas[0].valor
+            # El siniestro citado y del afectado dice cuál de los eventos mencionados es el de la solicitud.
+            opciones = [o for o in opciones if o.valor == propio] or [o for o in opciones if firmes]
+            self._ops[campo] = [*registradas, *opciones[:1]]
+            self._elegidos.pop(campo, None)
             return
-        afectado = self._elegir("documento_afectado")
-        consulta = self._consultas.get("afectado")
-        if afectado is None or afectado.advertencias or consulta is None or not consulta.confirma:
+        aviso = None
+        if not tipos and debiles:
+            opciones = [debiles[0][1]]
+            aviso = EVENTO_DE_ORIGEN_COMUN if clase_de_cita(opciones[0].evidencia.cita) == COMUN else EVENTO_POR_DIAGNOSTICO
+        elif len(tipos) == 1 and not leidos:
+            otros = [t for t, _ in debiles]
+            if enfermedad_comun_en_textos(self._repeticiones.fragmentos, nombre, documento):
+                otros.append(ENFERMEDAD)
+            if any(t != tipos[0] for t in otros):
+                tipos = list(dict.fromkeys([*tipos, *otros]))
+            elif not any(h.firme for h in hallados):
+                aviso = EVENTO_SOLO_MENCIONADO
+        if len(tipos) > 1:
+            aviso = EVENTO_CONTRADICTORIO
+            self._opciones_revision[campo] = tipos
+            opciones = [o for o in opciones if validar(campo, o.valor).normalizado == tipos[0]]
+        if varios and (aviso or not opciones):
+            self._ops[campo] = registradas
             return
-        numero = separar_tipo(afectado.resultado.normalizado or afectado.opcion.valor)[1]
-        exito, siniestros = self._consultar(lambda: self._fuente.siniestros(numero))
-        if not exito or not siniestros:
-            return
-        citados = {validar("tipo_evento", o.valor).normalizado for o in self._ops.get("tipo_evento", [])
-                   if o.fuente in (DOCUMENTO, FORMULARIO)} - {None}
-        propios = {solo_digitos(s.numero): s for s in siniestros if solo_digitos(s.numero)}
-        # si la solicitud cita un evento, solo sirven los siniestros de ese evento; si no queda ninguno, puede ser nuevo
-        candidatos = sorted((s for s in propios.values() if not citados or citados & set(_tipos_evento(s))),
-                            key=lambda s: (len(solo_digitos(s.numero)), solo_digitos(s.numero)), reverse=True)
-        if not candidatos:
-            return
-        elegido = candidatos[0]
-        aviso = "siniestro_unico_registrado" if len(propios) == 1 else "siniestro_mas_reciente_registrado"
-        self._agregar_institucional("numero_siniestro", elegido.numero)
-        self._advertir("numero_siniestro", aviso)
-        if len(candidatos) > 1:
-            self._opciones_revision["numero_siniestro"] = [s.numero for s in candidatos]
-        tipos = _tipos_evento(elegido)
-        if len(tipos) == 1 and not citados:
-            self._agregar_institucional("tipo_evento", tipos[0])
-            self._advertir("tipo_evento", aviso)
+        if varios:
+            self._advertencias[campo] = [a for a in self._advertencias[campo] if a != _VARIOS_TIPOS]
+            self._opciones_revision.pop(campo, None)
+        self._ops[campo] = [replace(o, dudosa=o.dudosa and o.metodo == "regla", advertencia=aviso or o.advertencia)
+                            for o in opciones[:1]]
+        self._elegidos.pop(campo, None)
+
+    def _en_el_mensaje(self, fragmento: Fragmento, posicion: int) -> bool:
+        if fragmento.tipo_documento != TipoDocumento.CUERPO:
+            return False
+        corte = self._citado_desde.get(fragmento.id)
+        return corte is None or posicion < corte
 
     def _no_identificada(self, rol: str) -> None:
         self._hallazgos.append((f"fuente:identidad_no_confirmada:{rol}", self._topes.identidad_no_confirmada))
@@ -1675,6 +1723,9 @@ class Resolutor:
                 self._confirmados.add(campo)
             else:
                 eleccion.advertencias.append(_ADVERTENCIA_NOMBRE[contraste])
+        sobra = _RESUELTA_AL_CONFIRMAR.get(campo) if campo in self._confirmados else None
+        if sobra in eleccion.advertencias:
+            eleccion.advertencias.remove(sobra)
         if opcion.advertencia and campo not in self._confirmados:
             eleccion.advertencias.append(opcion.advertencia)
         if d.validador == "tipo_evento" and opcion.fuente == DOCUMENTO and "numero_siniestro" not in self._confirmados:
@@ -2065,10 +2116,6 @@ def _mencion(razon_social: str, fragmentos: list[Fragmento], corta: bool = False
 def _palabras_nombre_omitidas() -> frozenset[str]:
     from radicacion.campos.personas import _palabras
     return _palabras()["formas_societarias"] | _palabras()["particulas"]
-
-
-def _tipos_evento(siniestro: SiniestroInstitucional) -> list[str]:
-    return list(dict.fromkeys(t for t in (siniestro.tipo_evento, *siniestro.tipos_evento) if t))
 
 
 def _validacion(resultado: Resultado | None) -> ValidacionCampo | None:

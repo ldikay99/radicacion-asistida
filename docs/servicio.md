@@ -142,7 +142,7 @@ El flujo las pide cada `RAD_PENDIENTES_INTERVALO_S`; `reintentar` las pide ya. C
 | `solicitud_id`, `referencia`, `canal`, `recibido_en`, `asunto`, `estado`, `estado_desde`, `origen_decision` | El caso |
 | `tipo_gestion`, `subtipo`, `confianza_ia`, `confianza_ajustada`, `sugerencia_ia` | Clasificación |
 | `campos` | Cada dato con su valor, origen (`fuente`, `metodo`), documento, página y cita, validación, advertencias, confianza y opciones |
-| `porcentajes` | `datos` (datos listos sobre los que aplican), `tramite` (confianza que declara la IA al clasificar), `lectura` (calidad media de las páginas de los anexos; el texto digital cuenta completo y la página que no se pudo leer, 0), `caso` (confianza del caso; vacía mientras falte un dato) y `umbral` |
+| `porcentajes` | `datos` (datos listos sobre los que aplican), `tramite` (confianza de la IA al clasificar, comparada con quién califica y con casos parecidos), `lectura` (calidad media de las páginas de los anexos; el texto digital cuenta completo y la página que no se pudo leer, 0), `caso` (confianza del caso; vacía mientras falte un dato) y `umbral` |
 | `analisis` | Tipo, subtipo, confianza, justificación, discrepancias y evidencias de la IA |
 | `motivos_revision`, `datos_pendientes`, `observaciones`, `campos_senalados`, `advertencias` | Por qué va a revisión y qué falta |
 | `radicacion`, `cierre`, `conciliacion`, `propuesta` | Lo que pasó con el gestor documental, el cierre sin radicar, el radicado final y la propuesta de una reclasificación |

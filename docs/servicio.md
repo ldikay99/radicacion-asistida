@@ -11,11 +11,11 @@ Un solo proceso, `RAD_JOB=servicio`, que hace todo el trabajo de radicación asi
 RAD_AMBIENTE=local RAD_FLUJO=true python -m radicacion.app.ejecutar     # RAD_JOB=servicio es el valor de la imagen
 ```
 
-Escucha en el puerto de `PORT` (por defecto, 8080). Sin claves configuradas solo atiende al propio equipo (`127.0.0.1`); fuera de `RAD_AMBIENTE=local` no arranca sin ellas. Con `RAD_AMBIENTE=local`, la descripción interactiva de la API queda en `/docs`. Configuración en [`configuracion.md`](configuracion.md#variables-de-entorno) y despliegue en [`despliegue.md`](despliegue.md).
+Escucha en el puerto de `PORT` (por defecto, 8080). Con `RAD_AMBIENTE=local` y sin claves solo atiende al propio equipo (`127.0.0.1`). Con `RAD_AMBIENTE=local`, la descripción interactiva de la API queda en `/docs`. Configuración en [`configuracion.md`](configuracion.md#variables-de-entorno) y despliegue en [`despliegue.md`](despliegue.md).
 
 ## Claves y permisos
 
-Toda operación, salvo `/salud` y `/listo`, lleva `Authorization: Bearer <clave>`. La clave se compara por su sha256 con `RAD_SERVICIO_CLAVES` (sistema → sha256 de su clave). Cada sistema tiene los permisos de `RAD_SERVICIO_PERMISOS`; un sistema sin entrada allí solo tiene `solicitudes`.
+Las claves son opcionales. Sin `RAD_SERVICIO_CLAVES` no se pide ninguna, quien llega al servicio puede hacer todas las operaciones y el acceso lo controla el sistema que lo publica. Con ellas, toda operación, salvo `/salud` y `/listo`, lleva `Authorization: Bearer <clave>`. La clave se compara por su sha256 con `RAD_SERVICIO_CLAVES` (sistema → sha256 de su clave). Cada sistema tiene los permisos de `RAD_SERVICIO_PERMISOS`; un sistema sin entrada allí solo tiene `solicitudes`.
 
 | Permiso | Permite |
 |---|---|
@@ -34,9 +34,9 @@ El servicio no tiene ingreso público ([despliegue](despliegue.md#acceso)): adem
 
 ## Pantalla de operación
 
-El servicio sirve su propia pantalla en `/operacion` (la raíz `/` lleva allí). Muestra la bandeja, cada caso con sus pasos «Lectura y análisis», «Datos» y «Radicar», los porcentajes, el análisis de la IA, los documentos a la vista, el avance en vivo y los interruptores.
+La pantalla está integrada en el gestor documental y usa esta API; el servicio no publica una propia. Muestra la bandeja, cada caso con sus pasos «Lectura y análisis», «Datos» y «Radicar», los porcentajes, el análisis de la IA, los documentos a la vista, el avance en vivo y los interruptores.
 
-**Entrar.** La pantalla pide la clave de acceso y el usuario de la persona. La clave es una de `RAD_SERVICIO_CLAVES` y define lo que se puede hacer; el usuario queda en la auditoría de cada acción como `<sistema>/<usuario>`. La clave se guarda solo en la pestaña: se olvida al cerrarla o con «Cerrar sesión». Para una persona que solo consulta basta `casos.leer`; para operar, `casos.leer`, `casos.procesar`, `casos.cerrar` y, si corresponde, `casos.radicar` e `interruptores`.
+**Entrar.** La persona entra con su usuario del gestor documental, que viaja en `X-Persona` y queda en la auditoría de cada acción.
 
 **No corresponde.** Si la IA indica que un caso no corresponde a Medicina Laboral, o su tipo no está en `RAD_FLUJOS_ACTIVOS`, la pantalla lo muestra como aviso, con lo que es. La persona lo cierra sin radicar o, si decide radicarlo, elige el tipo de solicitud en el formulario y radica.
 

@@ -50,7 +50,7 @@ Un solo microservicio (Cloud Run Service interno) que arranca solo y trabaja en 
 | **Recepción y lectura** | Lee el buzón cada pocos segundos, reclama cada correo, deduplica, valida la seguridad de los anexos, los lee (OCR en procesos aislados) y extrae datos por reglas con su cita. |
 | **Análisis y radicación** | Pide a la IA la clasificación y los datos, valida, calcula la confianza, asigna el área por reglas y radica por API o envía al formulario de validación. |
 | **Pendientes** | Radicaciones aplazadas, verificación en la réplica, anexos por subir, reenvíos al formulario, conciliación y revisión del formulario web, como tareas periódicas. |
-| **API y pantalla de operación** | Las personas consultan los casos, piden procesar o reprocesar, cierran sin radicar, radican lo confirmado y cambian los interruptores, con permiso por operación y auditoría, desde otro sistema o desde la pantalla `/operacion`. Otros sistemas envían solicitudes y siguen su avance en vivo. |
+| **API y pantalla de operación** | Las personas consultan los casos, piden procesar o reprocesar, cierran sin radicar, radican lo confirmado y cambian los interruptores, con permiso por operación y auditoría, desde la pantalla integrada en el gestor documental o desde otro sistema. Otros sistemas envían solicitudes y siguen su avance en vivo. |
 
 Los anexos no se almacenan: se leen y se descartan, y cuando hace falta radicarlos o mostrarlos se recuperan del buzón, verificando su huella. Varias instancias se coordinan por candados en la base de conocimiento: una sola recibe y una sola analiza a la vez, y ningún correo ni caso se toma dos veces. Detalle en [`docs/arquitectura.md`](docs/arquitectura.md) y [`docs/servicio.md`](docs/servicio.md).
 
@@ -64,7 +64,7 @@ Los anexos no se almacenan: se leen y se descartan, y cuando hace falta radicarl
 
 ## Pantallas
 
-El servicio sirve su pantalla de operación en `/operacion`: la bandeja, cada caso con su lectura, sus datos y su radicación, los porcentajes, el análisis de la IA, los documentos a la vista y los interruptores, según los permisos de la clave ([`docs/servicio.md`](docs/servicio.md#pantalla-de-operación)). Las mismas pantallas tienen una herramienta local que recorre el flujo sobre una bandeja de solicitudes y **se detiene antes de radicar**, salvo que una persona encienda **Radicar** con un buzón conectado ([`demo/README.md`](demo/README.md)). Con datos ficticios:
+La pantalla de operación está integrada en el gestor documental y usa la API del servicio: la bandeja, cada caso con su lectura, sus datos y su radicación, los porcentajes, el análisis de la IA, los documentos a la vista y los interruptores, según los permisos de la clave ([`docs/servicio.md`](docs/servicio.md#pantalla-de-operación)). Las mismas pantallas tienen una herramienta local que recorre el flujo sobre una bandeja de solicitudes y **se detiene antes de radicar**, salvo que una persona encienda **Radicar** con un buzón conectado ([`demo/README.md`](demo/README.md)). Con datos ficticios:
 
 <table>
   <tr>
@@ -94,7 +94,7 @@ python muestras/generar_muestras.py                 # solicitudes sintéticas en
 python -m radicacion.app.cli procesar               # recepción y luego análisis sobre muestras/
 python -m radicacion.app.cli bandeja                # casos enviados al formulario de validación
 python -m radicacion.app.cli estado <solicitud_id>  # caso completo
-RAD_AMBIENTE=local RAD_FLUJO=true python -m radicacion.servicio   # el microservicio: http://localhost:8080/operacion
+RAD_AMBIENTE=local RAD_FLUJO=true python -m radicacion.servicio   # el microservicio: http://localhost:8080/docs
 RAD_AMBIENTE=local python -m demo --puerto 8090     # herramienta local de pantallas: http://localhost:8090
 ```
 

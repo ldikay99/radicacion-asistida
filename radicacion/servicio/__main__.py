@@ -28,7 +28,8 @@ def main() -> int:
     except (ServicioMalConfigurado, DestinoInvalido, ConfiguracionIncompleta) as error:
         logging.getLogger(__name__).critical("el servicio no arranca: %s", error)
         return 1
-    host = "0.0.0.0" if cfg.servicio_claves else "127.0.0.1"  # nosec B104 - sin claves solo escucha en el equipo
+    solo_equipo = cfg.ambiente == "local" and not cfg.servicio_claves
+    host = "127.0.0.1" if solo_equipo else "0.0.0.0"  # nosec B104
 
     class Servidor(uvicorn.Server):
         def handle_exit(self, sig, frame) -> None:

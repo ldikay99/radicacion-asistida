@@ -10,12 +10,9 @@ from tests.unit.test_servicio_flujo import _cfg
 from tests.unit.test_servicio_casos import LECTURA, OPERACION, PERSONA, _en_revision, operacion  # noqa: F401
 
 
-def test_la_pantalla_se_sirve_sin_codigo_en_linea_y_sin_cache(operacion):  # noqa: F811
+def test_el_servicio_no_tiene_pantalla_propia(operacion):  # noqa: F811
     cliente, _ = operacion
-    pagina = cliente.get("/operacion")
-    assert pagina.status_code == 200 and "script-src 'self'" in pagina.headers["content-security-policy"]
-    assert "unsafe-inline" not in pagina.headers["content-security-policy"].split("style-src-attr")[0]
-    assert "<script>" not in pagina.text and pagina.headers["cache-control"] == "no-store"
+    assert cliente.get("/").status_code == cliente.get("/operacion").status_code == 404
     assert cliente.get("/static/app.js").status_code == 200
     for ruta in ("/static/operacion.html", "/static/../pantalla.py", "/static/..%2Fvista.py", "/static/marca/.."):
         assert cliente.get(ruta).status_code == 404, ruta
@@ -27,6 +24,16 @@ def test_la_sesion_dice_solo_lo_que_la_clave_permite(operacion):  # noqa: F811
     assert cliente.get("/v1/sesion", headers=LECTURA).json()["consultas"] == []
     assert "casos.radicar" in cliente.get("/v1/sesion", headers=OPERACION).json()["permisos"]
     assert cliente.get("/v1/sesion", headers={"Authorization": "Bearer otra"}).status_code == 401
+
+
+def test_sin_claves_configuradas_no_se_pide_ninguna(tmp_path):
+    cfg = _cfg(tmp_path, servicio_permisos={"operador": PERMISOS}, servicio_personas={"operador": (PERSONA["X-Persona"],)})
+    servicio = Servicio(cfg, procesador=_Falso(), flujo=Flujo(cfg))
+    with TestClient(crear_api(cfg, servicio)) as cliente:
+        for cabeceras in ({}, {"Authorization": "Bearer cualquiera", **PERSONA}):
+            sesion = cliente.get("/v1/sesion", headers=cabeceras)
+            assert sesion.status_code == 200 and sesion.json()["permisos"] == sorted(PERMISOS)
+        assert cliente.get("/v1/pantalla/bandeja").status_code == 200
 
 
 def test_la_bandeja_y_el_caso_traen_porcentajes_y_analisis(operacion):  # noqa: F811

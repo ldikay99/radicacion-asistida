@@ -12,7 +12,7 @@ from types import SimpleNamespace
 from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
-from fastapi.responses import RedirectResponse, StreamingResponse
+from fastapi.responses import StreamingResponse
 
 from radicacion.dominio.modelos import EstadoSolicitud, Solicitud
 from radicacion.p2_analisis.correcciones import editables
@@ -21,9 +21,6 @@ from radicacion.puertos import OriginalNoDisponible
 from radicacion.servicio.casos import CASO
 
 ESTATICOS = Path(__file__).resolve().parents[1] / "pantalla" / "static"
-CSP_PAGINA = ("default-src 'none'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; "
-              "img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; "
-              "form-action 'none'; frame-ancestors 'none'")
 _TIPOS = {".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml",
           ".png": "image/png", ".ico": "image/x-icon", ".woff2": "font/woff2",
           ".webmanifest": "application/manifest+json"}
@@ -334,15 +331,6 @@ def agregar_pantalla(api: FastAPI, servicio, autorizado, cliente, consultas, per
         if not _ID.fullmatch(sid):
             raise HTTPException(404, "el caso no existe")
         return sid
-
-    @api.get("/", include_in_schema=False)
-    def raiz() -> RedirectResponse:
-        return RedirectResponse("/operacion", 307)
-
-    @api.get("/operacion", include_in_schema=False)
-    def pagina() -> Response:
-        html = (ESTATICOS / "operacion.html").read_bytes()
-        return Response(html, media_type="text/html; charset=utf-8", headers={"Content-Security-Policy": CSP_PAGINA})
 
     @api.get("/favicon.ico", include_in_schema=False)
     def icono() -> Response:

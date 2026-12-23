@@ -782,7 +782,7 @@ El resumen de texto trae solo conteos: por campo (verdad, correctos, acierto, fa
 
 ## Pantallas
 
-La pantalla de operación del servicio está en `/operacion` ([`servicio.md`](servicio.md#pantalla-de-operación)); sus interruptores son los del servicio, guardados como parámetros de negocio ([`servicio.md`](servicio.md#interruptores)). La herramienta local de pantallas, con sus buzones, sus propios interruptores (Proceso automático, Radicar, Mover correos), edición de datos y cierre sin radicar, está en [`demo/README.md`](../demo/README.md).
+La pantalla de operación está integrada en el gestor documental ([`servicio.md`](servicio.md#pantalla-de-operación)); sus interruptores son los del servicio, guardados como parámetros de negocio ([`servicio.md`](servicio.md#interruptores)). La herramienta local de pantallas, con sus buzones, sus propios interruptores (Proceso automático, Radicar, Mover correos), edición de datos y cierre sin radicar, está en [`demo/README.md`](../demo/README.md).
 
 ## Prueba local de la imagen
 

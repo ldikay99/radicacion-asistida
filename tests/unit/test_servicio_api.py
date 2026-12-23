@@ -261,7 +261,7 @@ def test_la_purga_borra_lo_viejo_y_deja_lo_que_esta_en_uso(servicio_en, tmp_path
 
 
 @pytest.mark.parametrize("cambios, error", [
-    ({"ambiente": "prd"}, ServicioMalConfigurado),
+    ({"ambiente": "prd"}, ConfiguracionIncompleta),
     ({"servicio_claves": {"a": "clave-en-claro"}}, ServicioMalConfigurado),
     ({"servicio_destinos": {"g": "https://g.example/"}}, ServicioMalConfigurado),
     ({"ambiente": "dev", "servicio_claves": {"a": "0" * 64}, "servicio_registro": "firestore"}, ServicioMalConfigurado),

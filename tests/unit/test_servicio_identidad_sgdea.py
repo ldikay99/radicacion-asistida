@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import base64
 import json
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 import pytest
@@ -14,7 +16,17 @@ from radicacion.config import Config
 from radicacion.servicio import api as modulo
 from radicacion.servicio.api import PERMISOS, Servicio, ServicioMalConfigurado, crear_api
 from radicacion.servicio.flujo import Flujo
-from radicacion.servicio.identidad_sgdea import RUTA, IdentidadSgdea, TokenDescartado, es_token
+from radicacion.servicio.identidad_sgdea import (
+    CACHE_S,
+    FALLAS_SEGUIDAS,
+    PAUSA_S,
+    RECIENTE_S,
+    RUTA,
+    IdentidadSgdea,
+    MsAuthNoDisponible,
+    TokenDescartado,
+    es_token,
+)
 from tests.unit.test_servicio_api import _Falso
 from tests.unit.test_servicio_casos import OPERACION, PERSONA, _acciones, _claves, _en_revision
 from tests.unit.test_servicio_flujo import _cfg
@@ -107,19 +119,66 @@ def test_un_usuario_con_otros_caracteres_consulta_pero_no_decide(sesion):
     assert cliente.post(f"/v1/casos/{sid}/cerrar-sin-radicar", json={"motivo": "x"}, headers=_con(token)).status_code == 422
 
 
-def test_la_respuesta_se_guarda_un_minuto_y_nunca_mas_que_el_token(monkeypatch):
+def test_la_respuesta_se_guarda_poco_y_menos_para_lo_que_cambia_algo(monkeypatch):
     ms_auth, reloj = _MsAuth(), [1000.0]
     largo, vencido = _token("largo"), _token("vencido", -1)
     ms_auth.personas = {largo: ("ana", TODOS), vencido: ("ana", TODOS)}
     sgdea = IdentidadSgdea(URL, httpx.MockTransport(ms_auth))
     monkeypatch.setattr("radicacion.servicio.identidad_sgdea.time.monotonic", lambda: reloj[0])
-    for espera, consultas in ((0, 1), (59, 1), (2, 2)):
+    for espera, maximo, consultas in ((0, CACHE_S, 1), (RECIENTE_S - 1, RECIENTE_S, 1), (2, CACHE_S, 1), (0, RECIENTE_S, 2),
+                                      (CACHE_S - 1, CACHE_S, 2), (2, CACHE_S, 3)):
         reloj[0] += espera
-        sgdea.de(largo)
+        sgdea.de(largo, maximo)
         assert len(ms_auth.pedidos) == consultas
     with pytest.raises(TokenDescartado):
         sgdea.de(vencido)
-    assert len(ms_auth.pedidos) == 2 and not any(largo in k for k in sgdea._cache)
+    assert len(ms_auth.pedidos) == 3 and not any(largo in k for k in sgdea._cache)
+
+
+def test_las_peticiones_simultaneas_de_una_sesion_hacen_una_sola_consulta():
+    ms_auth, abierta, token = _MsAuth(), threading.Event(), _token("ana")
+    ms_auth.personas = {token: ("ana", TODOS)}
+
+    def lenta(pedido: httpx.Request) -> httpx.Response:
+        abierta.wait(5)
+        return ms_auth(pedido)
+    sgdea = IdentidadSgdea(URL, httpx.MockTransport(lenta))
+    with ThreadPoolExecutor(8) as hilos:
+        espera = [hilos.submit(sgdea.de, token) for _ in range(8)]
+        time.sleep(0.2)
+        abierta.set()
+        assert {e.result().persona for e in espera} == {"ana"}
+    assert len(ms_auth.pedidos) == 1 and not sgdea._en_curso
+
+
+def test_si_ms_auth_falla_seguido_se_deja_descansar(monkeypatch):
+    ms_auth, reloj, token = _MsAuth(), [1000.0], _token("ana")
+    ms_auth.personas, ms_auth.falla = {token: ("ana", TODOS)}, 503
+    sgdea = IdentidadSgdea(URL, httpx.MockTransport(ms_auth))
+    monkeypatch.setattr("radicacion.servicio.identidad_sgdea.time.monotonic", lambda: reloj[0])
+    for _ in range(FALLAS_SEGUIDAS + 5):
+        with pytest.raises(MsAuthNoDisponible):
+            sgdea.de(token)
+    assert len(ms_auth.pedidos) == FALLAS_SEGUIDAS
+    ms_auth.falla = None
+    reloj[0] += PAUSA_S
+    assert sgdea.de(token).persona == "ana"
+
+
+def test_al_cerrar_sesion_se_corta_el_avance_en_vivo(sesion, monkeypatch):
+    cliente, servicio, ms_auth = sesion
+    token, sid = _token("ana"), _en_revision(servicio)
+    ms_auth.personas = {token: ("ana", TODOS)}
+
+    async def avance(self, *_):
+        yield "data: antes\n\n"
+        ms_auth.personas.clear()
+        servicio.sgdea._cache.clear()
+        yield "data: despues\n\n"
+    monkeypatch.setattr("radicacion.servicio.pantalla.Pantalla.avance", avance)
+    monkeypatch.setattr(modulo, "CACHE_S", 0)
+    recibido = cliente.get(f"/v1/casos/{sid}/avance", headers=_con(token)).text
+    assert "antes" in recibido and "despues" not in recibido
 
 
 def test_la_cookie_de_una_persona_no_viaja_con_el_token_de_otra():
@@ -147,11 +206,11 @@ def test_los_tokens_falsos_de_uno_no_dejan_por_fuera_a_su_oficina(sesion, monkey
         assert lleno.get("/v1/casos", headers=_con(_token(f"vencido{n}", -1))).status_code == 401
     assert [lleno.get("/v1/casos", headers=_con(_token(f"otro{n}"))).status_code for n in range(4)] == [401, 401, 429, 429]
     assert len(ms_auth.pedidos) == consultas
-    servicio.sgdea._cache = {h: (0.0, quien) for h, (_, quien) in servicio.sgdea._cache.items()}
+    servicio.sgdea._cache = {h: (0.0, 0.0, quien) for h, (_, _, quien) in servicio.sgdea._cache.items()}
     assert lleno.get("/v1/casos", headers=_con(vigente)).status_code == 200
     assert len(ms_auth.pedidos) == consultas + 1
     del ms_auth.personas[vigente]
-    servicio.sgdea._cache = {h: (0.0, quien) for h, (_, quien) in servicio.sgdea._cache.items()}
+    servicio.sgdea._cache = {h: (0.0, 0.0, quien) for h, (_, _, quien) in servicio.sgdea._cache.items()}
     assert [lleno.get("/v1/casos", headers=_con(vigente)).status_code for _ in range(2)] == [401, 429]
 
 

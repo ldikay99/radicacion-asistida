@@ -6,6 +6,7 @@ import hashlib
 import json
 import threading
 import time
+from concurrent.futures import Future
 from http.cookiejar import CookieJar, DefaultCookiePolicy
 
 import httpx
@@ -13,7 +14,10 @@ import httpx
 RUTA = "/api/v1/autorizacion/me/autoridades"
 PREFIJO = "radicacionasistida."
 SISTEMA = "sgdea"
-CACHE_S, MAX_ENTRADAS, MAX_TOKEN, CONSULTAS_A_LA_VEZ = 60, 2000, 8192, 20
+# Una sesión cerrada deja de servir en estos segundos más los 5 que tarda ms-auth en notarla.
+CACHE_S, RECIENTE_S = 15, 5
+MAX_ENTRADAS, MAX_TOKEN, CONSULTAS_A_LA_VEZ = 2000, 8192, 10
+FALLAS_SEGUIDAS, PAUSA_S = 3, 2
 
 
 class TokenNoValido(Exception):
@@ -76,40 +80,63 @@ def _vence_en(token: str) -> float:
 class IdentidadSgdea:
     def __init__(self, base_url: str, transporte: httpx.BaseTransport | None = None) -> None:
         # Sin cookies: el cliente es de todos y a cada persona la identifica solo su token.
-        self._http = httpx.Client(base_url=base_url, timeout=httpx.Timeout(5, connect=2), trust_env=False,
+        self._http = httpx.Client(base_url=base_url, timeout=httpx.Timeout(3, connect=2, pool=1), trust_env=False,
                                   cookies=CookieJar(DefaultCookiePolicy(allowed_domains=[])), transport=transporte,
                                   limits=httpx.Limits(max_connections=CONSULTAS_A_LA_VEZ))
-        self._cache: dict[str, tuple[float, Identidad]] = {}
+        self._cache: dict[str, tuple[float, float, Identidad]] = {}
+        self._en_curso: dict[str, Future[Identidad]] = {}
+        self._fallas, self._pausa_hasta = 0, 0.0
         self._turno = threading.Lock()
 
-    def recordada(self, token: str) -> Identidad | None:
-        with self._turno:
-            guardada = self._cache.get(_huella(token))
-        return guardada[1] if guardada and guardada[0] > time.monotonic() else None
+    def _recordada(self, huella: str, maximo_s: float) -> Identidad | None:
+        comprobada, vence, quien = self._cache.get(huella, (0.0, 0.0, None))
+        ahora = time.monotonic()
+        return quien if ahora < vence and ahora - comprobada < maximo_s else None
 
     def conocida(self, token: str) -> bool:
         """Ya se comprobó alguna vez, aunque toque preguntar de nuevo."""
         with self._turno:
             return _huella(token) in self._cache
 
-    def de(self, token: str) -> Identidad:
-        if (quien := self.recordada(token)) is not None:
-            return quien
+    def de(self, token: str, maximo_s: float = CACHE_S) -> Identidad:
         if se_descarta(token):
             raise TokenDescartado
+        huella = _huella(token)
+        with self._turno:
+            if (quien := self._recordada(huella, maximo_s)) is not None:
+                return quien
+            # Las peticiones simultáneas de una misma sesión esperan una sola consulta.
+            if (consulta := self._en_curso.get(huella)) is None:
+                if time.monotonic() < self._pausa_hasta:
+                    raise MsAuthNoDisponible("en pausa")
+                propia = self._en_curso[huella] = Future()
+        if consulta is not None:
+            return consulta.result()
         try:
             quien = self._consultar(token)
-        except TokenNoValido:
-            with self._turno:
-                self._cache.pop(_huella(token), None)
+        except BaseException as error:
+            self._anotar(huella, error)
+            propia.set_exception(error)
             raise
-        dura = min(CACHE_S, _vence_en(token))
-        if dura > 0:
-            with self._turno:
-                if len(self._cache) >= MAX_ENTRADAS:
-                    self._cache.clear()
-                self._cache[_huella(token)] = (time.monotonic() + dura, quien)
+        self._anotar(huella, quien, _vence_en(token))
+        propia.set_result(quien)
         return quien
+
+    def _anotar(self, huella: str, resultado: Identidad | BaseException, vence_en: float = 0.0) -> None:
+        with self._turno:
+            del self._en_curso[huella]
+            ahora = time.monotonic()
+            if isinstance(resultado, MsAuthNoDisponible):
+                self._fallas += 1
+                if self._fallas >= FALLAS_SEGUIDAS:
+                    self._pausa_hasta = ahora + PAUSA_S
+                return
+            self._fallas = 0
+            self._cache.pop(huella, None)
+            if isinstance(resultado, Identidad):
+                if len(self._cache) >= MAX_ENTRADAS:
+                    del self._cache[next(iter(self._cache))]
+                self._cache[huella] = (ahora, ahora + vence_en, resultado)
 
     def _consultar(self, token: str) -> Identidad:
         try:

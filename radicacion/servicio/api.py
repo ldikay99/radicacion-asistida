@@ -28,6 +28,8 @@ from radicacion.servicio.casos import CASO, REPLICA, Casos, del_flujo
 from radicacion.servicio.entregas import Entregas, destino_publico, validar_destinos
 from radicacion.servicio.gestor import Gestor
 from radicacion.servicio.identidad_sgdea import (
+    CACHE_S,
+    RECIENTE_S,
     SISTEMA,
     Identidad,
     IdentidadSgdea,
@@ -509,7 +511,7 @@ def crear_api(cfg: Config, servicio: Servicio | None = None) -> FastAPI:
     intentos, saltos = Intentos(CLAVES_INVALIDAS_POR_MINUTO), 0 if local else cfg.servicio_saltos_proxy
     sesiones, nuevas = Intentos(SESIONES_RECHAZADAS_POR_MINUTO), Limite(SESIONES_NUEVAS_CON_RECHAZOS)
 
-    def identificar(autorizacion: str, origen: str) -> str:
+    def identificar(autorizacion: str, origen: str, maximo_s: float = CACHE_S) -> str:
         sgdea = servicio.sgdea
         if not servicio.claves and sgdea is None:
             return "local"
@@ -521,7 +523,7 @@ def crear_api(cfg: Config, servicio: Servicio | None = None) -> FastAPI:
                     or nuevas.pasa(origen)):
                 raise HTTPException(429, "demasiadas sesiones no válidas", headers={"Retry-After": "60"})
             try:
-                return sgdea.de(credencial)
+                return sgdea.de(credencial, maximo_s)
             except TokenNoValido as error:
                 if not isinstance(error, TokenDescartado) and sesiones.fallo(origen):
                     log.warning("origen con cupo reducido un minuto por sesiones que ms-auth rechaza origen=%s", origen)
@@ -548,7 +550,7 @@ def crear_api(cfg: Config, servicio: Servicio | None = None) -> FastAPI:
             return None
         try:
             scope["rad.quien"] = identificar(dict(scope["headers"]).get(b"authorization", b"").decode("latin-1"),
-                                             origen_de(scope, saltos))
+                                             origen_de(scope, saltos), RECIENTE_S)
         except HTTPException as error:
             return JSONResponse({"detail": error.detail}, error.status_code, headers=error.headers)
         return None
@@ -731,21 +733,33 @@ def crear_api(cfg: Config, servicio: Servicio | None = None) -> FastAPI:
         return servicio.estado(trabajo_de(trabajo_id, quien))
 
     @api.get("/v1/trabajos/{trabajo_id}/eventos", response_class=StreamingResponse, tags=["Consultar"])
-    async def eventos(trabajo_id: str, quien: Annotated[str, Depends(quien_consulta)],
+    async def eventos(trabajo_id: str, pedido: Request, quien: Annotated[str, Depends(quien_consulta)],
                       last_event_id: Annotated[int, Header(ge=0)] = 0) -> StreamingResponse:
         """Avance en vivo (Server-Sent Events): cada página leída y cada paso de la IA en cuanto ocurre."""
         await asyncio.to_thread(trabajo_de, trabajo_id, quien)
-        return en_vivo(quien, _seguir(servicio, trabajo_id, last_event_id))
+        return en_vivo(quien, _seguir(servicio, trabajo_id, last_event_id), pedido)
 
-    def en_vivo(quien: str, partes: AsyncIterator[str]) -> StreamingResponse:
+    def sigue(pedido: Request) -> bool:
+        token = pedido.headers.get("authorization", "").partition(" ")[2].strip()
+        try:
+            return puede(servicio.sgdea.de(token, RECIENTE_S), LEER)
+        except (TokenNoValido, MsAuthNoDisponible):
+            return False
+
+    def en_vivo(quien: str, partes: AsyncIterator[str], pedido: Request) -> StreamingResponse:
         cupo = seguimientos.tomar(quien)
         if cupo is None:
             raise HTTPException(429, "demasiados seguimientos abiertos", headers={"Retry-After": "60"})
 
         async def seguido() -> AsyncIterator[str]:
             seguimientos.abrir(cupo)
+            revisada = time.monotonic()
             try:
                 async for parte in partes:
+                    if isinstance(quien, Identidad) and time.monotonic() - revisada >= CACHE_S:
+                        if not await asyncio.to_thread(sigue, pedido):
+                            return
+                        revisada = time.monotonic()
                     yield parte
             finally:
                 seguimientos.soltar(cupo)

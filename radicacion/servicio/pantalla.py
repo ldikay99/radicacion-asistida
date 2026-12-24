@@ -406,6 +406,6 @@ def agregar_pantalla(api: FastAPI, servicio, autorizado, cliente, consultas, per
         return Response(contenido, media_type="image/png") if contenido else Response(status_code=204)
 
     @api.get("/v1/casos/{solicitud_id}/avance", tags=["Pantalla"])
-    async def avance(solicitud_id: str, quien: Annotated[str, Depends(lee)],
+    async def avance(solicitud_id: str, pedido: Request, quien: Annotated[str, Depends(lee)],
                      last_event_id: Annotated[int, Query(ge=0)] = 0) -> StreamingResponse:
-        return en_vivo(quien, pantalla.avance(caso_valido(solicitud_id), last_event_id))
+        return en_vivo(quien, pantalla.avance(caso_valido(solicitud_id), last_event_id), pedido)

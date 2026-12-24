@@ -1,10 +1,11 @@
 """Ejecución de consultas de BigQuery compartida por los adaptadores (base de conocimiento, auditoría y parámetros)."""
 from __future__ import annotations
 
+import json
 import logging
 import re
 import threading
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from typing import Any
 
 from radicacion.transversal.observabilidad import fase_actual
@@ -14,6 +15,9 @@ log = logging.getLogger(__name__)
 
 TOPE_BYTES_CONSULTA = 1024**3
 TIEMPO_MAXIMO_CONSULTA_S = 300.0
+# BigQuery rechaza con 400 un envío de más de 10 MB.
+MAX_BYTES_ENVIO = 5 * 1024**2
+MAX_FILAS_ENVIO = 500
 JOBS = frozenset({"p1", "p2", "carga"})
 _ETIQUETA = re.compile(r"[a-z][a-z0-9_-]{0,62}")
 _SOLO_CONSULTA = re.compile(r"\s*(?:SELECT|WITH)\b", re.IGNORECASE)
@@ -150,9 +154,21 @@ class EjecutorBigQuery:
         self._exigir_escritura("inserción")
         if not filas:
             return
-        errores = self.cliente.insert_rows_json(tabla, filas, row_ids=ids_fila)
-        if errores:
-            raise RuntimeError(f"BigQuery rechazó {len(errores)} filas en {tabla.rsplit('.', 1)[-1]}")
+        for parte in _partes(filas):
+            errores = self.cliente.insert_rows_json(tabla, filas[parte], row_ids=ids_fila[parte])
+            if errores:
+                raise RuntimeError(f"BigQuery rechazó {len(errores)} filas en {tabla.rsplit('.', 1)[-1]}")
+
+
+def _partes(filas: Sequence[dict[str, Any]]) -> Iterator[slice]:
+    inicio = bytes_parte = 0
+    for i, fila in enumerate(filas):
+        tamano = len(json.dumps(fila))
+        if i > inicio and (bytes_parte + tamano > MAX_BYTES_ENVIO or i - inicio >= MAX_FILAS_ENVIO):
+            yield slice(inicio, i)
+            inicio, bytes_parte = i, 0
+        bytes_parte += tamano
+    yield slice(inicio, len(filas))
 
 
 def escalar(nombre: str, tipo: str, valor: Any) -> Any:

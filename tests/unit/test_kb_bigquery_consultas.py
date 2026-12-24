@@ -1,6 +1,7 @@
 """Consultas de BigQuery por caso en el análisis de P2."""
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -14,6 +15,10 @@ from radicacion.adaptadores.ia_simulada import IASimulada
 from radicacion.adaptadores.ocr_simulado import OCRSimulado
 from radicacion.adaptadores.sgdea_simulado import SGDEASimulado
 from radicacion.base_conocimiento.bigquery import BaseConocimientoBigQuery
+from radicacion.base_conocimiento.consultas_bigquery import (
+    MAX_FILAS_ENVIO,
+    EjecutorBigQuery,
+)
 from radicacion.base_conocimiento.sqlite_local import BaseConocimientoSQLite
 from radicacion.config import Config
 from radicacion.dominio.modelos import Canal, EstadoSolicitud, Solicitud
@@ -89,3 +94,21 @@ def test_el_caso_escrito_se_relee_de_memoria_y_un_conflicto_lo_descarta(tmp_path
     viejo = caso.model_copy(update={"version": caso.version + 1})
     assert not kb.actualizar_caso(viejo, caso.version - 1)
     assert kb.obtener_caso(caso.solicitud_id).version == caso.version and len(cliente.consultas) == antes + 2
+
+
+def test_un_envio_grande_se_reparte_sin_pasar_el_tope_ni_perder_filas():
+    enviados = []
+
+    class Cliente:
+        def insert_rows_json(self, tabla, filas, row_ids):
+            enviados.append((filas, row_ids))
+            return []
+
+    filas = [{"n": i, "texto": "ñ" * 3000} for i in range(1200)] + [{"n": 1200, "texto": "a" * 6_000_000}]
+    ids = [str(i) for i in range(len(filas))]
+    EjecutorBigQuery("proyecto-x", "p1", Cliente()).insertar("p.d.t", filas, ids)
+
+    assert [f for parte, _ in enviados for f in parte] == filas
+    assert [i for _, parte in enviados for i in parte] == ids
+    for parte, _ in enviados:
+        assert len(parte) == 1 or (len(parte) <= MAX_FILAS_ENVIO and len(json.dumps(parte)) < 10 * 1024**2)

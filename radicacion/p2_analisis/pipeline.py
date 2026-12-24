@@ -90,6 +90,7 @@ log = logging.getLogger(__name__)
 ALERTA_ERROR_CASO = "RAD-P2-ERROR-CASO"
 RECLAMO_CASO = timedelta(seconds=900)
 ESPERA_PRECARGA_S = 20.0
+FALLAS_IA_DEL_CASO = 3
 ALERTA_FORMULARIO = "RAD-FORMULARIO-NO-ENVIADO"
 ALERTA_FORMULARIO_AGOTADO = "RAD-FORMULARIO-AGOTADO"
 OBSERVACION_OTRA_PERSONA = "complemento_de_otra_persona"
@@ -150,6 +151,9 @@ class ProyectoAnalisis:
         self._seudonimizar_reclasificaciones = None
         self._radicados_web = radicados_web
         self.casos = RegistroCasos(kb, proceso or nuevo_id("p2"), RECLAMO_CASO)
+        self.reintentar_sin_ia = False
+        self._respuestas_ia = 0
+        self._sin_ia: dict[str, set[int]] = {}
 
     @property
     def parametros(self) -> Parametros:
@@ -404,7 +408,11 @@ class ProyectoAnalisis:
             log.warning("fallo IA solicitud=%s causa=%s error=%s", solicitud_id, causa, type(error).__name__)
             self._auditar(solicitud_id, "p2.sugerencia", "falla_ia", actor="ia", proveedor=nombre, causa=causa,
                           error=type(error).__name__)
+            if self.reintentar_sin_ia and es_falla_transitoria(error) and not self._falla_solo_este(solicitud_id):
+                raise
             return None, True
+        self._respuestas_ia += 1
+        self._sin_ia.pop(solicitud_id, None)
         if sugerencia is None:
             self._auditar(solicitud_id, "p2.sugerencia", "descartada_formato", actor="ia", proveedor=nombre)
             return None, False
@@ -412,6 +420,12 @@ class ProyectoAnalisis:
                       tipo_gestion=sugerencia.tipo_gestion.value, subtipo=sugerencia.subtipo,
                       confianza_ia=sugerencia.confianza, datos=[d.campo for d in sugerencia.datos])
         return sugerencia, False
+
+    def _falla_solo_este(self, solicitud_id: str) -> bool:
+        """La IA siguió respondiendo a otros casos entre las fallas de este: no es una caída, lo ve una persona."""
+        momentos = self._sin_ia.setdefault(solicitud_id, set())
+        momentos.add(self._respuestas_ia)
+        return len(momentos) > FALLAS_IA_DEL_CASO
 
     def _parecidos(self, solicitud: Solicitud) -> list[EjemploClasificacion]:
         """Radicados históricos parecidos para la clasificación (sin índice, ninguno)."""

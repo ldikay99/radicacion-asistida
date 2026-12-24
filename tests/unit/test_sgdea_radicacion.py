@@ -75,7 +75,7 @@ def test_formulario_completo_con_los_27_campos_y_sus_codigos(tmp_path):
     campos, archivos = partes(envio)
     assert {k: v for k, v in campos.items() if k not in ("descripcion", "storageIds")} == ESPERADO
     nombres_sgdea = {d.sgdea for d in cargar_esquema().campos.values() if d.sgdea}
-    assert len(nombres_sgdea) == 27 and nombres_sgdea <= set(campos)
+    assert len(nombres_sgdea) == 29 and nombres_sgdea - {"condicionEspecialId", "esLgtb"} <= set(campos)
     assert campos["descripcion"].startswith("[RAD-IA:sol_sintetica0001]\nRecibido: ")
     assert archivos == [] and reservados(servidor) == ["solicitud.txt", "acta.pdf"]
     assert ids_soporte(envio) == ["st-1", "st-2"] and len(servidor.a("POST", RUTA_CONFIRMAR)) == 2
@@ -551,8 +551,8 @@ def test_error_de_configuracion_al_verificar_cuenta_el_intento_y_alerta(tmp_path
     assert actual.radicacion.desenlace == Desenlace.POR_VERIFICAR and actual.radicacion.intentos_verificacion == 1
     assert any(getattr(r, "alerta", None) == ALERTA_CONFIGURACION for r in caplog.records)
     actual = radicar(actual, solicitud(a), radicacion(servidor, a, cat, max_verificaciones=2))
-    assert actual.radicacion.desenlace == Desenlace.RADICACION_AMBIGUA
-    assert actual.estado == EstadoSolicitud.ENVIADA_FORMULARIO and servidor.a("POST", RUTA_RADICAR) == []
+    assert actual.radicacion.desenlace == Desenlace.POR_VERIFICAR
+    assert actual.estado == EstadoSolicitud.APLAZADA and servidor.a("POST", RUTA_RADICAR) == []
 
 
 @pytest.mark.parametrize("fabrica", [lambda: respuesta(503), lambda: falla(httpx.ConnectError),

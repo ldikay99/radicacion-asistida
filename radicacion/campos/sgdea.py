@@ -23,7 +23,7 @@ SIN_CODIGO = "sin_codigo_sgdea"
 FORMATO_INVALIDO = "formato_invalido"
 SIN_VALOR = "obligatorio_sin_valor"
 _CODIFICADOS = frozenset({"tipo_documento", "genero", "tipo_remitente", "tipo_evento", "pais", "departamento",
-                          "municipio"})
+                          "municipio", "condicion_especial"})
 _CABECERA = re.compile(r"[A-Za-z0-9-]{1,64}")
 _NO_ALFANUMERICO = re.compile(r"[^0-9A-Za-z]")
 _NO_ADMITIDOS_EN_NOMBRE = re.compile(r"[<>:\"|?*]")
@@ -278,7 +278,7 @@ def decodificar(definicion: DefCampo, valor: str | None, formatos_fecha: Sequenc
 def _internos(validador: str, codigo: int) -> tuple[str, ...]:
     if validador == "tipo_documento":
         return tuple(catalogo_tipos().tipos)
-    if validador in ("genero", "tipo_remitente", "tipo_evento"):
+    if validador in ("genero", "tipo_remitente", "tipo_evento", "condicion_especial"):
         return tuple(valores_catalogo()[validador])
     if validador == "pais":
         pais = divipola.pais_de_codigo_sgdea(codigo)

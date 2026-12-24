@@ -34,6 +34,28 @@ tipo_evento:
   enfermedad: {alias: [enfermedad, enfermedad laboral, enfermedad profesional, enfermedad comun, enfermedad general,
                        enfermedad de origen comun, enfermedad de origen laboral], codigo_sgdea: 2}
 
+condicion_especial:
+  no_aplica: {alias: [no aplica, ninguna], codigo_sgdea: 1}
+  adulto_mayor: {alias: [adulto mayor], codigo_sgdea: 2}
+  pensionado: {alias: [pensionado, pensionada], codigo_sgdea: 3}
+  receptor_subsidio: {alias: [receptor de subsidio], codigo_sgdea: 4}
+  discapacidad_auditiva: {alias: [discapacidad auditiva], codigo_sgdea: 5}
+  discapacidad_fisica: {alias: [discapacidad fisica], codigo_sgdea: 6}
+  menor_de_edad: {alias: [menor de edad], codigo_sgdea: 7}
+  indigena: {alias: [indigena], codigo_sgdea: 8}
+  mujer_embarazada: {alias: [mujer embarazada, embarazada], codigo_sgdea: 9}
+  reinsertado: {alias: [reinsertado, reinsertada], codigo_sgdea: 10}
+  victima_conflicto: {alias: [victima del conflicto armado], codigo_sgdea: 11}
+  afrocolombiano: {alias: [afrocolombiano, afrocolombiana], codigo_sgdea: 12}
+  desplazado: {alias: [desplazado, desplazada], codigo_sgdea: 13}
+  madre_cabeza_familia: {alias: [madre cabeza de familia], codigo_sgdea: 14}
+  sordomudo: {alias: [sordomudo, sordomuda], codigo_sgdea: 15}
+  discapacidad_cognitiva: {alias: [discapacidad cognitiva], codigo_sgdea: 16}
+  discapacidad_visual: {alias: [discapacidad visual], codigo_sgdea: 17}
+  periodista: {alias: [periodista], codigo_sgdea: 18}
+  talla_baja: {alias: [talla baja], codigo_sgdea: 19}
+  otra: {alias: [otra, otro], codigo_sgdea: 20}
+
 # Letras o códigos de género según el sistema que los emite. null: el sistema usa ese valor para "sin dato".
 genero_por_fuente:
   sgdea: {"1": null, "2": MUJER, "3": HOMBRE, "4": TRANS, "5": NO_BINARIO, "6": OTRO}

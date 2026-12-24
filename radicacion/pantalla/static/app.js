@@ -1810,7 +1810,7 @@ function vistaDecision(c) {
 const ENVIO_TRAMITE = new Set(["tipoTramite", "tipoSolicitud", "tipoEvento", "fechaDictamen", "radicadoRelacionado", "constancia", "numeroSiniestro"]);
 function grupoEnvio(nombre) {
   if (/Remitente$/.test(nombre)) return "remitente";
-  if (/Afectado$/.test(nombre) || nombre === "generoId") return "afectado";
+  if (/Afectado$/.test(nombre) || ["generoId", "condicionEspecialId", "esLgtb"].includes(nombre)) return "afectado";
   return ENVIO_TRAMITE.has(nombre) ? "tramite" : "radicacion";
 }
 function filaEnvio(f, area = "") {
@@ -1968,7 +1968,7 @@ function botonOrigen(id, f, i) {
   const [icon, texto] = origenDato(f);
   return `<button class="enlace-btn campo__origen" data-boton="campo-${i}" ${al("click", "verCita", id, i)} title="Ver de dónde sale">${icono(icon)}${esc(texto)} ›</button>`;
 }
-const LISTAS = new Set(["tipo_documento", "genero", "tipo_remitente", "tipo_evento", "si_no", "pais", "departamento", "municipio"]);
+const LISTAS = new Set(["tipo_documento", "genero", "tipo_remitente", "tipo_evento", "condicion_especial", "si_no", "pais", "departamento", "municipio"]);
 async function guardarCampo(id, campo, valor) {
   const c = estado.corridas[id], error = document.querySelector(`[data-error="${campo}"]`);
   try {

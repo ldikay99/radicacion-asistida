@@ -36,7 +36,7 @@ def opciones(campo: str, actuales: dict[str, str | None]) -> list[list[str]] | N
     if v == "tipo_documento":
         fuera = no_radicables(campo)
         return [[k, d.nombre] for k, d in catalogo_tipos().tipos.items() if k not in fuera]
-    if v in ("genero", "tipo_remitente", "tipo_evento"):
+    if v in ("genero", "tipo_remitente", "tipo_evento", "condicion_especial"):
         nombres = VALORES.get(campo) or {}
         return [[k, nombres.get(k) or k.replace("_", " ").capitalize()] for k in validadores.valores_catalogo()[v]]
     if v == "si_no":

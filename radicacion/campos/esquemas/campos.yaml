@@ -237,6 +237,23 @@ campos:
     descripcion: Teléfono del afectado (solo dígitos)
     consulta: teléfono celular del afectado trabajador
     formulario: [telefono, celular, telefono_contacto]
+  # Datos sensibles y opcionales: solo si la persona los escribe en el formulario, nunca se deducen de los documentos.
+  condicion_especial_afectado:
+    sgdea: condicionEspecialId
+    grupo: afectado
+    tipo: codigo
+    validador: condicion_especial
+    fuentes: [formulario]
+    descripcion: Condición especial del afectado
+    formulario: [condicion_especial]
+  lgbti_afectado:
+    sgdea: esLgtb
+    grupo: afectado
+    tipo: booleano
+    validador: si_no
+    fuentes: [formulario]
+    descripcion: '"si" si el afectado se identifica como LGBTI'
+    formulario: [lgbti, lgbtiq]
 
   # ------------------------------------------------------------ solicitud
   tipo_tramite:

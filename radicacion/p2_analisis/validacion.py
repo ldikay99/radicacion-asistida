@@ -82,10 +82,12 @@ _ACUSE_EN_ASUNTO = re.compile(r"acuse de recib|confirmacion de recib|" + _ACUSE.
 AVISAN_SIN_FRENAR = frozenset({
     "pais_remitente", "departamento_remitente", "municipio_remitente", "direccion_remitente", "telefono_remitente",
     "pais_afectado", "departamento_afectado", "municipio_afectado", "direccion_afectado", "telefono_afectado",
-    "genero_afectado", "radicado_referenciado", "nit_remitente", "nit_junta", "fecha_nacimiento_afectado"})
+    "genero_afectado", "condicion_especial_afectado", "lgbti_afectado", "radicado_referenciado", "nit_remitente",
+    "nit_junta", "fecha_nacimiento_afectado"})
 PESO_DE_CONTACTO = 0.25
 # Sin un valor que sirva no se envían: lo mal escrito no se usa ni frena.
-_SE_OMITEN = frozenset({"correo_afectado", "telefono_afectado", "direccion_afectado", "genero_afectado"})
+_SE_OMITEN = frozenset({"correo_afectado", "telefono_afectado", "direccion_afectado", "genero_afectado",
+                        "condicion_especial_afectado", "lgbti_afectado"})
 _AVISOS_SIN_FRENO = frozenset({"evento_sin_siniestro_confirmado"})
 # Ponen en duda quién es la persona o la entidad: frenan en cualquier campo.
 _DE_IDENTIDAD = frozenset({

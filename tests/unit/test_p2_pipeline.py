@@ -232,7 +232,7 @@ def test_resumen_muestra_cada_campo_con_fuente_cita_validacion_y_confianza(tmp_p
     caso = e.p2.analizar(sid)
     assert caso.estado == EstadoSolicitud.ENVIADA_FORMULARIO
     campos = {c["campo"]: c for c in e.formulario.resumen(sid)["resumen"]["campos"]}
-    assert len([c for c in campos.values() if c["sgdea"]]) == 27
+    assert len([c for c in campos.values() if c["sgdea"]]) == 29
     documento = campos["documento_afectado"]
     assert documento["sgdea"] == "numeroDocumentoAfectado" and documento["obligatorio"]
     assert (documento["fuente"], documento["cita"], documento["confianza"]) == ("documento", "cédula 1012345678", 0.95)

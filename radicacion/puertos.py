@@ -310,6 +310,7 @@ class RadicadoExistente:
 class VerificacionRadicacion(Protocol):
     def radicados_con_marca(self, marca: str, usuario_creador: int, desde: datetime,
                             hasta: datetime) -> list[RadicadoExistente]: ...
+    def al_dia_desde(self, momento: datetime) -> bool: ...
 
 
 @runtime_checkable

@@ -53,7 +53,8 @@ sistema:
     comentario: Radicación automática
   cabecera_idempotencia: null              # p. ej. Idempotency-Key: lleva el id de la solicitud
   # Sin dato el campo no se envía: un texto de relleno quedaría como dato.
-  omitir_sin_dato: [numero_siniestro, genero_afectado, telefono_afectado, correo_afectado, direccion_afectado]
+  omitir_sin_dato: [numero_siniestro, genero_afectado, telefono_afectado, correo_afectado, direccion_afectado,
+                     condicion_especial_afectado, lgbti_afectado]
 
 # Valor que se envía cuando un campo no obligatorio no tiene dato (y el que SGDEA muestra en radicados anteriores).
 # Cada uso queda en la auditoría del caso.
@@ -117,6 +118,6 @@ errores:
   codigo_radicacion: ML-RADICAR-0001
   # Causas de ese código (inicio del mensaje, sin tildes ni el prefijo "Error al radicar entrada:") que SGDEA confirme
   # que ocurren antes de crear el radicado: van al formulario (dato) o abren alerta (configuración). Mientras no lo
-  # confirme, toda causa queda por verificar y nunca se reenvía. Ej.: "no se encontro el evento": [tipo_evento]
+  # confirme, toda causa queda por verificar y solo se reenvía si se comprueba que no se creó. Ej.: "no se encontro el evento": [tipo_evento]
   causas_de_dato: {}
   causas_de_configuracion: []

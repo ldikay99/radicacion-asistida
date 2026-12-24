@@ -63,6 +63,19 @@ def test_motivos_son_codigos_del_catalogo_y_se_guardan(tmp_path):
     assert e.kb.obtener_caso(sid).motivos_revision == caso.motivos_revision
 
 
+def test_con_la_ia_caida_el_caso_queda_en_la_cola_y_uno_que_falla_solo_lo_ve_una_persona(tmp_path):
+    e = entorno(tmp_path, modo="falla")
+    e.p2.reintentar_sin_ia = True
+    sid = registrar(e.kb, [TEXTO_ML_CONTROVERSIA])
+    for respondidos in (0, 0, 0, 0, 1, 2):
+        e.p2._respuestas_ia = respondidos
+        with pytest.raises(TimeoutError):
+            e.p2.analizar(sid, 1)
+        assert e.kb.obtener_caso(sid).validacion is None
+    e.p2._respuestas_ia = 3
+    assert "ia_no_disponible" in e.p2.analizar(sid, 1).motivos_revision
+
+
 @pytest.mark.parametrize("lectura", [EstadoLecturaAnexo.INCOMPLETO, EstadoLecturaAnexo.PROTEGIDO,
                                      EstadoLecturaAnexo.DANADO, EstadoLecturaAnexo.NO_SOPORTADO,
                                      EstadoLecturaAnexo.ERROR])

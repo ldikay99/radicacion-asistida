@@ -50,13 +50,22 @@ class VerificacionReplicaSGDEA:
 
     def radicados_con_marca(self, marca: str, usuario_creador: int, desde: datetime,
                             hasta: datetime) -> list[RadicadoExistente]:
+        filas = self._consultar(self.sql(), self.parametros(marca, usuario_creador, desde, hasta))
+        return [RadicadoExistente(numero_radicado=str(f["numero"]).strip(), id_sgdea=f["id_sgdea"])
+                for f in filas if str(f["numero"] or "").strip()]
+
+    def al_dia_desde(self, momento: datetime) -> bool:
+        """La réplica ya trae radicados posteriores a `momento`: lo que no está en ella no se creó."""
+        ml, sol = self._tablas.sql("public_medicina_laboral"), self._tablas.sql("public_medicina_laboral_solicitud")
+        return bool(self._consultar(
+            f"SELECT m.id FROM {ml} m JOIN {sol} s ON s.id = m.solicitud_id "  # nosec B608 - tablas validadas; valores parametrizados
+            "WHERE m.fecha_radicacion >= @desde LIMIT 1", [escalar("desde", "TIMESTAMP", hora_sgdea(momento))]))
+
+    def _consultar(self, sql: str, parametros: list[Any]) -> list[Any]:
         try:
-            filas = self._bq.consultar(self.sql(), self.parametros(marca, usuario_creador, desde, hasta),
-                                       "verificacion_referencia")
+            return list(self._bq.consultar(sql, parametros, "verificacion_referencia"))
         except Exception as error:
             estado = getattr(error, "code", None)
             if isinstance(estado, int) and estado in _ESTADOS_PERMANENTES:
                 raise ErrorConfiguracion("verificar_en_replica", estado) from None
             raise
-        return [RadicadoExistente(numero_radicado=str(f["numero"]).strip(), id_sgdea=f["id_sgdea"])
-                for f in filas if str(f["numero"] or "").strip()]

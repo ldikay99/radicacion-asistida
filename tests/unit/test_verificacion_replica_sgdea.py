@@ -10,7 +10,7 @@ from bq_falso import instalar_modulo, parametros
 from sgdea_apoyo import ID_RADICADO, NUMERO, RUTA_RADICAR, SGDEAFalso, almacen, caso, falla, radicacion, solicitud
 
 from radicacion.adaptadores.sgdea_cliente import ErrorConfiguracion
-from radicacion.adaptadores.sgdea_radicacion import ALERTA_CONFIGURACION
+from radicacion.adaptadores.sgdea_radicacion import ALERTA_CONFIGURACION, REENVIO
 from radicacion.adaptadores.verificacion_replica_sgdea import VerificacionReplicaSGDEA
 from radicacion.app.contenedor import construir_verificacion_replica
 from radicacion.base_conocimiento.consultas_bigquery import EscrituraNoPermitida
@@ -94,7 +94,7 @@ def test_falla_transitoria_de_bigquery_se_propaga(monkeypatch):
 
 class _Replica:
     def __init__(self, *respuestas) -> None:
-        self.respuestas, self.pedidos = list(respuestas), []
+        self.respuestas, self.pedidos, self.al_dia = list(respuestas), [], False
 
     def radicados_con_marca(self, marca, usuario_creador, desde, hasta):
         self.pedidos.append((marca, usuario_creador, desde, hasta))
@@ -102,6 +102,9 @@ class _Replica:
         if isinstance(r, Exception):
             raise r
         return r
+
+    def al_dia_desde(self, momento):
+        return self.al_dia
 
 
 class _Reloj:
@@ -145,7 +148,7 @@ def test_la_replica_atrasada_se_reintenta_y_confirma_sin_reenviar(tmp_path):
     assert hasta == reloj.t + timedelta(hours=1)
 
 
-def test_sin_radicado_solo_cuenta_tras_la_espera_y_va_al_radicador(tmp_path):
+def test_sin_radicado_se_reenvia_solo_con_la_replica_al_dia(tmp_path):
     servidor, replica, reloj, a = SGDEAFalso(), _Replica([]), _Reloj(), almacen(tmp_path)
     actual = caso()
     actual.radicacion = _sin_confirmar()
@@ -157,9 +160,22 @@ def test_sin_radicado_solo_cuenta_tras_la_espera_y_va_al_radicador(tmp_path):
     actual = radicar(actual, solicitud(a), _con_replica(servidor, a, replica, reloj, max_verificaciones=2))
     assert actual.radicacion.desenlace == Desenlace.POR_VERIFICAR and actual.radicacion.intentos_verificacion == 1
     actual = radicar(actual, solicitud(a), _con_replica(servidor, a, replica, reloj, max_verificaciones=2))
-    assert actual.radicacion.desenlace == Desenlace.RADICACION_AMBIGUA
-    assert actual.estado == EstadoSolicitud.ENVIADA_FORMULARIO and servidor.a("POST", RUTA_RADICAR) == []
-    assert "verificacion_no_disponible" not in actual.radicacion.observaciones
+    assert actual.radicacion.desenlace == Desenlace.POR_VERIFICAR and servidor.a("POST", RUTA_RADICAR) == []
+    replica.al_dia = True
+    actual = radicar(actual, solicitud(a), _con_replica(servidor, a, replica, reloj, max_verificaciones=2))
+    assert actual.radicacion.desenlace == Desenlace.APLAZADO and actual.estado == EstadoSolicitud.APLAZADA
+    assert actual.radicacion.observaciones == [REENVIO] and servidor.a("POST", RUTA_RADICAR) == []
+
+
+@pytest.mark.parametrize("reenvios,desenlace", [(0, Desenlace.APLAZADO), (2, Desenlace.RECHAZO_DATO)])
+def test_un_caso_que_sgdea_siempre_rechaza_lo_revisa_una_persona(tmp_path, reenvios, desenlace):
+    replica, reloj, a = _Replica([]), _Reloj(), almacen(tmp_path)
+    replica.al_dia, reloj.t = True, ENVIO + timedelta(hours=3)
+    actual = caso()
+    actual.radicacion = _sin_confirmar()
+    actual.radicacion.observaciones = [*[REENVIO] * reenvios, "error_sgdea:ML-RADICAR-0001"]
+    actual = radicar(actual, solicitud(a), _con_replica(SGDEAFalso(), a, replica, reloj, max_verificaciones=1))
+    assert actual.radicacion.desenlace == desenlace
 
 
 def test_varios_radicados_con_la_marca_van_al_radicador(tmp_path):

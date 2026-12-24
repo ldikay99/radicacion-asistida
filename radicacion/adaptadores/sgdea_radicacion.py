@@ -72,6 +72,10 @@ OFICINA = "oficina"
 DESCRIPCION = "descripcion"
 ARCHIVOS = "files"
 SOPORTES = "storageIds"
+REENVIO = "reenvio_tras_verificar"
+# La causa que se registra llega hasta el primer valor: lo que sigue puede ser un dato personal.
+_VALOR_EN_CAUSA = re.compile(r"[\d:=@(\[{'\"«“]")
+MAX_REENVIOS_RECHAZADOS = 2
 
 
 @dataclass(frozen=True)
@@ -177,6 +181,8 @@ class RadicacionSGDEA:
             resultado = self._configuracion(f"{error.operacion}:{error.estado}")
         except SinConexion as error:
             resultado = _aplazado(f"sin_conexion:{error.operacion}")
+        if previo and REENVIO not in resultado.observaciones:
+            resultado.observaciones.extend(o for o in previo.observaciones if o == REENVIO)
         log.info("radicacion sgdea solicitud=%s desenlace=%s motivo=%s", solicitud.id,
                  resultado.desenlace.value if resultado.desenlace else None, resultado.motivo)
         return resultado
@@ -192,13 +198,12 @@ class RadicacionSGDEA:
             return previo
 
     def _verificar_sin_perder(self, previo: ResultadoRadicacion, solicitud: Solicitud) -> ResultadoRadicacion:
-        """Un error de configuración cuenta como intento de verificación (el caso escala al agotarlos)."""
         try:
             return self._verificar(previo, solicitud)
         except ErrorConfiguracion as error:
             log.error("sgdea.error_configuracion motivo=verificar:%s:%s", error.operacion, error.estado,
                       extra={"alerta": ALERTA_CONFIGURACION, "solicitud_id": solicitud.id})
-            return self._sin_verificacion(previo, previo.intentos_verificacion + 1)
+            return previo.model_copy(update={"intentos_verificacion": previo.intentos_verificacion + 1})
         except Exception as error:
             log.warning("verificacion de radicacion aplazada error=%s", type(error).__name__)
             return previo
@@ -276,6 +281,8 @@ class RadicacionSGDEA:
                 return _por_verificar(f"http_{estado}", observaciones)
             if estado in (400, 422):
                 error = self._error_validacion(respuesta)
+                log.warning("sgdea.radicacion_rechazada solicitud=%s http=%s codigo=%s campos=%s causa=%s", solicitud.id,
+                            estado, error.codigo, error.campos_sgdea, _VALOR_EN_CAUSA.split(error.causa, 1)[0].strip()[:120])
                 clase, campos_dato = self._clase_error(error)
                 if clase == "incierto":
                     return _por_verificar(f"http_{estado}", [*observaciones, f"error_sgdea:{error.codigo or 'sin_codigo'}"])
@@ -432,7 +439,18 @@ class RadicacionSGDEA:
                 "observaciones": [*previo.observaciones, f"referencia_en_varios_radicados:{len(hallados)}"]})
         if momento - enviado < self._p.espera_replica:
             return previo
-        return self._sin_verificacion(previo, intentos)
+        if intentos < self._p.max_verificaciones or not self._verificacion.al_dia_desde(enviado + margen):
+            return previo.model_copy(update={"intentos_verificacion": intentos})
+        return self._reintentar(previo)
+
+    @staticmethod
+    def _reintentar(previo: ResultadoRadicacion) -> ResultadoRadicacion:
+        """El radicado no se creó: se envía otra vez, salvo que SGDEA rechace siempre el mismo caso."""
+        reenvios = previo.observaciones.count(REENVIO)
+        codigo = next((o.partition(":")[2] for o in previo.observaciones if o.startswith("error_sgdea:")), None)
+        if codigo and reenvios >= MAX_REENVIOS_RECHAZADOS:
+            return _rechazo([CampoRechazado(campo=SIN_IDENTIFICAR, motivo=codigo)], previo.observaciones)
+        return _aplazado("sin_radicado_en_sgdea", [REENVIO] * (reenvios + 1))
 
     def _buscar(self, solicitud: Solicitud, propagar_fallas: bool = False) -> tuple[str, str | None] | None:
         ruta = self._cat.rutas.consultar_por_referencia
@@ -545,7 +563,7 @@ class RadicacionSGDEA:
         return documentos
 
     def _formulario(self, caso: Caso, tipo: TipoGestion, subtipo: str | None, tramite: Tramite) -> _Formulario:
-        """Los 27 campos con nombre SGDEA: valor final del caso, codificado con los catálogos."""
+        """Los campos con nombre SGDEA: valor final del caso, codificado con los catálogos."""
         f = _Formulario()
         estados = {c.campo: c for c in caso.validacion.campos} if caso.validacion else {}
         obligatorios = set(self._catalogo.requeridos(tipo))

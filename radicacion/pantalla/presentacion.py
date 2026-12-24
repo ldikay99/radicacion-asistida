@@ -356,10 +356,19 @@ def _origen(f: dict, a: dict, fuente: str | None, metodo: str | None) -> tuple[s
     return "", "", "leido"
 
 
+def _agregar_opcionales(a: dict) -> None:
+    """Los casos analizados antes de existir un dato opcional también lo muestran en el formulario."""
+    campos = a.get("campos") or []
+    presentes = {f["campo"] for f in campos}
+    if "genero_afectado" in presentes:
+        a["campos"] = [*campos, *(vista.campo_vacio(c) for c in vista.SOLO_FORMULARIO if c not in presentes)]
+
+
 def resumen_datos(a: dict) -> dict:
     revision = _revision_por_campo(a.get("codigos") or [], a.get("observaciones") or [])
     conteo: Counter = Counter()
     faltan, revisar = [], []
+    _agregar_opcionales(a)
     for f in a.get("campos") or []:
         estado = estado_dato(f, a, revision)
         f["estado"] = estado

@@ -193,10 +193,12 @@ VALIDADORES: dict[str, Validador] = {
     "si_no": lambda v, c: validar_si_no(v),
     "tipo_remitente": lambda v, c: validar_valor_catalogo("tipo_remitente", v),
     "tipo_evento": lambda v, c: validar_valor_catalogo("tipo_evento", v),
+    "condicion_especial": lambda v, c: validar_valor_catalogo("condicion_especial", v),
     "tipo_gestion": lambda v, c: validar_tipo_gestion(v),
     "subtipo": lambda v, c: validar_subtipo(v),
 }
-_CATALOGOS = {"genero": "genero", "tipo_remitente": "tipo_remitente", "tipo_evento": "tipo_evento"}
+_CATALOGOS = {"genero": "genero", "tipo_remitente": "tipo_remitente", "tipo_evento": "tipo_evento",
+              "condicion_especial": "condicion_especial"}
 _NUMERICOS = {"documento", "siniestro", "radicado", "radicado_judicial"}
 _GENERO_EN_TEXTO = {
     "MUJER": re.compile(r"(?<!\w)(?:senora|sra|senorita|identificada|trabajadora|afectada|domiciliada)(?!\w|\()"),

@@ -17,7 +17,7 @@ CONTACTO_FUERA_DEL_TEXTO = {"correo_remitente", "pais_remitente", "pais_afectado
 
 def test_27_campos_sgdea_y_auxiliares():
     sgdea = [d for d in ESQUEMA.campos.values() if d.sgdea]
-    assert len(sgdea) == 27 and len({d.sgdea for d in sgdea}) == 27
+    assert len(sgdea) == 29 and len({d.sgdea for d in sgdea}) == 29
     assert {d.grupo for d in sgdea} == {"remitente", "afectado", "solicitud"}
     assert all(d.validador in VALIDADORES for d in ESQUEMA.campos.values())
 

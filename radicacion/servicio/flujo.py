@@ -219,6 +219,7 @@ class Flujo:
             p1 = p1 or construir_p1(cfg, parametros, infra=infra)
             p2 = p2 or construir_p2(cfg, parametros, infra=infra, interruptores=True)
         self.cfg, self.p1, self.p2 = cfg, p1, p2
+        p2.p2.reintentar_sin_ia = True
         self.cupos = cupos or Cupos(cfg.casos_a_la_vez)
         self.parametros = parametros or p2.parametros
         self._al_observar = al_observar

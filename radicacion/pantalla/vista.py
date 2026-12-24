@@ -26,6 +26,7 @@ ETIQUETAS = {
     "pais_afectado": "País del afectado", "departamento_afectado": "Departamento del afectado",
     "municipio_afectado": "Municipio del afectado", "direccion_afectado": "Dirección del afectado",
     "correo_afectado": "Correo del afectado", "telefono_afectado": "Teléfono del afectado",
+    "condicion_especial_afectado": "Condición especial del afectado", "lgbti_afectado": "LGBTI del afectado",
     "tipo_tramite": "Tipo de trámite", "tipo_solicitud": "Tipo de solicitud", "tipo_evento": "Tipo de evento",
     "fecha_dictamen": "Fecha del dictamen", "radicado_referenciado": "Radicado relacionado",
     "constancia_ejecutoria": "Constancia de ejecutoria", "numero_siniestro": "Número de siniestro",
@@ -43,9 +44,19 @@ VALORES = {
     "tipo_remitente": {"afectado": "El afectado", "apoderado": "Apoderado", "familiar": "Familiar",
                        "tercero": "Empresa o entidad"},
     "tipo_evento": {"accidente": "Accidente de trabajo", "enfermedad": "Enfermedad laboral"},
-    "constancia_ejecutoria": {"si": "Sí", "no": "No"},
+    "constancia_ejecutoria": {"si": "Sí", "no": "No"}, "lgbti_afectado": {"si": "Sí", "no": "No"},
+    "condicion_especial_afectado": {
+        "no_aplica": "No aplica", "adulto_mayor": "Adulto mayor", "pensionado": "Pensionado",
+        "receptor_subsidio": "Receptor de subsidio", "discapacidad_auditiva": "Discapacidad auditiva",
+        "discapacidad_fisica": "Discapacidad física", "menor_de_edad": "Menor de edad", "indigena": "Indígena",
+        "mujer_embarazada": "Mujer embarazada", "reinsertado": "Reinsertado",
+        "victima_conflicto": "Víctima del conflicto armado", "afrocolombiano": "Afrocolombiano",
+        "desplazado": "Desplazado", "madre_cabeza_familia": "Madre cabeza de familia", "sordomudo": "Sordomudo",
+        "discapacidad_cognitiva": "Discapacidad cognitiva", "discapacidad_visual": "Discapacidad visual",
+        "periodista": "Periodista", "talla_baja": "Talla baja", "otra": "Otra"},
     "pais_remitente": {"CO": "Colombia"}, "pais_afectado": {"CO": "Colombia"},
 }
+SOLO_FORMULARIO = ("condicion_especial_afectado", "lgbti_afectado")
 MOTIVOS = {
     "no_corresponde_al_area": "No corresponde a Medicina Laboral",
     "subtipo_sin_uso": "Sin tipo de solicitud de Medicina Laboral",
@@ -621,6 +632,14 @@ def _grupo(campo: str) -> str:
     if campo.endswith("_afectado"):
         return "afectado"
     return "tramite"
+
+
+def campo_vacio(campo: str) -> dict:
+    return {"campo": campo, "etiqueta": etiqueta(campo), "grupo": _grupo(campo), "obligatorio": False, "valor": None,
+            "valor_mostrar": None, "validador_ui": cargar_esquema().campos[campo].validador, "origen": None,
+            "metodo": None, "fuente": None, "metodo_codigo": None, "pendiente": False, "confianza": None, "cita": None,
+            "ubicacion": None, "frase": None, "valido": None, "documentos": 0, "otros_valores": [], "advertencias": [],
+            "regla": None, "derivado_de": []}
 
 
 def _documento_de(evidencia, por_id: dict, documentos: dict) -> dict | None:

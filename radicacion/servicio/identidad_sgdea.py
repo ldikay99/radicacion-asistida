@@ -51,6 +51,10 @@ def _datos(parte: str) -> dict:
     return datos if isinstance(datos, dict) else {}
 
 
+def se_descarta(token: str) -> bool:
+    return len(token) > MAX_TOKEN or not token.isascii() or _vence_en(token) <= 0
+
+
 def _huella(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
@@ -91,7 +95,7 @@ class IdentidadSgdea:
     def de(self, token: str) -> Identidad:
         if (quien := self.recordada(token)) is not None:
             return quien
-        if len(token) > MAX_TOKEN or not token.isascii() or _vence_en(token) <= 0:
+        if se_descarta(token):
             raise TokenDescartado
         try:
             quien = self._consultar(token)

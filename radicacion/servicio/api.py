@@ -36,6 +36,7 @@ from radicacion.servicio.identidad_sgdea import (
     TokenNoValido,
     actor_de,
     es_token,
+    se_descarta,
 )
 from radicacion.servicio.procesador import Procesador, SolicitudSinProcesar
 from radicacion.servicio.salud import OK, Salud
@@ -516,7 +517,8 @@ def crear_api(cfg: Config, servicio: Servicio | None = None) -> FastAPI:
         credencial = credencial.strip() if esquema.lower() == "bearer" else ""
         if sgdea is not None and es_token(credencial):
             # Toda una oficina sale por la misma IP: los rechazos de uno le bajan el cupo al origen, no lo bloquean.
-            if not (sgdea.conocida(credencial) or sesiones.admite(origen) or nuevas.pasa(origen)):
+            if not (se_descarta(credencial) or sgdea.conocida(credencial) or sesiones.admite(origen)
+                    or nuevas.pasa(origen)):
                 raise HTTPException(429, "demasiadas sesiones no válidas", headers={"Retry-After": "60"})
             try:
                 return sgdea.de(credencial)

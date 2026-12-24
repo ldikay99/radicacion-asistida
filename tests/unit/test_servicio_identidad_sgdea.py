@@ -14,7 +14,7 @@ from radicacion.config import Config
 from radicacion.servicio import api as modulo
 from radicacion.servicio.api import PERMISOS, Servicio, ServicioMalConfigurado, crear_api
 from radicacion.servicio.flujo import Flujo
-from radicacion.servicio.identidad_sgdea import RUTA, IdentidadSgdea, TokenVencido, es_token
+from radicacion.servicio.identidad_sgdea import RUTA, IdentidadSgdea, TokenDescartado, es_token
 from tests.unit.test_servicio_api import _Falso
 from tests.unit.test_servicio_casos import OPERACION, PERSONA, _acciones, _claves, _en_revision
 from tests.unit.test_servicio_flujo import _cfg
@@ -117,7 +117,7 @@ def test_la_respuesta_se_guarda_un_minuto_y_nunca_mas_que_el_token(monkeypatch):
         reloj[0] += espera
         sgdea.de(largo)
         assert len(ms_auth.pedidos) == consultas
-    with pytest.raises(TokenVencido):
+    with pytest.raises(TokenDescartado):
         sgdea.de(vencido)
     assert len(ms_auth.pedidos) == 2 and not any(largo in k for k in sgdea._cache)
 
@@ -130,17 +130,27 @@ def test_la_cookie_de_una_persona_no_viaja_con_el_token_de_otra():
     assert not any("cookie" in p.headers for p in ms_auth.pedidos)
 
 
-def test_muchos_tokens_rechazados_no_saturan_a_ms_auth(sesion):
-    cliente, _, ms_auth = sesion
-    vigente = _token("vigente")
-    ms_auth.personas = {vigente: ("ana", TODOS)}
+def test_los_tokens_falsos_de_uno_no_dejan_por_fuera_a_su_oficina(sesion, monkeypatch):
+    cliente, servicio, ms_auth = sesion
+    vigente, nuevo = _token("vigente"), _token("nuevo")
+    ms_auth.personas = {vigente: ("ana", TODOS), nuevo: ("luis", TODOS)}
     assert cliente.get("/v1/casos", headers=_con(vigente)).status_code == 200
     for n in range(modulo.SESIONES_RECHAZADAS_POR_MINUTO):
         assert cliente.get("/v1/casos", headers=_con(_token(f"falso{n}"))).status_code == 401
+    assert cliente.get("/v1/casos", headers=_con(nuevo)).status_code == 200
+    monkeypatch.setattr(modulo, "RESERVA_DE_SESIONES", 0)
+    monkeypatch.setattr(modulo, "SESIONES_RECHAZADAS_POR_MINUTO", 1)
+    lleno = TestClient(crear_api(servicio.cfg, servicio))
+    assert lleno.get("/v1/casos", headers=_con(_token("falso"))).status_code == 401
     consultas = len(ms_auth.pedidos)
-    assert cliente.get("/v1/casos", headers=_con(_token("otro"))).status_code == 429
-    assert cliente.get("/v1/casos", headers=_con(vigente)).status_code == 200
+    assert lleno.get("/v1/casos", headers=_con(_token("otro"))).status_code == 429
     assert len(ms_auth.pedidos) == consultas
+    servicio.sgdea._cache = {h: (0.0, quien) for h, (_, quien) in servicio.sgdea._cache.items()}
+    assert lleno.get("/v1/casos", headers=_con(vigente)).status_code == 200
+    assert len(ms_auth.pedidos) == consultas + 1
+    del ms_auth.personas[vigente]
+    servicio.sgdea._cache = {h: (0.0, quien) for h, (_, quien) in servicio.sgdea._cache.items()}
+    assert [lleno.get("/v1/casos", headers=_con(vigente)).status_code for _ in range(2)] == [401, 429]
 
 
 def test_solo_lo_que_tiene_forma_de_token_va_a_ms_auth():

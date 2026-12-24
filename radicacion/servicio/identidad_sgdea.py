@@ -20,8 +20,8 @@ class TokenNoValido(Exception):
     pass
 
 
-class TokenVencido(TokenNoValido):
-    pass
+class TokenDescartado(TokenNoValido):
+    """Se rechaza sin preguntarle a ms-auth."""
 
 
 class MsAuthNoDisponible(Exception):
@@ -83,14 +83,22 @@ class IdentidadSgdea:
             guardada = self._cache.get(_huella(token))
         return guardada[1] if guardada and guardada[0] > time.monotonic() else None
 
+    def conocida(self, token: str) -> bool:
+        """Ya se comprobó alguna vez, aunque toque preguntar de nuevo."""
+        with self._turno:
+            return _huella(token) in self._cache
+
     def de(self, token: str) -> Identidad:
         if (quien := self.recordada(token)) is not None:
             return quien
-        if len(token) > MAX_TOKEN or not token.isascii():
-            raise TokenNoValido
-        if _vence_en(token) <= 0:
-            raise TokenVencido
-        quien = self._consultar(token)
+        if len(token) > MAX_TOKEN or not token.isascii() or _vence_en(token) <= 0:
+            raise TokenDescartado
+        try:
+            quien = self._consultar(token)
+        except TokenNoValido:
+            with self._turno:
+                self._cache.pop(_huella(token), None)
+            raise
         dura = min(CACHE_S, _vence_en(token))
         if dura > 0:
             with self._turno:

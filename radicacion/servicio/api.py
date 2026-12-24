@@ -32,8 +32,8 @@ from radicacion.servicio.identidad_sgdea import (
     Identidad,
     IdentidadSgdea,
     MsAuthNoDisponible,
+    TokenDescartado,
     TokenNoValido,
-    TokenVencido,
     actor_de,
     es_token,
 )
@@ -57,6 +57,7 @@ SEGUIMIENTOS_EN_TOTAL = 100
 SEGUIMIENTO_SIN_ABRIR_S = 60.0
 CLAVES_INVALIDAS_POR_MINUTO = 10
 SESIONES_RECHAZADAS_POR_MINUTO = 300
+RESERVA_DE_SESIONES = 4
 APERTURAS_A_LA_VEZ = 2
 ESPERA_APERTURA_S = 5.0
 MAXIMO_OPERACION = 256 * 1024
@@ -505,7 +506,7 @@ def crear_api(cfg: Config, servicio: Servicio | None = None) -> FastAPI:
                   redoc_url=None, openapi_url="/openapi.json" if local else None,
                   description="Recibe solicitudes, las lee y analiza, y entrega una propuesta.")
     intentos, saltos = Intentos(CLAVES_INVALIDAS_POR_MINUTO), 0 if local else cfg.servicio_saltos_proxy
-    sesiones = Intentos(SESIONES_RECHAZADAS_POR_MINUTO)
+    sesiones, reserva = Intentos(SESIONES_RECHAZADAS_POR_MINUTO), threading.BoundedSemaphore(RESERVA_DE_SESIONES)
 
     def identificar(autorizacion: str, origen: str) -> str:
         sgdea = servicio.sgdea
@@ -514,20 +515,24 @@ def crear_api(cfg: Config, servicio: Servicio | None = None) -> FastAPI:
         esquema, _, credencial = autorizacion.partition(" ")
         credencial = credencial.strip() if esquema.lower() == "bearer" else ""
         if sgdea is not None and es_token(credencial):
-            # Toda una oficina sale por la misma IP: tope alto, y no frena a quien ya se comprobó.
-            if sgdea.recordada(credencial) is None and not sesiones.admite(origen):
+            # Toda una oficina sale por la misma IP: los rechazos de uno le bajan el cupo al origen, no lo bloquean.
+            frenado = not sgdea.conocida(credencial) and not sesiones.admite(origen)
+            if frenado and not reserva.acquire(blocking=False):
                 raise HTTPException(429, "demasiadas sesiones no válidas", headers={"Retry-After": "60"})
             try:
                 return sgdea.de(credencial)
             except TokenNoValido as error:
-                if not isinstance(error, TokenVencido) and sesiones.fallo(origen):
-                    log.warning("origen detenido un minuto por sesiones que ms-auth rechaza origen=%s", origen)
+                if not isinstance(error, TokenDescartado) and sesiones.fallo(origen):
+                    log.warning("origen con cupo reducido un minuto por sesiones que ms-auth rechaza origen=%s", origen)
                 raise HTTPException(401, "la sesión del SGDEA no es válida",
                                     headers={"WWW-Authenticate": "Bearer"}) from None
             except MsAuthNoDisponible as error:
                 if rechazos.pasa("ms-auth"):
                     log.error("ms-auth no comprobó una sesión error=%s", error)
                 raise HTTPException(503, "no se pudo comprobar la sesión", headers={"Retry-After": "5"}) from None
+            finally:
+                if frenado:
+                    reserva.release()
         if not intentos.admite(origen):
             raise HTTPException(429, _MUCHOS_INTENTOS, headers={"Retry-After": "60"})
         huella = hashlib.sha256(credencial.encode()).hexdigest() if credencial else ""

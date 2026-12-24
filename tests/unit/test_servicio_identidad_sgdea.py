@@ -138,12 +138,12 @@ def test_los_tokens_falsos_de_uno_no_dejan_por_fuera_a_su_oficina(sesion, monkey
     for n in range(modulo.SESIONES_RECHAZADAS_POR_MINUTO):
         assert cliente.get("/v1/casos", headers=_con(_token(f"falso{n}"))).status_code == 401
     assert cliente.get("/v1/casos", headers=_con(nuevo)).status_code == 200
-    monkeypatch.setattr(modulo, "RESERVA_DE_SESIONES", 0)
+    monkeypatch.setattr(modulo, "SESIONES_NUEVAS_CON_RECHAZOS", 2)
     monkeypatch.setattr(modulo, "SESIONES_RECHAZADAS_POR_MINUTO", 1)
     lleno = TestClient(crear_api(servicio.cfg, servicio))
     assert lleno.get("/v1/casos", headers=_con(_token("falso"))).status_code == 401
-    consultas = len(ms_auth.pedidos)
-    assert lleno.get("/v1/casos", headers=_con(_token("otro"))).status_code == 429
+    consultas = len(ms_auth.pedidos) + 2
+    assert [lleno.get("/v1/casos", headers=_con(_token(f"otro{n}"))).status_code for n in range(4)] == [401, 401, 429, 429]
     assert len(ms_auth.pedidos) == consultas
     servicio.sgdea._cache = {h: (0.0, quien) for h, (_, quien) in servicio.sgdea._cache.items()}
     assert lleno.get("/v1/casos", headers=_con(vigente)).status_code == 200

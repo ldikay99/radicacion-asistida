@@ -39,7 +39,7 @@ Con `RAD_MS_AUTH_URL`, la API recibe el token de la sesión y le pregunta a ms-a
 - La persona sale de ms-auth; `X-Persona` se ignora. En la auditoría queda como `sgdea/<usuario>`.
 - Token vencido, alterado o de una sesión cerrada: `401`. Sin el permiso: `403`. Si ms-auth no responde: `503` con `Retry-After: 5`, nunca acceso por defecto.
 - La respuesta se guarda en memoria hasta 60 s: un permiso retirado o una sesión cerrada puede tardar ese tiempo en notarse.
-- El token no se guarda ni se registra. Un token vencido se rechaza sin consultar a ms-auth. Tras 300 tokens rechazados en un minuto desde un mismo origen, las sesiones nuevas de ese origen se comprueban con un cupo reducido (`429` si está ocupado); quien ya había entrado sigue igual.
+- El token no se guarda ni se registra. Un token vencido se rechaza sin consultar a ms-auth. Tras 300 tokens rechazados en un minuto desde un mismo origen, se comprueban hasta 60 sesiones nuevas más por minuto de ese origen y el resto recibe `429`; quien ya había entrado sigue igual.
 
 ## Pantalla de operación
 

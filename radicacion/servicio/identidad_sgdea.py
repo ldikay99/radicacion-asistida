@@ -6,16 +6,21 @@ import hashlib
 import json
 import threading
 import time
+from http.cookiejar import CookieJar, DefaultCookiePolicy
 
 import httpx
 
 RUTA = "/api/v1/autorizacion/me/autoridades"
 PREFIJO = "radicacionasistida."
 SISTEMA = "sgdea"
-CACHE_S, MAX_ENTRADAS, MAX_TOKEN = 60, 2000, 8192
+CACHE_S, MAX_ENTRADAS, MAX_TOKEN, CONSULTAS_A_LA_VEZ = 60, 2000, 8192, 20
 
 
 class TokenNoValido(Exception):
+    pass
+
+
+class TokenVencido(TokenNoValido):
     pass
 
 
@@ -46,6 +51,10 @@ def _datos(parte: str) -> dict:
     return datos if isinstance(datos, dict) else {}
 
 
+def _huella(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
 def es_token(credencial: str) -> bool:
     """Tiene forma de JWT, no dice si es válido: lo demás se trata como una clave."""
     partes = credencial.split(".")
@@ -53,7 +62,7 @@ def es_token(credencial: str) -> bool:
 
 
 def _vence_en(token: str) -> float:
-    # Solo acorta la caché: el token lo valida ms-auth.
+    # Solo sirve para negar o acortar la caché: el token lo valida ms-auth.
     try:
         return float(_datos(token.split(".")[1])["exp"]) - time.time()
     except (ValueError, KeyError, TypeError, IndexError, OverflowError):
@@ -61,26 +70,33 @@ def _vence_en(token: str) -> float:
 
 
 class IdentidadSgdea:
-    def __init__(self, base_url: str, http: httpx.Client | None = None) -> None:
-        self._http = http or httpx.Client(base_url=base_url, timeout=httpx.Timeout(5, connect=2), trust_env=False)
+    def __init__(self, base_url: str, transporte: httpx.BaseTransport | None = None) -> None:
+        # Sin cookies: el cliente es de todos y a cada persona la identifica solo su token.
+        self._http = httpx.Client(base_url=base_url, timeout=httpx.Timeout(5, connect=2), trust_env=False,
+                                  cookies=CookieJar(DefaultCookiePolicy(allowed_domains=[])), transport=transporte,
+                                  limits=httpx.Limits(max_connections=CONSULTAS_A_LA_VEZ))
         self._cache: dict[str, tuple[float, Identidad]] = {}
         self._turno = threading.Lock()
 
+    def recordada(self, token: str) -> Identidad | None:
+        with self._turno:
+            guardada = self._cache.get(_huella(token))
+        return guardada[1] if guardada and guardada[0] > time.monotonic() else None
+
     def de(self, token: str) -> Identidad:
+        if (quien := self.recordada(token)) is not None:
+            return quien
         if len(token) > MAX_TOKEN or not token.isascii():
             raise TokenNoValido
-        huella = hashlib.sha256(token.encode()).hexdigest()
-        with self._turno:
-            guardada = self._cache.get(huella)
-        if guardada and guardada[0] > time.monotonic():
-            return guardada[1]
+        if _vence_en(token) <= 0:
+            raise TokenVencido
         quien = self._consultar(token)
         dura = min(CACHE_S, _vence_en(token))
         if dura > 0:
             with self._turno:
                 if len(self._cache) >= MAX_ENTRADAS:
                     self._cache.clear()
-                self._cache[huella] = (time.monotonic() + dura, quien)
+                self._cache[_huella(token)] = (time.monotonic() + dura, quien)
         return quien
 
     def _consultar(self, token: str) -> Identidad:

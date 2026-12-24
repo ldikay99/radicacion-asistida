@@ -14,7 +14,7 @@ from radicacion.config import Config
 from radicacion.servicio import api as modulo
 from radicacion.servicio.api import PERMISOS, Servicio, ServicioMalConfigurado, crear_api
 from radicacion.servicio.flujo import Flujo
-from radicacion.servicio.identidad_sgdea import RUTA, IdentidadSgdea, es_token
+from radicacion.servicio.identidad_sgdea import RUTA, IdentidadSgdea, TokenVencido, es_token
 from tests.unit.test_servicio_api import _Falso
 from tests.unit.test_servicio_casos import OPERACION, PERSONA, _acciones, _claves, _en_revision
 from tests.unit.test_servicio_flujo import _cfg
@@ -49,7 +49,7 @@ class _MsAuth:
         if persona is None:
             return httpx.Response(401)
         return httpx.Response(200, json={"username": persona[0], "roles": ["R"], "autoridades": ["R", *persona[1]],
-                                         "version": 1})
+                                         "version": 1}, headers={"Set-Cookie": f"JSESSIONID={len(self.pedidos)}; Path=/"})
 
 
 @pytest.fixture()
@@ -58,7 +58,7 @@ def sesion(tmp_path, monkeypatch):
     ms_auth = _MsAuth()
     cfg = _cfg(tmp_path, ms_auth_url=URL, servicio_claves=_claves("operador"), servicio_permisos={"operador": PERMISOS})
     servicio = Servicio(cfg, procesador=_Falso())
-    servicio.sgdea = IdentidadSgdea(URL, httpx.Client(base_url=URL, transport=httpx.MockTransport(ms_auth)))
+    servicio.sgdea = IdentidadSgdea(URL, httpx.MockTransport(ms_auth))
     with TestClient(crear_api(cfg, servicio)) as cliente:
         yield cliente, servicio, ms_auth
 
@@ -111,14 +111,36 @@ def test_la_respuesta_se_guarda_un_minuto_y_nunca_mas_que_el_token(monkeypatch):
     ms_auth, reloj = _MsAuth(), [1000.0]
     largo, vencido = _token("largo"), _token("vencido", -1)
     ms_auth.personas = {largo: ("ana", TODOS), vencido: ("ana", TODOS)}
-    sgdea = IdentidadSgdea(URL, httpx.Client(base_url=URL, transport=httpx.MockTransport(ms_auth)))
+    sgdea = IdentidadSgdea(URL, httpx.MockTransport(ms_auth))
     monkeypatch.setattr("radicacion.servicio.identidad_sgdea.time.monotonic", lambda: reloj[0])
     for espera, consultas in ((0, 1), (59, 1), (2, 2)):
         reloj[0] += espera
         sgdea.de(largo)
         assert len(ms_auth.pedidos) == consultas
-    sgdea.de(vencido), sgdea.de(vencido)
-    assert len(ms_auth.pedidos) == 4 and not any(largo in k for k in sgdea._cache)
+    with pytest.raises(TokenVencido):
+        sgdea.de(vencido)
+    assert len(ms_auth.pedidos) == 2 and not any(largo in k for k in sgdea._cache)
+
+
+def test_la_cookie_de_una_persona_no_viaja_con_el_token_de_otra():
+    ms_auth, ana, luis = _MsAuth(), _token("ana"), _token("luis")
+    ms_auth.personas = {ana: ("ana", TODOS), luis: ("luis", TODOS)}
+    sgdea = IdentidadSgdea(URL, httpx.MockTransport(ms_auth))
+    assert [sgdea.de(t).persona for t in (ana, luis)] == ["ana", "luis"]
+    assert not any("cookie" in p.headers for p in ms_auth.pedidos)
+
+
+def test_muchos_tokens_rechazados_no_saturan_a_ms_auth(sesion):
+    cliente, _, ms_auth = sesion
+    vigente = _token("vigente")
+    ms_auth.personas = {vigente: ("ana", TODOS)}
+    assert cliente.get("/v1/casos", headers=_con(vigente)).status_code == 200
+    for n in range(modulo.SESIONES_RECHAZADAS_POR_MINUTO):
+        assert cliente.get("/v1/casos", headers=_con(_token(f"falso{n}"))).status_code == 401
+    consultas = len(ms_auth.pedidos)
+    assert cliente.get("/v1/casos", headers=_con(_token("otro"))).status_code == 429
+    assert cliente.get("/v1/casos", headers=_con(vigente)).status_code == 200
+    assert len(ms_auth.pedidos) == consultas
 
 
 def test_solo_lo_que_tiene_forma_de_token_va_a_ms_auth():

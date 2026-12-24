@@ -33,6 +33,7 @@ from radicacion.servicio.identidad_sgdea import (
     IdentidadSgdea,
     MsAuthNoDisponible,
     TokenNoValido,
+    TokenVencido,
     actor_de,
     es_token,
 )
@@ -55,6 +56,7 @@ SEGUIMIENTOS_A_LA_VEZ = 20
 SEGUIMIENTOS_EN_TOTAL = 100
 SEGUIMIENTO_SIN_ABRIR_S = 60.0
 CLAVES_INVALIDAS_POR_MINUTO = 10
+SESIONES_RECHAZADAS_POR_MINUTO = 300
 APERTURAS_A_LA_VEZ = 2
 ESPERA_APERTURA_S = 5.0
 MAXIMO_OPERACION = 256 * 1024
@@ -503,6 +505,7 @@ def crear_api(cfg: Config, servicio: Servicio | None = None) -> FastAPI:
                   redoc_url=None, openapi_url="/openapi.json" if local else None,
                   description="Recibe solicitudes, las lee y analiza, y entrega una propuesta.")
     intentos, saltos = Intentos(CLAVES_INVALIDAS_POR_MINUTO), 0 if local else cfg.servicio_saltos_proxy
+    sesiones = Intentos(SESIONES_RECHAZADAS_POR_MINUTO)
 
     def identificar(autorizacion: str, origen: str) -> str:
         sgdea = servicio.sgdea
@@ -510,11 +513,15 @@ def crear_api(cfg: Config, servicio: Servicio | None = None) -> FastAPI:
             return "local"
         esquema, _, credencial = autorizacion.partition(" ")
         credencial = credencial.strip() if esquema.lower() == "bearer" else ""
-        # Un token vencido no cuenta como intento: bloquearía a toda la oficina que sale por la misma IP.
         if sgdea is not None and es_token(credencial):
+            # Toda una oficina sale por la misma IP: tope alto, y no frena a quien ya se comprobó.
+            if sgdea.recordada(credencial) is None and not sesiones.admite(origen):
+                raise HTTPException(429, "demasiadas sesiones no válidas", headers={"Retry-After": "60"})
             try:
                 return sgdea.de(credencial)
-            except TokenNoValido:
+            except TokenNoValido as error:
+                if not isinstance(error, TokenVencido) and sesiones.fallo(origen):
+                    log.warning("origen detenido un minuto por sesiones que ms-auth rechaza origen=%s", origen)
                 raise HTTPException(401, "la sesión del SGDEA no es válida",
                                     headers={"WWW-Authenticate": "Bearer"}) from None
             except MsAuthNoDisponible as error:

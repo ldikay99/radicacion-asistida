@@ -15,6 +15,7 @@ from radicacion.pantalla.edicion import texto_motivo
 from radicacion.parametros import INTERRUPTORES, ParametrosSoloLectura
 from radicacion.servicio.api import CERRAR, INTERRUPTORES as PERMISO_INTERRUPTORES, LEER, PROCESAR, RADICAR
 from radicacion.servicio.casos import CASO, CONSULTAS_REPLICA, CORREO, REPLICA
+from radicacion.servicio.identidad_sgdea import actor_de
 from radicacion.servicio.trabajos import Estado, Prioridad, Trabajo
 
 _ID = re.compile(r"[A-Za-z0-9_.:=+/-]{1,512}")
@@ -80,9 +81,6 @@ def agregar_rutas(api: FastAPI, servicio, autorizado: Callable[[str, Any], Calla
     cierra, radica = autorizado(CERRAR, envios), autorizado(RADICAR, envios)
     cambia, corrige = autorizado(PERMISO_INTERRUPTORES, envios), autorizado(RADICAR, consultas)
 
-    def actor(quien: str, nombre: str) -> str:
-        return f"{quien}/{nombre}"
-
     def en_turno(trabajo: Trabajo, nuevo: bool, respuesta: Response) -> dict[str, Any]:
         respuesta.status_code = 202 if trabajo.activo else 200
         respuesta.headers["Location"] = f"/v1/trabajos/{trabajo.id}"
@@ -128,7 +126,7 @@ def agregar_rutas(api: FastAPI, servicio, autorizado: Callable[[str, Any], Calla
         if archivo is None:
             raise HTTPException(404, "el documento no existe o está en cuarentena")
         contenido, nombre = archivo
-        casos.auditar(solicitud_id, "original_entregado", actor(quien, pide), documento=documento_id)
+        casos.auditar(solicitud_id, "original_entregado", actor_de(quien, pide), documento=documento_id)
         return Response(contenido, media_type="application/octet-stream", headers={
             "Content-Disposition": f"attachment; filename*=UTF-8''{quote(nombre, safe='')}",
             "Content-Security-Policy": "default-src 'none'; sandbox"})
@@ -142,14 +140,14 @@ def agregar_rutas(api: FastAPI, servicio, autorizado: Callable[[str, Any], Calla
             raise rechazo(error) from None
         trabajo, nuevo = servicio.pedir_flujo(f"{CASO}{solicitud_id}", despues_de=pedido.despues_de)
         if nuevo:
-            casos.auditar(solicitud_id, "reproceso_pedido", actor(quien, nombre), trabajo=trabajo.id)
+            casos.auditar(solicitud_id, "reproceso_pedido", actor_de(quien, nombre), trabajo=trabajo.id)
         return en_turno(trabajo, nuevo, respuesta)
 
     @api.post("/v1/casos/{solicitud_id}/cerrar-sin-radicar", tags=["Casos"])
     def cerrar(solicitud_id: str, pedido: PedidoCierre, quien: Annotated[str, Depends(cierra)],
                nombre: Annotated[str, Depends(persona)]) -> dict[str, Any]:
         try:
-            return casos.cerrar(solicitud_valida(solicitud_id), actor(quien, nombre), pedido.categoria, pedido.motivo)
+            return casos.cerrar(solicitud_valida(solicitud_id), actor_de(quien, nombre), pedido.categoria, pedido.motivo)
         except NoPermitido as error:
             raise rechazo(error) from None
 
@@ -174,7 +172,7 @@ def agregar_rutas(api: FastAPI, servicio, autorizado: Callable[[str, Any], Calla
     def radicar(solicitud_id: str, pedido: PedidoRadicacion, quien: Annotated[str, Depends(radica)],
                 nombre: Annotated[str, Depends(persona)]) -> dict[str, Any]:
         try:
-            return casos.radicar(solicitud_valida(solicitud_id), actor(quien, nombre), pedido.correcciones,
+            return casos.radicar(solicitud_valida(solicitud_id), actor_de(quien, nombre), pedido.correcciones,
                                  pedido.tipo_solicitud, pedido.tipo_gestion)
         except CorreccionNoValida as error:
             raise no_valida(error) from None
@@ -193,7 +191,7 @@ def agregar_rutas(api: FastAPI, servicio, autorizado: Callable[[str, Any], Calla
             raise HTTPException(422, "identificador de correo no válido")
         trabajo, nuevo = servicio.pedir_flujo(f"{CORREO}{pedido.correo}")
         if nuevo:
-            casos.auditar("", "proceso_pedido", actor(quien, nombre), trabajo=trabajo.id)
+            casos.auditar("", "proceso_pedido", actor_de(quien, nombre), trabajo=trabajo.id)
         return en_turno(trabajo, nuevo, respuesta)
 
     @api.get("/v1/interruptores", tags=["Interruptores"])
@@ -206,7 +204,7 @@ def agregar_rutas(api: FastAPI, servicio, autorizado: Callable[[str, Any], Calla
         if interruptor not in INTERRUPTORES:
             raise HTTPException(404, "el interruptor no existe")
         try:
-            return casos.cambiar_interruptor(interruptor, pedido.activo, actor(quien, nombre), pedido.motivo)
+            return casos.cambiar_interruptor(interruptor, pedido.activo, actor_de(quien, nombre), pedido.motivo)
         except ParametrosSoloLectura:
             raise HTTPException(409, "los interruptores no se pueden cambiar en este ambiente") from None
 
@@ -219,7 +217,7 @@ def agregar_rutas(api: FastAPI, servicio, autorizado: Callable[[str, Any], Calla
                         nombre: Annotated[str, Depends(persona)]) -> dict[str, float]:
         valores = {n: v for n, v in (("automatico", pedido.automatico), ("dato", pedido.dato)) if v is not None}
         try:
-            return casos.cambiar_ajustes(valores, actor(quien, nombre), pedido.motivo)
+            return casos.cambiar_ajustes(valores, actor_de(quien, nombre), pedido.motivo)
         except ParametrosSoloLectura:
             raise HTTPException(409, "los ajustes no se pueden cambiar en este ambiente") from None
 
@@ -241,7 +239,7 @@ def agregar_rutas(api: FastAPI, servicio, autorizado: Callable[[str, Any], Calla
         trabajo, nuevo = servicio.pedir_flujo(clave, Prioridad.PERSONA,
                                               ultimo.id if ultimo and not ultimo.activo else None)
         if nuevo:
-            casos.auditar("", "consulta_replica_pedida", actor(quien, nombre), consulta=consulta, trabajo=trabajo.id)
+            casos.auditar("", "consulta_replica_pedida", actor_de(quien, nombre), consulta=consulta, trabajo=trabajo.id)
         return en_turno(trabajo, nuevo, respuesta)
 
     def _consulta(consulta: str) -> str:

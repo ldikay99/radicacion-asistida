@@ -28,7 +28,7 @@ def main() -> int:
     except (ServicioMalConfigurado, DestinoInvalido, ConfiguracionIncompleta) as error:
         logging.getLogger(__name__).critical("el servicio no arranca: %s", error)
         return 1
-    solo_equipo = cfg.ambiente == "local" and not cfg.servicio_claves
+    solo_equipo = cfg.ambiente == "local" and not cfg.servicio_claves and not cfg.ms_auth_url
     host = "127.0.0.1" if solo_equipo else "0.0.0.0"  # nosec B104
 
     class Servidor(uvicorn.Server):

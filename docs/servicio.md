@@ -11,11 +11,11 @@ Un solo proceso, `RAD_JOB=servicio`, que hace todo el trabajo de radicación asi
 RAD_AMBIENTE=local RAD_FLUJO=true python -m radicacion.app.ejecutar     # RAD_JOB=servicio es el valor de la imagen
 ```
 
-Escucha en el puerto de `PORT` (por defecto, 8080). Con `RAD_AMBIENTE=local` y sin claves solo atiende al propio equipo (`127.0.0.1`). Con `RAD_AMBIENTE=local`, la descripción interactiva de la API queda en `/docs`. Configuración en [`configuracion.md`](configuracion.md#variables-de-entorno) y despliegue en [`despliegue.md`](despliegue.md).
+Escucha en el puerto de `PORT` (por defecto, 8080). Con `RAD_AMBIENTE=local`, sin claves y sin ms-auth solo atiende al propio equipo (`127.0.0.1`). Con `RAD_AMBIENTE=local`, la descripción interactiva de la API queda en `/docs`. Configuración en [`configuracion.md`](configuracion.md#variables-de-entorno) y despliegue en [`despliegue.md`](despliegue.md).
 
 ## Claves y permisos
 
-Las claves son opcionales. Sin `RAD_SERVICIO_CLAVES` no se pide ninguna, quien llega al servicio puede hacer todas las operaciones y el acceso lo controla el sistema que lo publica. Con ellas, toda operación, salvo `/salud` y `/listo`, lleva `Authorization: Bearer <clave>`. La clave se compara por su sha256 con `RAD_SERVICIO_CLAVES` (sistema → sha256 de su clave). Cada sistema tiene los permisos de `RAD_SERVICIO_PERMISOS`; un sistema sin entrada allí solo tiene `solicitudes`.
+Toda operación, salvo `/salud` y `/listo`, lleva `Authorization: Bearer` con el token de la [sesión del SGDEA](#sesión-del-sgdea) (las personas) o con una clave (los sistemas). Fuera de `RAD_AMBIENTE=local` el servicio no arranca sin `RAD_MS_AUTH_URL` ni `RAD_SERVICIO_CLAVES`. En local, sin las dos, no se pide nada. La clave se compara por su sha256 con `RAD_SERVICIO_CLAVES` (sistema → sha256 de su clave). Cada sistema tiene los permisos de `RAD_SERVICIO_PERMISOS`; un sistema sin entrada allí solo tiene `solicitudes`.
 
 | Permiso | Permite |
 |---|---|
@@ -31,6 +31,15 @@ Las operaciones que cambian algo, la descarga de un original y la cancelación d
 Las claves se generan al azar, con 32 bytes o más. Tras 10 claves inválidas en un minuto desde un mismo origen, ese origen recibe `429` hasta que pase el minuto.
 
 El servicio no tiene ingreso público ([despliegue](despliegue.md#acceso)): además de la clave, quien llama necesita el permiso de invocación de Cloud Run y estar en la red interna.
+
+## Sesión del SGDEA
+
+Con `RAD_MS_AUTH_URL`, la API recibe el token de la sesión y le pregunta a ms-auth (`GET /api/v1/autorizacion/me/autoridades`) quién es la persona y qué puede hacer. Los permisos son los de la tabla anterior con el prefijo `radicacionasistida.`; `solicitudes` es solo para sistemas.
+
+- La persona sale de ms-auth; `X-Persona` se ignora. En la auditoría queda como `sgdea/<usuario>`.
+- Token vencido, alterado o de una sesión cerrada: `401`. Sin el permiso: `403`. Si ms-auth no responde: `503` con `Retry-After: 5`, nunca acceso por defecto.
+- La respuesta se guarda en memoria hasta 60 s: un permiso retirado o una sesión cerrada puede tardar ese tiempo en notarse.
+- El token no se guarda ni se registra. Un token no válido no cuenta como intento fallido; una clave no válida, sí.
 
 ## Pantalla de operación
 
@@ -256,7 +265,7 @@ Un trabajo que la clave no puede ver responde `404`, igual que uno que no existe
 |---|---|
 | `202` | El trabajo está en turno o en proceso. `Location` lleva `/v1/trabajos/{id}` |
 | `200` | Consultas, `cancelar`, y pedir algo que ya había cerrado |
-| `401` | Clave ausente o inválida |
+| `401` | Clave o sesión ausente o inválida |
 | `403` | La clave no tiene el permiso de la operación, o el canal de los datos no está activo («flujo no activo») |
 | `404` | No existe, es de otro sistema o, en `/resultado`, todavía no hay propuesta |
 | `408` | El cuerpo de la petición llegó demasiado despacio (más de 30 s sin datos o más de 300 s en total) |
@@ -264,6 +273,7 @@ Un trabajo que la clave no puede ver responde `404`, igual que uno que no existe
 | `422` | Entrada inválida. La respuesta dice el campo y el motivo, nunca el valor enviado |
 | `429` | El sistema superó su cupo por minuto (300 envíos y operaciones, 3.000 consultas) o sus 20 seguimientos abiertos (100 entre todos los sistemas), o el origen acumuló 10 claves inválidas en un minuto; `Retry-After` dice cuándo reintentar |
 | `500` | Falla inesperada: `{"detail": "error interno"}`, sin más datos |
+| `503` | ms-auth no pudo comprobar la sesión; `Retry-After: 5` |
 
 ### Un proceso por pedido
 

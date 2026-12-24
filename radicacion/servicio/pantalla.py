@@ -19,6 +19,7 @@ from radicacion.p2_analisis.correcciones import editables
 from radicacion.p2_analisis.radicacion import cerrado_sin_radicar, por_verificar, ya_radicado
 from radicacion.puertos import OriginalNoDisponible
 from radicacion.servicio.casos import CASO
+from radicacion.servicio.identidad_sgdea import Identidad
 
 ESTATICOS = Path(__file__).resolve().parents[1] / "pantalla" / "static"
 _TIPOS = {".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml",
@@ -379,7 +380,7 @@ def agregar_pantalla(api: FastAPI, servicio, autorizado, cliente, consultas, per
 
     @api.get("/v1/sesion", tags=["Pantalla"])
     def sesion(quien: Annotated[str, Depends(cliente)], pedido: Request) -> dict[str, Any]:
-        if "x-persona" in pedido.headers:
+        if "x-persona" in pedido.headers and not isinstance(quien, Identidad):
             persona(quien, pedido.headers["x-persona"])
         return {"permisos": sorted(permisos_de(quien)), "ia": pantalla.ia,
                 "consultas": list(servicio.casos.consultas)}

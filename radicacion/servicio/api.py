@@ -7,7 +7,7 @@ import logging
 import re
 import threading
 import time
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Collection, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -27,6 +27,15 @@ from radicacion.servicio.almacenamiento import Almacenamiento, construir_almacen
 from radicacion.servicio.casos import CASO, REPLICA, Casos, del_flujo
 from radicacion.servicio.entregas import Entregas, destino_publico, validar_destinos
 from radicacion.servicio.gestor import Gestor
+from radicacion.servicio.identidad_sgdea import (
+    SISTEMA,
+    Identidad,
+    IdentidadSgdea,
+    MsAuthNoDisponible,
+    TokenNoValido,
+    actor_de,
+    es_token,
+)
 from radicacion.servicio.procesador import Procesador, SolicitudSinProcesar
 from radicacion.servicio.salud import OK, Salud
 from radicacion.servicio.solicitudes import SolicitudInvalida, Solicitudes
@@ -68,6 +77,7 @@ SOLICITUDES, LEER, PROCESAR, CERRAR, RADICAR, INTERRUPTORES = (
     "solicitudes", "casos.leer", "casos.procesar", "casos.cerrar", "casos.radicar", "interruptores")
 PERMISOS = (SOLICITUDES, LEER, PROCESAR, CERRAR, RADICAR, INTERRUPTORES)
 PERMISOS_POR_DEFECTO = (SOLICITUDES,)
+PERMISOS_DE_PERSONA = frozenset(PERMISOS) - {SOLICITUDES}
 _DECIDEN = frozenset({PROCESAR, CERRAR, RADICAR, INTERRUPTORES})
 
 # Los canales internos los asigna el propio sistema; quien llama no puede declararlos.
@@ -128,6 +138,8 @@ class Servicio:
         self.claves = cfg.servicio_claves
         if any(not _HUELLA.fullmatch(h) for h in self.claves.values()):
             raise ServicioMalConfigurado("RAD_SERVICIO_CLAVES lleva el sha256 de cada clave, no la clave")
+        if SISTEMA in self.claves:
+            raise ServicioMalConfigurado(f"RAD_SERVICIO_CLAVES no admite un sistema llamado {SISTEMA}: es el de las personas")
         if self.claves and set(cfg.servicio_permisos) - set(self.claves) or \
                 any(set(p) - set(PERMISOS) for p in cfg.servicio_permisos.values()):
             raise ServicioMalConfigurado(f"RAD_SERVICIO_PERMISOS: cada sistema de RAD_SERVICIO_CLAVES con permisos "
@@ -151,6 +163,9 @@ class Servicio:
         if not local:
             from radicacion.app.contenedor import exigir_servicio
             exigir_servicio(cfg)
+            if not self.claves and not cfg.ms_auth_url:
+                raise ServicioMalConfigurado("falta RAD_MS_AUTH_URL o RAD_SERVICIO_CLAVES: sin ellas la API queda abierta")
+        self.sgdea = IdentidadSgdea(cfg.ms_auth_url) if cfg.ms_auth_url else None
         self.cfg = cfg
         carpeta = Path(cfg.dir_datos) / "servicio"
         guarda = almacenamiento or construir_almacenamiento(cfg, carpeta)
@@ -446,7 +461,7 @@ class LimiteDeTamano:
         metodo, ruta = scope.get("method", "POST"), scope.get("path", "")
         con_cuerpo = metodo not in _SIN_CUERPO
         # El cuerpo se lee antes de resolver la clave en la ruta: sin clave válida no se recibe ni un byte.
-        rechazo = self._admitir(scope) if con_cuerpo and self._admitir is not None else None
+        rechazo = await asyncio.to_thread(self._admitir, scope) if con_cuerpo and self._admitir is not None else None
         if rechazo is not None:
             await rechazo(scope, receive, send)
             return
@@ -490,13 +505,25 @@ def crear_api(cfg: Config, servicio: Servicio | None = None) -> FastAPI:
     intentos, saltos = Intentos(CLAVES_INVALIDAS_POR_MINUTO), 0 if local else cfg.servicio_saltos_proxy
 
     def identificar(autorizacion: str, origen: str) -> str:
-        if not servicio.claves:
+        sgdea = servicio.sgdea
+        if not servicio.claves and sgdea is None:
             return "local"
+        esquema, _, credencial = autorizacion.partition(" ")
+        credencial = credencial.strip() if esquema.lower() == "bearer" else ""
+        # Un token vencido no cuenta como intento: bloquearía a toda la oficina que sale por la misma IP.
+        if sgdea is not None and es_token(credencial):
+            try:
+                return sgdea.de(credencial)
+            except TokenNoValido:
+                raise HTTPException(401, "la sesión del SGDEA no es válida",
+                                    headers={"WWW-Authenticate": "Bearer"}) from None
+            except MsAuthNoDisponible as error:
+                if rechazos.pasa("ms-auth"):
+                    log.error("ms-auth no comprobó una sesión error=%s", error)
+                raise HTTPException(503, "no se pudo comprobar la sesión", headers={"Retry-After": "5"}) from None
         if not intentos.admite(origen):
             raise HTTPException(429, _MUCHOS_INTENTOS, headers={"Retry-After": "60"})
-        esquema, _, credencial = autorizacion.partition(" ")
-        huella = hashlib.sha256(credencial.strip().encode()).hexdigest() \
-            if esquema.lower() == "bearer" and credencial.strip() else ""
+        huella = hashlib.sha256(credencial.encode()).hexdigest() if credencial else ""
         propios = [nombre for nombre, esperada in servicio.claves.items() if hmac.compare_digest(huella, esperada)]
         if not propios:
             if intentos.fallo(origen):
@@ -547,6 +574,8 @@ def crear_api(cfg: Config, servicio: Servicio | None = None) -> FastAPI:
     def persona(quien: Annotated[str, Depends(cliente)],
                 x_persona: Annotated[str | None, Header(description="Quién hace la operación en el sistema que llama")]
                 = None) -> str:
+        if isinstance(quien, Identidad):
+            x_persona = quien.persona
         if x_persona is None or not _PERSONA.fullmatch(x_persona):
             raise HTTPException(422, "X-Persona es obligatoria: hasta 120 letras, dígitos o . @ + - _")
         permitidas = servicio.personas.get(quien)
@@ -559,12 +588,18 @@ def crear_api(cfg: Config, servicio: Servicio | None = None) -> FastAPI:
             raise HTTPException(429, "demasiadas peticiones", headers={"Retry-After": "60"})
         return quien
 
+    def permisos_de(quien: str) -> Collection[str]:
+        if isinstance(quien, Identidad):
+            return quien.permisos & PERMISOS_DE_PERSONA
+        return PERMISOS if quien == "local" else servicio.permisos.get(quien, ())
+
     def puede(quien: str, permiso: str) -> bool:
-        return quien == "local" or permiso in servicio.permisos.get(quien, ())
+        return permiso in permisos_de(quien)
 
     def exigir(quien: str, permiso: str) -> str:
         if not puede(quien, permiso):
-            raise HTTPException(403, "la clave no tiene permiso para esta operación")
+            raise HTTPException(403, "la persona no tiene permiso para esta operación" if isinstance(quien, Identidad)
+                                else "la clave no tiene permiso para esta operación")
         return quien
 
     def autorizado(permiso: str, limite: Limite):
@@ -682,7 +717,7 @@ def crear_api(cfg: Config, servicio: Servicio | None = None) -> FastAPI:
         nombre = persona(quien, x_persona) if del_flujo(trabajo.clave) and servicio.casos is not None else None
         if servicio.gestor.cancelar(trabajo.id) and nombre is not None:
             caso = trabajo.clave.removeprefix(CASO) if trabajo.clave.startswith(CASO) else ""
-            servicio.casos.auditar(caso, "trabajo_cancelado", f"{quien}/{nombre}", trabajo=trabajo.id)
+            servicio.casos.auditar(caso, "trabajo_cancelado", actor_de(quien, nombre), trabajo=trabajo.id)
         return servicio.estado(trabajo_de(trabajo_id, quien))
 
     @api.get("/v1/trabajos/{trabajo_id}/eventos", response_class=StreamingResponse, tags=["Consultar"])
@@ -715,8 +750,7 @@ def crear_api(cfg: Config, servicio: Servicio | None = None) -> FastAPI:
         agregar_rutas(api, servicio, autorizado, envios, consultas, persona, aperturas)
         from radicacion.servicio.pantalla import agregar_pantalla
         agregar_pantalla(api, servicio, autorizado, cliente, consultas,
-                         lambda quien: PERMISOS if quien == "local" else servicio.permisos.get(quien, ()),
-                         en_vivo, persona, aperturas)
+                         permisos_de, en_vivo, persona, aperturas)
     return api
 
 

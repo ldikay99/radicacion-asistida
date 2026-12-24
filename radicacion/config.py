@@ -210,6 +210,7 @@ class Config(BaseSettings):
     sgdea_max_intentos_adjuntos: int = 3
 
     servicio_claves: dict[str, str] = Field(default={}, repr=False)
+    ms_auth_url: str | None = Field(default=None, pattern=r"^https?://[A-Za-z0-9.-]+(:\d{1,5})?$")
     servicio_destinos: dict[str, str] = {}
     servicio_llave_firma: SecretStr | None = None
     servicio_registro: Literal["sqlite", "firestore"] = "sqlite"

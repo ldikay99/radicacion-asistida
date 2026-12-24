@@ -1,0 +1,140 @@
+"""La sesión del SGDEA: ms-auth dice quién es la persona y qué puede hacer."""
+from __future__ import annotations
+
+import base64
+import json
+import time
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+from pydantic import ValidationError
+
+from radicacion.config import Config
+from radicacion.servicio import api as modulo
+from radicacion.servicio.api import PERMISOS, Servicio, ServicioMalConfigurado, crear_api
+from radicacion.servicio.flujo import Flujo
+from radicacion.servicio.identidad_sgdea import RUTA, IdentidadSgdea, es_token
+from tests.unit.test_servicio_api import _Falso
+from tests.unit.test_servicio_casos import OPERACION, PERSONA, _acciones, _claves, _en_revision
+from tests.unit.test_servicio_flujo import _cfg
+
+URL = "http://ms-auth.example:8080"
+TODOS = [f"radicacionasistida.{p}" for p in PERMISOS]
+
+
+def _token(nombre: str, vence_s: float = 3600) -> str:
+    def parte(datos: dict) -> str:
+        return base64.urlsafe_b64encode(json.dumps(datos).encode()).decode().rstrip("=")
+    return f"{parte({'alg': 'RS256'})}.{parte({'preferred_username': 'otro', 'n': nombre, 'exp': time.time() + vence_s})}.firma"
+
+
+def _con(token: str, **otras: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}", **otras}
+
+
+class _MsAuth:
+    def __init__(self) -> None:
+        self.personas: dict[str, tuple[str, list[str]]] = {}
+        self.falla: int | Exception | None = None
+        self.pedidos: list[httpx.Request] = []
+
+    def __call__(self, pedido: httpx.Request) -> httpx.Response:
+        self.pedidos.append(pedido)
+        if isinstance(self.falla, Exception):
+            raise self.falla
+        if self.falla:
+            return httpx.Response(self.falla)
+        persona = self.personas.get(pedido.headers["authorization"].removeprefix("Bearer "))
+        if persona is None:
+            return httpx.Response(401)
+        return httpx.Response(200, json={"username": persona[0], "roles": ["R"], "autoridades": ["R", *persona[1]],
+                                         "version": 1})
+
+
+@pytest.fixture()
+def sesion(tmp_path, monkeypatch):
+    monkeypatch.setattr(Flujo, "iniciar", lambda self: None)
+    ms_auth = _MsAuth()
+    cfg = _cfg(tmp_path, ms_auth_url=URL, servicio_claves=_claves("operador"), servicio_permisos={"operador": PERMISOS})
+    servicio = Servicio(cfg, procesador=_Falso())
+    servicio.sgdea = IdentidadSgdea(URL, httpx.Client(base_url=URL, transport=httpx.MockTransport(ms_auth)))
+    with TestClient(crear_api(cfg, servicio)) as cliente:
+        yield cliente, servicio, ms_auth
+
+
+def test_la_persona_y_sus_permisos_salen_de_ms_auth(sesion):
+    cliente, servicio, ms_auth = sesion
+    sid, lee, decide = _en_revision(servicio), _token("lee"), _token("decide")
+    ms_auth.personas = {lee: ("ana", TODOS[1:2]), decide: ("luis", TODOS)}
+    assert cliente.get("/v1/sesion", headers=_con(lee)).json()["permisos"] == ["casos.leer"]
+    assert cliente.get("/v1/pantalla/bandeja", headers=_con(lee)).status_code == 200
+    cierre = {"url": f"/v1/casos/{sid}/cerrar-sin-radicar", "json": {"motivo": "no es de ML"}}
+    assert cliente.post(**cierre, headers=_con(lee)).status_code == 403
+    assert cliente.post("/v1/solicitudes", headers=_con(decide), files={"mensaje": ("m.eml", b"x")}).status_code == 403
+    assert cliente.post(**cierre, headers=_con(decide, **PERSONA)).status_code == 200
+    assert _acciones(servicio, sid)[-1][1] == "sgdea/luis"
+    assert {p.url.path for p in ms_auth.pedidos} == {RUTA} and len(ms_auth.pedidos) == 2
+
+
+def test_sin_sesion_valida_no_hay_acceso_y_solo_las_claves_cuentan_como_intento(sesion):
+    cliente, _, ms_auth = sesion
+    vigente = _token("vigente")
+    ms_auth.personas = {vigente: ("ana", TODOS)}
+    for _ in range(modulo.CLAVES_INVALIDAS_POR_MINUTO + 2):
+        assert cliente.get("/v1/casos", headers=_con(_token("ajeno"))).status_code == 401
+    assert cliente.get("/v1/casos", headers=OPERACION).status_code == 200
+    for _ in range(modulo.CLAVES_INVALIDAS_POR_MINUTO):
+        assert cliente.get("/v1/casos").status_code == 401
+    assert cliente.get("/v1/casos").status_code == 429
+    assert cliente.get("/v1/casos", headers=_con(vigente)).status_code == 200
+
+
+@pytest.mark.parametrize("falla", [500, 503, 302, httpx.ConnectError("caído"), httpx.ReadTimeout("lento")])
+def test_si_ms_auth_falla_no_hay_acceso(sesion, caplog, falla):
+    cliente, _, ms_auth = sesion
+    ms_auth.falla, token = falla, _token("x")
+    respuesta = cliente.get("/v1/casos", headers=_con(token))
+    assert respuesta.status_code == 503 and respuesta.headers["retry-after"] == "5"
+    assert token not in caplog.text
+
+
+def test_un_usuario_con_otros_caracteres_consulta_pero_no_decide(sesion):
+    cliente, servicio, ms_auth = sesion
+    token, sid = _token("raro"), _en_revision(servicio)
+    ms_auth.personas = {token: ("ana maría/x", TODOS)}
+    assert cliente.get("/v1/sesion", headers=_con(token, **PERSONA)).status_code == 200
+    assert cliente.post(f"/v1/casos/{sid}/cerrar-sin-radicar", json={"motivo": "x"}, headers=_con(token)).status_code == 422
+
+
+def test_la_respuesta_se_guarda_un_minuto_y_nunca_mas_que_el_token(monkeypatch):
+    ms_auth, reloj = _MsAuth(), [1000.0]
+    largo, vencido = _token("largo"), _token("vencido", -1)
+    ms_auth.personas = {largo: ("ana", TODOS), vencido: ("ana", TODOS)}
+    sgdea = IdentidadSgdea(URL, httpx.Client(base_url=URL, transport=httpx.MockTransport(ms_auth)))
+    monkeypatch.setattr("radicacion.servicio.identidad_sgdea.time.monotonic", lambda: reloj[0])
+    for espera, consultas in ((0, 1), (59, 1), (2, 2)):
+        reloj[0] += espera
+        sgdea.de(largo)
+        assert len(ms_auth.pedidos) == consultas
+    sgdea.de(vencido), sgdea.de(vencido)
+    assert len(ms_auth.pedidos) == 4 and not any(largo in k for k in sgdea._cache)
+
+
+def test_solo_lo_que_tiene_forma_de_token_va_a_ms_auth():
+    assert es_token(_token("x"))
+    assert not any(es_token(x) for x in ("", "clave", "a.b.c", "..", "e30.e30.x", "ñ.ñ.ñ"))
+
+
+def test_fuera_de_local_no_arranca_abierto(tmp_path, monkeypatch):
+    monkeypatch.setattr("radicacion.app.contenedor.exigir_servicio", lambda cfg: None)
+    with pytest.raises(ServicioMalConfigurado, match="RAD_MS_AUTH_URL o RAD_SERVICIO_CLAVES"):
+        Servicio(_cfg(tmp_path, ambiente="dev", flujo=False), procesador=_Falso())
+    with pytest.raises(ServicioMalConfigurado, match="sgdea"):
+        Servicio(_cfg(tmp_path, flujo=False, servicio_claves=_claves("sgdea")), procesador=_Falso())
+
+
+@pytest.mark.parametrize("url", ["ms-auth:8080", "http://ms-auth/", "http://ms-auth/api", "http://u:c@ms-auth", "ftp://x"])
+def test_la_direccion_de_ms_auth_va_sin_ruta(url):
+    with pytest.raises(ValidationError):
+        Config(_env_file=None, ms_auth_url=url)

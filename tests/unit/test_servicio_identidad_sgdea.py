@@ -25,6 +25,7 @@ from radicacion.servicio.identidad_sgdea import (
     IdentidadSgdea,
     MsAuthNoDisponible,
     TokenDescartado,
+    TokenNoValido,
     es_token,
 )
 from tests.unit.test_servicio_api import _Falso
@@ -163,6 +164,24 @@ def test_si_ms_auth_falla_seguido_se_deja_descansar(monkeypatch):
     ms_auth.falla = None
     reloj[0] += PAUSA_S
     assert sgdea.de(token).persona == "ana"
+
+
+@pytest.mark.parametrize("falla", [400, 431, 500, httpx.ReadTimeout("lento")])
+def test_los_tokens_de_un_desconocido_no_dejan_en_pausa_a_quien_ya_entro(falla):
+    ms_auth, ana = _MsAuth(), _token("ana")
+    ms_auth.personas = {ana: ("ana", TODOS)}
+    sgdea = IdentidadSgdea(URL, httpx.MockTransport(ms_auth))
+    sgdea.de(ana)
+    ms_auth.falla = falla
+    for n in range(FALLAS_SEGUIDAS + 2):
+        with pytest.raises((TokenNoValido, MsAuthNoDisponible)):
+            sgdea.de(_token(f"dañado{n}"))
+    ms_auth.falla = None
+    assert sgdea.de(ana, 0).persona == "ana"
+    if falla in (400, 431):
+        luis = _token("luis")
+        ms_auth.personas[luis] = ("luis", TODOS)
+        assert sgdea.de(luis).persona == "luis"
 
 
 def test_al_cerrar_sesion_se_corta_el_avance_en_vivo(sesion, monkeypatch):

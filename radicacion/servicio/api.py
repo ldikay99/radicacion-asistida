@@ -33,6 +33,7 @@ from radicacion.servicio.identidad_sgdea import (
     SISTEMA,
     Identidad,
     IdentidadSgdea,
+    MsAuthEnPausa,
     MsAuthNoDisponible,
     TokenDescartado,
     TokenNoValido,
@@ -530,6 +531,8 @@ def crear_api(cfg: Config, servicio: Servicio | None = None) -> FastAPI:
                 raise HTTPException(401, "la sesión del SGDEA no es válida",
                                     headers={"WWW-Authenticate": "Bearer"}) from None
             except MsAuthNoDisponible as error:
+                if not isinstance(error, MsAuthEnPausa) and not sgdea.conocida(credencial):
+                    sesiones.fallo(origen)
                 if rechazos.pasa("ms-auth"):
                     log.error("ms-auth no comprobó una sesión error=%s", error)
                 raise HTTPException(503, "no se pudo comprobar la sesión", headers={"Retry-After": "5"}) from None

@@ -16,7 +16,7 @@ PREFIJO = "radicacionasistida."
 SISTEMA = "sgdea"
 # Una sesión cerrada deja de servir en estos segundos más los 5 que tarda ms-auth en notarla.
 CACHE_S, RECIENTE_S = 15, 5
-MAX_ENTRADAS, MAX_TOKEN, CONSULTAS_A_LA_VEZ = 2000, 8192, 10
+MAX_ENTRADAS, MAX_TOKEN, CONSULTAS_A_LA_VEZ = 2000, 6144, 10
 FALLAS_SEGUIDAS, PAUSA_S = 3, 2
 
 
@@ -29,6 +29,14 @@ class TokenDescartado(TokenNoValido):
 
 
 class MsAuthNoDisponible(Exception):
+    pass
+
+
+class MsAuthCaido(MsAuthNoDisponible):
+    """La falla es de ms-auth, no de la petición ni de la espera propia."""
+
+
+class MsAuthEnPausa(MsAuthNoDisponible):
     pass
 
 
@@ -85,7 +93,8 @@ class IdentidadSgdea:
                                   limits=httpx.Limits(max_connections=CONSULTAS_A_LA_VEZ))
         self._cache: dict[str, tuple[float, float, Identidad]] = {}
         self._en_curso: dict[str, Future[Identidad]] = {}
-        self._fallas, self._pausa_hasta = 0, 0.0
+        # Aparte las sesiones ya comprobadas: los tokens de un desconocido no las pueden dejar en pausa.
+        self._fallas, self._pausa_hasta = {True: 0, False: 0}, {True: 0.0, False: 0.0}
         self._turno = threading.Lock()
 
     def _recordada(self, huella: str, maximo_s: float) -> Identidad | None:
@@ -107,8 +116,8 @@ class IdentidadSgdea:
                 return quien
             # Las peticiones simultáneas de una misma sesión esperan una sola consulta.
             if (consulta := self._en_curso.get(huella)) is None:
-                if time.monotonic() < self._pausa_hasta:
-                    raise MsAuthNoDisponible("en pausa")
+                if time.monotonic() < self._pausa_hasta[huella in self._cache]:
+                    raise MsAuthEnPausa("en pausa")
                 propia = self._en_curso[huella] = Future()
         if consulta is not None:
             return consulta.result()
@@ -127,13 +136,15 @@ class IdentidadSgdea:
             del self._en_curso[huella]
             ahora = time.monotonic()
             if isinstance(resultado, MsAuthNoDisponible):
-                self._fallas += 1
-                if self._fallas >= FALLAS_SEGUIDAS:
-                    self._pausa_hasta = ahora + PAUSA_S
+                if isinstance(resultado, MsAuthCaido):
+                    conocida = huella in self._cache
+                    self._fallas[conocida] += 1
+                    if self._fallas[conocida] >= FALLAS_SEGUIDAS:
+                        self._pausa_hasta[conocida] = ahora + PAUSA_S
                 return
-            self._fallas = 0
             self._cache.pop(huella, None)
             if isinstance(resultado, Identidad):
+                self._fallas = {True: 0, False: 0}
                 if len(self._cache) >= MAX_ENTRADAS:
                     del self._cache[next(iter(self._cache))]
                 self._cache[huella] = (ahora, ahora + vence_en, resultado)
@@ -141,13 +152,18 @@ class IdentidadSgdea:
     def _consultar(self, token: str) -> Identidad:
         try:
             r = self._http.get(RUTA, headers={"Authorization": f"Bearer {token}", "Accept": "application/json"})
-            if r.status_code == 401:
+            if r.status_code in (400, 401, 431):
                 raise TokenNoValido
+            if r.status_code == 429 or r.status_code >= 500:
+                raise MsAuthCaido(f"HTTP {r.status_code}")
             if r.status_code != 200:
                 raise MsAuthNoDisponible(f"HTTP {r.status_code}")
             datos = r.json()
             persona = datos["username"]
             permisos = frozenset(a.removeprefix(PREFIJO) for a in datos["autoridades"] if a.startswith(PREFIJO))
+        except httpx.TransportError as error:
+            propia = isinstance(error, httpx.PoolTimeout)
+            raise (MsAuthNoDisponible if propia else MsAuthCaido)(type(error).__name__) from None
         except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError) as error:
             raise MsAuthNoDisponible(type(error).__name__) from None
         if not persona or not isinstance(persona, str):

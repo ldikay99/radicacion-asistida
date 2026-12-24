@@ -130,7 +130,7 @@ Fuente: [`diagramas/ciclo_de_datos.mmd`](diagramas/ciclo_de_datos.mmd).
 - **Casos escritos.** Un caso que el proceso escribió con éxito queda en memoria (hasta 256) y se relee de ahí: P2 es el único que escribe casos y corre en exclusión. Una escritura rechazada por versión o fallida lo descarta y la siguiente lectura va a la tabla. P1 nunca guarda casos en memoria.
 - **Vector de cada consulta.** Las consultas de búsqueda del catálogo se repiten en cada caso: su vector se calcula una vez por proceso (`RecuperadorHibrido`, hasta 512 consultas).
 - **Consultas de cola y listados.** Recorren la ventana `fecha_recepcion >= hoy − 730 días` leyendo solo columnas de estado: solicitudes por analizar y por releer, casos por estado y por conciliar, y radicados asociados.
-- **Escritura de contenido.** `insert_rows_json` (streaming), solo agregar; cada fila lleva un `row_id` (sha256) para la deduplicación de BigQuery, que es de mejor esfuerzo. La lectura toma la última versión con `QUALIFY ROW_NUMBER()`. No hay `UPDATE` ni `DELETE` sobre esas tablas en la operación normal. El streaming se cobra: con más volumen, la alternativa es la Storage Write API o las cargas por lotes.
+- **Escritura de contenido.** `insert_rows_json` (streaming), solo agregar, en envíos de hasta 5 MB y 500 filas (BigQuery rechaza más de 10 MB); cada fila lleva un `row_id` (sha256) para la deduplicación de BigQuery, que es de mejor esfuerzo. La lectura toma la última versión con `QUALIFY ROW_NUMBER()`. No hay `UPDATE` ni `DELETE` sobre esas tablas en la operación normal. El streaming se cobra: con más volumen, la alternativa es la Storage Write API o las cargas por lotes.
 - **Escritura de estado.** `MERGE` parametrizado sobre una partición (`solicitudes`, `cola_analisis`, `casos`), con el filtro en `WHEN NOT MATCHED BY SOURCE`: con la partición solo en el `ON`, BigQuery rechaza el `MERGE` que inserta. Un rechazo queda en el registro con la consulta, la tabla y el motivo; `UPDATE` condicionado en `candados_corrida`.
 - **Seguridad del SQL.** Solo consultas parametrizadas; los nombres de proyecto, dataset y tabla se validan antes de llegar al SQL (`identificadores.py`).
 - **Nombres y coherencia.** El dataset es `RAD_DATASET_BIGQUERY`; los nombres de tabla salen solo de `radicacion/base_conocimiento/tablas.py`. La prueba `tests/unit/test_esquema_coherente.py` ejecuta los adaptadores contra un cliente falso y comprueba que cada columna que escriben o consultan existe en `esquema.sql` con su tipo, que cada columna del esquema se usa y que la base local lleva los mismos nombres. `parametros_negocio.usuario` y `parametros_negocio.motivo` solo los escribe el cambio de un interruptor desde la API; la aplicación no los lee.
@@ -255,7 +255,7 @@ El HTML original del cuerpo (`cuerpo_html`) solo sirve a la validación de segur
 
 **Partición y clúster:** `PARTITION BY fecha_recepcion`, `CLUSTER BY solicitud_id, documento_id`. La lectura es de una solicitud.
 
-**Escritura:** solo inserción por streaming, una llamada por fase; no entra en la consulta de contenido de la solicitud.
+**Escritura:** solo inserción por streaming, al final de cada fase; no entra en la consulta de contenido de la solicitud.
 
 **Datos personales:** `documento_nombre` puede contener nombres de personas (`dato_personal`). No guarda texto.
 
@@ -616,7 +616,7 @@ En unidades: unas 10 U por caso (casos 6 U, contenido 4 U) → 360 × 100 MB ≈
 | Reanudación y deduplicación | `referencias_recepcion` (`huella`, `solicitud_id`, `registrado_en`; ventana de 730 días) | 3 consultas |
 | Solicitud, estado de lectura de los anexos y cola | `solicitudes`, `cola_analisis` | 2 a 5 `MERGE` |
 | Solicitud, fragmentos existentes, datos ya extraídos y marca de lectura, por fase y para la auditoría | `solicitudes`, `fragmentos`, `datos_extraidos`, `lecturas_completas` | 1 consulta (la solicitud recién guardada y lo que P1 escribe quedan en la vista) |
-| Inserciones por streaming | `referencias_recepcion`, `fragmentos`, `paginas_leidas`, `datos_extraidos`, `lecturas_completas`, `eventos_auditoria` | Unas 13 llamadas (no son consultas) |
+| Inserciones por streaming | `referencias_recepcion`, `fragmentos`, `paginas_leidas`, `datos_extraidos`, `lecturas_completas`, `eventos_auditoria` | Unas 13 llamadas (no son consultas); más si el correo trae mucho texto |
 
 ≈ 6 a 9 consultas y ≈ 10 U por solicitud → 360 × 100 MB ≈ 36 GB por día hábil. Una relectura de lo que no se leyó por tiempo (solo bajo carga) cuesta como una fase de lectura: la consulta de contenido de la solicitud, si no está en la vista, y 1 o 2 `MERGE` (solicitud y cola).
 

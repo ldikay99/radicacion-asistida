@@ -458,7 +458,7 @@ function listaCorreos(g, real, guardados) {
       ${hechos ? cifra("documento", "Escaneados", escaneados) : ""}
       ${cifra("check", "Procesados", `${hechos} de ${total}`)}
     </div>
-    <div class="tarjeta tarjeta--lista">${items ? `<ul class="correos">${items}</ul>` : `<p class="vacio" style="padding:1.25rem">${real && !b.activo.completa ? "Trayendo los correos del buzón…" : buzon.buscar ? "Ningún correo coincide con la búsqueda." : "No hay mensajes."}</p>`}</div>
+    ${items || `<div class="tarjeta tarjeta--lista"><p class="vacio" style="padding:1.25rem">${real && !b.activo.completa ? "Trayendo los correos del buzón…" : buzon.buscar ? "Ningún correo coincide con la búsqueda." : "No hay mensajes."}</p></div>`}
     ${g.coinciden > g.bandeja.length ? `<div class="buzon__mas"><button class="boton boton--secundario" ${al("click", "masBuzon", ESTE)}>Ver más (${g.bandeja.length} de ${g.coinciden})</button></div>` : ""}`}`;
 }
 const RECIENTES = 10;
@@ -471,8 +471,8 @@ function gruposBandeja(g, fila) {
   return Object.entries(partes).filter(([, lista]) => lista.length).map(([grupo, lista]) => {
     const plegado = varios && grupo === "procesados" && !buzon.todos && !buzon.buscar && lista.length > RECIENTES;
     const total = Math.max(cuantas[grupo] || 0, lista.length);
-    return `${varios || grupo === "en_curso" ? `<li class="correos__grupo">${titulos[grupo]} <span>${total}</span></li>` : ""}${(plegado ? lista.slice(0, RECIENTES) : lista).map(fila).join("")}${
-      plegado ? `<li class="correos__mas"><button type="button" class="enlace-btn" ${al("click", "verProcesados")}>Ver los demás procesados (${total - RECIENTES})</button></li>` : ""}`;
+    return `<div class="tarjeta tarjeta--lista"><ul class="correos">${varios || grupo === "en_curso" ? `<li class="correos__grupo">${titulos[grupo]} <span>${total}</span></li>` : ""}${(plegado ? lista.slice(0, RECIENTES) : lista).map(fila).join("")}${
+      plegado ? `<li class="correos__mas"><button type="button" class="enlace-btn" ${al("click", "verProcesados")}>Ver los demás procesados (${total - RECIENTES})</button></li>` : ""}</ul></div>`;
   }).join("");
 }
 function verProcesados() { buzon.todos = true; vistaBandeja(); }

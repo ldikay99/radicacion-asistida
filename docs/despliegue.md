@@ -86,8 +86,9 @@ Memoria en el peor caso: 1 GiB base + 4 lectores × 512 MB + 5 procesos aislados
 
 - **Desde la red interna.** Con ingreso interno, el servicio solo acepta tráfico de las redes VPC del proyecto (y de la VPC compartida o del perímetro de VPC Service Controls que lo incluyan): por ejemplo, un sistema en Compute Engine, GKE u otro Cloud Run con salida por la VPC. La dirección es la de la salida `servicio.direccion` de Terraform (`https://<nombre>-<hash>.<región>.run.app`), que la subred alcanza con el acceso privado a Google.
 - **Con identidad de Google.** Quien llama presenta un token de identidad de una cuenta de `invocadores`, con la dirección del servicio como audiencia. El token va en `X-Serverless-Authorization` y la clave del sistema en `Authorization`: Cloud Run valida el token y entrega `Authorization` al servicio. Alternativa: un balanceador de aplicaciones interno con un NEG sin servidor (`ingreso = INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER`) delante del servicio.
-- **Con clave y permiso.** Cada sistema lleva su clave de `RAD_SERVICIO_CLAVES` y solo hace lo que permite `RAD_SERVICIO_PERMISOS` ([claves y permisos](servicio.md#claves-y-permisos)). Las claves que usan personas en la pantalla se emiten una por persona y se ligan a ella en `RAD_SERVICIO_PERSONAS`. Con un balanceador delante del servicio, `RAD_SERVICIO_SALTOS_PROXY=2`.
-- Las sondas de Cloud Run llegan sin clave a `/salud` y `/listo`, que no devuelven datos de casos.
+- **Con la sesión del SGDEA.** Las personas entran con el token de su sesión y ms-auth dice qué pueden hacer ([sesión](servicio.md#sesión-del-sgdea)). El servicio debe alcanzar la dirección de `RAD_MS_AUTH_URL` por la red interna, y el rol con los permisos `radicacionasistida.*` debe existir en ms-auth. Las versiones que no conocen `RAD_MS_AUTH_URL` no arrancan con ella: se agrega junto con la versión que la usa y se quita antes de volver a una anterior.
+- **Con clave y permiso.** Cada sistema lleva su clave de `RAD_SERVICIO_CLAVES` y solo hace lo que permite `RAD_SERVICIO_PERMISOS` ([claves y permisos](servicio.md#claves-y-permisos)). Si una persona usa una clave, se emite una para ella y se liga en `RAD_SERVICIO_PERSONAS`. Cuando todas las personas entran con su sesión, se retiran sus claves. Con un balanceador delante del servicio, `RAD_SERVICIO_SALTOS_PROXY=2`.
+- Las sondas de Cloud Run llegan sin credencial a `/salud` y `/listo`, que no devuelven datos de casos.
 
 ### Ejecución en exclusión
 
@@ -213,7 +214,7 @@ El servicio recibe su configuración como variables de entorno de su definición
 | Buzón | `RAD_GRAPH_TENANT_ID`, `RAD_GRAPH_CLIENT_ID`, `RAD_BUZON` |
 | IA | `RAD_PROVEEDOR_IA=gemini` |
 | SGDEA | `RAD_SGDEA_URL`, `RAD_SGDEA_TOKEN_URL`, `RAD_SGDEA_CLIENT_ID`, `RAD_SGDEA_USUARIO_CREADOR` (y `RAD_SGDEA_USUARIO` con `RAD_SGDEA_GRANT=password`) |
-| API | `RAD_SERVICIO_CLAVES`; `RAD_SERVICIO_PERMISOS` para las operaciones sobre casos. Solo si se escala con Firestore: `RAD_SERVICIO_REGISTRO=firestore`, `RAD_SERVICIO_BASE_FIRESTORE` y `RAD_SERVICIO_BUCKET` |
+| API | `RAD_MS_AUTH_URL` (personas), `RAD_SERVICIO_CLAVES` (sistemas) o las dos; `RAD_SERVICIO_PERMISOS` para las operaciones sobre casos. Solo si se escala con Firestore: `RAD_SERVICIO_REGISTRO=firestore`, `RAD_SERVICIO_BASE_FIRESTORE` y `RAD_SERVICIO_BUCKET` |
 | Verificación externa | Con `RAD_VERIFICACION_EXTERNA=true`, `RAD_VERIFICACION_FUENTES_PERSONAS` y `RAD_VERIFICACION_FUENTES_EMPRESAS` |
 
 Si falta una, el servicio termina al arrancar con un mensaje que la nombra; también si recibe una variable `RAD_*` que no reconoce o un valor inválido.

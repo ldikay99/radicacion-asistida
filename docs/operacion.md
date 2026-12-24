@@ -797,6 +797,6 @@ docker run --rm -e RAD_AMBIENTE=local -e RAD_PROVEEDOR_OCR=tesseract -p 127.0.0.
   -v rad_entrada:/entrada -v rad_datos:/tmp/datos --memory 16g --cpus 4 radicacion:local
 ```
 
-Sin claves, el servicio solo escucha dentro del contenedor; para consultarlo desde el equipo se configura `RAD_SERVICIO_CLAVES`. En los registros aparecen `RAD-P1-RESUMEN` y `RAD-P2-RESUMEN` en cuanto las tareas atienden las muestras. `Ctrl+C` lo apaga en orden. Para repetir la prueba desde cero: `docker volume rm rad_entrada rad_datos`.
+Sin claves ni ms-auth, el servicio solo escucha dentro del contenedor; para consultarlo desde el equipo se configura `RAD_SERVICIO_CLAVES`. En los registros aparecen `RAD-P1-RESUMEN` y `RAD-P2-RESUMEN` en cuanto las tareas atienden las muestras. `Ctrl+C` lo apaga en orden. Para repetir la prueba desde cero: `docker volume rm rad_entrada rad_datos`.
 
 Una etapa sola: `-e RAD_JOB=p1` o `-e RAD_JOB=p2`. Termina con `RAD-P1-RESUMEN` o `RAD-P2-RESUMEN`, o con código 0 y `RAD-P1-OMITIDA` o `RAD-P2-OMITIDA` si otro proceso tiene el candado.

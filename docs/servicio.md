@@ -26,7 +26,7 @@ Toda operación, salvo `/salud` y `/listo`, lleva `Authorization: Bearer` con el
 | `casos.radicar` | Radicar un caso confirmado por una persona |
 | `interruptores` | Encender o apagar los interruptores y cambiar los ajustes |
 
-Las operaciones que cambian algo, la descarga de un original y la cancelación de un trabajo del flujo llevan además `X-Persona`: quién la hace en el sistema que llama (hasta 120 letras, dígitos o `. @ + - _`). En la auditoría queda como `<sistema>/<persona>`. El sistema sale de la clave; la persona la declara quien llama. Con `RAD_SERVICIO_PERSONAS`, cada clave solo admite las personas ligadas a ella (`403` con cualquier otra): una clave por persona hace que nadie pueda firmar por otro.
+Con clave, las operaciones que cambian algo, la descarga de un original y la cancelación de un trabajo del flujo llevan además `X-Persona`: quién la hace en el sistema que llama (hasta 120 letras, dígitos o `. @ + - _`). En la auditoría queda como `<sistema>/<persona>`. El sistema sale de la clave; la persona la declara quien llama. Con `RAD_SERVICIO_PERSONAS`, cada clave solo admite las personas ligadas a ella (`403` con cualquier otra): una clave por persona hace que nadie pueda firmar por otro.
 
 Las claves se generan al azar, con 32 bytes o más. Tras 10 claves inválidas en un minuto desde un mismo origen, ese origen recibe `429` hasta que pase el minuto.
 
@@ -34,25 +34,88 @@ El servicio no tiene ingreso público ([despliegue](despliegue.md#acceso)): adem
 
 ## Sesión del SGDEA
 
-Con `RAD_MS_AUTH_URL`, la API recibe el token de la sesión y le pregunta a ms-auth (`GET /api/v1/autorizacion/me/autoridades`) quién es la persona y qué puede hacer. Los permisos son los de la tabla anterior con el prefijo `radicacionasistida.`; `solicitudes` es solo para sistemas.
+Las personas entran con su sesión del gestor documental. Con `RAD_MS_AUTH_URL`, la API recibe el token de esa sesión y le pregunta a ms-auth quién es la persona y qué puede hacer.
 
-- La persona sale de ms-auth; `X-Persona` se ignora. En la auditoría queda como `sgdea/<usuario>`.
-- Token vencido, alterado o de una sesión cerrada: `401`. Sin el permiso: `403`. Si ms-auth no responde: `503` con `Retry-After: 5`, nunca acceso por defecto.
-- La respuesta se guarda en memoria 15 s para consultar y 5 s para lo que cambia algo (radicar, cerrar, interruptores). ms-auth tarda hasta 5 s en notar una sesión cerrada. El avance en vivo se comprueba cada 15 s y se corta si la sesión ya no vale.
-- Las peticiones simultáneas de una sesión hacen una sola consulta. Van 10 consultas a la vez como máximo y, tras 3 fallas seguidas de ms-auth, se responde `503` sin consultarlo durante 2 s; las sesiones ya comprobadas se cuentan aparte de las nuevas.
-- El token no se guarda ni se registra. Un token vencido se rechaza sin consultar a ms-auth. Tras 300 tokens rechazados en un minuto desde un mismo origen, se comprueban hasta 60 sesiones nuevas más por minuto de ese origen y el resto recibe `429`; quien ya había entrado sigue igual.
+```mermaid
+sequenceDiagram
+    actor P as Persona
+    participant F as Pantalla en el SGDEA
+    participant R as Radicación asistida
+    participant A as ms-auth
+    P->>F: Entra con su usuario del SGDEA
+    F->>R: Petición con Authorization: Bearer (token de la sesión)
+    alt Token vencido o mal formado
+        R-->>F: 401
+    else Sesión comprobada hace poco
+        R->>R: Usa la respuesta en memoria
+    else Sin comprobar
+        R->>A: GET /api/v1/autorizacion/me/autoridades con el mismo token
+        A-->>R: Usuario y permisos, o 401
+    end
+    alt Sesión no válida
+        R-->>F: 401
+    else Sin el permiso de la operación
+        R-->>F: 403
+    else ms-auth no responde
+        R-->>F: 503 con Retry-After: 5
+    else Con permiso
+        R-->>F: Respuesta, y auditoría como sgdea/usuario
+    end
+```
+
+### Consumir la API con la sesión
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" "$URL/v1/sesion"
+# {"permisos": ["casos.leer", "casos.radicar"], "ia": {"real": true, "rotulo": "IA activa"}, "consultas": []}
+
+curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+     -d '{"motivo": "No corresponde al área"}' "$URL/v1/casos/$CASO/cerrar-sin-radicar"
+```
+
+`GET /v1/sesion` dice qué puede hacer la persona: con sus permisos, la pantalla decide qué botones muestra. La API comprueba el permiso en cada operación, sin depender de la pantalla. El avance en vivo lleva la misma cabecera, y ninguna operación necesita `X-Persona`: si llega, se ignora.
+
+| Respuesta | `detail` | Qué hace quien llama |
+|---|---|---|
+| `401` | `la sesión del SGDEA no es válida` | Renueva el token y repite una vez; si vuelve a fallar, pide entrar de nuevo |
+| `403` | `la persona no tiene permiso para esta operación` | Lo informa; repetir no sirve |
+| `429` | `demasiadas sesiones no válidas` | Espera lo que dice `Retry-After` |
+| `503` | `no se pudo comprobar la sesión` | Espera lo que dice `Retry-After` y repite |
+
+### Permisos en ms-auth
+
+El rol y sus permisos se asignan en el SGDEA. ms-auth responde `200` con `{"username", "roles", "autoridades", "version"}`; la API usa `username` y, de `autoridades`, solo estas:
+
+| Autoridad en ms-auth | Permiso en la API |
+|---|---|
+| `radicacionasistida.casos.leer` | `casos.leer` |
+| `radicacionasistida.casos.procesar` | `casos.procesar` |
+| `radicacionasistida.casos.cerrar` | `casos.cerrar` |
+| `radicacionasistida.casos.radicar` | `casos.radicar` |
+| `radicacionasistida.interruptores` | `interruptores` |
+
+`solicitudes` es solo para sistemas con clave. Ningún sistema de `RAD_SERVICIO_CLAVES` se puede llamar `sgdea`. Un usuario con caracteres que `X-Persona` no admite puede consultar, pero recibe `422` en lo que deja su nombre en la auditoría.
+
+### Vigencia y límites
+
+- **Cierre de sesión.** La respuesta de ms-auth se guarda en memoria 15 s para consultar y 5 s para las operaciones con cuerpo (radicar, cerrar, interruptores). ms-auth tarda hasta 5 s en notar una sesión cerrada, así que el acceso se corta en 20 s y 10 s como máximo. El avance en vivo se comprueba cada 15 s y se corta si la sesión ya no vale.
+- **Si ms-auth no puede leer las sesiones cerradas,** acepta el token hasta que vence.
+- **Muchas personas a la vez.** Las peticiones simultáneas de una sesión hacen una sola consulta, y van 10 consultas a la vez como máximo.
+- **Si ms-auth falla.** Nunca hay acceso por defecto. Tras 3 fallas seguidas se responde `503` sin consultarlo durante 2 s; las sesiones ya comprobadas se cuentan aparte de las nuevas.
+- **Tokens falsos.** Tras 300 rechazados en un minuto desde un mismo origen, se comprueban hasta 60 sesiones nuevas más por minuto de ese origen y el resto recibe `429`; quien ya había entrado sigue igual.
+- **El token** no se guarda ni se registra; en memoria queda solo su sha256.
 
 ## Pantalla de operación
 
 La pantalla está integrada en el gestor documental y usa esta API; el servicio no publica una propia. Muestra la bandeja, cada caso con sus pasos «Lectura y análisis», «Datos» y «Radicar», los porcentajes, el análisis de la IA, los documentos a la vista, el avance en vivo y los interruptores.
 
-**Entrar.** La persona entra con su usuario del gestor documental, que viaja en `X-Persona` y queda en la auditoría de cada acción.
+**Entrar.** La persona entra con su [sesión del gestor documental](#sesión-del-sgdea), y su usuario queda en la auditoría de cada acción.
 
 **No corresponde.** Si la IA indica que un caso no corresponde a Medicina Laboral, o su tipo no está en `RAD_FLUJOS_ACTIVOS`, la pantalla lo muestra como aviso, con lo que es. La persona lo cierra sin radicar o, si decide radicarlo, elige el tipo de solicitud en el formulario y radica.
 
 **Corregir datos.** Antes de radicar, quien tiene `casos.radicar` puede escribir otro valor, elegirlo de la lista o tomar el que trae la solicitud. Cada cambio se valida al momento y se puede deshacer. Las correcciones están en la pestaña hasta radicar: si se recarga la página o el caso se vuelve a leer, se pierden. Al radicar quedan en el caso con origen `persona` y en la auditoría.
 
-**Lo que se ve según la clave.** Sin `casos.procesar` no aparecen Procesar ni Reprocesar. Sin `casos.radicar` o `casos.cerrar`, esos botones se ven deshabilitados con la razón. Sin `interruptores`, los interruptores se ven pero no se pueden mover. La bandeja muestra «Correos» y, con la réplica del gestor documental configurada y Medicina Laboral activa, «Formulario web». «Reclasificaciones de PQRD» solo aparece si `pqrd` está en `RAD_FLUJOS_ACTIVOS`: la pantalla muestra las consultas que `GET /v1/sesion` informa activas.
+**Lo que se ve según los permisos.** Sin `casos.procesar` no aparecen Procesar ni Reprocesar. Sin `casos.radicar` o `casos.cerrar`, esos botones se ven deshabilitados con la razón. Sin `interruptores`, los interruptores se ven pero no se pueden mover. La bandeja muestra «Correos» y, con la réplica del gestor documental configurada y Medicina Laboral activa, «Formulario web». «Reclasificaciones de PQRD» solo aparece si `pqrd` está en `RAD_FLUJOS_ACTIVOS`: la pantalla muestra las consultas que `GET /v1/sesion` informa activas.
 
 **Seguridad.** La página solo ejecuta sus propios archivos, sin código en línea. Todo lo que llega en un correo se muestra como texto. Ninguna respuesta se guarda en caché. El navegador solo puede pedir algo a la API desde la propia pantalla: una petición de otro sitio web recibe `403`. Los anexos no se entregan al navegador: cada página se muestra como imagen.
 
@@ -60,7 +123,7 @@ La pantalla usa, además de las rutas de los casos, estas consultas:
 
 | Método y ruta | Permiso | Salida |
 |---|---|---|
-| `GET /v1/sesion` | Cualquier clave válida | `permisos` de la clave y `consultas` a la réplica activas |
+| `GET /v1/sesion` | Cualquier sesión o clave válida | `permisos` de quien llama, la configuración de la IA que muestra la pantalla (`ia`) y `consultas` a la réplica activas |
 | `GET /v1/pantalla/bandeja` | `casos.leer` | Consulta: `cantidad` (1 a 500, 50) y `buscar`. Correos sin procesar y casos, con su resultado y su avance |
 | `GET /v1/casos/{id}/vista` | `casos.leer` | El caso como lo muestra la pantalla: lectura, análisis, datos con su respaldo, porcentajes y radicación |
 | `GET /v1/casos/{id}/imagenes/{pagina}` | `casos.leer` | Imagen de una página de un anexo (`<documento>-<número>.png`, o `-mini.png` para la miniatura); `204` si ese formato solo se lee como texto |
@@ -164,12 +227,12 @@ El flujo las pide cada `RAD_PENDIENTES_INTERVALO_S`; `reintentar` las pide ya. C
 
 | Código | Cuándo |
 |---|---|
-| `403` | La clave no tiene el permiso de la operación |
+| `403` | La persona o la clave no tiene el permiso de la operación |
 | `404` | El caso, el documento o el interruptor no existe; el original está en cuarentena o ya no está en el buzón; la réplica no está configurada o la consulta es de un flujo no activo |
 | `409` | La operación no aplica al estado del caso. `detail` es un código: `estado_<estado>`, `caso_en_proceso`, `por_verificar`, `ya_conciliado`, `ya_radicado_en_el_gestor`, `gestor_sin_confirmar`, `radicacion_apagada`, `faltan_datos:<campos>`, `categoria_desconocida`, `falta_tipo_solicitud`, `tipo_solicitud_desconocido`, `tramite_sin_radicacion_sgdea` |
-| `422` | Falta `X-Persona` o no es válida, falta `motivo`, una corrección no es válida (`detail` con `campo` y `motivo`) o el cuerpo tiene campos desconocidos |
+| `422` | Con clave, falta `X-Persona` o no es válida; falta `motivo`, una corrección no es válida (`detail` con `campo` y `motivo`) o el cuerpo tiene campos desconocidos |
 
-Las demás respuestas (`401`, `413`, `429`, `500`) son las de la [tabla general](#respuestas).
+Las demás respuestas (`401`, `413`, `429`, `500`, `503`) son las de la [tabla general](#respuestas).
 
 ## Solicitudes de otros sistemas
 
@@ -267,12 +330,12 @@ Un trabajo que la clave no puede ver responde `404`, igual que uno que no existe
 | `202` | El trabajo está en turno o en proceso. `Location` lleva `/v1/trabajos/{id}` |
 | `200` | Consultas, `cancelar`, y pedir algo que ya había cerrado |
 | `401` | Clave o sesión ausente o inválida |
-| `403` | La clave no tiene el permiso de la operación, o el canal de los datos no está activo («flujo no activo») |
+| `403` | La persona o la clave no tiene el permiso de la operación, o el canal de los datos no está activo («flujo no activo») |
 | `404` | No existe, es de otro sistema o, en `/resultado`, todavía no hay propuesta |
 | `408` | El cuerpo de la petición llegó demasiado despacio (más de 30 s sin datos o más de 300 s en total) |
 | `413` | La petición supera su tamaño máximo (con el tamaño declarado o al leerla): `RAD_TAMANO_MAXIMO_TOTAL_MB` al enviar una solicitud, 256 KB en las demás operaciones |
 | `422` | Entrada inválida. La respuesta dice el campo y el motivo, nunca el valor enviado |
-| `429` | El sistema superó su cupo por minuto (300 envíos y operaciones, 3.000 consultas) o sus 20 seguimientos abiertos (100 entre todos los sistemas), o el origen acumuló 10 claves inválidas en un minuto; `Retry-After` dice cuándo reintentar |
+| `429` | El sistema superó su cupo por minuto (300 envíos y operaciones, 3.000 consultas) o sus 20 seguimientos abiertos (100 entre todos los sistemas), o el origen acumuló 10 claves inválidas o [300 sesiones rechazadas](#vigencia-y-límites) en un minuto; `Retry-After` dice cuándo reintentar |
 | `500` | Falla inesperada: `{"detail": "error interno"}`, sin más datos |
 | `503` | ms-auth no pudo comprobar la sesión; `Retry-After: 5` |
 

@@ -64,7 +64,7 @@ Los anexos no se almacenan: se leen y se descartan, y cuando hace falta radicarl
 
 ## Pantallas
 
-La pantalla de operación está integrada en el gestor documental y usa la API del servicio: la bandeja, cada caso con su lectura, sus datos y su radicación, los porcentajes, el análisis de la IA, los documentos a la vista y los interruptores, según los permisos de la clave ([`docs/servicio.md`](docs/servicio.md#pantalla-de-operación)). Las mismas pantallas tienen una herramienta local que recorre el flujo sobre una bandeja de solicitudes y **se detiene antes de radicar**, salvo que una persona encienda **Radicar** con un buzón conectado ([`demo/README.md`](demo/README.md)). Con datos ficticios:
+La pantalla de operación está integrada en el gestor documental y usa la API del servicio: la bandeja, cada caso con su lectura, sus datos y su radicación, los porcentajes, el análisis de la IA, los documentos a la vista y los interruptores, según los permisos de cada persona ([`docs/servicio.md`](docs/servicio.md#pantalla-de-operación)). Las mismas pantallas tienen una herramienta local que recorre el flujo sobre una bandeja de solicitudes y **se detiene antes de radicar**, salvo que una persona encienda **Radicar** con un buzón conectado ([`demo/README.md`](demo/README.md)). Con datos ficticios:
 
 <table>
   <tr>
@@ -87,7 +87,7 @@ uv pip install --python .venv -e ".[dev,gcp]"
 source .venv/bin/activate          # Windows (PowerShell): .venv\Scripts\Activate.ps1
 ```
 
-Con `RAD_AMBIENTE=local` (por defecto) se usan SQLite, disco, la carpeta `muestras/` como buzón y servicios de SGDEA e IA simulados. Sin claves configuradas, el servicio solo atiende al propio equipo.
+Con `RAD_AMBIENTE=local` (por defecto) se usan SQLite, disco, la carpeta `muestras/` como buzón y servicios de SGDEA e IA simulados. Sin claves ni ms-auth configurados, el servicio solo atiende al propio equipo.
 
 ```bash
 python muestras/generar_muestras.py                 # solicitudes sintéticas en muestras/

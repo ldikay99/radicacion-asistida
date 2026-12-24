@@ -644,6 +644,7 @@ El valor no tiene tope al leer la respuesta: lo decide el validador del campo.
 | Radicados del formulario web (sin puerto propio) | — | Con `RAD_REPLICA_SGDEA_PROYECTO`, `FuenteFormularioWebSGDEA` (réplica de SGDEA, solo lectura): cruce de P2 con el correo y pestaña «Formulario web» |
 | `RegistroTrabajos` · `RegistroSolicitudes` · `RegistroEntregas` (en `servicio/trabajos.py`; solo el servicio) | SQLite | SQLite en la instancia por defecto; Firestore para varias instancias (se elige con `RAD_SERVICIO_REGISTRO`, no con el ambiente) |
 | `Archivos` (contenido y resultados de los trabajos de la API) | `ArchivosDisco` | `ArchivosDisco` en la instancia; con Firestore, `ArchivosGCS` (`RAD_SERVICIO_BUCKET`) |
+| Identidad de las personas (`servicio/identidad_sgdea.py`; sin puerto propio) | Sin ms-auth ni claves, la API solo atiende al propio equipo | ms-auth por la red interna (`RAD_MS_AUTH_URL`): usuario y permisos de cada [sesión](servicio.md#sesión-del-sgdea) |
 | `OriginalesAnexos` | `OriginalesEfimeros` (temporal del proceso; vuelve a leer la carpeta de entrada) | `OriginalesEfimeros` (temporal de la instancia; vuelve a pedir el mensaje a `FuenteGraph`) |
 | `BaseConocimiento` | SQLite (FTS5 + vectores) | BigQuery: el contenido de la solicitud se lee en una consulta y la búsqueda se resuelve en memoria |
 | `Embeddings` | Hashing de n-gramas | Vertex AI |

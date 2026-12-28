@@ -71,12 +71,12 @@ def test_los_secretos_de_la_configuracion_no_salen_al_mostrarla_ni_al_serializar
     assert {"graph_client_secret", "sgdea_client_secret", "sgdea_contrasena", "llave_auditoria", "llave_seudonimo",
             "llaves_auditoria_anteriores", "servicio_llave_firma", "token_datos_abiertos"} <= set(valores)
     valores["DATOS_GOV_CO_APP_TOKEN"] = valores.pop("token_datos_abiertos")
-    cfg = Config(_env_file=None, servicio_claves={"gestor": "a" * 64}, **valores)
+    cfg = Config(_env_file=None, **valores)
     assert cfg.graph_client_secret.get_secret_value() == SECRETO
-    assert SECRETO not in repr(cfg) and "a" * 64 not in repr(cfg)
+    assert SECRETO not in repr(cfg)
     assert SECRETO not in cfg.model_dump_json() and SECRETO not in json.dumps(cfg.model_dump(), default=str)
     logging.getLogger("radicacion.prueba").error("configuracion %s", cfg, extra={"cfg": cfg})
-    assert SECRETO not in registros() and "a" * 64 not in registros()
+    assert SECRETO not in registros()
 
 
 @pytest.mark.parametrize(("texto", "prohibido"), [

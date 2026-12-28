@@ -36,6 +36,8 @@ def _instalada(modulo: str) -> bool:
 
 PREFIJO = "RAD_"
 VARIABLES_FUERA_DE_CONFIG = frozenset({"RAD_JOB", "RAD_FUENTES_BANCO"})
+# Ya no se leen; si siguen en el ambiente, el servicio arranca igual.
+VARIABLES_RETIRADAS = frozenset({"RAD_SERVICIO_CLAVES", "RAD_SERVICIO_PERMISOS", "RAD_SERVICIO_PERSONAS"})
 AMBIENTES = ("local", "dev", "uat", "prd")
 IA_SIMULADA = "simulado"
 IA_VERTEX = "gemini"
@@ -209,7 +211,6 @@ class Config(BaseSettings):
     sgdea_max_verificaciones: int = 3
     sgdea_max_intentos_adjuntos: int = 3
 
-    servicio_claves: dict[str, str] = Field(default={}, repr=False)
     ms_auth_url: str | None = Field(default=None, pattern=r"^https?://[A-Za-z0-9.-]+(:\d{1,5})?$")
     servicio_destinos: dict[str, str] = {}
     servicio_llave_firma: SecretStr | None = None
@@ -217,8 +218,6 @@ class Config(BaseSettings):
     servicio_base_firestore: str = "(default)"
     servicio_bucket: str | None = None
     servicio_retencion_dias: int = Field(default=7, ge=1)
-    servicio_permisos: dict[str, tuple[str, ...]] = {}
-    servicio_personas: dict[str, tuple[str, ...]] = {}
     servicio_saltos_proxy: int = Field(default=1, ge=0, le=5)
     servicio_atasco_s: float = Field(default=1800.0, ge=60.0, le=86400.0)
     servicio_aperturas_por_minuto: int = Field(default=120, ge=1, le=600)
@@ -318,8 +317,8 @@ def tipos_del_catalogo(dir_catalogos: Path) -> frozenset[TipoGestion]:
 
 
 def variables_desconocidas(entorno: Mapping[str, str]) -> list[str]:
-    return sorted(n for n in entorno if n.upper().startswith(PREFIJO) and n.upper() not in VARIABLES_FUERA_DE_CONFIG
-                  and n[len(PREFIJO):].lower() not in _CAMPOS_POR_PREFIJO)
+    return sorted(n for n in entorno if n.upper().startswith(PREFIJO) and n.upper() not in
+                  VARIABLES_FUERA_DE_CONFIG | VARIABLES_RETIRADAS and n[len(PREFIJO):].lower() not in _CAMPOS_POR_PREFIJO)
 
 
 # Un campo con alias propio (DATOS_GOV_CO_APP_TOKEN) no se lee como RAD_<campo>.

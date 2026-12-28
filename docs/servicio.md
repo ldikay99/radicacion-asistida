@@ -11,11 +11,11 @@ Un solo proceso, `RAD_JOB=servicio`, que hace todo el trabajo de radicación asi
 RAD_AMBIENTE=local RAD_FLUJO=true python -m radicacion.app.ejecutar     # RAD_JOB=servicio es el valor de la imagen
 ```
 
-Escucha en el puerto de `PORT` (por defecto, 8080). Con `RAD_AMBIENTE=local`, sin claves y sin ms-auth solo atiende al propio equipo (`127.0.0.1`). Con `RAD_AMBIENTE=local`, la descripción interactiva de la API queda en `/docs`. Configuración en [`configuracion.md`](configuracion.md#variables-de-entorno) y despliegue en [`despliegue.md`](despliegue.md).
+Escucha en el puerto de `PORT` (por defecto, 8080). Con `RAD_AMBIENTE=local`, sin ms-auth solo atiende al propio equipo (`127.0.0.1`). Con `RAD_AMBIENTE=local`, la descripción interactiva de la API queda en `/docs`. Configuración en [`configuracion.md`](configuracion.md#variables-de-entorno) y despliegue en [`despliegue.md`](despliegue.md).
 
-## Claves y permisos
+## Acceso y permisos
 
-Toda operación, salvo `/salud` y `/listo`, lleva `Authorization: Bearer` con el token de la [sesión del SGDEA](#sesión-del-sgdea) (las personas) o con una clave (los sistemas). Fuera de `RAD_AMBIENTE=local` el servicio no arranca sin `RAD_MS_AUTH_URL` ni `RAD_SERVICIO_CLAVES`. En local, sin las dos, no se pide nada. La clave se compara por su sha256 con `RAD_SERVICIO_CLAVES` (sistema → sha256 de su clave). Cada sistema tiene los permisos de `RAD_SERVICIO_PERMISOS`; un sistema sin entrada allí solo tiene `solicitudes`.
+Toda operación, salvo `/salud` y `/listo`, lleva `Authorization: Bearer` con el token de la [sesión del SGDEA](#sesión-del-sgdea); es la única forma de entrar. Fuera de `RAD_AMBIENTE=local` el servicio no arranca sin `RAD_MS_AUTH_URL`. En local, sin ella, no se pide nada.
 
 | Permiso | Permite |
 |---|---|
@@ -26,11 +26,9 @@ Toda operación, salvo `/salud` y `/listo`, lleva `Authorization: Bearer` con el
 | `casos.radicar` | Radicar un caso confirmado por una persona |
 | `interruptores` | Encender o apagar los interruptores y cambiar los ajustes |
 
-Con clave, las operaciones que cambian algo, la descarga de un original y la cancelación de un trabajo del flujo llevan además `X-Persona`: quién la hace en el sistema que llama (hasta 120 letras, dígitos o `. @ + - _`). En la auditoría queda como `<sistema>/<persona>`. El sistema sale de la clave; la persona la declara quien llama. Con `RAD_SERVICIO_PERSONAS`, cada clave solo admite las personas ligadas a ella (`403` con cualquier otra): una clave por persona hace que nadie pueda firmar por otro.
+Las operaciones que cambian algo, la descarga de un original y la cancelación de un trabajo del flujo quedan en la auditoría como `sgdea/<usuario>`, con el usuario que dice ms-auth. Solo en local, sin ms-auth, quien llama declara la persona en `X-Persona` (hasta 120 letras, dígitos o `. @ + - _`) y queda como `local/<persona>`.
 
-Las claves se generan al azar, con 32 bytes o más. Tras 10 claves inválidas en un minuto desde un mismo origen, ese origen recibe `429` hasta que pase el minuto.
-
-El servicio no tiene ingreso público ([despliegue](despliegue.md#acceso)): además de la clave, quien llama necesita el permiso de invocación de Cloud Run y estar en la red interna.
+El servicio no tiene ingreso público ([despliegue](despliegue.md#acceso)): además de la sesión, quien llama necesita el permiso de invocación de Cloud Run y estar en la red interna.
 
 ## Sesión del SGDEA
 
@@ -93,8 +91,9 @@ El rol y sus permisos se asignan en el SGDEA. ms-auth responde `200` con `{"user
 | `radicacionasistida.casos.cerrar` | `casos.cerrar` |
 | `radicacionasistida.casos.radicar` | `casos.radicar` |
 | `radicacionasistida.interruptores` | `interruptores` |
+| `radicacionasistida.solicitudes` | `solicitudes` |
 
-`solicitudes` es solo para sistemas con clave. Ningún sistema de `RAD_SERVICIO_CLAVES` se puede llamar `sgdea`. Un usuario con caracteres que `X-Persona` no admite puede consultar, pero recibe `422` en lo que deja su nombre en la auditoría.
+Un usuario con más de 120 caracteres, o con alguno que no sea letra, dígito o `. @ + - _`, puede consultar, pero recibe `422` en lo que deja su nombre en la auditoría.
 
 ### Vigencia y límites
 
@@ -123,7 +122,7 @@ La pantalla usa, además de las rutas de los casos, estas consultas:
 
 | Método y ruta | Permiso | Salida |
 |---|---|---|
-| `GET /v1/sesion` | Cualquier sesión o clave válida | `permisos` de quien llama, la configuración de la IA que muestra la pantalla (`ia`) y `consultas` a la réplica activas |
+| `GET /v1/sesion` | Cualquier sesión válida | `permisos` de quien llama, la configuración de la IA que muestra la pantalla (`ia`) y `consultas` a la réplica activas |
 | `GET /v1/pantalla/bandeja` | `casos.leer` | Consulta: `cantidad` (1 a 500, 50) y `buscar`. Correos sin procesar y casos, con su resultado y su avance |
 | `GET /v1/casos/{id}/vista` | `casos.leer` | El caso como lo muestra la pantalla: lectura, análisis, datos con su respaldo, porcentajes y radicación |
 | `GET /v1/casos/{id}/imagenes/{pagina}` | `casos.leer` | Imagen de una página de un anexo (`<documento>-<número>.png`, o `-mini.png` para la miniatura); `204` si ese formato solo se lee como texto |
@@ -138,20 +137,20 @@ Un caso es un correo del buzón, una reclasificación de PQRD o, en el servicio,
 | `GET /v1/casos` | `casos.leer` | Consulta: `estado` (repetible, por defecto todos) y `limite` (1 a 500, 100) | Lista de [resúmenes](#resumen-de-un-caso), los que llevan más tiempo sin cambios primero |
 | `GET /v1/casos/{id}` | `casos.leer` | | [Detalle](#detalle-de-un-caso) |
 | `GET /v1/casos/{id}/documentos/{documento}` | `casos.leer` | `documento`: `cuerpo`, `campos` o el id del anexo | Cada página leída: `documento`, `pagina`, `lectura` (origen del texto, estado, confianza, si requiere revisión, giro), `texto` y `sospechoso` |
-| `GET /v1/casos/{id}/documentos/{anexo}/original` | `casos.leer` | `X-Persona` | El archivo tal como llegó, como descarga (`application/octet-stream`): se vuelve a pedir al buzón por el id inmutable del mensaje y se entrega solo si su sha256 es el registrado; si ya no está en el buzón, `404`. Los anexos en cuarentena no se entregan. Cada entrega queda en la auditoría a nombre de quien la pide |
-| `POST /v1/casos/{id}/reprocesar` | `casos.procesar` | JSON `{"despues_de": "<último trabajo conocido>"}` (opcional) y `X-Persona` | `202` o `200` con el [trabajo](#respuestas) y `nuevo` |
-| `POST /v1/casos/{id}/cerrar-sin-radicar` | `casos.cerrar` | JSON `{"motivo": "...", "categoria": "..."}` y `X-Persona` | Resumen del caso |
+| `GET /v1/casos/{id}/documentos/{anexo}/original` | `casos.leer` | — | El archivo tal como llegó, como descarga (`application/octet-stream`): se vuelve a pedir al buzón por el id inmutable del mensaje y se entrega solo si su sha256 es el registrado; si ya no está en el buzón, `404`. Los anexos en cuarentena no se entregan. Cada entrega queda en la auditoría a nombre de quien la pide |
+| `POST /v1/casos/{id}/reprocesar` | `casos.procesar` | JSON `{"despues_de": "<último trabajo conocido>"}` (opcional) | `202` o `200` con el [trabajo](#respuestas) y `nuevo` |
+| `POST /v1/casos/{id}/cerrar-sin-radicar` | `casos.cerrar` | JSON `{"motivo": "...", "categoria": "..."}` | Resumen del caso |
 | `POST /v1/casos/{id}/correcciones/validar` | `casos.radicar` | JSON `{"campo": "...", "valor": "...", "correcciones": {}}`. Solo valida, no guarda | `valor` normalizado, `mostrar`, `aviso` e `igual_al_sugerido`; `422` si no sirve |
 | `POST /v1/casos/{id}/correcciones/opciones` | `casos.radicar` | JSON `{"campo": "...", "correcciones": {}}` | `opciones`: valores de un dato con lista cerrada |
-| `POST /v1/casos/{id}/radicar` | `casos.radicar` | JSON `{"correcciones": {"campo": "valor" o null}, "tipo_solicitud": "..."}` y `X-Persona`; `tipo_solicitud` solo si el caso no trae uno radicable | Resumen del caso, con `numero_radicado` |
+| `POST /v1/casos/{id}/radicar` | `casos.radicar` | JSON `{"correcciones": {"campo": "valor" o null}, "tipo_solicitud": "..."}`; `tipo_solicitud` solo si el caso no trae uno radicable | Resumen del caso, con `numero_radicado` |
 | `GET /v1/correos` | `casos.leer` | Consulta: `limite` (1 a 500, 50) | Correos del buzón sin procesar: `id`, `recibido_en`, `remitente`, `asunto` y `reintentos` |
-| `POST /v1/correos/procesar` | `casos.procesar` | JSON `{"correo": "<id>"}` y `X-Persona` | `202` o `200` con el trabajo y `nuevo` |
+| `POST /v1/correos/procesar` | `casos.procesar` | JSON `{"correo": "<id>"}` | `202` o `200` con el trabajo y `nuevo` |
 | `GET /v1/interruptores` | `casos.leer` | | `{"automatico": bool, "radicar": bool, "mover": bool}` |
 | `GET /v1/ajustes` | `casos.leer` | | `{"automatico": 0.9, "dato": 0.9}` |
-| `PUT /v1/ajustes` | `interruptores` | JSON `{"automatico": 0.5 a 1, "dato": 0.5 a 1, "motivo": "..."}` y `X-Persona`; cada ajuste es opcional | Los ajustes vigentes |
-| `PUT /v1/interruptores/{interruptor}` | `interruptores` | JSON `{"activo": bool, "motivo": "..."}` y `X-Persona` | Estado de los interruptores |
+| `PUT /v1/ajustes` | `interruptores` | JSON `{"automatico": 0.5 a 1, "dato": 0.5 a 1, "motivo": "..."}`; cada ajuste es opcional | Los ajustes vigentes |
+| `PUT /v1/interruptores/{interruptor}` | `interruptores` | JSON `{"activo": bool, "motivo": "..."}` | Estado de los interruptores |
 | `GET /v1/replica/{consulta}` | `casos.leer` | `consulta`: `reclasificaciones` o `formulario_web` | `cargando`, `error`, `trabajo` y `resultado` de la última consulta terminada |
-| `POST /v1/replica/{consulta}/reintentar` | `casos.procesar` | `X-Persona` | `202` o `200` con el trabajo y `nuevo` |
+| `POST /v1/replica/{consulta}/reintentar` | `casos.procesar` | — | `202` o `200` con el trabajo y `nuevo` |
 
 El avance de procesar, reprocesar y reintentar se sigue con las operaciones de [trabajos](#trabajos): `GET /v1/trabajos/{id}`, `GET /v1/trabajos/{id}/eventos` y `POST /v1/trabajos/{id}/cancelar`.
 
@@ -227,10 +226,10 @@ El flujo las pide cada `RAD_PENDIENTES_INTERVALO_S`; `reintentar` las pide ya. C
 
 | Código | Cuándo |
 |---|---|
-| `403` | La persona o la clave no tiene el permiso de la operación |
+| `403` | La persona no tiene el permiso de la operación |
 | `404` | El caso, el documento o el interruptor no existe; el original está en cuarentena o ya no está en el buzón; la réplica no está configurada o la consulta es de un flujo no activo |
 | `409` | La operación no aplica al estado del caso. `detail` es un código: `estado_<estado>`, `caso_en_proceso`, `por_verificar`, `ya_conciliado`, `ya_radicado_en_el_gestor`, `gestor_sin_confirmar`, `radicacion_apagada`, `faltan_datos:<campos>`, `categoria_desconocida`, `falta_tipo_solicitud`, `tipo_solicitud_desconocido`, `tramite_sin_radicacion_sgdea` |
-| `422` | Con clave, falta `X-Persona` o no es válida; falta `motivo`, una corrección no es válida (`detail` con `campo` y `motivo`) o el cuerpo tiene campos desconocidos |
+| `422` | El usuario no se puede dejar en la auditoría, falta `motivo`, una corrección no es válida (`detail` con `campo` y `motivo`) o el cuerpo tiene campos desconocidos |
 
 Las demás respuestas (`401`, `413`, `429`, `500`, `503`) son las de la [tabla general](#respuestas).
 
@@ -259,7 +258,7 @@ Cada sistema solo ve sus propias solicitudes: una de otro sistema responde `404`
 El encabezado `Idempotency-Key` lleva el identificador de la solicitud en el sistema que la envía. Sin él, la solicitud se identifica por su contenido.
 
 ```bash
-curl -H "Authorization: Bearer $CLAVE" -H "Idempotency-Key: correo-8841" \
+curl -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: correo-8841" \
      -F "mensaje=@solicitud.eml" -F destino=gestor https://servicio.example/v1/solicitudes
 ```
 
@@ -299,9 +298,9 @@ Procesar un correo, reprocesar un caso, consultar la réplica y atender una soli
 |---|---|---|
 | `GET /v1/trabajos/{id}` | Dueño de la solicitud, o `casos.leer` para los del flujo | Estado del trabajo |
 | `GET /v1/trabajos/{id}/eventos` | Igual | Avance en vivo (Server-Sent Events); `Last-Event-ID` opcional |
-| `POST /v1/trabajos/{id}/cancelar` | Dueño de la solicitud, o `casos.procesar` y `X-Persona` para los del flujo (queda en la auditoría) | `200` con el estado |
+| `POST /v1/trabajos/{id}/cancelar` | Dueño de la solicitud, o `casos.procesar` para los del flujo (queda en la auditoría) | `200` con el estado |
 
-Un trabajo que la clave no puede ver responde `404`, igual que uno que no existe.
+Un trabajo que quien llama no puede ver responde `404`, igual que uno que no existe.
 
 ### Respuestas
 
@@ -329,13 +328,13 @@ Un trabajo que la clave no puede ver responde `404`, igual que uno que no existe
 |---|---|
 | `202` | El trabajo está en turno o en proceso. `Location` lleva `/v1/trabajos/{id}` |
 | `200` | Consultas, `cancelar`, y pedir algo que ya había cerrado |
-| `401` | Clave o sesión ausente o inválida |
-| `403` | La persona o la clave no tiene el permiso de la operación, o el canal de los datos no está activo («flujo no activo») |
+| `401` | Sesión ausente o inválida |
+| `403` | La persona no tiene el permiso de la operación, o el canal de los datos no está activo («flujo no activo») |
 | `404` | No existe, es de otro sistema o, en `/resultado`, todavía no hay propuesta |
 | `408` | El cuerpo de la petición llegó demasiado despacio (más de 30 s sin datos o más de 300 s en total) |
 | `413` | La petición supera su tamaño máximo (con el tamaño declarado o al leerla): `RAD_TAMANO_MAXIMO_TOTAL_MB` al enviar una solicitud, 256 KB en las demás operaciones |
 | `422` | Entrada inválida. La respuesta dice el campo y el motivo, nunca el valor enviado |
-| `429` | El sistema superó su cupo por minuto (300 envíos y operaciones, 3.000 consultas) o sus 20 seguimientos abiertos (100 entre todos los sistemas), o el origen acumuló 10 claves inválidas o [300 sesiones rechazadas](#vigencia-y-límites) en un minuto; `Retry-After` dice cuándo reintentar |
+| `429` | El sistema superó su cupo por minuto (300 envíos y operaciones, 3.000 consultas) o sus 20 seguimientos abiertos (100 entre todos los sistemas), o el origen acumuló [300 sesiones rechazadas](#vigencia-y-límites) en un minuto; `Retry-After` dice cuándo reintentar |
 | `500` | Falla inesperada: `{"detail": "error interno"}`, sin más datos |
 | `503` | ms-auth no pudo comprobar la sesión; `Retry-After: 5` |
 

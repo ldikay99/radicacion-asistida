@@ -4,8 +4,8 @@ from fastapi.testclient import TestClient
 
 from radicacion.servicio.api import PERMISOS, Servicio, crear_api
 from radicacion.servicio.flujo import Flujo
+from tests.unit.sesiones_apoyo import Sesiones, con
 from tests.unit.test_servicio_api import _Falso
-from tests.unit.test_servicio_casos import _claves
 from tests.unit.test_servicio_flujo import _cfg
 from tests.unit.test_servicio_casos import LECTURA, OPERACION, PERSONA, _en_revision, operacion  # noqa: F401
 
@@ -18,7 +18,7 @@ def test_el_servicio_no_tiene_pantalla_propia(operacion):  # noqa: F811
         assert cliente.get(ruta).status_code == 404, ruta
 
 
-def test_la_sesion_dice_solo_lo_que_la_clave_permite(operacion):  # noqa: F811
+def test_la_sesion_dice_solo_lo_que_la_persona_puede(operacion):  # noqa: F811
     cliente, _ = operacion
     assert cliente.get("/v1/sesion", headers=LECTURA).json()["permisos"] == ["casos.leer"]
     assert cliente.get("/v1/sesion", headers=LECTURA).json()["consultas"] == []
@@ -26,14 +26,15 @@ def test_la_sesion_dice_solo_lo_que_la_clave_permite(operacion):  # noqa: F811
     assert cliente.get("/v1/sesion", headers={"Authorization": "Bearer otra"}).status_code == 401
 
 
-def test_sin_claves_configuradas_no_se_pide_ninguna(tmp_path):
-    cfg = _cfg(tmp_path, servicio_permisos={"operador": PERMISOS}, servicio_personas={"operador": (PERSONA["X-Persona"],)})
+def test_en_local_sin_ms_auth_no_se_pide_sesion_pero_si_la_persona_que_decide(tmp_path):
+    cfg = _cfg(tmp_path)
     servicio = Servicio(cfg, procesador=_Falso(), flujo=Flujo(cfg))
     with TestClient(crear_api(cfg, servicio)) as cliente:
         for cabeceras in ({}, {"Authorization": "Bearer cualquiera", **PERSONA}):
             sesion = cliente.get("/v1/sesion", headers=cabeceras)
             assert sesion.status_code == 200 and sesion.json()["permisos"] == sorted(PERMISOS)
         assert cliente.get("/v1/pantalla/bandeja").status_code == 200
+        assert cliente.post("/v1/casos/sol_x/cerrar-sin-radicar", json={"motivo": "x"}).status_code == 422
 
 
 def test_la_bandeja_y_el_caso_traen_porcentajes_y_analisis(operacion):  # noqa: F811
@@ -46,7 +47,7 @@ def test_la_bandeja_y_el_caso_traen_porcentajes_y_analisis(operacion):  # noqa: 
     assert vista["estado"] == "terminada" and vista["resultado"]["presentacion"]["porcentajes"]
     assert vista["resultado"]["analisis"] and vista["radicacion"]["estado"] is None
     assert cliente.get(f"/v1/casos/{sid}/imagenes/nada-1.png", headers=LECTURA).status_code == 204
-    assert cliente.get(f"/v1/casos/{sid}/vista", headers={"Authorization": "Bearer clave-sistema"}).status_code == 403
+    assert cliente.get(f"/v1/casos/{sid}/vista", headers=con("sistema")).status_code == 403
 
 
 def test_otro_sitio_no_puede_pedir_nada(operacion):  # noqa: F811
@@ -66,8 +67,9 @@ def test_con_solo_medicina_laboral_la_pantalla_ve_el_formulario_web_y_no_las_rec
     monkeypatch.setattr(Flujo, "iniciar", lambda self: None)
     monkeypatch.setattr(web, "FuenteFormularioWebSGDEA", lambda *a, **k: object())
     monkeypatch.setattr(reclasificaciones, "FuenteReclasificacionesSGDEA", lambda *a, **k: object())
-    cfg = _cfg(tmp_path, servicio_claves=_claves("operador"), servicio_permisos={"operador": PERMISOS},
-               replica_sgdea_proyecto="replica-sintetica")
-    with TestClient(crear_api(cfg, Servicio(cfg, procesador=_Falso()))) as cliente:
+    cfg = _cfg(tmp_path, replica_sgdea_proyecto="replica-sintetica")
+    servicio = Servicio(cfg, procesador=_Falso())
+    servicio.sgdea = Sesiones(operador=PERMISOS)
+    with TestClient(crear_api(cfg, servicio)) as cliente:
         assert cliente.get("/v1/sesion", headers=OPERACION).json()["consultas"] == ["formulario_web"]
         assert cliente.get("/v1/replica/reclasificaciones", headers=OPERACION).status_code == 404

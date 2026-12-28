@@ -18,7 +18,7 @@ pytestmark = pytest.mark.seguridad
 
 SECRETO = "-".join(("credencial", "sintetica", "solo", "para", "pruebas", "0001"))
 VARIABLES = ("RAD_GRAPH_CLIENT_SECRET", "RAD_SGDEA_CONTRASENA", "RAD_SGDEA_CLIENT_SECRET", "RAD_LLAVE_AUDITORIA",
-             "RAD_LLAVE_SEUDONIMO", "RAD_SERVICIO_LLAVE_FIRMA", "RAD_SERVICIO_CLAVES", "DATOS_GOV_CO_APP_TOKEN",
+             "RAD_LLAVE_SEUDONIMO", "RAD_SERVICIO_LLAVE_FIRMA", "DATOS_GOV_CO_APP_TOKEN",
              "GOOGLE_APPLICATION_CREDENTIALS", "AZURE_CLIENT_SECRET", "VARIABLE_NUEVA_SIN_CLASIFICAR")
 
 
@@ -28,8 +28,7 @@ def entorno() -> tuple[dict[str, str], bytes]:
 
 
 def credenciales_de(cfg: Config) -> list[str]:
-    return sorted(nombre for nombre, valor in cfg
-                  if isinstance(valor, SecretStr) or (nombre == "servicio_claves" and valor))
+    return sorted(nombre for nombre, valor in cfg if isinstance(valor, SecretStr))
 
 
 def ajustes_de(cfg: Config) -> tuple[int, str, float]:
@@ -53,7 +52,7 @@ def lanzar_proceso_y_colgarse(ruta: str) -> None:
 def aislador():
     parche = pytest.MonkeyPatch()
     for variable in VARIABLES:
-        parche.setenv(variable, f'{{"sistema": "{SECRETO}"}}' if variable == "RAD_SERVICIO_CLAVES" else SECRETO)
+        parche.setenv(variable, SECRETO)
     grupo = Aislador(procesos=1)
     try:
         yield grupo
@@ -84,7 +83,7 @@ def test_el_proceso_de_lectura_conserva_las_variables_de_operacion(aislador, mon
 def test_la_configuracion_llega_al_proceso_de_lectura_sin_credenciales(aislador):
     cfg = Config(graph_client_secret=SECRETO, sgdea_client_secret=SECRETO, sgdea_contrasena=SECRETO,
                  llave_auditoria=SECRETO, llave_seudonimo=SECRETO, servicio_llave_firma=SECRETO,
-                 servicio_claves={"sistema": "0" * 64}, tamano_maximo_anexo_mb=77, firma_revocacion="local",
+                 tamano_maximo_anexo_mb=77, firma_revocacion="local",
                  tiempo_maximo_documento_s=33.0)
     assert credenciales_de(cfg)
     assert aislador.ejecutar(credenciales_de, cfg, tiempo_maximo=60) == []

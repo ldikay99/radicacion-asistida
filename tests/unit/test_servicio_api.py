@@ -1,7 +1,6 @@
 """El servicio por fuera: recibir, seguir en vivo, reprocesar, entregar y quién puede ver qué."""
 from __future__ import annotations
 
-import hashlib
 import io
 import json
 import threading
@@ -20,6 +19,7 @@ from radicacion.servicio.api import Servicio, ServicioMalConfigurado, crear_api
 from radicacion.servicio.entregas import MAX_INTENTOS, DestinoInvalido, firmar
 from radicacion.servicio.solicitudes import _ruta, nombre_de_archivo
 from radicacion.transversal import avance
+from tests.unit.sesiones_apoyo import URL_MS_AUTH, Sesiones, con
 
 LLAVE = "llave-de-firma-de-prueba-0123456789"
 CORREO = b"From: a@empresa.example\r\nSubject: Prueba\r\n\r\nBuenos dias\r\n"
@@ -60,10 +60,11 @@ def _cfg(tmp_path, **cambios) -> Config:
 
 @pytest.fixture()
 def api(servicio_en, tmp_path):
-    cfg = _cfg(tmp_path, servicio_claves={n: hashlib.sha256(f"clave-{n}".encode()).hexdigest() for n in ("a", "b")})
+    cfg = _cfg(tmp_path)
     falso = _Falso()
     servicio = Servicio(cfg, procesador=falso)
-    with TestClient(crear_api(cfg, servicio), headers={"Authorization": "Bearer clave-a"}) as cliente:
+    servicio.sgdea = Sesiones(a=("solicitudes",), b=("solicitudes",))
+    with TestClient(crear_api(cfg, servicio), headers=con("a")) as cliente:
         yield cliente, falso, servicio
 
 
@@ -131,7 +132,7 @@ def test_el_avance_se_puede_retomar_desde_el_ultimo_evento(api):
 def test_cada_sistema_solo_ve_lo_suyo(api):
     cliente, _, _ = api
     propia = _enviar(cliente).json()
-    ajeno = {"Authorization": "Bearer clave-b"}
+    ajeno = con("b")
     for ruta in (f"/v1/solicitudes/{propia['solicitud']}", f"/v1/solicitudes/{propia['solicitud']}/resultado",
                  f"/v1/trabajos/{propia['trabajo']}", f"/v1/trabajos/{propia['trabajo']}/eventos"):
         assert cliente.get(ruta, headers=ajeno).status_code == 404
@@ -262,9 +263,8 @@ def test_la_purga_borra_lo_viejo_y_deja_lo_que_esta_en_uso(servicio_en, tmp_path
 
 @pytest.mark.parametrize("cambios, error", [
     ({"ambiente": "prd"}, ConfiguracionIncompleta),
-    ({"servicio_claves": {"a": "clave-en-claro"}}, ServicioMalConfigurado),
     ({"servicio_destinos": {"g": "https://g.example/"}}, ServicioMalConfigurado),
-    ({"ambiente": "dev", "servicio_claves": {"a": "0" * 64}, "servicio_registro": "firestore"}, ServicioMalConfigurado),
+    ({"ambiente": "dev", "ms_auth_url": URL_MS_AUTH, "servicio_registro": "firestore"}, ServicioMalConfigurado),
     ({"servicio_destinos": {"g": "ftp://g.example/"}}, DestinoInvalido),
     ({"servicio_destinos": {"g": "https://u:c@g.example/"}}, DestinoInvalido),
 ])
@@ -274,7 +274,7 @@ def test_no_arranca_con_una_configuracion_insegura(tmp_path, cambios, error):
 
 
 def test_fuera_de_local_exige_al_arrancar_lo_que_usa_al_atender(tmp_path):
-    base = {"ambiente": "dev", "dir_datos": tmp_path / "datos", "servicio_claves": {"a": "0" * 64}}
+    base = {"ambiente": "dev", "dir_datos": tmp_path / "datos", "ms_auth_url": URL_MS_AUTH}
     with pytest.raises(ConfiguracionIncompleta, match="RAD_PROVEEDOR_OCR"):
         Servicio(Config(**base, proveedor_ocr="simulado", proveedor_ia="gemini"), procesador=_Falso())
     with pytest.raises(ConfiguracionIncompleta, match="RAD_PROVEEDOR_IA"):

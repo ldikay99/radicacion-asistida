@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import json
 import socket
 import threading
@@ -17,17 +16,22 @@ from radicacion.servicio import api as modulo
 from radicacion.servicio import entregas
 from radicacion.servicio.api import Limite, LimiteDeTamano, Servicio, crear_api
 from radicacion.servicio.entregas import DestinoInvalido, destino_publico, validar_destinos
+from tests.unit.sesiones_apoyo import URL_MS_AUTH, Sesiones, con
 from tests.unit.test_servicio_api import CORREO, LLAVE, _cfg, _enviar, _Falso, _procesar
 
-CLAVES = {n: hashlib.sha256(f"clave-{n}".encode()).hexdigest() for n in ("a", "b")}
-DE_A, DE_B = {"Authorization": "Bearer clave-a"}, {"Authorization": "Bearer clave-b"}
+DE_A, DE_B = con("a"), con("b")
+
+
+def _con_sesiones(servicio: Servicio) -> Servicio:
+    servicio.sgdea = Sesiones(a=("solicitudes",), b=("solicitudes",))
+    return servicio
 
 
 @pytest.fixture()
 def api(tmp_path):
-    cfg = _cfg(tmp_path, servicio_claves=CLAVES)
+    cfg = _cfg(tmp_path)
     falso = _Falso()
-    servicio = Servicio(cfg, procesador=falso)
+    servicio = _con_sesiones(Servicio(cfg, procesador=falso))
     with TestClient(crear_api(cfg, servicio), headers=DE_A) as cliente:
         yield cliente, falso, servicio
 
@@ -53,7 +57,7 @@ def test_un_destino_publico_se_configura():
 
 def _fuera_de_local(tmp_path, monkeypatch, responder) -> Servicio:
     monkeypatch.setattr("radicacion.app.contenedor.exigir_servicio", lambda cfg: None)
-    cfg = _cfg(tmp_path, ambiente="dev", servicio_claves=CLAVES, servicio_llave_firma=SecretStr(LLAVE),
+    cfg = _cfg(tmp_path, ambiente="dev", ms_auth_url=URL_MS_AUTH, servicio_llave_firma=SecretStr(LLAVE),
                servicio_destinos={"gestor": "https://gestor.example/resultados"})
     return Servicio(cfg, procesador=_Falso(), http=httpx.Client(transport=httpx.MockTransport(responder)))
 
@@ -87,7 +91,7 @@ def test_un_destino_que_resuelve_a_la_red_interna_no_recibe_el_resultado(tmp_pat
     servicio.detener()
 
 
-def test_la_entrega_no_sigue_redirecciones_ni_lleva_la_clave_de_quien_envio(tmp_path, monkeypatch):
+def test_la_entrega_no_sigue_redirecciones_ni_lleva_la_sesion_de_quien_envio(tmp_path, monkeypatch):
     recibidos = []
     servicio = _fuera_de_local(tmp_path, monkeypatch, lambda p: recibidos.append(p) or httpx.Response(
         307, headers={"Location": "https://169.254.169.254/"}))
@@ -115,13 +119,13 @@ def test_cada_respuesta_lleva_las_cabeceras_de_seguridad(api, tmp_path):
         assert r.headers["content-security-policy"] == "default-src 'none'; frame-ancestors 'none'", r.url
         assert "server" not in r.headers and "access-control-allow-origin" not in r.headers
         assert "strict-transport-security" not in r.headers
-    cfg = _cfg(tmp_path / "otro", servicio_claves=CLAVES)
+    cfg = _cfg(tmp_path / "otro")
     with TestClient(crear_api(cfg.model_copy(update={"ambiente": "prd"}), Servicio(cfg, procesador=_Falso()))) as fuera:
         assert fuera.get("/salud").headers["strict-transport-security"].startswith("max-age=31536000")
 
 
 def test_la_descripcion_de_la_api_solo_se_publica_en_local(tmp_path):
-    cfg = _cfg(tmp_path, servicio_claves=CLAVES)
+    cfg = _cfg(tmp_path)
     servicio = Servicio(cfg, procesador=_Falso())
     with TestClient(crear_api(cfg.model_copy(update={"ambiente": "prd"}), servicio)) as fuera:
         for ruta in ("/openapi.json", "/docs", "/redoc", "/docs/oauth2-redirect"):
@@ -165,8 +169,8 @@ def test_lo_que_se_envia_mal_no_vuelve_en_el_error(api):
 def test_cada_sistema_tiene_un_cupo_por_minuto_que_no_gasta_el_de_los_demas(tmp_path, monkeypatch):
     monkeypatch.setattr(modulo, "ENVIOS_POR_MINUTO", 3)
     monkeypatch.setattr(modulo, "CONSULTAS_POR_MINUTO", 5)
-    cfg = _cfg(tmp_path, servicio_claves=CLAVES)
-    with TestClient(crear_api(cfg, Servicio(cfg, procesador=_Falso())), headers=DE_A) as cliente:
+    cfg = _cfg(tmp_path)
+    with TestClient(crear_api(cfg, _con_sesiones(Servicio(cfg, procesador=_Falso()))), headers=DE_A) as cliente:
         envios = [_enviar(cliente, CORREO + str(k).encode()) for k in range(5)]
         assert [r.status_code for r in envios] == [202, 202, 202, 429, 429]
         assert envios[-1].headers["retry-after"] == "60" and envios[-1].json() == {"detail": "demasiadas peticiones"}
@@ -250,22 +254,22 @@ def test_un_cuerpo_que_llega_a_cuentagotas_se_corta(monkeypatch):
     assert leidos == [trozo, fin, corte]
 
 
-def test_el_servidor_arranca_con_tope_de_conexiones_y_solo_en_el_equipo_si_no_hay_claves(tmp_path, monkeypatch):
+def test_el_servidor_arranca_con_tope_de_conexiones_y_solo_en_el_equipo_si_no_hay_ms_auth(tmp_path, monkeypatch):
     import uvicorn
 
     from radicacion.servicio import __main__ as arranque
     arrancados, creados = [], []
     monkeypatch.setattr(uvicorn.Server, "run", lambda self: arrancados.append(self.config))
     monkeypatch.setattr(modulo, "Servicio", lambda cfg: creados.append(Servicio(cfg, procesador=_Falso())) or creados[-1])
-    for variable in ("RAD_SERVICIO_CLAVES", "RAD_SERVICIO_DESTINOS", "PORT"):
+    for variable in ("RAD_MS_AUTH_URL", "RAD_SERVICIO_DESTINOS", "PORT"):
         monkeypatch.delenv(variable, raising=False)
     monkeypatch.setenv("RAD_AMBIENTE", "local")
     monkeypatch.setenv("RAD_DIR_DATOS", str(tmp_path / "datos"))
     assert arranque.main() == 0
-    monkeypatch.setenv("RAD_SERVICIO_CLAVES", json.dumps(CLAVES))
+    monkeypatch.setenv("RAD_MS_AUTH_URL", URL_MS_AUTH)
     assert arranque.main() == 0
-    sin_claves, con_claves = arrancados
-    assert (sin_claves.host, con_claves.host) == ("127.0.0.1", "0.0.0.0")
+    solo, con_ms_auth = arrancados
+    assert (solo.host, con_ms_auth.host) == ("127.0.0.1", "0.0.0.0")
     for config in arrancados:
         assert config.limit_concurrency == 200 and config.timeout_keep_alive == 5
         assert config.h11_max_incomplete_event_size == 16384 and not config.server_header and not config.access_log

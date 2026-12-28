@@ -87,7 +87,7 @@ uv pip install --python .venv -e ".[dev,gcp]"
 source .venv/bin/activate          # Windows (PowerShell): .venv\Scripts\Activate.ps1
 ```
 
-Con `RAD_AMBIENTE=local` (por defecto) se usan SQLite, disco, la carpeta `muestras/` como buzón y servicios de SGDEA e IA simulados. Sin claves ni ms-auth configurados, el servicio solo atiende al propio equipo.
+Con `RAD_AMBIENTE=local` (por defecto) se usan SQLite, disco, la carpeta `muestras/` como buzón y servicios de SGDEA e IA simulados. Sin ms-auth configurado, el servicio solo atiende al propio equipo.
 
 ```bash
 python muestras/generar_muestras.py                 # solicitudes sintéticas en muestras/

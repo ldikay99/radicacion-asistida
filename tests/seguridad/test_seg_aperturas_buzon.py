@@ -13,15 +13,13 @@ from radicacion.dominio.modelos import Anexo, Canal, Solicitud
 from radicacion.servicio.api import MUCHAS_APERTURAS, Servicio, crear_api
 from radicacion.servicio.flujo import Flujo
 from radicacion.transversal.memoria import MemoriaEfimera
+from tests.unit.sesiones_apoyo import Sesiones, con
 from tests.unit.test_servicio_api import _Falso
-from tests.unit.test_servicio_casos import _claves
 from tests.unit.test_servicio_flujo import _cfg
 
 pytestmark = pytest.mark.seguridad
 
-PERSONA = {"X-Persona": "radicador.uno@entidad.example"}
-LECTOR = {"Authorization": "Bearer clave-lector", **PERSONA}
-OTRO = {"Authorization": "Bearer clave-otro", **PERSONA}
+LECTOR, OTRO = con("lector"), con("otro")
 DICTAMEN, SOPORTE = b"%PDF-1.4 dictamen del caso", b"%PDF-1.4 soporte del caso"
 
 
@@ -30,12 +28,11 @@ def con_buzon(tmp_path, monkeypatch):
     originales = OriginalesPrueba(tmp_path / "temporal")
     monkeypatch.setattr(contenedor, "originales_locales", lambda cfg: originales)
     monkeypatch.setattr(Flujo, "iniciar", lambda self: None)
-    cfg = _cfg(tmp_path, servicio_claves=_claves("lector", "otro"),
-               servicio_permisos={"lector": ("casos.leer",), "otro": ("casos.leer",)},
-               servicio_aperturas_por_minuto=3, servicio_aperturas_en_total=5)
+    cfg = _cfg(tmp_path, servicio_aperturas_por_minuto=3, servicio_aperturas_en_total=5)
     cfg.dir_datos.mkdir(parents=True)
     (cfg.dir_datos / "parametros.json").write_text(json.dumps({"umbral_confianza": 0.99}), encoding="utf-8")
     servicio = Servicio(cfg, procesador=_Falso())
+    servicio.sgdea = Sesiones(lector=("casos.leer",), otro=("casos.leer",))
     with TestClient(crear_api(cfg, servicio)) as cliente:
         yield cliente, servicio, originales
 

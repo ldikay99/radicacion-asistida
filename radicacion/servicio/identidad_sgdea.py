@@ -41,7 +41,7 @@ class MsAuthEnPausa(MsAuthNoDisponible):
 
 
 class Identidad(str):
-    """Vale `sgdea/<persona>` donde una clave vale el nombre del sistema: los cupos van por persona."""
+    """Vale `sgdea/<persona>`: los cupos van por persona."""
     persona: str
     permisos: frozenset[str]
 
@@ -72,7 +72,7 @@ def _huella(token: str) -> str:
 
 
 def es_token(credencial: str) -> bool:
-    """Tiene forma de JWT, no dice si es válido: lo demás se trata como una clave."""
+    """Tiene forma de JWT, no dice si es válido."""
     partes = credencial.split(".")
     return len(partes) == 3 and all(partes) and "alg" in _datos(partes[0]) and bool(_datos(partes[1]))
 

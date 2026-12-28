@@ -1,7 +1,6 @@
 """API del servicio: recibir solicitudes, seguir su avance en vivo, reprocesarlas y entregar el resultado."""
 import asyncio
 import hashlib
-import hmac
 import json
 import logging
 import re
@@ -30,7 +29,6 @@ from radicacion.servicio.gestor import Gestor
 from radicacion.servicio.identidad_sgdea import (
     CACHE_S,
     RECIENTE_S,
-    SISTEMA,
     Identidad,
     IdentidadSgdea,
     MsAuthEnPausa,
@@ -59,7 +57,6 @@ CONSULTAS_POR_MINUTO = 3000
 SEGUIMIENTOS_A_LA_VEZ = 20
 SEGUIMIENTOS_EN_TOTAL = 100
 SEGUIMIENTO_SIN_ABRIR_S = 60.0
-CLAVES_INVALIDAS_POR_MINUTO = 10
 SESIONES_RECHAZADAS_POR_MINUTO = 300
 SESIONES_NUEVAS_CON_RECHAZOS = 60
 APERTURAS_A_LA_VEZ = 2
@@ -67,11 +64,10 @@ ESPERA_APERTURA_S = 5.0
 MAXIMO_OPERACION = 256 * 1024
 ESPERA_CUERPO_S = 30.0
 TOPE_CUERPO_S = 300.0
-_HUELLA = re.compile(r"[0-9a-f]{64}")
 _PERSONA = re.compile(r"[\w.@+-]{1,120}")
 _CON_ARCHIVOS = "/v1/solicitudes"
 _SIN_CUERPO = ("GET", "HEAD", "OPTIONS")
-_MUCHOS_INTENTOS = "demasiados intentos con claves inválidas"
+_SESION_NO_VALIDA = "la sesión del SGDEA no es válida"
 _MUY_GRANDE = "la solicitud supera el tamaño máximo"
 _MUY_LENTA = "la solicitud tardó demasiado en llegar"
 MUCHAS_APERTURAS = "Demasiadas aperturas de documentos, intente en un momento"
@@ -83,9 +79,6 @@ _TRANSPORTE_SEGURO = (b"strict-transport-security", b"max-age=31536000; includeS
 SOLICITUDES, LEER, PROCESAR, CERRAR, RADICAR, INTERRUPTORES = (
     "solicitudes", "casos.leer", "casos.procesar", "casos.cerrar", "casos.radicar", "interruptores")
 PERMISOS = (SOLICITUDES, LEER, PROCESAR, CERRAR, RADICAR, INTERRUPTORES)
-PERMISOS_POR_DEFECTO = (SOLICITUDES,)
-PERMISOS_DE_PERSONA = frozenset(PERMISOS) - {SOLICITUDES}
-_DECIDEN = frozenset({PROCESAR, CERRAR, RADICAR, INTERRUPTORES})
 
 # Los canales internos los asigna el propio sistema; quien llama no puede declararlos.
 _CANALES_EXTERNOS = frozenset({Canal.CORREO, Canal.FORMULARIO_WEB, Canal.VENTANILLA, Canal.OTRO})
@@ -142,24 +135,6 @@ class Servicio:
     def __init__(self, cfg: Config, *, http: Any = None, procesador: Any = None,
                  almacenamiento: Almacenamiento | None = None, flujo: Any = None) -> None:
         local = cfg.ambiente == "local"
-        self.claves = cfg.servicio_claves
-        if any(not _HUELLA.fullmatch(h) for h in self.claves.values()):
-            raise ServicioMalConfigurado("RAD_SERVICIO_CLAVES lleva el sha256 de cada clave, no la clave")
-        if SISTEMA in self.claves:
-            raise ServicioMalConfigurado(f"RAD_SERVICIO_CLAVES no admite un sistema llamado {SISTEMA}: es el de las personas")
-        if self.claves and set(cfg.servicio_permisos) - set(self.claves) or \
-                any(set(p) - set(PERMISOS) for p in cfg.servicio_permisos.values()):
-            raise ServicioMalConfigurado(f"RAD_SERVICIO_PERMISOS: cada sistema de RAD_SERVICIO_CLAVES con permisos "
-                                         f"de {', '.join(PERMISOS)}")
-        self.permisos = {n: frozenset(cfg.servicio_permisos.get(n, PERMISOS_POR_DEFECTO)) for n in self.claves}
-        if self.claves and set(cfg.servicio_personas) - set(self.claves) or any(
-                not p or any(not _PERSONA.fullmatch(x) for x in p) for p in cfg.servicio_personas.values()):
-            raise ServicioMalConfigurado("RAD_SERVICIO_PERSONAS: cada sistema de RAD_SERVICIO_CLAVES con al menos una "
-                                         "persona de hasta 120 letras, dígitos o . @ + - _")
-        self.personas = {n: frozenset(x.casefold() for x in p) for n, p in cfg.servicio_personas.items()}
-        for nombre in sorted(n for n, p in self.permisos.items() if p & _DECIDEN and n not in self.personas):
-            log.warning("el sistema %s decide sobre casos y no tiene personas en RAD_SERVICIO_PERSONAS: la persona de "
-                        "cada operación es la que el sistema declare", nombre)
         llave = cfg.servicio_llave_firma.get_secret_value().encode() if cfg.servicio_llave_firma else b""
         self.destinos = validar_destinos(cfg.servicio_destinos, local=local)
         if self.destinos and len(llave) < LARGO_LLAVE:
@@ -170,8 +145,8 @@ class Servicio:
         if not local:
             from radicacion.app.contenedor import exigir_servicio
             exigir_servicio(cfg)
-            if not self.claves and not cfg.ms_auth_url:
-                raise ServicioMalConfigurado("falta RAD_MS_AUTH_URL o RAD_SERVICIO_CLAVES: sin ellas la API queda abierta")
+            if not cfg.ms_auth_url:
+                raise ServicioMalConfigurado("falta RAD_MS_AUTH_URL: sin ella la API queda abierta")
         self.sgdea = IdentidadSgdea(cfg.ms_auth_url) if cfg.ms_auth_url else None
         self.cfg = cfg
         carpeta = Path(cfg.dir_datos) / "servicio"
@@ -467,7 +442,7 @@ class LimiteDeTamano:
             return
         metodo, ruta = scope.get("method", "POST"), scope.get("path", "")
         con_cuerpo = metodo not in _SIN_CUERPO
-        # El cuerpo se lee antes de resolver la clave en la ruta: sin clave válida no se recibe ni un byte.
+        # El cuerpo se lee antes de resolver la sesión en la ruta: sin sesión válida no se recibe ni un byte.
         rechazo = await asyncio.to_thread(self._admitir, scope) if con_cuerpo and self._admitir is not None else None
         if rechazo is not None:
             await rechazo(scope, receive, send)
@@ -509,44 +484,32 @@ def crear_api(cfg: Config, servicio: Servicio | None = None) -> FastAPI:
     api = FastAPI(title="Radicación asistida", version="1", lifespan=ciclo, docs_url="/docs" if local else None,
                   redoc_url=None, openapi_url="/openapi.json" if local else None,
                   description="Recibe solicitudes, las lee y analiza, y entrega una propuesta.")
-    intentos, saltos = Intentos(CLAVES_INVALIDAS_POR_MINUTO), 0 if local else cfg.servicio_saltos_proxy
+    saltos = 0 if local else cfg.servicio_saltos_proxy
     sesiones, nuevas = Intentos(SESIONES_RECHAZADAS_POR_MINUTO), Limite(SESIONES_NUEVAS_CON_RECHAZOS)
 
     def identificar(autorizacion: str, origen: str, maximo_s: float = CACHE_S) -> str:
         sgdea = servicio.sgdea
-        if not servicio.claves and sgdea is None:
+        if sgdea is None:
             return "local"
-        esquema, _, credencial = autorizacion.partition(" ")
-        credencial = credencial.strip() if esquema.lower() == "bearer" else ""
-        if sgdea is not None and es_token(credencial):
-            # Toda una oficina sale por la misma IP: los rechazos de uno le bajan el cupo al origen, no lo bloquean.
-            if not (se_descarta(credencial) or sgdea.conocida(credencial) or sesiones.admite(origen)
-                    or nuevas.pasa(origen)):
-                raise HTTPException(429, "demasiadas sesiones no válidas", headers={"Retry-After": "60"})
-            try:
-                return sgdea.de(credencial, maximo_s)
-            except TokenNoValido as error:
-                if not isinstance(error, TokenDescartado) and sesiones.fallo(origen):
-                    log.warning("origen con cupo reducido un minuto por sesiones que ms-auth rechaza origen=%s", origen)
-                raise HTTPException(401, "la sesión del SGDEA no es válida",
-                                    headers={"WWW-Authenticate": "Bearer"}) from None
-            except MsAuthNoDisponible as error:
-                if not isinstance(error, MsAuthEnPausa) and not sgdea.conocida(credencial):
-                    sesiones.fallo(origen)
-                if rechazos.pasa("ms-auth"):
-                    log.error("ms-auth no comprobó una sesión error=%s", error)
-                raise HTTPException(503, "no se pudo comprobar la sesión", headers={"Retry-After": "5"}) from None
-        if not intentos.admite(origen):
-            raise HTTPException(429, _MUCHOS_INTENTOS, headers={"Retry-After": "60"})
-        huella = hashlib.sha256(credencial.encode()).hexdigest() if credencial else ""
-        propios = [nombre for nombre, esperada in servicio.claves.items() if hmac.compare_digest(huella, esperada)]
-        if not propios:
-            if intentos.fallo(origen):
-                log.warning("origen detenido un minuto por intentos con claves inválidas origen=%s", origen)
-            elif rechazos.pasa(""):
-                log.warning("petición con una clave que no es de ningún sistema")
-            raise HTTPException(401, "clave inválida", headers={"WWW-Authenticate": "Bearer"})
-        return propios[0]
+        esquema, _, token = autorizacion.partition(" ")
+        token = token.strip() if esquema.lower() == "bearer" else ""
+        if not es_token(token):
+            raise HTTPException(401, _SESION_NO_VALIDA, headers={"WWW-Authenticate": "Bearer"})
+        # Toda una oficina sale por la misma IP: los rechazos de uno le bajan el cupo al origen, no lo bloquean.
+        if not (se_descarta(token) or sgdea.conocida(token) or sesiones.admite(origen) or nuevas.pasa(origen)):
+            raise HTTPException(429, "demasiadas sesiones no válidas", headers={"Retry-After": "60"})
+        try:
+            return sgdea.de(token, maximo_s)
+        except TokenNoValido as error:
+            if not isinstance(error, TokenDescartado) and sesiones.fallo(origen):
+                log.warning("origen con cupo reducido un minuto por sesiones que ms-auth rechaza origen=%s", origen)
+            raise HTTPException(401, _SESION_NO_VALIDA, headers={"WWW-Authenticate": "Bearer"}) from None
+        except MsAuthNoDisponible as error:
+            if not isinstance(error, MsAuthEnPausa) and not sgdea.conocida(token):
+                sesiones.fallo(origen)
+            if rechazos.pasa("ms-auth"):
+                log.error("ms-auth no comprobó una sesión error=%s", error)
+            raise HTTPException(503, "no se pudo comprobar la sesión", headers={"Retry-After": "5"}) from None
 
     def admitir(scope: Scope) -> JSONResponse | None:
         if not scope["path"].startswith("/v1/"):
@@ -581,7 +544,7 @@ def crear_api(cfg: Config, servicio: Servicio | None = None) -> FastAPI:
 
     def cliente(pedido: Request,
                 credencial: Annotated[HTTPAuthorizationCredentials | None, Depends(portador)]) -> str:
-        # Con cuerpo, la clave ya se comprobó antes de recibirlo; repetirlo contaría dos veces un intento fallido.
+        # Con cuerpo, la sesión ya se comprobó antes de recibirlo; repetirlo contaría dos veces un intento fallido.
         if "rad.quien" in pedido.scope:
             return pedido.scope["rad.quien"]
         return identificar(f"Bearer {credencial.credentials}" if credencial else "", origen_de(pedido.scope, saltos))
@@ -593,9 +556,6 @@ def crear_api(cfg: Config, servicio: Servicio | None = None) -> FastAPI:
             x_persona = quien.persona
         if x_persona is None or not _PERSONA.fullmatch(x_persona):
             raise HTTPException(422, "X-Persona es obligatoria: hasta 120 letras, dígitos o . @ + - _")
-        permitidas = servicio.personas.get(quien)
-        if permitidas is not None and x_persona.casefold() not in permitidas:
-            raise HTTPException(403, "la persona no está autorizada para esta clave")
         return x_persona
 
     def _con_cupo(limite: Limite, quien: str) -> str:
@@ -604,17 +564,14 @@ def crear_api(cfg: Config, servicio: Servicio | None = None) -> FastAPI:
         return quien
 
     def permisos_de(quien: str) -> Collection[str]:
-        if isinstance(quien, Identidad):
-            return quien.permisos & PERMISOS_DE_PERSONA
-        return PERMISOS if quien == "local" else servicio.permisos.get(quien, ())
+        return quien.permisos.intersection(PERMISOS) if isinstance(quien, Identidad) else PERMISOS
 
     def puede(quien: str, permiso: str) -> bool:
         return permiso in permisos_de(quien)
 
     def exigir(quien: str, permiso: str) -> str:
         if not puede(quien, permiso):
-            raise HTTPException(403, "la persona no tiene permiso para esta operación" if isinstance(quien, Identidad)
-                                else "la clave no tiene permiso para esta operación")
+            raise HTTPException(403, "la persona no tiene permiso para esta operación")
         return quien
 
     def autorizado(permiso: str, limite: Limite):

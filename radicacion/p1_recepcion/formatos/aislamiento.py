@@ -97,7 +97,7 @@ def _borrar_del_bloque_inicial(nombres: list[str]) -> None:
 
 
 _SECRETOS_DE_CONFIG = {nombre: None for nombre, campo in Config.model_fields.items()
-                       if "SecretStr" in str(campo.annotation)} | {"servicio_claves": {}}
+                       if "SecretStr" in str(campo.annotation)}
 
 
 def sin_secretos(argumento: Any) -> Any:

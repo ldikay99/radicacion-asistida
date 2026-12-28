@@ -13,9 +13,10 @@ from p2_apoyo import TEXTO_ML_CONTROVERSIA, TEXTO_PQRD, registrar
 
 from radicacion.dominio.modelos import Anexo, Canal, EstadoSolicitud, Solicitud
 from radicacion.servicio import api as modulo
-from radicacion.servicio.api import PERMISOS, Intentos, Seguimientos, Servicio, ServicioMalConfigurado, crear_api, origen_de
+from radicacion.servicio.api import PERMISOS, Intentos, Seguimientos, Servicio, crear_api, origen_de
 from radicacion.servicio.flujo import Flujo
 from radicacion.servicio.pantalla import ESTATICOS
+from tests.unit.sesiones_apoyo import Sesiones, con
 from tests.unit.test_servicio_api import _Falso
 from tests.unit.test_servicio_flujo import _cfg
 
@@ -25,24 +26,19 @@ UNO, OTRA = "radicador.uno@entidad.example", "radicador.dos@entidad.example"
 SIN_RADICAR = tuple(p for p in PERMISOS if p != "casos.radicar")
 
 
-def _clave(nombre: str) -> dict[str, str]:
-    return {"Authorization": f"Bearer clave-{nombre}"}
-
-
-LECTOR, OPERADOR, CASI, SISTEMA = _clave("lector"), _clave("operador"), _clave("casi"), _clave("sistema")
+LECTOR, OPERADOR, CASI, SISTEMA = con("lector"), con("operador"), con("casi"), con("sistema")
 
 
 @pytest.fixture()
 def operacion(tmp_path, monkeypatch):
     monkeypatch.setattr(Flujo, "iniciar", lambda self: None)
-    nombres = ("lector", "operador", "casi", "sistema")
-    cfg = _cfg(tmp_path, servicio_claves={n: hashlib.sha256(f"clave-{n}".encode()).hexdigest() for n in nombres},
-               servicio_permisos={"lector": ("casos.leer",), "operador": PERMISOS, "casi": SIN_RADICAR},
-               servicio_personas={"operador": (UNO,)})
+    cfg = _cfg(tmp_path)
     cfg.dir_datos.mkdir(parents=True)
     (cfg.dir_datos / "parametros.json").write_text(json.dumps({"umbral_confianza": 0.99, "radicar_activo": True}),
                                                    encoding="utf-8")
     servicio = Servicio(cfg, procesador=_Falso())
+    servicio.sgdea = Sesiones({"operador": UNO}, lector=("casos.leer",), operador=PERMISOS, casi=SIN_RADICAR,
+                              sistema=("solicitudes",))
     with TestClient(crear_api(cfg, servicio)) as cliente:
         yield cliente, servicio
 
@@ -122,16 +118,6 @@ def test_los_seguimientos_tienen_tope_entre_todos_los_sistemas_y_un_cupo_sin_abr
     assert seguimientos.abiertos("a") == 0
 
 
-def test_probar_claves_detiene_al_origen_un_minuto(operacion):
-    cliente, _ = operacion
-    estados = [cliente.get("/v1/sesion", headers=_clave(f"intento-{k}")).status_code
-               for k in range(modulo.CLAVES_INVALIDAS_POR_MINUTO + 2)]
-    assert estados == [401] * modulo.CLAVES_INVALIDAS_POR_MINUTO + [429] * 2
-    detenido = cliente.get("/v1/sesion", headers=LECTOR)
-    assert detenido.status_code == 429 and detenido.headers["retry-after"] == "60"
-    assert cliente.post("/v1/correos/procesar", json={"correo": "x"}, headers=_clave("otra")).status_code == 429
-
-
 def test_los_intentos_se_cuentan_por_origen_y_se_olvidan_al_minuto():
     ahora = [500.0]
     intentos = Intentos(3, reloj=lambda: ahora[0])
@@ -154,13 +140,13 @@ def test_el_origen_es_la_direccion_que_agrego_el_proxy_no_la_que_escribe_el_clie
     assert origen_de(_scope("GET", "/v1/sesion", encabezados), saltos) == esperado
 
 
-def test_sin_clave_valida_no_se_recibe_el_cuerpo(operacion):
+def test_sin_sesion_valida_no_se_recibe_el_cuerpo(operacion):
     cliente, _ = operacion
     encabezados = {"host": "servicio.example", "content-type": "multipart/form-data; boundary=x",
                    "content-length": str(50 * 1024 * 1024)}
-    sin_clave = _scope("POST", "/v1/solicitudes", encabezados)
-    con_otra = _scope("POST", "/v1/casos/sol_x/radicar", {**encabezados, **_clave("adivinada")})
-    estados, recibidos = asyncio.run(_a_la_vez(cliente.app, [sin_clave, con_otra]))
+    sin_sesion = _scope("POST", "/v1/solicitudes", encabezados)
+    con_otra = _scope("POST", "/v1/casos/sol_x/radicar", {**encabezados, **con("adivinada")})
+    estados, recibidos = asyncio.run(_a_la_vez(cliente.app, [sin_sesion, con_otra]))
     assert estados == [401, 401] and recibidos == []
 
 
@@ -177,32 +163,15 @@ def test_una_operacion_sobre_un_caso_no_admite_un_cuerpo_del_tamano_de_un_correo
     assert cliente.get("/v1/interruptores", headers=LECTOR).json()["radicar"] is True
 
 
-def test_la_persona_va_ligada_a_la_clave_y_nadie_firma_por_otra(operacion):
+def test_la_persona_es_la_de_la_sesion_y_nadie_firma_por_otra(operacion):
     cliente, servicio = operacion
     sid = _en_revision(servicio)
     ajena = {**OPERADOR, "X-Persona": OTRA}
-    for metodo, ruta, cuerpo in (("post", f"/v1/casos/{sid}/radicar", {}),
-                                 ("post", f"/v1/casos/{sid}/cerrar-sin-radicar", {"motivo": "no es de ML"}),
-                                 ("post", f"/v1/casos/{sid}/reprocesar", {}),
-                                 ("put", "/v1/interruptores/radicar", {"activo": False, "motivo": "prueba"})):
-        rechazo = getattr(cliente, metodo)(ruta, json=cuerpo, headers=ajena)
-        assert (rechazo.status_code, rechazo.json()["detail"]) == (403, "la persona no está autorizada para esta clave")
-    assert servicio.flujo.p2.kb.obtener_caso(sid).estado == EstadoSolicitud.ENVIADA_FORMULARIO
-    assert _acciones(servicio, sid) == [] and servicio.flujo.p2.sgdea.llamadas == 0
-    assert cliente.get("/v1/sesion", headers=ajena).status_code == 403
-    assert cliente.get("/v1/sesion", headers={**OPERADOR, "X-Persona": UNO.upper()}).status_code == 200
-    hecho = cliente.post(f"/v1/casos/{sid}/radicar", json={}, headers={**OPERADOR, "X-Persona": UNO})
+    assert cliente.get("/v1/sesion", headers=ajena).status_code == 200
+    hecho = cliente.post(f"/v1/casos/{sid}/radicar", json={}, headers=ajena)
     assert hecho.status_code == 200 and hecho.json()["numero_radicado"]
     evento = next(e for e in servicio.flujo.p2.auditoria.eventos(sid) if e.accion == "radicacion_confirmada")
-    assert evento.actor == f"operador/{UNO}"
-
-
-@pytest.mark.parametrize("personas", [{"nadie": (UNO,)}, {"operador": ()}, {"operador": ("con espacio",)}])
-def test_una_lista_de_personas_mal_escrita_no_arranca(tmp_path, personas):
-    cfg = _cfg(tmp_path, flujo=False, servicio_claves={"operador": hashlib.sha256(b"clave-operador").hexdigest()},
-               servicio_personas=personas)
-    with pytest.raises(ServicioMalConfigurado, match="RAD_SERVICIO_PERSONAS"):
-        Servicio(cfg, procesador=_Falso())
+    assert evento.actor == f"sgdea/{UNO}"
 
 
 def test_la_decision_de_una_persona_solo_la_deja_quien_puede_radicar(operacion):
@@ -214,7 +183,7 @@ def test_la_decision_de_una_persona_solo_la_deja_quien_puede_radicar(operacion):
     for encabezados in (LECTOR, CASI, SISTEMA):
         assert cliente.post(ruta, json=elegido, headers={**encabezados, "X-Persona": UNO}).status_code == 403
     assert cliente.post(ruta, json=elegido, headers={"X-Persona": UNO}).status_code == 401
-    marca = {"actor": f"operador/{UNO}", "tipo_gestion": "medicina_laboral", "subtipo": "determinacion_origen"}
+    marca = {"actor": f"sgdea/{UNO}", "tipo_gestion": "medicina_laboral", "subtipo": "determinacion_origen"}
     con_todo = {**OPERADOR, "X-Persona": UNO}
     for cuerpo in ({"decision_persona": marca}, {**elegido, "decision_persona": marca}, {**elegido, "actor": "otro"}):
         assert cliente.post(ruta, json=cuerpo, headers=con_todo).status_code == 422
@@ -257,7 +226,7 @@ def test_un_identificador_hostil_en_la_ruta_no_dice_nada_ni_llega_a_los_datos(op
     assert "Traceback" not in respuesta.text and "radicacion" not in respuesta.text and "passwd" not in respuesta.text
 
 
-def test_otro_origen_no_lee_ni_con_la_clave_y_no_hay_permiso_entre_sitios(operacion):
+def test_otro_origen_no_lee_ni_con_la_sesion_y_no_hay_permiso_entre_sitios(operacion):
     cliente, _ = operacion
     ajeno = {**OPERADOR, "Origin": "https://otro.example", "Access-Control-Request-Method": "POST"}
     previa = cliente.options("/v1/casos", headers=ajeno)
@@ -283,10 +252,9 @@ def test_el_trabajo_de_un_caso_solo_lo_sigue_o_lo_cancela_quien_tiene_el_permiso
         assert cliente.post(f"/v1/trabajos/{trabajo.id}/cancelar", headers=SISTEMA).status_code == 404
         assert cliente.post(f"/v1/trabajos/{trabajo.id}/cancelar", headers=LECTOR).status_code == 404
         assert cliente.get(f"/v1/trabajos/{trabajo.id}", headers=LECTOR).json()["estado"] in ("en_turno", "en_proceso")
-        assert cliente.post(f"/v1/trabajos/{trabajo.id}/cancelar", headers=CASI).status_code == 422
         assert cliente.post(f"/v1/trabajos/{trabajo.id}/cancelar", headers={**CASI, "X-Persona": OTRA}).status_code == 200
         assert [(e.accion, e.actor, e.detalle) for e in servicio.flujo.p2.auditoria.eventos(sid)
-                if e.accion == "trabajo_cancelado"] == [("trabajo_cancelado", f"casi/{OTRA}", {"trabajo": trabajo.id})]
+                if e.accion == "trabajo_cancelado"] == [("trabajo_cancelado", "sgdea/casi", {"trabajo": trabajo.id})]
     finally:
         soltar.set()
         servicio.gestor.esperar(trabajo.id, 30)
@@ -319,22 +287,9 @@ def test_el_original_se_entrega_a_una_persona_y_queda_a_su_nombre(operacion):
     c.originales.retener(solicitud.id, [contenido])
     c.kb.guardar_solicitud(solicitud)
     ruta = f"/v1/casos/{solicitud.id}/documentos/{solicitud.anexos[0].id}/original"
-    assert cliente.get(ruta, headers=LECTOR).status_code == 422
-    assert cliente.get(ruta, headers={**OPERADOR, "X-Persona": OTRA}).status_code == 403
+    assert cliente.get(ruta, headers=SISTEMA).status_code == 403
     assert c.auditoria.eventos(solicitud.id) == []
     entregado = cliente.get(ruta, headers={**LECTOR, "X-Persona": OTRA})
     assert entregado.content == contenido and entregado.headers["content-disposition"].startswith("attachment")
     assert "sandbox" in entregado.headers["content-security-policy"]
-    assert [(e.accion, e.actor) for e in c.auditoria.eventos(solicitud.id)] == [("original_entregado", f"lector/{OTRA}")]
-
-
-def test_al_arrancar_se_avisa_de_cada_sistema_que_decide_sin_personas_ligadas(tmp_path, monkeypatch, caplog):
-    monkeypatch.setattr(Flujo, "iniciar", lambda self: None)
-    nombres = ("lector", "operador", "casi")
-    cfg = _cfg(tmp_path, servicio_claves={n: hashlib.sha256(f"clave-{n}".encode()).hexdigest() for n in nombres},
-               servicio_permisos={"lector": ("casos.leer",), "operador": PERMISOS, "casi": SIN_RADICAR},
-               servicio_personas={"operador": (UNO,)})
-    with caplog.at_level("WARNING", logger="radicacion.servicio.api"):
-        Servicio(cfg, procesador=_Falso())
-    avisos = [r.getMessage() for r in caplog.records if "RAD_SERVICIO_PERSONAS" in r.getMessage()]
-    assert len(avisos) == 1 and "el sistema casi " in avisos[0]
+    assert [(e.accion, e.actor) for e in c.auditoria.eventos(solicitud.id)] == [("original_entregado", "sgdea/lector")]

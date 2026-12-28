@@ -169,10 +169,10 @@ def test_salud_y_listo_reflejan_el_buzon_y_el_apagado(tmp_path, monkeypatch):
         assert cliente.get("/salud").status_code == 503 and cliente.get("/listo").status_code == 503
 
 
-@pytest.mark.parametrize("claves", [{}, {"a": "0" * 64}])
-def test_sin_flujo_el_servicio_no_lee_el_buzon(tmp_path, claves, monkeypatch):
+@pytest.mark.parametrize("ms_auth", [None, "http://ms-auth.example:8080"])
+def test_sin_flujo_el_servicio_no_lee_el_buzon(tmp_path, ms_auth, monkeypatch):
     monkeypatch.setattr("radicacion.app.contenedor.exigir_servicio", lambda cfg: None)
-    cfg = _cfg(tmp_path, flujo=False, servicio_claves=claves)
+    cfg = _cfg(tmp_path, flujo=False, ms_auth_url=ms_auth)
     _correo(cfg, 1)
     servicio = Servicio(cfg, procesador=_Falso())
     assert servicio.flujo is None and servicio.casos is None

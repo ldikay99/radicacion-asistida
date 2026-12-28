@@ -63,8 +63,7 @@ variables_servicio = {
   RAD_SGDEA_TOKEN_URL       = "https://sso.example.com/realms/ejemplo/protocol/openid-connect/token"
   RAD_SGDEA_CLIENT_ID       = "radicacion"
   RAD_SGDEA_USUARIO_CREADOR = "0"
-  RAD_SERVICIO_CLAVES       = "{\"bandeja\":\"<sha256 de la clave>\"}"
-  RAD_SERVICIO_PERMISOS     = "{\"bandeja\":[\"casos.leer\",\"casos.procesar\",\"casos.cerrar\",\"casos.radicar\"]}"
+  RAD_MS_AUTH_URL           = "http://ms-auth.example.com:8080"
 }
 
 red = {

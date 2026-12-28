@@ -218,7 +218,7 @@ class Pantalla:
                  "procesado_en": None, "duracion_s": None, "resultado": None}
                 for m in self.servicio.casos.flujo.leyendo() if m.id_externo not in con_caso]
 
-    def bandeja(self, buscar: str) -> dict:
+    def bandeja(self, buscar: str, pagina: int | None = None, cantidad: int = 50) -> dict:
         """Lo que se procesa, lo que una persona mandó a reprocesar y lo procesado; lo demás sigue en el buzón."""
         fichas = self.tablero.fichas()
         ultimos = self._ultimos([f.caso_id for f in fichas])
@@ -237,9 +237,14 @@ class Pantalla:
             lista.sort(key=lambda i: i["recibido"], reverse=True)
         grupos[PROCESADOS].sort(key=lambda i: i["cambio_en"] or "", reverse=True)
         items = [i for lista in grupos.values() for i in lista]
+        procesados, paginas = grupos[PROCESADOS], None
+        if pagina is not None:
+            paginas = max(1, -(-len(procesados) // cantidad))
+            procesados = procesados[(pagina - 1) * cantidad:pagina * cantidad]
         ajustes = {nombre: self.e.parametros.conocido(p) for nombre, p in AJUSTES.items()}
         return {"operacion": True, "ia": self.ia, "ajustes": ajustes, "origen": "externo", "aviso": None,
-                "bandeja": items, "grupos": {g: len(lista) for g, lista in grupos.items()}, "coinciden": len(items),
+                "bandeja": grupos[PROCESANDO] + grupos[REPROCESANDO] + procesados, "pagina": pagina, "paginas": paginas,
+                "grupos": {g: len(lista) for g, lista in grupos.items()}, "coinciden": len(items),
                 "buzon": None, "llaves": None, "automatico": None, "reclasificaciones": None, "formulario_web": None,
                 "pqrd": pqrd, "resumen": self.presentacion.resumen_bandeja(items)}
 
@@ -398,10 +403,12 @@ def agregar_pantalla(api: FastAPI, servicio, autorizado, cliente, consultas, per
 
     @api.get("/v1/pantalla/bandeja", tags=["Pantalla"])
     def bandeja(pedido: Request, quien: Annotated[str, Depends(lee)],
-                buscar: Annotated[str, Query(max_length=200)] = "") -> Response:
-        """Lo que se procesa, se reprocesa y lo procesado, completo: `cantidad` se admite y no recorta."""
+                buscar: Annotated[str, Query(max_length=200)] = "",
+                pagina: Annotated[int | None, Query(ge=1)] = None,
+                cantidad: Annotated[int, Query(ge=1, le=500)] = 50) -> Response:
+        """Lo que se procesa, se reprocesa y lo procesado. Sin `pagina` llega todo; con ella, los procesados por páginas."""
         try:
-            return _compacta(pantalla.bandeja(buscar), pedido)
+            return _compacta(pantalla.bandeja(buscar, pagina, cantidad), pedido)
         except TableroNoDisponible:
             raise HTTPException(503, "la bandeja se está preparando", headers={"Retry-After": "5"}) from None
 

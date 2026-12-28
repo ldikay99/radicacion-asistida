@@ -44,7 +44,13 @@ def test_la_bandeja_trae_todos_los_casos_sin_recortar(operacion):  # noqa: F811
         kb.guardar_caso(caso.model_copy(update={"solicitud_id": f"sol_{n}"}))
     datos = cliente.get("/v1/pantalla/bandeja?cantidad=50", headers=LECTURA).json()
     assert len(datos["bandeja"]) == datos["coinciden"] == datos["resumen"]["total"] == 621
-    assert cliente.get("/v1/pantalla/bandeja?cantidad=5000", headers=LECTURA).status_code == 200
+    ids = []
+    for n in range(1, 8):
+        parte = cliente.get(f"/v1/pantalla/bandeja?pagina={n}&cantidad=100", headers=LECTURA).json()
+        assert parte["paginas"] == 7 and parte["grupos"]["procesados"] == parte["coinciden"] == 621
+        ids += [i["id"] for i in parte["bandeja"]]
+    assert ids == [i["id"] for i in datos["bandeja"]] and len(parte["bandeja"]) == 21
+    assert cliente.get("/v1/pantalla/bandeja?pagina=8&cantidad=100", headers=LECTURA).json()["bandeja"] == []
 
 
 def test_la_bandeja_solo_trae_lo_que_se_procesa_se_reprocesa_y_lo_procesado(operacion, monkeypatch):  # noqa: F811
@@ -67,6 +73,8 @@ def test_la_bandeja_solo_trae_lo_que_se_procesa_se_reprocesa_y_lo_procesado(oper
     assert grupos == {"correo:graph:nuevo": "procesando", "analizando": "procesando", sid: "reprocesando",
                       "otro": "procesados"}
     assert datos["grupos"] == {"procesando": 2, "reprocesando": 1, "procesados": 1}
+    segunda = cliente.get("/v1/pantalla/bandeja?pagina=2&cantidad=1", headers=LECTURA).json()
+    assert [i["grupo"] for i in segunda["bandeja"]] == ["procesando", "procesando", "reprocesando"]
     assert datos["resumen"]["procesados"] == 1 and datos["resumen"]["en_curso"] == 3
     assert [i["grupo"] for i in datos["bandeja"]] == ["procesando", "procesando", "reprocesando", "procesados"]
 

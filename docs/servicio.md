@@ -28,7 +28,7 @@ Toda operación, salvo `/salud` y `/listo`, lleva `Authorization: Bearer` con el
 
 Las operaciones que cambian algo, la descarga de un original y la cancelación de un trabajo del flujo quedan en la auditoría como `sgdea/<usuario>`, con el usuario que dice ms-auth. Solo en local, sin ms-auth, quien llama declara la persona en `X-Persona` (hasta 120 letras, dígitos o `. @ + - _`) y queda como `local/<persona>`.
 
-El servicio no tiene ingreso público ([despliegue](despliegue.md#acceso)): además de la sesión, quien llama necesita el permiso de invocación de Cloud Run y estar en la red interna.
+En Cloud Run, el servicio no tiene ingreso público ([despliegue](despliegue.md#acceso)): además de la sesión, quien llama necesita el permiso de invocación de Cloud Run y estar en la red interna.
 
 ## Sesión del SGDEA
 
@@ -71,7 +71,18 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
      -d '{"motivo": "No corresponde al área"}' "$URL/v1/casos/$CASO/cerrar-sin-radicar"
 ```
 
-`GET /v1/sesion` dice qué puede hacer la persona: con sus permisos, la pantalla decide qué botones muestra. La API comprueba el permiso en cada operación, sin depender de la pantalla. El avance en vivo lleva la misma cabecera, y ninguna operación necesita `X-Persona`: si llega, se ignora.
+`GET /v1/sesion` dice qué puede hacer la persona: con sus permisos, la pantalla decide qué botones muestra. La API comprueba el permiso en cada operación, sin depender de la pantalla. Ninguna operación necesita `X-Persona`: si llega, se ignora.
+
+Qué envía la pantalla en cada petición:
+
+| Qué | Cómo |
+|---|---|
+| `Authorization: Bearer <token>` | El token de acceso de la sesión abierta en el SGDEA, el mismo que la pantalla usa con los demás servicios. Se toma el vigente en cada petición, no una copia guardada al entrar: se renueva mientras la persona trabaja |
+| `Content-Type: application/json` | Solo con cuerpo (`POST` y `PUT`) |
+| Dirección | La del mismo sitio de la pantalla, por ruta relativa. Desde otro dominio, el navegador recibe `403` |
+| Imágenes y avance en vivo | Con `fetch` y la misma cabecera: `<img src>` y `EventSource` no la envían. La imagen se muestra desde la respuesta (`blob`) y el avance se lee como flujo |
+
+Al entrar se pide `GET /v1/sesion`. Sin `casos.leer` entre los `permisos`, la persona no puede ver los casos. No hay formulario de ingreso propio.
 
 | Respuesta | `detail` | Qué hace quien llama |
 |---|---|---|

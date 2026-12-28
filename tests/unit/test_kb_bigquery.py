@@ -715,6 +715,22 @@ def test_esquema_de_verificaciones_externas():
     assert "require_partition_filter = TRUE" in tabla and "datos           JSON" in tabla
 
 
+def test_muchas_solicitudes_se_leen_en_una_sola_consulta(kb, cliente):
+    ids = [f"sol_{n}" for n in range(300)]
+    dadas = [Solicitud(id=i, canal=Canal.CORREO, recibido_en=datetime(2026, 11, 2, tzinfo=timezone.utc)) for i in ids[:299]]
+    consulta = cliente._responder
+    cliente._responder = lambda sql, p: [{"datos": s.model_dump_json()} for s in dadas] if ".solicitudes`" in sql \
+        else [{"solicitud_id": "sol_7"}] if ".paginas_leidas`" in sql else consulta(sql, p)
+    antes = len(cliente.consultas)
+    assert set(kb.solicitudes(ids)) == set(ids[:299]) and kb.con_escaneos(ids) == {"sol_7"}
+    assert len(cliente.consultas) == antes + 2
+    for sql, config in cliente.consultas[antes:]:
+        assert "fecha_recepcion >= @desde" in sql and "solicitud_id IN UNNEST(@ids)" in sql
+        assert parametros(config)["ids"].values == ids
+        assert set(re.findall(r"'[^']*'", sql)) <= LITERALES_PERMITIDOS
+    assert kb.solicitudes([]) == {} and kb.con_escaneos([]) == set() and len(cliente.consultas) == antes + 2
+
+
 def test_paginas_leidas_solo_agrega_y_lee_la_ultima_por_pagina(kb, cliente):
     paginas = [LecturaPagina(documento_id="anx_1", documento_nombre="a.pdf", origen_texto="ocr", estado="baja_calidad",
                              pagina=2, total_paginas=3, motivo="confianza_baja", confianza_lectura=0.61,

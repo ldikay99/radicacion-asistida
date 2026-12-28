@@ -136,6 +136,8 @@ def ejercitar_base(kb: BaseConocimientoBigQuery) -> set[str]:
     llamadas = {
         "obtener_solicitud": lambda: kb.obtener_solicitud(SOL),
         "guardar_solicitud": lambda: kb.guardar_solicitud(Solicitud(id=SOL, canal=Canal.CORREO, recibido_en=MOMENTO)),
+        "solicitudes": lambda: kb.solicitudes([SOL]),
+        "con_escaneos": lambda: kb.con_escaneos([SOL]),
         "solicitudes_por_releer": lambda: kb.solicitudes_por_releer(5),
         "obtener_fragmento": lambda: kb.obtener_fragmento("f1"),
         "fragmentos": lambda: kb.fragmentos(SOL),

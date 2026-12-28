@@ -311,6 +311,7 @@ def test_casos_por_estado_con_limite_y_adjuntos_pendientes(kb):
         exitoso=True, numero_radicado="ENT20260000000002")))
     assert [c.solicitud_id for c in kb.casos_por_estado([EstadoSolicitud.APLAZADA])] == ["s1", "s2"]
     assert len(kb.casos_por_estado([EstadoSolicitud.APLAZADA], limite=1)) == 1
+    assert [c.solicitud_id for c in kb.casos_por_estado([EstadoSolicitud.APLAZADA], limite=1, recientes=True)] == ["s2"]
     pendientes = kb.casos_por_estado([EstadoSolicitud.RADICADA], filtro=FiltroCaso.ADJUNTOS_PENDIENTES)
     assert [c.solicitud_id for c in pendientes] == ["s3"]
     assert kb.casos_por_estado([]) == [] and kb.casos_por_estado([EstadoSolicitud.ERROR]) == []

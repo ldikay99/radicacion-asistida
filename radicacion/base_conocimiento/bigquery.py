@@ -21,6 +21,7 @@ from radicacion.base_conocimiento.texto import ConsultaPreparada, compactar, pal
 from radicacion.base_conocimiento.vista import CacheVistas, FragmentoIndexado, VistaSolicitud
 from radicacion.campos.sgdea import clave_documento_conciliacion, documento_conciliacion
 from radicacion.dominio.modelos import (
+    LECTURAS_DE_IMAGEN,
     Caso,
     DatoExtraido,
     EstadoConciliacion,
@@ -237,6 +238,35 @@ SELECT {solicitud} AS solicitud,
             self._vistas.asegurar(solicitud_id).solicitud = solicitud
         return solicitud.model_copy(deep=True)
 
+    def _filtro_varias(self, ids: Sequence[str]) -> tuple[str, list[Any]]:
+        with self._mutex:
+            fechas = {self._fechas.get(i) for i in ids}
+        particion, parametro = (_PARTICION_VENTANA, self._param_desde()) if None in fechas else \
+            ("fecha_recepcion IN UNNEST(@fechas)", arreglo("fechas", "DATE", sorted(fechas)))
+        return f"{particion} AND solicitud_id IN UNNEST(@ids)", [parametro, arreglo("ids", "STRING", ids)]
+
+    def solicitudes(self, ids: Sequence[str]) -> dict[str, Solicitud]:
+        if not ids:
+            return {}
+        filtro, parametros = self._filtro_varias(ids)
+        filas = self._bq.consultar(
+            f"SELECT TO_JSON_STRING(datos) AS datos FROM {self._tabla(tablas.SOLICITUDES)} WHERE {filtro}",  # nosec B608
+            parametros, "solicitudes")
+        return {s.id: s for s in (Solicitud.model_validate_json(f["datos"]) for f in filas)}
+
+    def con_escaneos(self, ids: Sequence[str]) -> set[str]:
+        """Solicitudes con alguna página cuya última lectura salió de una imagen."""
+        if not ids:
+            return set()
+        filtro, parametros = self._filtro_varias(ids)
+        filas = self._bq.consultar(
+            "SELECT DISTINCT solicitud_id FROM (SELECT solicitud_id, origen_texto "  # nosec B608
+            f"FROM {self._tabla(tablas.PAGINAS_LEIDAS)} WHERE {filtro} "
+            "QUALIFY ROW_NUMBER() OVER (PARTITION BY solicitud_id, documento_id, pagina "
+            "ORDER BY insertado_en DESC) = 1) WHERE origen_texto IN UNNEST(@origenes)",
+            [*parametros, arreglo("origenes", "STRING", LECTURAS_DE_IMAGEN)], "con_escaneos")
+        return {f["solicitud_id"] for f in filas}
+
     def guardar_fragmentos(self, fragmentos: list[Fragmento]) -> None:
         unicos = list({f.id: f for f in fragmentos}.values())
         if not unicos:
@@ -431,16 +461,17 @@ SELECT {solicitud} AS solicitud,
         return len(huellas)
 
     def casos_por_estado(self, estados: Sequence[EstadoSolicitud], limite: int = 100, *,
-                         filtro: FiltroCaso | None = None) -> list[Caso]:
-        """Casos en los estados indicados dentro de la ventana de particiones, los más antiguos sin cambios primero."""
+                         filtro: FiltroCaso | None = None, recientes: bool = False) -> list[Caso]:
+        """Casos en los estados indicados dentro de la ventana, los más antiguos sin cambios primero (o los recientes)."""
         if not estados or limite <= 0:
             return []
         adicional = _FILTROS[FiltroCaso(filtro)] if filtro else ""
+        orden = "actualizado_en DESC" if recientes else "actualizado_en"
         valores = [EstadoSolicitud(e).value for e in estados]
         listados = self._bq.consultar(
             f"SELECT solicitud_id, fecha_recepcion FROM {self._tabla(tablas.CASOS)} "  # nosec B608
             f"WHERE {_PARTICION_VENTANA} AND estado IN UNNEST(@estados){adicional} "
-            "ORDER BY actualizado_en, solicitud_id LIMIT @limite",
+            f"ORDER BY {orden}, solicitud_id LIMIT @limite",
             [self._param_desde(), arreglo("estados", "STRING", valores), escalar("limite", "INT64", limite)],
             "casos_por_estado")
         ids = [self._recordar_fecha(f) for f in listados]

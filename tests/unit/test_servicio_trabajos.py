@@ -260,3 +260,4 @@ def test_el_ultimo_terminado_sigue_disponible_mientras_se_reprocesa(abrir):
     registro.terminar(registro.tomar(Prioridad.PERSONA), Estado.TERMINADO)
     dos, _ = registro.solicitar("a", "h", Prioridad.PERSONA, despues_de=uno.id)
     assert registro.ultimo("a", Estado.TERMINADO).id == uno.id and registro.ultimo("a").id == registro.activo("a").id == dos.id
+    assert registro.ultimos(["a", "b", "sin"]) == {"a": registro.ultimo("a")} and registro.ultimos([]) == {}

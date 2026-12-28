@@ -6,7 +6,7 @@ import secrets
 import sqlite3
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -154,6 +154,9 @@ class TrabajosSQLite:
     def ultimo(self, clave: str, estado: Estado | None = None) -> Trabajo | None:
         filtro, valores = (" AND estado = ?", (clave, estado.value)) if estado else ("", (clave,))
         return self._uno(self._conexion(), f"clave = ?{filtro} ORDER BY creado_en DESC, rowid DESC LIMIT 1", valores)
+
+    def ultimos(self, claves: Sequence[str]) -> dict[str, Trabajo]:
+        return {c: t for c in claves if (t := self.ultimo(c)) is not None}
 
     def antes(self, trabajo_id: str) -> int:
         """Cuántos van antes en su turno; 0 si ya se está procesando."""

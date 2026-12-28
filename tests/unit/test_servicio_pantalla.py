@@ -50,6 +50,29 @@ def test_la_bandeja_y_el_caso_traen_porcentajes_y_analisis(operacion):  # noqa: 
     assert cliente.get(f"/v1/casos/{sid}/vista", headers=con("sistema")).status_code == 403
 
 
+def test_la_bandeja_hace_las_mismas_lecturas_con_uno_o_con_muchos_casos(operacion, monkeypatch):  # noqa: F811
+    cliente, servicio = operacion
+    kb, sid = servicio.flujo.p2.kb, _en_revision(servicio)
+    solicitud, caso = kb.obtener_solicitud(sid), kb.obtener_caso(sid)
+    uno = next(i for i in cliente.get("/v1/pantalla/bandeja", headers=LECTURA).json()["bandeja"] if i["id"] == sid)
+    for n in range(30):
+        kb.guardar_solicitud(solicitud.model_copy(update={"id": f"sol_{n}", "id_externo": f"ext_{n}"}))
+        kb.guardar_caso(caso.model_copy(update={"solicitud_id": f"sol_{n}"}))
+    prohibido = lambda *a, **k: (_ for _ in ()).throw(AssertionError("lectura caso por caso"))  # noqa: E731
+    lotes = []
+    monkeypatch.setattr(kb, "solicitudes", lambda ids: lotes.append(len(ids)) or {
+        i: solicitud.model_copy(update={"id": i, "id_externo": f"ext_{i}"}) for i in ids})
+    monkeypatch.setattr(kb, "con_escaneos", lambda ids: lotes.append(len(ids)) or set())
+    monkeypatch.setattr(servicio.registro, "ultimos", lambda claves: lotes.append(len(claves)) or {})
+    for nombre in ("obtener_solicitud", "obtener_caso", "fragmentos", "paginas_leidas"):
+        monkeypatch.setattr(kb, nombre, prohibido)
+    monkeypatch.setattr(servicio.registro, "ultimo", prohibido)
+    respuesta = cliente.get("/v1/pantalla/bandeja?cantidad=500", headers=LECTURA).json()
+    assert [n for n in lotes if n] == [31, 31, 31]
+    assert len({i["id"] for i in respuesta["bandeja"]}) == 31
+    assert next(i for i in respuesta["bandeja"] if i["id"] == "sol_3")["resultado"] == uno["resultado"]
+
+
 def test_otro_sitio_no_puede_pedir_nada(operacion):  # noqa: F811
     cliente, servicio = operacion
     sid = _en_revision(servicio)

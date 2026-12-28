@@ -16,6 +16,7 @@ from radicacion.base_conocimiento.recuperacion import Candidatos, RecuperadorHib
 from radicacion.base_conocimiento.texto import ConsultaPreparada, compactar, indexable
 from radicacion.campos.sgdea import clave_documento_conciliacion, documento_conciliacion
 from radicacion.dominio.modelos import (
+    LECTURAS_DE_IMAGEN,
     Caso,
     DatoExtraido,
     EstadoConciliacion,
@@ -185,6 +186,12 @@ class BaseConocimientoSQLite:
     def obtener_solicitud(self, solicitud_id: str) -> Solicitud | None:
         filas = self._consultar("SELECT datos FROM solicitudes WHERE id = ?", (solicitud_id,))
         return Solicitud.model_validate_json(filas[0][0]) if filas else None
+
+    def solicitudes(self, ids: Sequence[str]) -> dict[str, Solicitud]:
+        return {i: s for i in ids if (s := self.obtener_solicitud(i)) is not None}
+
+    def con_escaneos(self, ids: Sequence[str]) -> set[str]:
+        return {i for i in ids if any(p.origen_texto in LECTURAS_DE_IMAGEN for p in self.paginas_leidas(i))}
 
     def solicitudes_por_releer(self, limite: int = 20) -> list[str]:
         """Solicitudes con algún anexo con partes sin leer por tiempo pendientes, las más antiguas primero."""
@@ -390,14 +397,15 @@ class BaseConocimientoSQLite:
             return cursor.rowcount == 1
 
     def casos_por_estado(self, estados: Sequence[EstadoSolicitud], limite: int = 100, *,
-                         filtro: FiltroCaso | None = None) -> list[Caso]:
+                         filtro: FiltroCaso | None = None, recientes: bool = False) -> list[Caso]:
         if not estados or limite <= 0:
             return []
         marcadores = ", ".join("?" for _ in estados)
         adicional = _FILTROS[FiltroCaso(filtro)] if filtro else ""
         filas = self._consultar(
             f"SELECT datos FROM casos WHERE json_extract(datos, '$.estado') IN ({marcadores}){adicional} "  # nosec B608 - solo marcadores ? y fragmentos SQL constantes; valores parametrizados
-            "ORDER BY actualizado_en, solicitud_id LIMIT ?", (*[EstadoSolicitud(e).value for e in estados], limite))
+            f"ORDER BY actualizado_en{' DESC' if recientes else ''}, solicitud_id LIMIT ?",
+            (*[EstadoSolicitud(e).value for e in estados], limite))
         return [Caso.model_validate_json(f[0]) for f in filas]
 
     def casos_por_conciliar(self, hasta: datetime, limite: int = 100) -> list[str]:

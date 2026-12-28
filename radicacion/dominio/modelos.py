@@ -279,6 +279,9 @@ class Fragmento(Modelo):
     requiere_revision: bool = False        # lectura de baja calidad o propuesta por visión: un dato de aquí no es definitivo
 
 
+LECTURAS_DE_IMAGEN = ("ocr", "ocr_reintento", "vision")
+
+
 class LecturaPagina(Modelo):
     """Cómo se leyó una página de un anexo o de un documento dentro de él."""
     documento_id: str                      # anexo, o documento interno ("anx_…:1")

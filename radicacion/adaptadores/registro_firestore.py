@@ -8,7 +8,7 @@ import secrets
 import threading
 import time
 import zlib
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import replace
 from itertools import groupby
 from typing import Any, TypeVar
@@ -280,6 +280,16 @@ class TrabajosFirestore(_Base):
             return ultimo
         todos = [_trabajo(d) for d in self._trabajos.where(filter=FieldFilter("clave", "==", clave)).stream()]
         return max((x for x in todos if x.estado == estado), key=lambda x: x.creado_en, default=None)
+
+    def ultimos(self, claves: Sequence[str]) -> dict[str, Trabajo]:
+        """El último trabajo de cada clave, en dos lecturas por lotes."""
+        refs = [self._de_clave(self._claves, c) for c in claves]
+        de_id = {ref.id: c for ref, c in zip(refs, claves, strict=True)}
+        apuntados = {d.get("ultimo"): de_id[d.id] for d in self._varios(refs)}
+        return {apuntados[d.id]: _trabajo(d) for d in self._varios([self._trabajos.document(i) for i in apuntados])}
+
+    def _varios(self, refs: list[firestore.DocumentReference]) -> list[firestore.DocumentSnapshot]:
+        return [d for d in self._db.get_all(refs) if d.exists] if refs else []
 
     def antes(self, trabajo_id: str) -> int:
         doc = self._trabajos.document(trabajo_id).get(["turno", "prioridad"])

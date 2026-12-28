@@ -5,9 +5,8 @@ import logging
 import threading
 import time
 from collections import Counter, OrderedDict
-from collections.abc import Callable, Sequence
-from concurrent.futures import Future, ThreadPoolExecutor
-from concurrent.futures import wait as esperar
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
@@ -17,10 +16,10 @@ from radicacion.puertos import FilaCaso
 
 log = logging.getLogger(__name__)
 
-INTERVALO_S, MINIMO_ENTRE_VUELTAS_S = 15.0, 2.0
+INTERVALO_S, MINIMO_ENTRE_VUELTAS_S = 60.0, 2.0
 EN_USO_S = 120.0            # sin nadie mirando no se consulta la base
 COMPLETA_S = 3600.0
-ESPERA_PRIMERA_S, ESPERA_APARTE_S = 25.0, 3.0
+ESPERA_PRIMERA_S = 25.0
 SOLAPE = timedelta(minutes=2)
 PRECARGADOS, LOTE, MAXIMO_ABIERTOS = 200, 25, 300
 
@@ -51,10 +50,9 @@ class Abierto:
 
 
 class Tablero:
-    def __init__(self, kb, auditoria, parametros, armar: Callable[[Solicitud, Caso | None, bool], tuple[dict, str]],
-                 aparte: Sequence[Callable[[], None]] = ()) -> None:
+    def __init__(self, kb, auditoria, parametros, armar: Callable[[Solicitud, Caso | None, bool], tuple[dict, str]]) -> None:
         self._kb, self._auditoria, self._parametros = kb, auditoria, parametros
-        self._armar, self._aparte = armar, tuple(aparte)
+        self._armar = armar
         self._mutex = threading.Lock()
         self._vuelta_unica = threading.Lock()
         self._fichas: dict[str, Ficha] = {}
@@ -67,8 +65,6 @@ class Tablero:
         self._listo, self._despierto, self._fin = threading.Event(), threading.Event(), threading.Event()
         self._hilo: threading.Thread | None = None
         self._lectores = ThreadPoolExecutor(3, thread_name_prefix="tablero-lee")
-        self._aparte_lee = ThreadPoolExecutor(1, thread_name_prefix="tablero-aparte")
-        self._aparte_va: Future | None = None
         self._avisa_eventos = hasattr(auditoria, "al_registrar")
         kb.al_guardar_caso = self._al_guardar
         if self._avisa_eventos:
@@ -115,7 +111,6 @@ class Tablero:
         self._fin.set()
         self._despierto.set()
         self._lectores.shutdown(wait=False, cancel_futures=True)
-        self._aparte_lee.shutdown(wait=False, cancel_futures=True)
 
     def _ciclo(self) -> None:
         while not self._fin.is_set():
@@ -132,21 +127,10 @@ class Tablero:
         with self._vuelta_unica:
             self._ultima_en = time.monotonic()
             self._parametros.releer()
-            # Un buzón lento no demora los casos: se le espera poco y termina por su lado.
-            if self._aparte_va is None or self._aparte_va.done():
-                self._aparte_va = self._aparte_lee.submit(self._hacer_aparte)
             self._traer()
-            esperar([self._aparte_va], ESPERA_APARTE_S)
             self._listo.set()
             if self._avisa_eventos:
                 self._precargar()
-
-    def _hacer_aparte(self) -> None:
-        for tarea in self._aparte:
-            try:
-                tarea()
-            except Exception as error:
-                log.warning("la bandeja conserva lo último leído error=%s", type(error).__name__)
 
     def _metas_vigentes(self) -> tuple:
         return self._parametros.conocido("umbral_confianza"), self._parametros.conocido("minimo_dato")

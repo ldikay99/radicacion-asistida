@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+from datetime import timedelta
+from types import SimpleNamespace
+
 import pytest
 
 from radicacion.base_conocimiento.sqlite_local import BaseConocimientoSQLite
-from radicacion.dominio.modelos import EstadoSolicitud
+from radicacion.dominio.modelos import Caso, EstadoSolicitud, ahora
+from radicacion.puertos import MensajeEntrada
 from radicacion.servicio import tablero as modulo
 from tests.unit.test_servicio_casos import LECTURA, _en_revision, operacion  # noqa: F401
 
@@ -41,6 +45,30 @@ def test_la_bandeja_trae_todos_los_casos_sin_recortar(operacion):  # noqa: F811
     datos = cliente.get("/v1/pantalla/bandeja?cantidad=50", headers=LECTURA).json()
     assert len(datos["bandeja"]) == datos["coinciden"] == datos["resumen"]["total"] == 621
     assert cliente.get("/v1/pantalla/bandeja?cantidad=5000", headers=LECTURA).status_code == 200
+
+
+def test_la_bandeja_solo_trae_lo_que_se_procesa_se_reprocesa_y_lo_procesado(operacion, monkeypatch):  # noqa: F811
+    cliente, servicio = operacion
+    sid, kb = _en_revision(servicio), servicio.flujo.p2.kb
+    solicitud, caso = kb.obtener_solicitud(sid), kb.obtener_caso(sid)
+    sin_analizar = Caso(solicitud_id="", estado=EstadoSolicitud.EN_ANALISIS)
+    for nombre, base in {"otro": caso, "analizando": sin_analizar.model_copy(update={
+            "reclamado_por": "p2", "reclamado_hasta": ahora() + timedelta(minutes=5)}), "espera": sin_analizar}.items():
+        kb.guardar_solicitud(solicitud.model_copy(update={"id": nombre, "id_externo": f"ext_{nombre}"}))
+        kb.guardar_caso(base.model_copy(update={"solicitud_id": nombre}))
+    leyendo = MensajeEntrada(id_externo="graph:nuevo", remitente="Ana <ana@ficticio.example>", asunto="Nuevo",
+                             recibido_en=ahora())
+    monkeypatch.setattr(servicio.flujo, "leyendo", lambda: [leyendo])
+    monkeypatch.setattr(servicio.casos, "correos", lambda *a: pytest.fail("la bandeja leyó el buzón"))
+    activo = SimpleNamespace(id="t1", activo=True, estado=SimpleNamespace(value="en_proceso"))
+    monkeypatch.setattr(servicio.registro, "ultimos", lambda claves: {f"caso:{sid}": activo})
+    datos = cliente.get("/v1/pantalla/bandeja", headers=LECTURA).json()
+    grupos = {i["id"]: i["grupo"] for i in datos["bandeja"]}
+    assert grupos == {"correo:graph:nuevo": "procesando", "analizando": "procesando", sid: "reprocesando",
+                      "otro": "procesados"}
+    assert datos["grupos"] == {"procesando": 2, "reprocesando": 1, "procesados": 1}
+    assert datos["resumen"]["procesados"] == 1 and datos["resumen"]["en_curso"] == 3
+    assert [i["grupo"] for i in datos["bandeja"]] == ["procesando", "procesando", "reprocesando", "procesados"]
 
 
 def test_lo_que_escribe_el_servicio_se_ve_enseguida(operacion):  # noqa: F811

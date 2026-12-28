@@ -145,7 +145,6 @@ class FuenteGraph:
         self._http = cliente or httpx.Client(timeout=cfg.timeout_s)
         self._dormir = dormir
         self._reloj = reloj
-        self._movidos = 0
         self._token: str | None = None
         self._vence = 0.0
         self._buzon = quote(cfg.buzon, safe="@.")
@@ -159,8 +158,8 @@ class FuenteGraph:
         vistos: set[str] = set()
         url: str | None = inicio
         while url and entregados < limite:
-            movidos = self._movidos
             pagina = self._pedir("GET", url).json()
+            entregas_en_pagina = 0
             for item in pagina.get("value", []):
                 if item["id"] in vistos:
                     continue
@@ -170,10 +169,11 @@ class FuenteGraph:
                     continue
                 yield mensaje
                 entregados += 1
+                entregas_en_pagina += 1
                 if entregados >= limite:
                     return
-            # Mover correos corre las páginas: solo entonces se vuelve a la primera.
-            url = inicio if self._movidos != movidos else pagina.get("@odata.nextLink")
+            reiniciar = entregas_en_pagina and self._cfg.carpeta_procesadas
+            url = inicio if reiniciar else pagina.get("@odata.nextLink")
 
     def obtener(self, id_externo: str) -> MensajeEntrada | None:
         mensaje_id = self._id(id_externo)
@@ -316,7 +316,6 @@ class FuenteGraph:
                         json={"destinationId": self._cfg.carpeta_procesadas}, aceptar=frozenset({404}))
         if r.status_code == 404:
             return None
-        self._movidos += 1
         nuevo = (r.json() if r.content else {}).get("id") or mensaje_id
         return PREFIJO_ID + nuevo
 

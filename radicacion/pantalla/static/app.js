@@ -435,7 +435,7 @@ function listaCorreos(g, real, guardados) {
           ${m.canal_codigo !== "correo" ? `<span class="etiqueta etiqueta--neutra">${esc(m.canal)}</span>` : ""}
           ${!m.adjuntos.length && m.con_adjuntos ? `<span class="etiqueta etiqueta--neutra">${icono("clip")}Con adjuntos</span>` : ""}
           ${m.adjuntos.length ? `<span class="etiqueta etiqueta--neutra" title="${esc(m.adjuntos.map(a => a.nombre).join(", "))}">${icono("clip")}${plural(m.adjuntos.length, "adjunto")} · ${tipos.join(", ")}</span>` : ""}
-          ${m.en_curso ? `<span class="etiqueta etiqueta--info">Procesando…</span>` : visto ? `${m.cerrado ? etiquetaCierre(m.cerrado) : r.no_corresponde ? etiquetaArea(r.no_corresponde) : `<span class="etiqueta etiqueta--${r.faltan || r.revisar ? "aviso" : "ok"}">${icono(r.faltan || r.revisar ? "alerta" : "check")}${r.ruta === "automatica" ? "Lista para radicar" : r.faltan || r.revisar ? [r.faltan ? `Falta${r.faltan > 1 ? "n" : ""} ${r.faltan}` : "", r.revisar ? `${r.revisar} por confirmar` : ""].filter(Boolean).join(" · ") : "Confirme y radique"}</span>`}
+          ${m.en_curso ? `<span class="etiqueta etiqueta--info">${m.grupo === "reprocesando" ? "Reprocesando…" : "Procesando…"}</span>` : visto ? `${m.cerrado ? etiquetaCierre(m.cerrado) : r.no_corresponde ? etiquetaArea(r.no_corresponde) : `<span class="etiqueta etiqueta--${r.faltan || r.revisar ? "aviso" : "ok"}">${icono(r.faltan || r.revisar ? "alerta" : "check")}${r.ruta === "automatica" ? "Lista para radicar" : r.faltan || r.revisar ? [r.faltan ? `Falta${r.faltan > 1 ? "n" : ""} ${r.faltan}` : "", r.revisar ? `${r.revisar} por confirmar` : ""].filter(Boolean).join(" · ") : "Confirme y radique"}</span>`}
             ${r.tipo_solicitud ? `<span class="correo-item__tipo">${esc(r.tipo_solicitud)}</span>` : ""}<span class="nota">${esc(cuandoProceso(m))}</span>` : m.fallo ? "" : `<span class="etiqueta etiqueta--neutra">${m.en_turno ? "En turno" : "Sin procesar"}</span>`}
           ${m.radicado ? `<span class="etiqueta etiqueta--ok">${icono("check")}Radicado ${esc(m.radicado)}</span>` : ""}
           ${m.asociado_a ? `<span class="etiqueta etiqueta--info" title="${esc(m.asociado_a.asunto || "")}">Mismo correo que el de ${esc(quien(m.asociado_a))}: se trabaja allí</span>` : ""}
@@ -462,11 +462,11 @@ function listaCorreos(g, real, guardados) {
     ${g.coinciden > g.bandeja.length ? `<div class="buzon__mas"><button class="boton boton--secundario" ${al("click", "masBuzon", ESTE)}>Ver más (${g.bandeja.length} de ${g.coinciden})</button></div>` : ""}`}`;
 }
 const RECIENTES = 10;
-function grupoDe(m) { return m.en_curso ? "en_curso" : m.resultado ? "procesados" : "pendientes"; }
+function grupoDe(m) { return m.grupo === "reprocesando" ? m.grupo : m.en_curso ? "en_curso" : m.resultado ? "procesados" : "pendientes"; }
 function gruposBandeja(g, fila) {
-  const cuantas = g.grupos || {}, partes = { en_curso: [], procesados: [], pendientes: [] };
+  const cuantas = g.grupos || {}, partes = { en_curso: [], reprocesando: [], procesados: [], pendientes: [] };
   g.bandeja.forEach(m => partes[grupoDe(m)].push(m));
-  const titulos = { en_curso: "Procesando ahora", procesados: "Procesados", pendientes: "Por procesar" };
+  const titulos = { en_curso: "Procesando ahora", reprocesando: "Reprocesando", procesados: "Procesados", pendientes: "Por procesar" };
   const varios = Object.values(partes).filter(p => p.length).length > 1;
   return Object.entries(partes).filter(([, lista]) => lista.length).map(([grupo, lista]) => {
     const plegado = varios && grupo === "procesados" && !buzon.todos && !buzon.buscar && lista.length > RECIENTES;

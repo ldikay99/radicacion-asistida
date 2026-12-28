@@ -17,7 +17,7 @@ from typing import Annotated, Any
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 
-from radicacion.dominio.modelos import Solicitud, ahora
+from radicacion.dominio.modelos import EstadoSolicitud, Solicitud, ahora
 from radicacion.p2_analisis.correcciones import editables
 from radicacion.p2_analisis.radicacion import cerrado_sin_radicar, por_verificar, ya_radicado
 from radicacion.parametros import AJUSTES
@@ -37,7 +37,8 @@ _PQRD = "reclasificacion"
 PAUSA_AVANCE_S = 0.25
 PAUSA_ESTADO_S = 2.0
 MAXIMO_AVANCE_S = 3600.0
-CORREOS_S, CORREOS = 30.0, 5000
+SIN_ANALIZAR = (EstadoSolicitud.RECIBIDA, EstadoSolicitud.EN_ANALISIS)
+PROCESANDO, REPROCESANDO, PROCESADOS = "procesando", "reprocesando", "procesados"
 
 
 def _tomado_hasta(caso) -> datetime | None:
@@ -104,10 +105,7 @@ class Pantalla:
                    "rotulo": "IA activa" if self.cfg.ia_configurada else "IA apagada (prueba)"}
         self._documentos = _Memoria(4)
         self._imagenes = self.e.originales.memoria
-        self._correos: tuple[float, list[dict]] = (float("-inf"), [])
-        self._en_espera: list[tuple[str, dict]] = []
-        self.tablero = Tablero(self.kb, flujo.p2.auditoria, flujo.parametros, self._armar,
-                               (self._leer_correos, self._leer_en_espera))
+        self.tablero = Tablero(self.kb, flujo.p2.auditoria, flujo.parametros, self._armar)
 
     def _ultimo(self, sid: str):
         return self.servicio.registro.ultimo(f"{CASO}{sid}")
@@ -179,12 +177,14 @@ class Pantalla:
         """El elemento con su último trabajo, que cambia sin que cambie el caso."""
         pedido = bool(ultimo and ultimo.activo)
         en_curso = pedido or (tomado_hasta is not None and tomado_hasta > ahora())
-        return {**item, "en_curso": en_curso, "sin_avance": en_curso and not pedido,
+        grupo = REPROCESANDO if pedido else PROCESANDO if en_curso else PROCESADOS if item["resultado"] else None
+        return {**item, "grupo": grupo, "en_curso": en_curso, "sin_avance": en_curso and not pedido,
                 "vista": ultimo.id if ultimo and not ultimo.activo else None,
                 "fallo": bool(ultimo and ultimo.estado.value == "fallido")}
 
     def item(self, solicitud: Solicitud, caso, escaneada: bool | None) -> dict:
-        resumen = self._resumen(caso, solicitud) if caso is not None else None
+        analizado = caso is not None and (caso.sugerencia is not None or caso.estado not in SIN_ANALIZAR)
+        resumen = self._resumen(caso, solicitud) if analizado else None
         rad = self.radicacion(caso)
         cuerpo = " ".join((solicitud.cuerpo or "").split())
         adjuntos = [{"nombre": a.nombre, "tipo": a.tipo_mime_real or a.tipo_mime_declarado,
@@ -206,58 +206,42 @@ class Pantalla:
         return {"numero_pqrd": o.numero_pqrd, "fecha_pqrd": o.fecha_pqrd.isoformat() if o.fecha_pqrd else None,
                 "estado": o.estado, "documentos": len(o.documentos), "correos": len(o.correos)}
 
-    def _leer_correos(self) -> None:
-        if time.monotonic() - self._correos[0] > CORREOS_S:
-            self._correos = (time.monotonic(), self.servicio.casos.correos(CORREOS))
-
-    def _leer_en_espera(self) -> None:
-        """Lo ya leído que espera su análisis."""
-        filas = self.kb.filas_por_id([p.solicitud_id for p in self.kb.solicitudes_por_analizar(500)])
-        self._en_espera = [(f.solicitud.id, self.item(f.solicitud, None, None)) for f in filas]
-
-    def _en_el_flujo(self, con_caso: set[str]) -> list[dict]:
-        """Lo que el flujo del buzón lee en este momento y lo ya leído que espera su análisis."""
-        leyendo = [{**self._sin_leer({"id": m.id_externo, "remitente": m.remitente, "asunto": m.asunto,
-                                    "recibido_en": m.recibido_en}), "en_curso": True, "sin_avance": True}
-                   for m in self.servicio.flujo.leyendo()]
-        esperan = [(s, item) for s, item in self._en_espera if s not in con_caso]
-        ultimos = self._ultimos([s for s, _ in esperan]) if esperan else {}
-        return leyendo + [{**self._al_dia(item, ultimos.get(s), None), "en_turno": True} for s, item in esperan]
-
-    def _sin_leer(self, m: dict) -> dict:
-        return {"id": f"correo:{m['id']}", "origen": "buzon", "titulo": "", "que_muestra": "",
+    def _leyendo(self, con_caso: set[str]) -> list[dict]:
+        """Los correos que el flujo está leyendo ahora y todavía no son un caso."""
+        return [{"id": f"correo:{m.id_externo}", "origen": "buzon", "titulo": "", "que_muestra": "",
                  "canal": self.vista.CANALES["correo"], "canal_codigo": "correo",
-                 "de": {"nombre": parseaddr(m["remitente"] or "")[0] or m["remitente"],
-                        "correo": parseaddr(m["remitente"] or "")[1] or m["remitente"]},
-                 "asunto": m["asunto"] or "", "extracto": "", "recibido": m["recibido_en"].isoformat() if m["recibido_en"] else "", "adjuntos": [],
-                 "con_adjuntos": False, "escaneados": None, "con_verdad": False, "en_curso": False, "corrida": None,
-                 "vista": None, "fallo": False, "procesado_en": None, "duracion_s": None,
-                 "resultado": None}
-
-    def correos(self) -> list[dict]:
-        return [self._sin_leer(m) for m in self._correos[1]]
+                 "de": {"nombre": parseaddr(m.remitente or "")[0] or m.remitente,
+                        "correo": parseaddr(m.remitente or "")[1] or m.remitente},
+                 "asunto": m.asunto or "", "extracto": "", "recibido": m.recibido_en.isoformat() if m.recibido_en else "",
+                 "adjuntos": [], "con_adjuntos": False, "escaneados": None, "con_verdad": False, "cambio_en": None,
+                 "grupo": PROCESANDO, "en_curso": True, "sin_avance": True, "corrida": None, "vista": None, "fallo": False,
+                 "procesado_en": None, "duracion_s": None, "resultado": None}
+                for m in self.servicio.casos.flujo.leyendo() if m.id_externo not in con_caso]
 
     def bandeja(self, buscar: str) -> dict:
+        """Lo que se procesa, lo que una persona mandó a reprocesar y lo procesado; lo demás sigue en el buzón."""
         fichas = self.tablero.fichas()
         ultimos = self._ultimos([f.caso_id for f in fichas])
-        items, pqrd = [], []
+        palabras = self._plegar(buscar).split()
+        grupos, pqrd = {PROCESANDO: [], REPROCESANDO: [], PROCESADOS: []}, []
+        for item in self._leyendo({f.solicitud.id_externo for f in fichas}):
+            if all(p in self._buscable(item) for p in palabras):
+                grupos[PROCESANDO].append(item)
         for f in fichas:
             item = self._al_dia(f.item, ultimos.get(f.caso_id), f.tomado_hasta)
-            (pqrd if item["origen"] == _PQRD else items).append((item, f.buscable))
-        con_caso = {f"correo:{f.solicitud.id_externo}" for f in fichas}
-        items += [(i, self._buscable(i)) for i in self._en_el_flujo({f.caso_id for f in fichas})]
-        vistos = con_caso | {i["id"] for i, _ in items}
-        items += [(c, self._buscable(c)) for c in self.correos() if c["id"] not in vistos]
-        items.sort(key=lambda i: i[0]["recibido"], reverse=True)
-        pqrd.sort(key=lambda i: i[0]["recibido"], reverse=True)
-        palabras = self._plegar(buscar).split()
-        hallados = [i for i, texto in items if all(p in texto for p in palabras)]
-        visibles, grupos = self.presentacion.por_grupos(hallados, len(hallados))
+            if item["origen"] == _PQRD:
+                pqrd.append(item)
+            elif item["grupo"] and all(p in f.buscable for p in palabras):
+                grupos[item["grupo"]].append(item)
+        for lista in (grupos[PROCESANDO], grupos[REPROCESANDO], pqrd):
+            lista.sort(key=lambda i: i["recibido"], reverse=True)
+        grupos[PROCESADOS].sort(key=lambda i: i["cambio_en"] or "", reverse=True)
+        items = [i for lista in grupos.values() for i in lista]
         ajustes = {nombre: self.e.parametros.conocido(p) for nombre, p in AJUSTES.items()}
         return {"operacion": True, "ia": self.ia, "ajustes": ajustes, "origen": "externo", "aviso": None,
-                "bandeja": visibles, "grupos": grupos, "coinciden": len(hallados), "buzon": None, "llaves": None,
-                "automatico": None, "reclasificaciones": None, "formulario_web": None, "pqrd": [i for i, _ in pqrd],
-                "resumen": self.presentacion.resumen_bandeja(hallados)}
+                "bandeja": items, "grupos": {g: len(lista) for g, lista in grupos.items()}, "coinciden": len(items),
+                "buzon": None, "llaves": None, "automatico": None, "reclasificaciones": None, "formulario_web": None,
+                "pqrd": pqrd, "resumen": self.presentacion.resumen_bandeja(items)}
 
     @staticmethod
     def _plegar(texto: str) -> str:
@@ -415,7 +399,7 @@ def agregar_pantalla(api: FastAPI, servicio, autorizado, cliente, consultas, per
     @api.get("/v1/pantalla/bandeja", tags=["Pantalla"])
     def bandeja(pedido: Request, quien: Annotated[str, Depends(lee)],
                 buscar: Annotated[str, Query(max_length=200)] = "") -> Response:
-        """Todos los casos y los correos sin procesar: `cantidad` se admite y no recorta."""
+        """Lo que se procesa, se reprocesa y lo procesado, completo: `cantidad` se admite y no recorta."""
         try:
             return _compacta(pantalla.bandeja(buscar), pedido)
         except TableroNoDisponible:

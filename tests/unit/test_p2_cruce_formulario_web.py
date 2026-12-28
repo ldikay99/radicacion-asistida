@@ -26,7 +26,8 @@ CONTROVERSIA = CATALOGO.tipo(TipoGestion.MEDICINA_LABORAL).subtipos["controversi
 TEXTO = ("Asunto: controversia contra el dictamen de calificación\n"
          "Presento controversia y apelación frente al dictamen de la junta regional de calificación.\n"
          f"Afectada Laura Sintética Cuarenta, con cédula {DOCUMENTO}, siniestro 501234563.\n"
-         "Empresa remitente Empresa Sintética E S.A.S., NIT 830.999.990-5, medicina laboral.")
+         "Empresa remitente Empresa Sintética E S.A.S., NIT 830.999.990-5, medicina laboral. "
+         "Correo notificaciones@empresa-sintetica-e.example")
 ESCRITURAS = ("INSERT ", "UPDATE ", "DELETE ", "MERGE ", "DROP ", "CREATE ", "ALTER ", "TRUNCATE ")
 
 

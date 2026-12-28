@@ -156,7 +156,10 @@ class TrabajosSQLite:
         return self._uno(self._conexion(), f"clave = ?{filtro} ORDER BY creado_en DESC, rowid DESC LIMIT 1", valores)
 
     def ultimos(self, claves: Sequence[str]) -> dict[str, Trabajo]:
-        return {c: t for c in claves if (t := self.ultimo(c)) is not None}
+        filas = self._conexion().execute(
+            f"SELECT {_COLUMNAS} FROM trabajos WHERE clave IN (SELECT value FROM json_each(?)) "
+            "ORDER BY creado_en, rowid", (json.dumps(list(claves)),))
+        return {t.clave: t for t in map(_trabajo, filas)}
 
     def antes(self, trabajo_id: str) -> int:
         """Cuántos van antes en su turno; 0 si ya se está procesando."""
@@ -193,7 +196,11 @@ class TrabajosSQLite:
     @staticmethod
     def _uno(con: sqlite3.Connection, donde: str, valores: tuple) -> Trabajo | None:
         f = con.execute(f"SELECT {_COLUMNAS} FROM trabajos WHERE {donde}", valores).fetchone()  # nosec B608 - condiciones constantes; valores parametrizados
-        return None if f is None else Trabajo(f[0], f[1], f[2], Prioridad(f[3]), Estado(f[4]), *f[5:])
+        return None if f is None else _trabajo(f)
+
+
+def _trabajo(f: tuple) -> Trabajo:
+    return Trabajo(f[0], f[1], f[2], Prioridad(f[3]), Estado(f[4]), *f[5:])
 
 
 class SolicitudesSQLite:

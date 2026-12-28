@@ -7,7 +7,7 @@ import json
 import logging
 import threading
 from collections import OrderedDict
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
@@ -32,7 +32,7 @@ from radicacion.dominio.modelos import (
     Solicitud,
     ahora,
 )
-from radicacion.puertos import CandadoNoInicializado, Embeddings, FiltroCaso, PendienteAnalisis
+from radicacion.puertos import CandadoNoInicializado, Embeddings, FilaCaso, FiltroCaso, PendienteAnalisis
 
 log = logging.getLogger(__name__)
 
@@ -88,6 +88,7 @@ class BaseConocimientoBigQuery:
         self._fechas: dict[str, date] = {}
         self._vistas = CacheVistas(MAX_VISTAS)
         self._casos: OrderedDict[str, str] = OrderedDict()
+        self.al_guardar_caso: Callable[[Caso], None] | None = None
         self.recuperador = RecuperadorHibrido(self, embeddings, similitud_minima=similitud_minima,
                                               umbral_semantico=umbral_semantico)
 
@@ -238,6 +239,37 @@ SELECT {solicitud} AS solicitud,
             self._vistas.asegurar(solicitud_id).solicitud = solicitud
         return solicitud.model_copy(deep=True)
 
+    def filas_de_casos(self, desde: datetime | None) -> list[FilaCaso]:
+        """Los casos de la ventana, o solo los que cambiaron desde ese momento."""
+        cambio = " AND actualizado_en >= @cambio" if desde else ""
+        return self._filas_de_casos(
+            _PARTICION_VENTANA, "JOIN", cambio,
+            [self._param_desde(), *([escalar("cambio", "TIMESTAMP", desde)] if desde else [])], "bandeja")
+
+    def filas_por_id(self, ids: Sequence[str]) -> list[FilaCaso]:
+        if not ids:
+            return []
+        filtro, parametros = self._filtro_varias(ids)
+        return self._filas_de_casos(filtro, "LEFT JOIN", "", parametros, "casos_por_id")
+
+    def _filas_de_casos(self, filtro: str, union: str, cambio: str, parametros: list[Any],
+                        consulta: str) -> list[FilaCaso]:
+        filas = self._bq.consultar(
+            "SELECT TO_JSON_STRING(s.datos) AS solicitud, c.datos AS caso, c.actualizado_en AS actualizado_en, "  # nosec B608
+            f"e.solicitud_id IS NOT NULL AS escaneada FROM "
+            f"(SELECT solicitud_id, fecha_recepcion, datos FROM {self._tabla(tablas.SOLICITUDES)} WHERE {filtro}) AS s "
+            f"{union} (SELECT solicitud_id, fecha_recepcion, actualizado_en, TO_JSON_STRING(datos) AS datos "
+            f"FROM {self._tabla(tablas.CASOS)} WHERE {filtro}{cambio}) AS c "
+            "ON c.fecha_recepcion = s.fecha_recepcion AND c.solicitud_id = s.solicitud_id "
+            "LEFT JOIN (SELECT DISTINCT solicitud_id FROM (SELECT solicitud_id, origen_texto "
+            f"FROM {self._tabla(tablas.PAGINAS_LEIDAS)} WHERE {filtro} "
+            "QUALIFY ROW_NUMBER() OVER (PARTITION BY solicitud_id, documento_id, pagina ORDER BY insertado_en DESC) = 1) "
+            f"WHERE origen_texto IN UNNEST(@origenes)) AS e ON e.solicitud_id = s.solicitud_id",
+            [*parametros, arreglo("origenes", "STRING", LECTURAS_DE_IMAGEN)], consulta)
+        return [FilaCaso(Solicitud.model_validate_json(f["solicitud"]),
+                         Caso.model_validate_json(f["caso"]) if f["caso"] else None, bool(f["escaneada"]),
+                         _como_momento(f["actualizado_en"]) if f["actualizado_en"] else None) for f in filas]
+
     def _filtro_varias(self, ids: Sequence[str]) -> tuple[str, list[Any]]:
         with self._mutex:
             fechas = {self._fechas.get(i) for i in ids}
@@ -245,27 +277,18 @@ SELECT {solicitud} AS solicitud,
             ("fecha_recepcion IN UNNEST(@fechas)", arreglo("fechas", "DATE", sorted(fechas)))
         return f"{particion} AND solicitud_id IN UNNEST(@ids)", [parametro, arreglo("ids", "STRING", ids)]
 
-    def solicitudes(self, ids: Sequence[str]) -> dict[str, Solicitud]:
+    def fragmentos_de(self, ids: Sequence[str]) -> dict[str, list[Fragmento]]:
+        """El texto de cada solicitud, sin lo que solo usa la búsqueda (vectores e índice)."""
         if not ids:
             return {}
         filtro, parametros = self._filtro_varias(ids)
-        filas = self._bq.consultar(
-            f"SELECT TO_JSON_STRING(datos) AS datos FROM {self._tabla(tablas.SOLICITUDES)} WHERE {filtro}",  # nosec B608
-            parametros, "solicitudes")
-        return {s.id: s for s in (Solicitud.model_validate_json(f["datos"]) for f in filas)}
-
-    def con_escaneos(self, ids: Sequence[str]) -> set[str]:
-        """Solicitudes con alguna página cuya última lectura salió de una imagen."""
-        if not ids:
-            return set()
-        filtro, parametros = self._filtro_varias(ids)
-        filas = self._bq.consultar(
-            "SELECT DISTINCT solicitud_id FROM (SELECT solicitud_id, origen_texto "  # nosec B608
-            f"FROM {self._tabla(tablas.PAGINAS_LEIDAS)} WHERE {filtro} "
-            "QUALIFY ROW_NUMBER() OVER (PARTITION BY solicitud_id, documento_id, pagina "
-            "ORDER BY insertado_en DESC) = 1) WHERE origen_texto IN UNNEST(@origenes)",
-            [*parametros, arreglo("origenes", "STRING", LECTURAS_DE_IMAGEN)], "con_escaneos")
-        return {f["solicitud_id"] for f in filas}
+        salida: dict[str, list[Fragmento]] = {}
+        for f in self._bq.consultar(
+                f"SELECT {', '.join(_COLUMNAS_FRAGMENTO)} FROM {self._tabla(tablas.FRAGMENTOS)} WHERE {filtro} "  # nosec B608
+                "QUALIFY ROW_NUMBER() OVER (PARTITION BY solicitud_id, fragmento_id ORDER BY insertado_en DESC) = 1 "
+                "ORDER BY orden, insertado_en, fragmento_id", parametros, "fragmentos_por_id"):
+            salida.setdefault(f["solicitud_id"], []).append(_fragmento(f))
+        return salida
 
     def guardar_fragmentos(self, fragmentos: list[Fragmento]) -> None:
         unicos = list({f.id: f for f in fragmentos}.values())
@@ -427,6 +450,8 @@ SELECT {solicitud} AS solicitud,
                 self._casos[caso.solicitud_id] = datos
                 while len(self._casos) > MAX_CASOS_EN_MEMORIA:
                     self._casos.popitem(last=False)
+            if self.al_guardar_caso is not None:
+                self.al_guardar_caso(caso)
         return afectadas
 
     def huella_documento(self, documento: str | None) -> str | None:
@@ -461,17 +486,16 @@ SELECT {solicitud} AS solicitud,
         return len(huellas)
 
     def casos_por_estado(self, estados: Sequence[EstadoSolicitud], limite: int = 100, *,
-                         filtro: FiltroCaso | None = None, recientes: bool = False) -> list[Caso]:
-        """Casos en los estados indicados dentro de la ventana, los más antiguos sin cambios primero (o los recientes)."""
+                         filtro: FiltroCaso | None = None) -> list[Caso]:
+        """Casos en los estados indicados dentro de la ventana de particiones, los más antiguos sin cambios primero."""
         if not estados or limite <= 0:
             return []
         adicional = _FILTROS[FiltroCaso(filtro)] if filtro else ""
-        orden = "actualizado_en DESC" if recientes else "actualizado_en"
         valores = [EstadoSolicitud(e).value for e in estados]
         listados = self._bq.consultar(
             f"SELECT solicitud_id, fecha_recepcion FROM {self._tabla(tablas.CASOS)} "  # nosec B608
             f"WHERE {_PARTICION_VENTANA} AND estado IN UNNEST(@estados){adicional} "
-            f"ORDER BY {orden}, solicitud_id LIMIT @limite",
+            "ORDER BY actualizado_en, solicitud_id LIMIT @limite",
             [self._param_desde(), arreglo("estados", "STRING", valores), escalar("limite", "INT64", limite)],
             "casos_por_estado")
         ids = [self._recordar_fecha(f) for f in listados]

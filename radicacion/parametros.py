@@ -70,9 +70,17 @@ class Parametros:
         return self._valores[nombre]
 
     def vigente(self, nombre: str) -> Any:
+        self.releer()
+        return self._valores[nombre]
+
+    def releer(self) -> None:
         with self._candado:
             self._leido_en = None
-        return self.obtener(nombre)
+        self._refrescar()
+
+    def conocido(self, nombre: str) -> Any:
+        """El último valor leído, sin consultar la fuente."""
+        return self._valores[nombre]
 
     def cambiar(self, nombre: str, valor: Any, usuario: str, motivo: str) -> bool:
         definicion = DEFINICIONES[nombre]

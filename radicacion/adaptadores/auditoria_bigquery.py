@@ -4,12 +4,12 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 from radicacion.base_conocimiento import tablas
-from radicacion.base_conocimiento.consultas_bigquery import TOPE_BYTES_CONSULTA, EjecutorBigQuery, escalar
+from radicacion.base_conocimiento.consultas_bigquery import TOPE_BYTES_CONSULTA, EjecutorBigQuery, arreglo, escalar
 from radicacion.base_conocimiento.identificadores import TablasBigQuery
 from radicacion.dominio.modelos import EventoAuditoria
 from radicacion.transversal.auditoria import preparar_evento
@@ -48,6 +48,7 @@ class AuditoriaBigQuery:
         self._llave = llave
         self._llaves = (llave, *llaves_anteriores)
         self._ventana = ventana_dias
+        self.al_registrar: Callable[[str], None] | None = None
 
     def registrar(self, evento: EventoAuditoria) -> None:
         datos = preparar_evento(evento)
@@ -58,9 +59,17 @@ class AuditoriaBigQuery:
             "detalle": json.dumps(datos["detalle"], ensure_ascii=False, default=str), "sello": sellar(self._llave, datos),
         }
         self._bq.insertar(self._tabla, [fila], [datos["id"]])
+        if self.al_registrar is not None:
+            self.al_registrar(datos["solicitud_id"])
 
     def eventos(self, solicitud_id: str) -> list[EventoAuditoria]:
         return [EventoAuditoria.model_validate(e) for e, _ in self._leer(solicitud_id)]
+
+    def eventos_de(self, solicitudes: Sequence[str]) -> dict[str, list[EventoAuditoria]]:
+        salida: dict[str, list[EventoAuditoria]] = {i: [] for i in solicitudes}
+        for e, _ in self._leer(solicitudes):
+            salida[e["solicitud_id"]].append(EventoAuditoria.model_validate(e))
+        return salida
 
     def verificar_integridad(self, solicitud_id: str) -> bool:
         return all(self._sello_valido(e, sello) for e, sello in self._leer(solicitud_id))
@@ -121,11 +130,14 @@ class AuditoriaBigQuery:
         recibido = sello.encode("utf-8")
         return any(hmac.compare_digest(sellar(llave, evento).encode("ascii"), recibido) for llave in self._llaves)
 
-    def _leer(self, solicitud_id: str) -> list[tuple[dict[str, Any], str]]:
-        consulta = (f"{_COLUMNAS} FROM `{self._tabla}` WHERE fecha_evento >= @desde AND solicitud_id = @solicitud "
+    def _leer(self, solicitud: str | Sequence[str]) -> list[tuple[dict[str, Any], str]]:
+        una = isinstance(solicitud, str)
+        filtro = "solicitud_id = @solicitud" if una else "solicitud_id IN UNNEST(@solicitudes)"
+        consulta = (f"{_COLUMNAS} FROM `{self._tabla}` WHERE fecha_evento >= @desde AND {filtro} "
                     "ORDER BY momento")  # nosec B608 - identificador validado en __init__; valores parametrizados
         parametros = [escalar("desde", "DATE", date.today() - timedelta(days=self._ventana)),
-                      escalar("solicitud", "STRING", solicitud_id)]
+                      escalar("solicitud", "STRING", solicitud) if una else
+                      arreglo("solicitudes", "STRING", solicitud)]
         unicos: dict[tuple[str, Any], tuple[dict[str, Any], str]] = {}
         for evento, sello, _ in map(_evento_de_fila, self._bq.consultar(consulta, parametros, "auditoria")):
             # Una copia exacta de un evento (mismo id y sello) cuenta una sola vez.

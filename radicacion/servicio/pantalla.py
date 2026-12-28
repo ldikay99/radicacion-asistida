@@ -1,4 +1,6 @@
 import asyncio
+import copy
+import gzip
 import io
 import json
 import re
@@ -6,6 +8,7 @@ import threading
 import time
 from collections import OrderedDict
 from collections.abc import AsyncIterator, Callable
+from datetime import datetime
 from email.utils import parseaddr
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,12 +17,14 @@ from typing import Annotated, Any
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 
-from radicacion.dominio.modelos import EstadoSolicitud, Solicitud, ahora
+from radicacion.dominio.modelos import Solicitud, ahora
 from radicacion.p2_analisis.correcciones import editables
 from radicacion.p2_analisis.radicacion import cerrado_sin_radicar, por_verificar, ya_radicado
+from radicacion.parametros import AJUSTES
 from radicacion.puertos import OriginalNoDisponible
 from radicacion.servicio.casos import CASO
 from radicacion.servicio.identidad_sgdea import Identidad
+from radicacion.servicio.tablero import Abierto, Tablero, TableroNoDisponible
 
 ESTATICOS = Path(__file__).resolve().parents[1] / "pantalla" / "static"
 _TIPOS = {".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml",
@@ -32,12 +37,11 @@ _PQRD = "reclasificacion"
 PAUSA_AVANCE_S = 0.25
 PAUSA_ESTADO_S = 2.0
 MAXIMO_AVANCE_S = 3600.0
-LEIDAS_S = 10.0
+CORREOS_S, CORREOS = 30.0, 5000
 
 
-def _tomado(caso) -> bool:
-    return caso is not None and caso.reclamado_por is not None and caso.reclamado_hasta is not None \
-        and caso.reclamado_hasta > ahora()
+def _tomado_hasta(caso) -> datetime | None:
+    return caso.reclamado_hasta if caso is not None and caso.reclamado_por is not None else None
 
 
 class _Sin:
@@ -50,6 +54,20 @@ class _Sin:
     def resumen(self, solicitud_id: str) -> dict | None:
         resumen = getattr(self._objeto, "resumen", None)
         return resumen(solicitud_id) if resumen else None
+
+
+class _Conocidos:
+    """Los parámetros como los dejó la última vuelta del tablero: mostrar un caso no consulta la base."""
+    def __init__(self, parametros) -> None:
+        self.conocido = parametros.conocido
+
+    @property
+    def umbral_confianza(self) -> float:
+        return self.conocido("umbral_confianza")
+
+    @property
+    def minimo_dato(self) -> float:
+        return self.conocido("minimo_dato")
 
 
 class _Memoria(OrderedDict):
@@ -80,25 +98,22 @@ class Pantalla:
         self.cfg = flujo.cfg
         self.kb = flujo.p2.kb
         self.e = SimpleNamespace(cfg=flujo.cfg, kb=flujo.p2.kb, originales=flujo.p2.originales, catalogo=casos._catalogo,
-                                 parametros=flujo.parametros, formulario=_Sin(getattr(flujo.p2, "formulario", None)),
+                                 parametros=_Conocidos(flujo.parametros), formulario=_Sin(getattr(flujo.p2, "formulario", None)),
                                  radicacion=_Sin())
         self.ia = {"real": bool(self.cfg.ia_configurada),
                    "rotulo": "IA activa" if self.cfg.ia_configurada else "IA apagada (prueba)"}
-        self._resumenes = _Memoria(2000)
         self._documentos = _Memoria(4)
         self._imagenes = self.e.originales.memoria
-        self._correos: tuple[float, list[dict]] = (0.0, [])
-        self._leidas: tuple[float, list[str]] = (0.0, [])
+        self._correos: tuple[float, list[dict]] = (float("-inf"), [])
+        self._en_espera: list[tuple[str, dict]] = []
+        self.tablero = Tablero(self.kb, flujo.p2.auditoria, flujo.parametros, self._armar,
+                               (self._leer_correos, self._leer_en_espera))
 
     def _ultimo(self, sid: str):
         return self.servicio.registro.ultimo(f"{CASO}{sid}")
 
     def _ultimos(self, sids: list[str]) -> dict:
         return {c.removeprefix(CASO): t for c, t in self.servicio.registro.ultimos([f"{CASO}{s}" for s in sids]).items()}
-
-    def _eventos(self, sid: str) -> list[dict]:
-        eventos = getattr(self.servicio.casos.flujo.p2.auditoria, "eventos", None)
-        return [e.model_dump(mode="json") for e in sorted(eventos(sid), key=lambda e: e.momento)] if eventos else []
 
     def _caso_vista(self, solicitud: Solicitud) -> dict:
         canal = solicitud.canal.value
@@ -118,20 +133,18 @@ class Pantalla:
         return {"formato": "correo", "de": self._de(solicitud), "para": [], "cc": [],
                 "fecha": solicitud.recibido_en.isoformat(), "asunto": solicitud.asunto or ""}
 
-    def _resultado(self, solicitud: Solicitud, eventos: list[dict]) -> dict:
-        return self.vista.armar(self.e, solicitud.id, eventos, self._caso_vista(solicitud), self.ia["real"],
-                                self._correo(solicitud))
+    def _resultado(self, abierto: Abierto, eventos: list[dict]) -> dict:
+        solicitud = abierto.solicitud
+        leido = SimpleNamespace(obtener_solicitud=lambda _: solicitud, obtener_caso=lambda _: abierto.caso,
+                                fragmentos=lambda _: abierto.fragmentos)
+        return self.vista.armar(SimpleNamespace(**{**vars(self.e), "kb": leido}), solicitud.id, eventos,
+                                self._caso_vista(solicitud), self.ia["real"], self._correo(solicitud))
 
-    def _ligero(self, caso, solicitud: Solicitud) -> dict | None:
-        llave = (solicitud.id, caso.estado.value, str(caso.estado_desde))
-
-        def hacer() -> dict | None:
-            r = {"analisis": self.vista._analisis(self.e, caso, {}, {}, []),
-                 "decision": self.vista._decision(self.e, caso, solicitud),
-                 "reclasificacion": self.vista._reclasificacion(self.e, caso, solicitud)
-                 if solicitud.reclasificacion else None}
-            return self.presentacion.resumen_caso(r)
-        return self._resumenes.tomar(llave, hacer)
+    def _resumen(self, caso, solicitud: Solicitud) -> dict | None:
+        return self.presentacion.resumen_caso({
+            "analisis": self.vista._analisis(self.e, caso, {}, {}, []),
+            "decision": self.vista._decision(self.e, caso, solicitud),
+            "reclasificacion": self.vista._reclasificacion(self.e, caso, solicitud) if solicitud.reclasificacion else None})
 
     def radicacion(self, caso) -> dict:
         salida = {"estado": None, "numero": None, "momento": None, "motivos": [], "cierre": None,
@@ -153,10 +166,25 @@ class Pantalla:
                           motivos=motivos or [self.presentacion.legible(r.motivo or "") or "No se envió."])
         return salida
 
-    def item(self, solicitud: Solicitud, caso, ultimo, escaneados: bool | None) -> dict:
+    def _armar(self, solicitud: Solicitud, caso, escaneada: bool | None) -> tuple[dict, str]:
+        item = self.item(solicitud, caso, escaneada)
+        return item, self._buscable(item)
+
+    def _buscable(self, item: dict) -> str:
+        return self._plegar(" ".join(str(x or "") for x in (
+            item["de"]["nombre"], item["de"]["correo"], item["asunto"], item["extracto"])))
+
+    @staticmethod
+    def _al_dia(item: dict, ultimo, tomado_hasta: datetime | None) -> dict:
+        """El elemento con su último trabajo, que cambia sin que cambie el caso."""
         pedido = bool(ultimo and ultimo.activo)
-        en_curso = pedido or _tomado(caso)
-        resumen = self._ligero(caso, solicitud) if caso is not None else None
+        en_curso = pedido or (tomado_hasta is not None and tomado_hasta > ahora())
+        return {**item, "en_curso": en_curso, "sin_avance": en_curso and not pedido,
+                "vista": ultimo.id if ultimo and not ultimo.activo else None,
+                "fallo": bool(ultimo and ultimo.estado.value == "fallido")}
+
+    def item(self, solicitud: Solicitud, caso, escaneada: bool | None) -> dict:
+        resumen = self._resumen(caso, solicitud) if caso is not None else None
         rad = self.radicacion(caso)
         cuerpo = " ".join((solicitud.cuerpo or "").split())
         adjuntos = [{"nombre": a.nombre, "tipo": a.tipo_mime_real or a.tipo_mime_declarado,
@@ -165,12 +193,10 @@ class Pantalla:
                 "canal": self.vista.CANALES.get(solicitud.canal.value, solicitud.canal.value),
                 "canal_codigo": solicitud.canal.value, "de": self._de(solicitud), "asunto": solicitud.asunto or "",
                 "extracto": cuerpo[:200], "recibido": solicitud.recibido_en.isoformat(), "adjuntos": adjuntos,
-                "con_adjuntos": bool(adjuntos), "escaneados": escaneados, "con_verdad": False, "en_curso": en_curso,
-                "sin_avance": en_curso and not pedido, "cambio_en": caso.estado_desde.isoformat()
+                "con_adjuntos": bool(adjuntos), "escaneados": escaneada if caso is not None else None, "con_verdad": False,
+                "cambio_en": caso.estado_desde.isoformat()
                 if caso is not None and caso.estado_desde else None,
-                "corrida": solicitud.id, "vista": ultimo.id if ultimo and not ultimo.activo else None,
-                "fallo": bool(ultimo and ultimo.estado.value == "fallido"), "radicado": rad["numero"],
-                "cerrado": rad["cierre"], "procesado_en": None,
+                "corrida": solicitud.id, "radicado": rad["numero"], "cerrado": rad["cierre"], "procesado_en": None,
                 "duracion_s": None, "asociado_a": None, "asociados": [], "resultado": resumen,
                 "pqrd": self._pqrd(solicitud) if solicitud.reclasificacion else None}
 
@@ -180,33 +206,23 @@ class Pantalla:
         return {"numero_pqrd": o.numero_pqrd, "fecha_pqrd": o.fecha_pqrd.isoformat() if o.fecha_pqrd else None,
                 "estado": o.estado, "documentos": len(o.documentos), "correos": len(o.correos)}
 
-    def correos(self) -> list[dict]:
-        momento, lista = self._correos
-        if time.monotonic() - momento > 30:
-            try:
-                lista = self.servicio.casos.correos(50)
-            except Exception:
-                lista = []
-            self._correos = (time.monotonic(), lista)
-        return [self._sin_leer(m) for m in lista]
+    def _leer_correos(self) -> None:
+        if time.monotonic() - self._correos[0] > CORREOS_S:
+            self._correos = (time.monotonic(), self.servicio.casos.correos(CORREOS))
+
+    def _leer_en_espera(self) -> None:
+        """Lo ya leído que espera su análisis."""
+        filas = self.kb.filas_por_id([p.solicitud_id for p in self.kb.solicitudes_por_analizar(500)])
+        self._en_espera = [(f.solicitud.id, self.item(f.solicitud, None, None)) for f in filas]
 
     def _en_el_flujo(self, con_caso: set[str]) -> list[dict]:
         """Lo que el flujo del buzón lee en este momento y lo ya leído que espera su análisis."""
-        flujo = self.servicio.flujo
         leyendo = [{**self._sin_leer({"id": m.id_externo, "remitente": m.remitente, "asunto": m.asunto,
                                     "recibido_en": m.recibido_en}), "en_curso": True, "sin_avance": True}
-                   for m in flujo.leyendo()]
-        momento, leidas = self._leidas
-        if time.monotonic() - momento > LEIDAS_S:
-            try:
-                leidas = [p.solicitud_id for p in self.kb.solicitudes_por_analizar(50)]
-            except Exception:
-                leidas = []
-            self._leidas = (time.monotonic(), leidas)
-        nuevas = [s for s in leidas if s not in con_caso]
-        solicitudes, ultimos = self.kb.solicitudes(nuevas), self._ultimos(nuevas)
-        return leyendo + [{**self.item(solicitudes[s], None, ultimos.get(s), None), "en_turno": True}
-                          for s in nuevas if s in solicitudes]
+                   for m in self.servicio.flujo.leyendo()]
+        esperan = [(s, item) for s, item in self._en_espera if s not in con_caso]
+        ultimos = self._ultimos([s for s, _ in esperan]) if esperan else {}
+        return leyendo + [{**self._al_dia(item, ultimos.get(s), None), "en_turno": True} for s, item in esperan]
 
     def _sin_leer(self, m: dict) -> dict:
         return {"id": f"correo:{m['id']}", "origen": "buzon", "titulo": "", "que_muestra": "",
@@ -218,32 +234,30 @@ class Pantalla:
                  "vista": None, "fallo": False, "procesado_en": None, "duracion_s": None,
                  "resultado": None}
 
-    def bandeja(self, cantidad: int, buscar: str) -> dict:
-        casos = self.kb.casos_por_estado(list(EstadoSolicitud), 500, recientes=True)
-        ids = [c.solicitud_id for c in casos]
-        solicitudes, escaneados, ultimos = self.kb.solicitudes(ids), self.kb.con_escaneos(ids), self._ultimos(ids)
+    def correos(self) -> list[dict]:
+        return [self._sin_leer(m) for m in self._correos[1]]
+
+    def bandeja(self, buscar: str) -> dict:
+        fichas = self.tablero.fichas()
+        ultimos = self._ultimos([f.caso_id for f in fichas])
         items, pqrd = [], []
-        con_caso: set[str] = set()
-        for caso in casos:
-            solicitud = solicitudes.get(caso.solicitud_id)
-            if solicitud is None:
-                continue
-            con_caso.add(f"correo:{solicitud.id_externo}")
-            item = self.item(solicitud, caso, ultimos.get(solicitud.id), solicitud.id in escaneados)
-            (pqrd if item["origen"] == _PQRD else items).append(item)
-        items += self._en_el_flujo({caso.solicitud_id for caso in casos})
-        vistos = con_caso | {i["id"] for i in items}
-        items += [c for c in self.correos() if c["id"] not in vistos]
-        items.sort(key=lambda i: i["recibido"], reverse=True)
+        for f in fichas:
+            item = self._al_dia(f.item, ultimos.get(f.caso_id), f.tomado_hasta)
+            (pqrd if item["origen"] == _PQRD else items).append((item, f.buscable))
+        con_caso = {f"correo:{f.solicitud.id_externo}" for f in fichas}
+        items += [(i, self._buscable(i)) for i in self._en_el_flujo({f.caso_id for f in fichas})]
+        vistos = con_caso | {i["id"] for i, _ in items}
+        items += [(c, self._buscable(c)) for c in self.correos() if c["id"] not in vistos]
+        items.sort(key=lambda i: i[0]["recibido"], reverse=True)
+        pqrd.sort(key=lambda i: i[0]["recibido"], reverse=True)
         palabras = self._plegar(buscar).split()
-        if palabras:
-            items = [i for i in items if all(p in self._plegar(" ".join(str(x or "") for x in (
-                i["de"]["nombre"], i["de"]["correo"], i["asunto"], i["extracto"]))) for p in palabras)]
-        visibles, grupos = self.presentacion.por_grupos(items, cantidad)
-        return {"operacion": True, "ia": self.ia, "ajustes": self.servicio.casos.ajustes(), "origen": "externo", "aviso": None,
-                "bandeja": visibles, "grupos": grupos, "coinciden": len(items), "buzon": None, "llaves": None,
-                "automatico": None, "reclasificaciones": None, "formulario_web": None, "pqrd": pqrd,
-                "resumen": self.presentacion.resumen_bandeja(items)}
+        hallados = [i for i, texto in items if all(p in texto for p in palabras)]
+        visibles, grupos = self.presentacion.por_grupos(hallados, len(hallados))
+        ajustes = {nombre: self.e.parametros.conocido(p) for nombre, p in AJUSTES.items()}
+        return {"operacion": True, "ia": self.ia, "ajustes": ajustes, "origen": "externo", "aviso": None,
+                "bandeja": visibles, "grupos": grupos, "coinciden": len(hallados), "buzon": None, "llaves": None,
+                "automatico": None, "reclasificaciones": None, "formulario_web": None, "pqrd": [i for i, _ in pqrd],
+                "resumen": self.presentacion.resumen_bandeja(hallados)}
 
     @staticmethod
     def _plegar(texto: str) -> str:
@@ -251,15 +265,14 @@ class Pantalla:
         return plegar(texto or "")
 
     def corrida(self, sid: str) -> dict | None:
-        solicitud = self.kb.obtener_solicitud(sid)
-        if solicitud is None:
+        abierto = self.tablero.abrir(sid)
+        if abierto is None:
             return None
-        caso = self.kb.obtener_caso(sid)
+        solicitud, caso = abierto.solicitud, abierto.caso
         ultimo = self._ultimo(sid)
         en_curso = bool(ultimo and ultimo.activo)
         fallo = bool(ultimo and ultimo.estado.value == "fallido") and (caso is None or caso.sugerencia is None)
-        eventos = [] if en_curso else self._eventos(sid)
-        escaneados = sid in self.kb.con_escaneos([sid]) if caso is not None else None
+        eventos = [] if en_curso else copy.deepcopy(abierto.eventos)
         nombres = {a.id: a.nombre for a in solicitud.anexos}
         return self.presentacion.corrida({
             **self.estado(sid, ultimo), "estado": "en_curso" if en_curso else "error" if fallo else "terminada",
@@ -267,8 +280,9 @@ class Pantalla:
             if ultimo and ultimo.terminado_en and ultimo.iniciado_en else None,
             "procesado_en": None,
             "pasos": [] if en_curso else self.vista.linea_de_tiempo(eventos, nombres=nombres),
-            "resultado": None if en_curso else self._resultado(solicitud, eventos), "despues": None,
-            "radicacion": self.radicacion(caso), "mensaje": self.item(solicitud, caso, ultimo, escaneados), "ediciones": {},
+            "resultado": None if en_curso else self._resultado(abierto, eventos), "despues": None,
+            "radicacion": self.radicacion(caso), "mensaje": self._al_dia(
+                self.item(solicitud, caso, abierto.escaneada), ultimo, _tomado_hasta(caso)), "ediciones": {},
             "editables": sorted(editables()) if caso is not None and caso.validacion is not None else []})
 
     def estado(self, sid: str, trabajo) -> dict:
@@ -315,10 +329,10 @@ class Pantalla:
     def _dibujar(self, sid: str, nombre: str, numero: int, mini: bool) -> bytes | None:
         from radicacion.pantalla import paginas
 
-        solicitud = self.kb.obtener_solicitud(sid)
-        if solicitud is None:
+        abierto = self.tablero.abrir(sid)
+        if abierto is None:
             return None
-        fragmentos = self.kb.fragmentos(sid)
+        solicitud, fragmentos = abierto.solicitud, abierto.fragmentos
         documentos = {a.id for a in solicitud.anexos} | {f.documento_id for f in fragmentos}
         documento = next((d for d in documentos if d.replace(":", "_") == nombre), None)
         anexo = next((a for a in solicitud.anexos if documento and a.id == documento.split(":")[0]), None)
@@ -349,6 +363,14 @@ class Pantalla:
         return salida.getvalue()
 
 
+def _compacta(datos: dict, pedido: Request) -> Response:
+    contenido = json.dumps(datos, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    if "gzip" not in pedido.headers.get("accept-encoding", ""):
+        return Response(contenido, media_type="application/json")
+    return Response(gzip.compress(contenido, 3), media_type="application/json",
+                    headers={"Content-Encoding": "gzip", "Vary": "Accept-Encoding"})
+
+
 def _estatico(ruta: str) -> Path | None:
     partes = ruta.split("/")
     if not 1 <= len(partes) <= 2 or not all(_NOMBRE.fullmatch(p) and not p.startswith(".") for p in partes):
@@ -364,6 +386,7 @@ def agregar_pantalla(api: FastAPI, servicio, autorizado, cliente, consultas, per
     from radicacion.servicio.api import LEER
 
     pantalla = Pantalla(servicio)
+    servicio.tablero = pantalla.tablero
     lee = autorizado(LEER, consultas)
 
     def caso_valido(sid: str) -> str:
@@ -390,9 +413,13 @@ def agregar_pantalla(api: FastAPI, servicio, autorizado, cliente, consultas, per
                 "consultas": list(servicio.casos.consultas)}
 
     @api.get("/v1/pantalla/bandeja", tags=["Pantalla"])
-    def bandeja(quien: Annotated[str, Depends(lee)], cantidad: Annotated[int, Query(ge=1, le=500)] = 50,
-                buscar: Annotated[str, Query(max_length=200)] = "") -> dict[str, Any]:
-        return pantalla.bandeja(cantidad, buscar)
+    def bandeja(pedido: Request, quien: Annotated[str, Depends(lee)],
+                buscar: Annotated[str, Query(max_length=200)] = "") -> Response:
+        """Todos los casos y los correos sin procesar: `cantidad` se admite y no recorta."""
+        try:
+            return _compacta(pantalla.bandeja(buscar), pedido)
+        except TableroNoDisponible:
+            raise HTTPException(503, "la bandeja se está preparando", headers={"Retry-After": "5"}) from None
 
     @api.get("/v1/casos/{solicitud_id}/vista", tags=["Pantalla"])
     def vista(solicitud_id: str, quien: Annotated[str, Depends(lee)]) -> dict[str, Any]:

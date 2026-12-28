@@ -1,12 +1,12 @@
 """Contratos (puertos) entre la lógica y la infraestructura."""
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from enum import Enum
-from typing import Protocol, runtime_checkable
+from typing import NamedTuple, Protocol, runtime_checkable
 
 from radicacion.dominio.modelos import (
     Anexo,
@@ -73,11 +73,20 @@ class FuenteRecepcion(Protocol):
     def cerrar(self, mensaje: MensajeEntrada, cierre: Cierre) -> str | None: ...  # id final; None si ya no es suyo
 
 
+class FilaCaso(NamedTuple):
+    solicitud: Solicitud
+    caso: Caso | None
+    escaneada: bool                      # alguna página se leyó de una imagen
+    actualizado_en: datetime | None
+
+
 @runtime_checkable
 class LecturaPorLotes(Protocol):
-    """Lecturas de muchas solicitudes a la vez, en una sola consulta."""
-    def solicitudes(self, ids: Sequence[str]) -> dict[str, Solicitud]: ...
-    def con_escaneos(self, ids: Sequence[str]) -> set[str]: ...
+    """Lo que muestra la bandeja y cada caso, de muchas solicitudes en una consulta."""
+    al_guardar_caso: Callable[[Caso], None] | None
+    def filas_de_casos(self, desde: datetime | None) -> list[FilaCaso]: ...
+    def filas_por_id(self, ids: Sequence[str]) -> list[FilaCaso]: ...
+    def fragmentos_de(self, ids: Sequence[str]) -> dict[str, list[Fragmento]]: ...
 
 
 @runtime_checkable
@@ -233,7 +242,7 @@ class BaseConocimiento(Protocol):
     def obtener_caso(self, solicitud_id: str) -> Caso | None: ...
     def actualizar_caso(self, caso: Caso, version_esperada: int) -> bool: ...
     def casos_por_estado(self, estados: Sequence[EstadoSolicitud], limite: int = 100, *,
-                         filtro: FiltroCaso | None = None, recientes: bool = False) -> list[Caso]: ...
+                         filtro: FiltroCaso | None = None) -> list[Caso]: ...
     def casos_por_conciliar(self, hasta: datetime, limite: int = 100) -> list[str]: ...
 
 

@@ -106,6 +106,9 @@ class Registro:
     def _responder(sql: str) -> list[dict[str, Any]]:
         if sql.startswith("SELECT fecha_recepcion"):
             return [{"fecha_recepcion": FECHA}]
+        if "AS escaneada" in sql:
+            return [{"solicitud": Solicitud(id=SOL, canal=Canal.CORREO).model_dump_json(), "caso": CASO.model_dump_json(),
+                     "actualizado_en": MOMENTO, "escaneada": True}]
         if "AS fragmentos" in sql:
             return [{"solicitud": None, "fragmentos": [], "datos": [], "lecturas": 0}]
         if sql.startswith("SELECT corrida_id"):
@@ -122,7 +125,7 @@ class Registro:
 CASO = Caso(solicitud_id=SOL, estado=EstadoSolicitud.EN_ANALISIS, validacion=ResultadoValidacion(
     valido=True, campos=[EstadoCampo(campo="documento_afectado", valor="ab-12345")]))
 SIN_CONSULTA = {"buscar", "candidatos", "por_ids", "primeros", "huella_documento", "recuperador", "proyecto",
-                "dataset", "ventana_dias", "olvidar"}
+                "dataset", "ventana_dias", "olvidar", "al_guardar_caso"}
 
 
 def ejercitar_base(kb: BaseConocimientoBigQuery) -> set[str]:
@@ -136,8 +139,9 @@ def ejercitar_base(kb: BaseConocimientoBigQuery) -> set[str]:
     llamadas = {
         "obtener_solicitud": lambda: kb.obtener_solicitud(SOL),
         "guardar_solicitud": lambda: kb.guardar_solicitud(Solicitud(id=SOL, canal=Canal.CORREO, recibido_en=MOMENTO)),
-        "solicitudes": lambda: kb.solicitudes([SOL]),
-        "con_escaneos": lambda: kb.con_escaneos([SOL]),
+        "filas_de_casos": lambda: [kb.filas_de_casos(None), kb.filas_de_casos(MOMENTO)],
+        "filas_por_id": lambda: kb.filas_por_id([SOL]),
+        "fragmentos_de": lambda: kb.fragmentos_de([SOL]),
         "solicitudes_por_releer": lambda: kb.solicitudes_por_releer(5),
         "obtener_fragmento": lambda: kb.obtener_fragmento("f1"),
         "fragmentos": lambda: kb.fragmentos(SOL),
@@ -186,6 +190,7 @@ def registro(monkeypatch) -> Registro:
     auditoria = AuditoriaBigQuery("proyecto-prueba", "kb", b"a" * 32, cliente, job="p2")
     auditoria.registrar(EventoAuditoria(solicitud_id=SOL, etapa="p1", accion="lectura", actor="sistema"))
     auditoria.eventos(SOL)
+    auditoria.eventos_de([SOL])
     auditoria.verificar_rango(FECHA, FECHA)
     auditoria.verificar_contra_resguardo("kb_resguardo", FECHA, FECHA, FECHA)
     parametros = ParametrosBigQuery("proyecto-prueba", "kb", cliente, job="p2")

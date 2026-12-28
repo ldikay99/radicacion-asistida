@@ -190,7 +190,7 @@ class Casos:
         return self._decisiones[zlib.crc32(solicitud_id.encode()) % len(self._decisiones)]
 
     def interruptores(self) -> dict[str, bool]:
-        return {nombre: bool(self.flujo.parametros.vigente(p)) for nombre, p in INTERRUPTORES.items()}
+        return {nombre: bool(self.flujo.parametros.obtener(p)) for nombre, p in INTERRUPTORES.items()}
 
     def cambiar_interruptor(self, nombre: str, activo: bool, actor: str, motivo: str) -> dict[str, bool]:
         motivo = enmascarar(motivo)
@@ -199,7 +199,7 @@ class Casos:
         return self.interruptores()
 
     def ajustes(self) -> dict[str, float]:
-        return {nombre: self.flujo.parametros.vigente(p) for nombre, p in AJUSTES.items()}
+        return {nombre: self.flujo.parametros.obtener(p) for nombre, p in AJUSTES.items()}
 
     def cambiar_ajustes(self, valores: dict[str, float], actor: str, motivo: str) -> dict[str, float]:
         motivo = enmascarar(motivo)

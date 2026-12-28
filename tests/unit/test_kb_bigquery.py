@@ -715,20 +715,23 @@ def test_esquema_de_verificaciones_externas():
     assert "require_partition_filter = TRUE" in tabla and "datos           JSON" in tabla
 
 
-def test_muchas_solicitudes_se_leen_en_una_sola_consulta(kb, cliente):
+def test_muchos_casos_se_leen_en_una_sola_consulta(kb, cliente):
     ids = [f"sol_{n}" for n in range(300)]
-    dadas = [Solicitud(id=i, canal=Canal.CORREO, recibido_en=datetime(2026, 11, 2, tzinfo=timezone.utc)) for i in ids[:299]]
+    filas = [{"solicitud": Solicitud(id=i, canal=Canal.CORREO).model_dump_json(), "escaneada": i == "sol_7",
+              "caso": Caso(solicitud_id=i, estado=EstadoSolicitud.APLAZADA).model_dump_json() if i != "sol_9" else None,
+              "actualizado_en": None} for i in ids]
     consulta = cliente._responder
-    cliente._responder = lambda sql, p: [{"datos": s.model_dump_json()} for s in dadas] if ".solicitudes`" in sql \
-        else [{"solicitud_id": "sol_7"}] if ".paginas_leidas`" in sql else consulta(sql, p)
+    cliente._responder = lambda sql, p: filas if "AS escaneada" in sql else [] if "vector" not in sql and \
+        ".fragmentos`" in sql else consulta(sql, p)
     antes = len(cliente.consultas)
-    assert set(kb.solicitudes(ids)) == set(ids[:299]) and kb.con_escaneos(ids) == {"sol_7"}
-    assert len(cliente.consultas) == antes + 2
+    leidas = {f.solicitud.id: f for f in kb.filas_por_id(ids)}
+    assert set(leidas) == set(ids) and leidas["sol_9"].caso is None and leidas["sol_7"].escaneada
+    assert kb.fragmentos_de(ids) == {} and len(cliente.consultas) == antes + 2
+    kb.filas_de_casos(datetime(2026, 12, 1, tzinfo=timezone.utc))
+    assert "actualizado_en >= @cambio" in cliente.consultas[-1][0]
     for sql, config in cliente.consultas[antes:]:
-        assert "fecha_recepcion >= @desde" in sql and "solicitud_id IN UNNEST(@ids)" in sql
-        assert parametros(config)["ids"].values == ids
-        assert set(re.findall(r"'[^']*'", sql)) <= LITERALES_PERMITIDOS
-    assert kb.solicitudes([]) == {} and kb.con_escaneos([]) == set() and len(cliente.consultas) == antes + 2
+        assert "fecha_recepcion >= @desde" in sql and set(re.findall(r"'[^']*'", sql)) <= LITERALES_PERMITIDOS
+    assert kb.filas_por_id([]) == [] and kb.fragmentos_de([]) == {} and len(cliente.consultas) == antes + 3
 
 
 def test_paginas_leidas_solo_agrega_y_lee_la_ultima_por_pagina(kb, cliente):

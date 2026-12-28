@@ -269,7 +269,7 @@ def test_varios_correos_a_la_vez_y_uno_pesado_no_frena_a_los_que_llegan(tmp_path
         assert pesado in {m.id_externo for m in flujo.leyendo()} and a_la_vez[0] == 3
         grupos = {}
         for i in Pantalla(SimpleNamespace(casos=Casos(flujo, None), flujo=flujo,
-                                                  registro=SimpleNamespace(ultimo=lambda clave: None))).bandeja(50, "")["bandeja"]:
+                                                  registro=SimpleNamespace(ultimos=lambda claves: {}))).bandeja("")["bandeja"]:
             grupos.setdefault("en_curso" if i["en_curso"] else "hecho" if i["resultado"] else "falta", []).append(i["id"])
         assert grupos["en_curso"] == [f"correo:{pesado}"] and len(grupos["hecho"]) == 4 and "falta" not in grupos
         seguir.set()

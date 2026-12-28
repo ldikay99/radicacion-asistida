@@ -134,10 +134,19 @@ La pantalla usa, además de las rutas de los casos, estas consultas:
 | Método y ruta | Permiso | Salida |
 |---|---|---|
 | `GET /v1/sesion` | Cualquier sesión válida | `permisos` de quien llama, la configuración de la IA que muestra la pantalla (`ia`) y `consultas` a la réplica activas |
-| `GET /v1/pantalla/bandeja` | `casos.leer` | Consulta: `cantidad` (1 a 500, 50) y `buscar`. Correos sin procesar y casos, con su resultado y su avance |
+| `GET /v1/pantalla/bandeja` | `casos.leer` | Consulta: `buscar`. Todos los correos sin procesar y los casos, con su resultado y su avance; `cantidad` se admite y no recorta. Responde de la memoria del servicio ([Bandeja en memoria](#bandeja-en-memoria)); `503` mientras hace la primera lectura al arrancar |
 | `GET /v1/casos/{id}/vista` | `casos.leer` | El caso como lo muestra la pantalla: lectura, análisis, datos con su respaldo, porcentajes y radicación |
 | `GET /v1/casos/{id}/imagenes/{pagina}` | `casos.leer` | Imagen de una página de un anexo (`<documento>-<número>.png`, o `-mini.png` para la miniatura); `204` si ese formato solo se lee como texto |
 | `GET /v1/casos/{id}/avance` | `casos.leer` | Avance en vivo del último proceso del caso (Server-Sent Events) |
+
+### Bandeja en memoria
+
+La bandeja y los casos se muestran desde la memoria del servicio; pedirlos no consulta la base ni el buzón.
+
+- Lo que escribe el servicio se ve enseguida. Lo que cambie por fuera llega en la siguiente vuelta: cada 15 segundos los casos y cada 30 los correos, mientras alguien use la pantalla.
+- Cada vuelta trae solo los casos que cambiaron; al arrancar, cada hora y al cambiar un porcentaje se leen todos.
+- Los 200 casos más recientes quedan listos para abrirse. Uno más antiguo se lee al abrirlo y queda en memoria.
+- Si la base o el buzón fallan, se conserva lo último leído.
 
 ## Casos del flujo
 

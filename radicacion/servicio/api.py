@@ -161,6 +161,7 @@ class Servicio:
                           al_tocar_pendientes=self.pedir_replicas)
         self.flujo = flujo
         self.casos = Casos(flujo, guarda.archivos) if flujo is not None else None
+        self.tablero = None
         self.salud = Salud({"registro": lambda: self.registro.trabajo(""), **self._comprobaciones()})
         self.apagando = threading.Event()
         self.gestor = Gestor(self.registro, self._atender, personas=cfg.casos_a_la_vez, fondo=cfg.casos_a_la_vez,
@@ -186,6 +187,8 @@ class Servicio:
         threading.Thread(target=self._purgar_cada_tanto, name="purga", daemon=True).start()
         if self.flujo is not None:
             self.flujo.iniciar()
+        if self.tablero is not None:
+            self.tablero.iniciar()
 
     def interrumpir(self) -> None:
         self.apagando.set()
@@ -196,6 +199,8 @@ class Servicio:
     def detener(self) -> None:
         self.apagando.set()
         self._fin.set()
+        if self.tablero is not None:
+            self.tablero.detener()
         if self.flujo is not None:
             self.flujo.detener()
         self.entregas.detener()
